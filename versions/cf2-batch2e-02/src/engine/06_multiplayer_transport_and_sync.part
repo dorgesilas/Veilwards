@@ -1,0 +1,540 @@
+// -------- v4.3: serverless peer-to-peer room transport. --------
+// External library is dynamically imported so Single Player works even if signaling is blocked.
+const APP_ID='io.itch.veilwards.p2p.v438';
+const PROTOCOL=438;
+let p2pLibrary=null;
+async function loadP2P(){if(BUILD_MODE==='solo')throw new Error('Networking disabled in standalone solo build');if(!p2pLibrary)p2pLibrary=import('./p2p_transport.mjs').catch(e=>{p2pLibrary=null;throw e});return p2pLibrary}
+function netLabel(str){$('netStatus').textContent=str}
+function generateCode(){const bytes=new Uint8Array(3);crypto.getRandomValues(bytes);return [...bytes].map(v=>v.toString(16).padStart(2,'0')).join('').toUpperCase()}
+function p2pSend(key,data,target){
+ const act=net.actions?.[key];if(!act)return false;
+ try{const result=target?act.send(data,{target}):act.send(data);if(result?.catch)result.catch(e=>console.warn('P2P send failed',key,e));return true;}
+ catch(e){console.warn('P2P send failed',key,e);return false;}
+}
+function lobbyButtons(){
+ const joined=net.mode==='host'||net.mode==='guest',connecting=net.mode==='connecting';
+ $('hostRoom').hidden=joined||connecting;$('joinRoom').hidden=joined||connecting;
+ $('retryRoom').hidden=!(connecting&&net.intent==='guest');
+ $('leaveRoom').hidden=!joined&&!connecting;
+ $('beginOnline').hidden=net.mode!=='host';
+ $('beginOnline').disabled=net.mode!=='host'||net.members.length<1||!['lobby','menu'].includes(state.phase);
+ $('roomCode').readOnly=joined||connecting;
+ const peers=net.members.map(m=>`P${m.slot+1}: ${m.name}${m.slot===0?' (HOST)':''}`).join(' · ');
+ $('netPlayers').textContent=joined?'Room '+net.room+' · '+peers:connecting?'Searching for host · '+net.room:'';
+ $('shareRoom').hidden=!joined;
+ $('resetBtn').disabled=net.mode==='guest'||connecting;
+ $('pauseBtn').disabled=net.mode==='guest'||connecting;
+ $('speedBtn').disabled=net.mode==='guest'||connecting;
+}
+// v4.3.2: Compact snapshots omit host-only simulation internals and long path arrays.
+// This is still a complete state for guest UI + rendering, NOT a client-side combat simulation.
+// Batch 2A restoration progress is fully represented by hp/maxHp/soldiers.
+// Preserve all three independently; guests must never derive soldiers from HP.
+const SQUAD_WIRE_KEYS='id owner archetype cost type name role x z hp maxHp damage rate speed ability formation soldiers soldiersMax alive retired level mutation cooldown cooldown2 cooldown3 cooldown4 heading bodyHeading turnFrom turnTo turnProgress turnDuration stanceFrom stanceStart stanceProgress stanceDuration moveVelocity motion flash attackPulse strikeDir groupId regimentHalf lastMoveSeq'.split(' ');
+const ENEMY_WIRE_KEYS='id kind x z hp maxHp speed heading turnProgress moveVelocity motion flash attackPulse strikeDir branSlowed intimidated'.split(' ');
+function pickWireFields(src,keys){const dest={};for(const key of keys)if(src[key]!==undefined)dest[key]=src[key];return dest}
+// Compact column-oriented records: repeated field names are expensive for large armies.
+const compactNumber=(v,key)=>typeof v==='number'&&Number.isFinite(v)&&
+ ['x','z','heading','bodyHeading','turnFrom','turnTo','turnProgress','turnDuration','stanceProgress','stanceDuration','moveVelocity','motion','flash','attackPulse','cooldown','cooldown2','cooldown3','cooldown4','hp','beacon'].includes(key)?Math.round(v*100)/100:v;
+function packRecord(s,keys){return [...keys.map(key=>key==='hp'&&keys===SQUAD_WIRE_KEYS?(s[key]??null):compactNumber(s[key]??null,key)),(s.route||[]).slice(0,2).map(p=>[Math.round(p.x*100)/100,Math.round(p.z*100)/100])];}
+function unpackRecord(raw,keys){
+ if(!Array.isArray(raw))return raw;
+ const obj={};for(let i=0;i<keys.length;i++)if(raw[i]!==null&&raw[i]!==undefined)obj[keys[i]]=raw[i];
+ obj.route=(raw[keys.length]||[]).map(p=>({x:p[0],z:p[1]}));return obj;
+}
+function packSquad(s){return packRecord(s,SQUAD_WIRE_KEYS)}
+function packEnemy(e){return packRecord(e,ENEMY_WIRE_KEYS)}
+function packState(){
+ return {cadenceVersion:1,ordinaryById:Object.fromEntries(state.squads.map(u=>[u.id,ordinaryActionStats(u)])),expeditionRecoveryVersion:1,expeditionRecovery:{...expeditionRecovery()},lifecycleVersion:1,recoveryById:Object.fromEntries(state.squads.map(u=>[u.id,{lifecycle:armyLifecycle(u),dbnoRemaining:u.dbnoRemaining,resurrectionProgress:u.resurrectionProgress,respawnRemaining:u.respawnRemaining,rescueHelperCount:u.rescueHelperCount,assistTargetId:u.assistTargetId,respawnProtectionRemaining:u.respawnProtectionRemaining}])),wireVersion:10,navigationVersion:2,manualTargetVersion:1,tacticalVersion:1,defensiveConfig:{...TACTICAL_CONFIG},
+  tacticalModesById:Object.fromEntries(state.squads.filter(s=>s.alive&&!s.retired).map(s=>[s.id,squadTacticalMode(s)])),
+  tacticalOrdersById:Object.fromEntries(state.squads.filter(s=>s.alive&&!s.retired&&s.tacticalOrder).map(s=>[s.id,{kind:s.tacticalOrder.kind,targetId:s.tacticalOrder.targetId,destination:{...s.tacticalOrder.destination},anchor:s.tacticalOrder.anchor?{...s.tacticalOrder.anchor}:undefined,engagementTargetId:s.tacticalOrder.engagementTargetId,stage:s.tacticalOrder.stage}])),
+  run:publicRunState(state.run),phase:state.phase,time:state.time,wave:state.wave,beacon:state.beacon,maxBeacon:state.maxBeacon,
+  paused:state.paused,speed:state.speed,ended:state.ended,win:state.win,
+  squads:state.squads.map(packSquad),enemies:state.enemies.map(packEnemy),
+  // Guests only use the queued-enemy count (not spawn AI or timers).
+  queue:Array(state.queue.length).fill(0),defeated:state.defeated,
+  effects:state.effects.slice(-35),strikes:(state.strikes||[]).slice(-45),
+  terrainImpacts:(state.terrainImpacts||[]).slice(-16),
+  skillAreas:(state.skillAreas||[]).slice(-16),
+  players:state.players,drafts:state.drafts,ready:state.ready,wallet:state.wallet,
+  offers:state.offers,shopUsed:state.shopUsed,shopRolls:state.shopRolls,shopConsolationClaimed:state.shopConsolationClaimed,upgradeLevels:state.upgradeLevels,upgradeOffers:state.upgradeOffers,rewardDone:state.rewardDone,rewardStage:state.rewardStage,
+  coordinationDueById:Object.fromEntries(state.squads.filter(s=>s.archetype==='hero'&&s.type==='lancer'&&Number.isFinite(s.coordinationDue)).map(s=>[s.id,s.coordinationDue])),
+  shopVersion:state.shopVersion,wavePlan:state.wavePlan};
+}
+// Very short (105ms) flashes could finish before a guest's first 260ms
+// snapshot containing the cast. Start each NEW cosmetic effect on receipt,
+// then preserve that local presentation timestamp across later snapshots.
+// This is viewer-local: it never changes the host's authoritative event time.
+const guestImpactClock=new Map(),guestAreaClock=new Map();
+function visualGuestImpacts(incoming,now,clock=guestImpactClock){
+ const used=new Set();
+ const shown=(incoming||[]).map(e=>{
+  if(!e||![e.at,e.x,e.z].every(Number.isFinite))return e;
+  const {x:ox,z:oz}=impactOrigin(e);const key=[e.at,ox,oz,e.kind,e.heading].join(':');used.add(key);
+  if(!clock.has(key))clock.set(key,now);
+  return {...e,at:clock.get(key)};
+ });
+ for(const key of clock.keys())if(!used.has(key))clock.delete(key);
+ return shown;
+}
+// v4.40 viewer-local rollback data. Never packed or used by host simulation.
+const GUEST_MOVE_FIELDS='x z heading bodyHeading turnFrom turnTo turnProgress turnDuration moveVelocity'.split(' ');
+const guestMoveAuthority=new Map();
+function rememberGuestMoveAuthority(s){
+ const saved={};for(const key of GUEST_MOVE_FIELDS)saved[key]=s[key];
+ saved.route=(s.route||[]).map(p=>({...p}));guestMoveAuthority.set(s.id,saved);
+}
+function discardGuestMove(sid,seq,restore=true){
+ const pending=net.pendingMoves.get(sid);
+ if(!pending||pending.seq!==seq)return false; // An old result never erases a newer order.
+ net.pendingMoves.delete(sid);
+ if(localMoveTargets.get(sid)?.seq===seq)localMoveTargets.delete(sid);
+ const squad=state.squads[sid],host=guestMoveAuthority.get(sid);
+ if(restore&&squad?.alive&&!squad.retired&&state.phase==='combat'){
+  squad.route=(host?.route||[]).map(p=>({...p}));
+  if(host){
+   // Preserve displayed position and use the existing host correction smoothing.
+   const previous={x:squad.x,z:squad.z};
+   for(const key of GUEST_MOVE_FIELDS)squad[key]=host[key];
+   squad.targetBodyHeading=host.bodyHeading??host.heading;
+   net.remoteTargets.set('s'+sid,correctVisual(squad,host,previous));
+  }else{ squad.moveVelocity=0;net.remoteTargets.delete('s'+sid); }
+ }else{
+  if(squad)squad.route=[];
+  net.remoteTargets.delete('s'+sid);
+ }
+ dirty=true;return true;
+}
+function correctVisual(entity,target,oldVisual){
+ // Keep the last displayed position when the authoritative snapshot arrives;
+ // smoothly correct toward the new position rather than jumping four times a second.
+ if(!oldVisual||!Number.isFinite(oldVisual.x)||!Number.isFinite(oldVisual.z)){
+  return {entity,x:target.x,z:target.z};
+ }
+ const dx=target.x-oldVisual.x,dz=target.z-oldVisual.z;
+ if(Math.hypot(dx,dz)>2.5)return {entity,x:target.x,z:target.z}; // teleports/spawns
+ entity.x=oldVisual.x;entity.z=oldVisual.z;
+ return {entity,x:target.x,z:target.z};
+}
+function useGuestState(packet){
+ if(net.mode!=='guest'||!packet||typeof packet!=='object'||!Array.isArray(packet.squads)||!Array.isArray(packet.players))return;
+ const wireBytes=JSON.stringify(packet).length;
+ if(packet.wireVersion!==10)return;
+ net.navigationVersion=packet.navigationVersion===2?2:1;
+ net.manualTargetSupported=packet.manualTargetVersion===1;
+ net.tacticalSupported=packet.tacticalVersion===1;
+ const config=packet.defensiveConfig;
+ net.hostTacticalConfig=net.tacticalSupported&&Number.isFinite(config?.defensiveDetectionRadius)&&config.defensiveDetectionRadius>0&&
+  Number.isFinite(config?.defensivePursuitRadius)&&config.defensivePursuitRadius>0?{defensiveDetectionRadius:config.defensiveDetectionRadius,defensivePursuitRadius:config.defensivePursuitRadius}:null;
+ packet.squads=packet.squads.map(v=>{const u=unpackRecord(v,SQUAD_WIRE_KEYS);Object.assign(u,packet.recoveryById?.[u.id]||{});const cadence=packet.ordinaryById?.[u.id];if(cadence){u[ordinaryCountdownKey(u)]=cadence.remaining;u.attackSpeedBonus=cadence.attackSpeedBonus;u.ordinaryScheduledInterval=cadence.scheduledInterval;u.ordinaryBusyRemaining=cadence.ordinaryBusyRemaining;u.activeSkillBusyRemaining=cadence.activeSkillBusyRemaining;}return u;});
+ packet.enemies=packet.enemies.map(v=>unpackRecord(v,ENEMY_WIRE_KEYS));
+ const wasWaiting=state.phase==='lobby', sameBattle=state.phase==='combat'&&packet.phase==='combat'&&state.wave===packet.wave&&
+  state.run?.id===packet.run?.id&&state.run?.encounterIndex===packet.run?.encounterIndex;
+ if(!sameBattle){disarmTacticalCommand();net.pendingMoves.clear();net.pendingTargets.clear();localMoveTargets.clear();guestMoveAuthority.clear();}
+ const previousSquads=sameBattle?new Map(state.squads.map(s=>[s.id,s])):new Map();
+ const previousEnemies=sameBattle?new Map(state.enemies.map(e=>[e.id,e])):new Map();
+ const targets=new Map();
+ const now=performance.now();
+ // A momentary delayed packet should not visibly rewind the local animation clock.
+ if(sameBattle&&!packet.expeditionRecovery?.pauseRemaining&&Number.isFinite(state.time))packet.time=Math.max(packet.time,Math.min(state.time,packet.time+.30));
+ state=packet;state.strikes=state.strikes||[];state.effects=state.effects||[];
+ state.terrainImpacts=visualGuestImpacts(state.phase==='combat'?state.terrainImpacts:[],state.time);
+ state.skillAreas=visualGuestImpacts(state.phase==='combat'?state.skillAreas:[],state.time,guestAreaClock);
+ const activeIds=new Set(state.squads.filter(s=>state.phase==='combat'&&s.alive&&!s.retired&&s.owner===net.slot).map(s=>s.id));
+ for(const id of net.pendingMoves.keys())if(!activeIds.has(id))net.pendingMoves.delete(id);
+ for(const [id,pending] of net.pendingTargets)if(!activeIds.has(id)||state.squads[id].lastMoveSeq>=pending.seq)net.pendingTargets.delete(id);
+ for(const id of localMoveTargets.keys())if(!activeIds.has(id))localMoveTargets.delete(id);
+ for(const id of guestMoveAuthority.keys())if(!activeIds.has(id))guestMoveAuthority.delete(id);
+ for(const s of state.squads){
+  const order=packet.tacticalOrdersById?.[s.id];
+  s.tacticalMode=net.tacticalSupported&&validTacticalMode(packet.tacticalModesById?.[s.id])?packet.tacticalModesById[s.id]:'neutral';
+  if((state.phase==='combat'||(['shop','reward'].includes(state.phase)&&order?.kind!=='manualAttack'))&&s.alive&&!s.retired&&['manualAttack','attackMove','defend'].includes(order?.kind)&&
+     Number.isInteger(order.destination?.x)&&Number.isInteger(order.destination?.z)&&!blocked(order.destination.x,order.destination.z)){
+   s.tacticalOrder={kind:order.kind,targetId:order.targetId,destination:{...order.destination},stage:order.stage,engagementTargetId:order.engagementTargetId};
+   if(squadTacticalMode(s)==='defend')s.tacticalOrder.anchor={...order.destination};
+  }else delete s.tacticalOrder;
+  if(activeIds.has(s.id))rememberGuestMoveAuthority(s); // BEFORE interpolation/prediction mutates the packet.
+  const previous=previousSquads.get(s.id);
+  s.targetBodyHeading=s.bodyHeading??s.heading;
+  if(previous){
+   // Preserve sub-packet turn progress and interpolate individual-facing smoothly.
+   if(Math.abs(angleDelta(previous.turnTo??0,s.turnTo??0))<.03 && (previous.turnProgress??1)<1)
+    s.turnProgress=Math.max(s.turnProgress??1,previous.turnProgress);
+   // Preserve animation continuity between snapshots of the SAME stance;
+   // when a new stance command arrives the packet's new origins take over.
+   if(s.stanceStart&&previous.formation===s.formation&&previous.stanceStart)
+    s.stanceProgress=Math.max(s.stanceProgress??0,previous.stanceProgress??0);
+   s.bodyHeading=previous.bodyHeading??s.bodyHeading;
+  }
+  const pending=net.pendingMoves.get(s.id);
+  if(pending){
+   // Host echoed the order's sequence in its authoritative snapshot: hand
+   // control back to the normal visual interpolation, not a hard teleport.
+   const acknowledged=s.lastMoveSeq===pending.seq;
+   const expired=now-pending.issuedAt>2000;
+   if(!acknowledged&&!expired&&s.alive&&!s.retired&&sameBattle){
+    s.x=pending.x;s.z=pending.z;s.route=pending.route;
+    for(const key of ['heading','bodyHeading','turnFrom','turnTo','turnProgress','turnDuration','moveVelocity'])s[key]=pending[key];
+    targets.set('s'+s.id,{entity:s,x:pending.x,z:pending.z});
+    continue;
+   }
+   net.pendingMoves.delete(s.id);
+   if(!acknowledged&&expired){
+    if(localMoveTargets.get(s.id)?.seq===pending.seq)localMoveTargets.delete(s.id); // only this expired command
+    notify('Movement confirmation delayed; using host position.',1.5);
+   }
+  }
+  targets.set('s'+s.id,correctVisual(s,{x:s.x,z:s.z},previousSquads.get(s.id)));
+ }
+ for(const e of state.enemies){
+  const previous=previousEnemies.get(e.id);
+  e.targetHeading=e.heading;
+  if(previous)e.heading=previous.heading??e.heading;
+  targets.set('e'+e.id,correctVisual(e,{x:e.x,z:e.z},previous));
+ }
+ net.remoteTargets=targets;net.lastReceive=now;net.recvCount++;
+ net.rxBytes=wireBytes;
+ if(wasWaiting&&state.phase!=='lobby')$('lobby').hidden=true;
+ reconcileViewerControls();
+ dirty=true; // HUD is throttled in the normal animation frame.
+}
+function advanceRouteVisual(position,entity,dt){
+ if(!entity.route?.length)return;
+ if((entity.turnProgress??1)<1)return;
+ let remaining=Math.min(.09,dt)*(entity.archetype?marchMaxSpeed(entity):Math.max(0,entity.moveVelocity||0));
+ while(remaining>.0001&&entity.route.length){
+  const waypoint=entity.route[0],distance=Math.hypot(waypoint.x-position.x,waypoint.z-position.z);
+  if(!Number.isFinite(distance)||!Number.isFinite(waypoint.x)||!Number.isFinite(waypoint.z))break;
+  if(distance<=remaining){position.x=waypoint.x;position.z=waypoint.z;remaining-=distance;entity.route.shift();}
+  else{position.x+=(waypoint.x-position.x)*remaining/distance;position.z+=(waypoint.z-position.z)*remaining/distance;remaining=0;}
+ }
+}
+function updateGuestPresentation(dt){
+ if(net.mode!=='guest')return;
+ for(const [id,pending] of net.pendingTargets){
+  const s=state.squads[id];
+  if(state.phase!=='combat'||!s?.alive||s.retired)net.pendingTargets.delete(id);
+  else if(performance.now()-pending.issuedAt>2000){net.pendingTargets.delete(id);notify('Target confirmation delayed; using host orders.',1.5);}
+ }
+ // Wall-clock expiry also works when snapshots stop arriving or combat is paused.
+ for(const [id,pending] of net.pendingMoves){
+  const squad=state.squads[id];
+  if(state.phase!=='combat'||!squad?.alive||squad.retired)discardGuestMove(id,pending.seq,false);
+  else if(performance.now()-pending.issuedAt>2000){
+   discardGuestMove(id,pending.seq);notify('Movement confirmation delayed; using host position.',1.5);
+  }
+ }
+ for(const id of localMoveTargets.keys()){
+  const squad=state.squads[id];
+  if(state.phase!=='combat'||!squad?.alive||squad.retired)localMoveTargets.delete(id);
+ }
+ if(state.phase!=='combat'||state.paused||battlefieldRecoveryPaused())return;
+ const step=Math.min(dt,.06)*state.speed;
+ state.time+=step;
+ for(const s of state.squads){
+  s.motion=(s.motion||0)+step*((s.moveVelocity||0)>.09?6.2:2.5);
+  if(!net.pendingMoves.has(s.id)&&(s.turnProgress??1)<1){
+   s.turnProgress=Math.min(1,s.turnProgress+step/Math.max(.06,s.turnDuration||.35));
+   s.heading=turnAngle(s.turnFrom,s.turnTo,easeTurn(s.turnProgress));
+  }
+  s.bodyHeading=stepAngle(s.bodyHeading??s.heading,s.targetBodyHeading??s.heading,19*step);
+  stepStanceTransition(s,step);
+  for(const key of ['cooldown','cooldown2','cooldown3','cooldown4'])s[key]=Math.max(0,(s[key]||0)-step);
+  s.flash=Math.max(0,(s.flash||0)-step);s.attackPulse=Math.max(0,(s.attackPulse||0)-step);
+ }
+ for(const e of state.enemies){
+  e.motion=(e.motion||0)+step*((e.moveVelocity||0)>.09?5.9:2.0);
+  e.heading=stepAngle(e.heading||0,e.targetHeading??e.heading,19*step);
+  e.flash=Math.max(0,(e.flash||0)-step);e.attackPulse=Math.max(0,(e.attackPulse||0)-step);
+ }
+ state.effects=state.effects.filter(e=>(e.life-=step)>0);
+ state.strikes=state.strikes.filter(f=>(f.life-=step)>0);
+ for(const [id,pending] of net.pendingMoves){
+  const s=state.squads[id];
+  if(!s?.alive||s.retired){net.pendingMoves.delete(id);continue}
+  // Local prediction uses the SAME march acceleration and turn pauses as host.
+  const visual={...s,x:pending.x,z:pending.z,route:pending.route,
+   heading:pending.heading,bodyHeading:pending.bodyHeading,turnFrom:pending.turnFrom,
+   turnTo:pending.turnTo,turnProgress:pending.turnProgress,turnDuration:pending.turnDuration,
+   moveVelocity:pending.moveVelocity};
+  stepSquadMovement(visual,step);
+  faceSquadDuringCombat(visual,step,null);
+  for(const key of ['x','z','heading','bodyHeading','turnFrom','turnTo','turnProgress','turnDuration','moveVelocity','route']){
+   pending[key]=visual[key];s[key]=visual[key];
+  }
+ }
+ for(const target of net.remoteTargets.values()){
+  const entity=target.entity;
+  if(entity&&net.pendingMoves.has(entity.id)&&entity.archetype)continue;
+  advanceRouteVisual(target,entity,step);
+  // Exponential smoothing, refresh-rate independent. Does not modify combat authority.
+  const k=1-Math.exp(-Math.min(.08,dt)*19);
+  entity.x+=(target.x-entity.x)*k;
+  entity.z+=(target.z-entity.z)*k;
+ }
+}
+function updateRosterAfterDeparture(slot){
+ net.members=net.members.filter(m=>m.slot!==slot);
+ if(net.mode==='host'&&state.phase!=='menu'&&state.phase!=='lobby'){
+  state.players=state.players.filter(p=>net.members.some(m=>m.slot===p));
+  if(state.phase==='draft'&&state.players.length&&state.players.every(p=>state.ready[p]))beginWave();
+  // A missing player must not block a reward vote; preserve their existing
+  // host-owned offer for a future reconnect-capable session.
+  if(state.phase==='reward')finishEncounterRewards();
+  // Only the host can actually start another wave/encounter. No auto-advance.
+
+ }
+ uiStamp='';lobbyButtons();renderFlow();dirty=true;
+}
+function registerHostPeer(peerId,msg){
+ if(net.mode!=='host'||!msg||msg.protocol!==PROTOCOL)return;
+ if(net.peers.has(peerId)){
+  p2pSend('welcome',{slot:net.peers.get(peerId),members:net.members,protocol:PROTOCOL,manualTargetVersion:1,tacticalVersion:1,navigationVersion:2},peerId);
+  return;
+ }
+ // Re-admit only a previously authenticated transport peer for this same run.
+ // Identity comes from the channel callback, never a player-supplied slot/name.
+ const saved=net.disconnectedRunPeers.get(peerId);
+ if(saved&&state.run?.id===saved.runId&&state.run.owners.includes(saved.slot)&&
+    !net.members.some(m=>m.slot===saved.slot)&&net.members.length<4){
+  net.disconnectedRunPeers.delete(peerId);net.peers.set(peerId,saved.slot);
+  net.members.push({...saved.member,peerId});net.members.sort((a,b)=>a.slot-b.slot);
+  if(!state.players.includes(saved.slot)){state.players.push(saved.slot);state.players.sort((a,b)=>a-b);}
+  p2pSend('welcome',{protocol:PROTOCOL,slot:saved.slot,members:net.members,hostId:net.localPeer,manualTargetVersion:1,tacticalVersion:1,navigationVersion:2},peerId);
+  p2pSend('state',packState(),peerId);p2pSend('roster',{members:net.members});
+  lobbyButtons();dirty=true;return;
+ }
+ // Fresh mid-run players can join only during a between-wave SHOP.
+ // This provides a safe point to recruit; there is no live combat hot-join.
+ const joinDuringShop=state.phase==='shop';
+ if(!['lobby','shop'].includes(state.phase)||net.members.length>=4){
+  p2pSend('reject',{reason:net.members.length>=4?'This room is full (4 players).':'New players may join only between waves while the shop is open.'},peerId);
+  return;
+ }
+ // Reserve original run owners' slots. A new player may NOT impersonate a
+ // disconnected commander or claim their saved offer using a recycled slot.
+ const used=new Set(net.members.map(m=>m.slot));
+ if(joinDuringShop)for(const oldSlot of state.run?.owners||[])used.add(oldSlot);
+ const slot=[1,2,3].find(s=>!used.has(s));
+ if(slot===undefined){p2pSend('reject',{reason:'No free new-player slot in this run. Disconnected player slots are reserved.'},peerId);return;}
+ const name=String(msg.name||'Commander').trim().slice(0,16)||'Commander';
+ net.peers.set(peerId,slot);
+ net.members.push({slot,name,peerId});net.members.sort((a,b)=>a.slot-b.slot);
+ if(joinDuringShop){
+  state.players.push(slot);state.players.sort((a,b)=>a-b);
+  state.run?.owners.push(slot);
+  state.wallet[slot]=3; // One recruit costs 3 supplies. No historical catch-up.
+  state.upgradeLevels[slot]={};state.ready[slot]=false;
+  state.shopConsolationClaimed[slot]=false;rollShopOffers(slot);
+  state.rewardDone[slot]=true;uiStamp='';dirty=true;
+ }
+ p2pSend('welcome',{protocol:PROTOCOL,slot,members:net.members,hostId:net.localPeer,manualTargetVersion:1,tacticalVersion:1,navigationVersion:2},peerId);
+ p2pSend('roster',{members:net.members});
+ lobbyButtons();notify(name+' joined the room.',2);
+}
+function configureActions(room){
+ const keys=['hello','welcome','roster','cmd','state','reject','bye','orderAck','ping','pong'];
+ const acts={};for(const key of keys)acts[key]=room.makeAction(key);
+ net.actions=acts;
+ acts.hello.onMessage=(msg,{peerId})=>registerHostPeer(peerId,msg);
+ acts.welcome.onMessage=(msg,{peerId})=>{
+  if(net.mode!=='connecting'||msg?.protocol!==PROTOCOL||!Number.isInteger(msg.slot)||msg.slot<1||msg.slot>3)return;
+  // Only accept a host that is identified as the original room creator (slot 0).
+  if(!Array.isArray(msg.members)||!msg.members.some(m=>m.slot===0&&m.peerId===peerId))return;
+  net.mode='guest';net.hostPeer=peerId;net.slot=msg.slot;net.members=msg.members;
+  net.navigationVersion=msg.navigationVersion===2?2:1;
+  net.manualTargetSupported=msg.manualTargetVersion===1;net.tacticalSupported=msg.tacticalVersion===1;
+  net.waitingNotified=false;net.lastNetError=null;net.candidates.clear();
+  netLabel(`Connected! You're player ${msg.slot+1}. Waiting for host to start.`);
+  lobbyButtons();uiStamp='';renderFlow();
+ };
+ acts.roster.onMessage=(msg,{peerId})=>{
+  if(net.mode!=='guest'||peerId!==net.hostPeer||!Array.isArray(msg?.members))return;
+  net.members=msg.members;lobbyButtons();uiStamp='';renderFlow();
+ };
+ acts.reject.onMessage=(msg,{peerId})=>{
+  if(net.mode==='connecting'){
+   const reason=String(msg?.reason||'Host declined the connection.').slice(0,140);
+   leaveLocal();$('lobby').hidden=false;$('mainMenu').hidden=true;
+   netLabel(reason);lobbyButtons();
+  }
+ };
+ acts.cmd.onMessage=(msg,{peerId})=>{
+  if(net.mode!=='host'||!msg||typeof msg!=='object')return;
+  const owner=net.peers.get(peerId),a=msg.action;
+  if(!Number.isInteger(owner)||!a||typeof a!=='object')return;
+  if(a.type==='draft'&&['lone','hero','regiment'].includes(a.choice))applyPlayerAction(owner,a);
+  else if(a.type==='purchase'&&a.purchase&&typeof a.purchase==='object'){
+   const p=a.purchase;
+   if(['buy','retire','reroll','ready','unready','start'].includes(p.kind))applyPlayerAction(owner,{type:'purchase',purchase:{kind:p.kind,index:p.index,unitId:p.unitId,roll:p.roll}});
+  }else if(a.type==='reward'&&typeof a.id==='string'){
+   applyPlayerAction(owner,{type:'reward',id:a.id});
+  }else if(a.type==='continue'&&state.phase==='intermission'){
+   // Only an authenticated member's command may advance their own vote.
+   applyPlayerAction(owner,{type:'continue'});
+  }else if(['assist','skip-dbno'].includes(a.type)&&Number.isInteger(msg.squadId)&&state.squads[msg.squadId]?.owner===owner){
+   if(a.type==='assist')commandArmyAssist(msg.squadId,a.targetId,owner);else skipArmyDBNO(msg.squadId,owner);
+  }else if(['move','hold','attack','tactical','formation','skill'].includes(a.type)&&Number.isInteger(msg.squadId)&&state.squads[msg.squadId]?.owner===owner){
+   const s=state.squads[msg.squadId];
+   const moveOrder=['move','hold','attack','tactical'].includes(a.type);
+   const seq=Number.isSafeInteger(msg.seq)&&msg.seq>0?msg.seq:null;
+   const accepted=state.phase==='combat'&&!state.ended&&!battlefieldRecoveryPaused()&&!!s?.alive&&!s.retired&&
+    (!moveOrder||seq===null||seq>(s.lastMoveSeq||0))&&
+    (a.type!=='attack'||(seq!==null&&validManualTarget(s,a,owner)))&&
+    (a.type!=='tactical'||(seq!==null&&validTacticalDestination(s,a,owner)))&&
+    (a.type!=='formation'||['shield','balanced','spear'].includes(a.key))&&
+    (a.type!=='move'||(Number.isInteger(a.x)&&Number.isInteger(a.z)&&a.x>=0&&a.x<W&&a.z>=0&&a.z<H&&!blocked(a.x,a.z)&&
+       (pf(s,{x:a.x,z:a.z}).length>0||dist(s,{x:a.x,z:a.z})<=.65)));
+   if(accepted){
+    applyAction(msg.squadId,a,owner);
+    if(moveOrder&&seq!==null)s.lastMoveSeq=seq;
+   }
+   if(moveOrder&&seq!==null)p2pSend('orderAck',{seq,squadId:msg.squadId,accepted},peerId);
+  }
+ };
+ acts.orderAck.onMessage=(msg,{peerId})=>{
+  if(net.mode!=='guest'||peerId!==net.hostPeer||!Number.isInteger(msg?.squadId))return;
+  const targeting=net.pendingTargets.get(msg.squadId);
+  if(targeting&&msg.seq===targeting.seq){
+   net.pendingTargets.delete(msg.squadId);
+   if(msg.accepted===false)notify('Host rejected the tactical order.',1.6);
+   return;
+  }
+  const pending=net.pendingMoves.get(msg.squadId);
+  if(!pending||msg.seq!==pending.seq)return;
+  net.moveAckMs=Math.round(performance.now()-pending.issuedAt);
+  net.lastMoveAck=performance.now();
+  if(msg.accepted===false){
+   discardGuestMove(msg.squadId,msg.seq);
+   notify('Host rejected the movement order.',1.6);
+  }
+ };
+ acts.ping.onMessage=(msg,{peerId})=>{
+  if(net.mode==='host'&&net.peers.has(peerId)&&Number.isInteger(msg?.seq))
+   p2pSend('pong',{seq:msg.seq},peerId);
+ };
+ acts.pong.onMessage=(msg,{peerId})=>{
+  if(net.mode==='guest'&&peerId===net.hostPeer&&msg?.seq===net.pingSequence&&net.pingSent){
+   const measured=performance.now()-net.pingSent;
+   net.rttMs=net.rttMs===null?Math.round(measured):Math.round(net.rttMs*.65+measured*.35);
+   net.pingSent=0;
+  }
+ };
+ acts.state.onMessage=(packet,{peerId})=>{
+  if(net.mode!=='guest'||peerId!==net.hostPeer)return;
+  useGuestState(packet);
+ };
+ acts.bye.onMessage=(msg,{peerId})=>{
+  if(net.mode==='guest'&&peerId===net.hostPeer){leaveLocal();netLabel('The host ended the room. Create or join another match.');}
+ };
+ room.onPeerJoin=peerId=>{
+  if(net.mode==='connecting'&&net.intent==='guest'){
+   net.candidates.add(peerId);net.lastHello=performance.now();
+   netLabel('Peer discovered. Negotiating WebRTC and joining the host…');
+   p2pSend('hello',{protocol:PROTOCOL,name:net.myName},peerId);
+  }
+  // The host does not assume new connections are players until they introduce themselves.
+ };
+ room.onPeerLeave=peerId=>{
+  net.candidates.delete(peerId);
+  if(net.mode==='guest'&&peerId===net.hostPeer){leaveLocal();netLabel('Connection lost. Rejoin the same room from this tab to resume if the host is still running.');}
+  else if(net.mode==='host'&&net.peers.has(peerId)){
+   const slot=net.peers.get(peerId);
+   if(state.run?.owners.includes(slot))net.disconnectedRunPeers.set(peerId,{slot,runId:state.run.id,member:net.members.find(m=>m.slot===slot)||{slot,name:'Commander'}});
+   net.peers.delete(peerId);
+   updateRosterAfterDeparture(slot);p2pSend('roster',{members:net.members});
+   notify('Player '+(slot+1)+' disconnected.',2);
+  }
+ };
+}
+async function room(mode){
+ if(net.mode!=='solo')return;
+ const name=$('playerName').value.trim().slice(0,16)||'Commander';
+ const code=mode==='host'?generateCode():$('roomCode').value.trim().toUpperCase();
+ if(!/^[A-F0-9]{6}$/.test(code))return netLabel('Enter a six-character hexadecimal room code.');
+ const session=++net.session;
+ net.mode='connecting';net.intent=mode;net.room=code;net.myName=name;
+ net.candidates.clear();net.lastNetError=null;net.lastHello=0;
+ $('roomCode').value=code;clearViewerControls();state=makeState();state.phase='lobby';selected=-1;uiStamp='';cardsStamp='';
+ net.waitingSince=performance.now();net.waitingNotified=false;$('mainMenu').hidden=true;$('lobby').hidden=false;
+ netLabel(mode==='host'?'Preparing a peer-hosted room…':'Searching for the host through WebRTC…');
+ lobbyButtons();makeCards();renderFlow();
+ try{
+  const {joinRoom,selfId}=await loadP2P();if(net.session!==session)return;
+  net.localPeer=selfId;
+  const chan=joinRoom({appId:APP_ID},code,{
+   onJoinError:({peerId,error})=>{
+    if(net.session!==session)return;
+    const reason=String(error?.message||'peer connection failed').slice(0,145);
+    net.lastNetError={reason,peerId:String(peerId||'').slice(0,8)};
+    console.warn('[Veilwards P2P] Peer negotiation failed:',peerId,error);
+    if(net.mode==='connecting'&&net.intent==='guest'){
+     net.waitingNotified=true;
+     netLabel('Peer connection failed: '+reason+'. Tap Retry Join. If this repeats across attempts, try another network; some connections require TURN.');
+    }else if(net.mode==='host'){
+     netLabel('A guest connection failed ('+reason+'). Your room remains open. Ask that player to retry or change networks.');
+    }
+   }
+  });
+  net.channel=chan;configureActions(chan);
+  if(mode==='host'){
+   net.mode='host';net.slot=0;net.members=[{slot:0,name,peerId:selfId}];
+   netLabel('Hosting '+code+' · Share the invite, then start the draft. Keep this tab open.');
+   lobbyButtons();
+  }else{
+   // A host may not yet have joined the signaling network; wait without making up a session.
+   netLabel('Looking for room '+code+'… A host must keep their game open.');lobbyButtons();
+  }
+ }catch(e){if(net.session!==session)return;leaveLocal();$('lobby').hidden=false;$('mainMenu').hidden=true;
+  netLabel('Could not start WebRTC: '+e.message+'. Check Internet access to esm.sh and public signaling relays.');}
+}
+function leaveLocal(){
+ guestImpactClock.clear();guestMoveAuthority.clear();
+ net.session++;const channel=net.channel;
+ if(net.mode==='host')p2pSend('bye',{reason:'Host ended room'});
+ net.channel=null;net.actions=null;net.mode='solo';net.room='';net.slot=0;net.members=[];
+ net.hostPeer=null;net.peers=new Map();net.disconnectedRunPeers.clear();net.sending=false;net.waitingNotified=false;
+ net.remoteTargets.clear();net.pendingMoves.clear();net.pendingTargets.clear();net.navigationVersion=1;net.manualTargetSupported=false;net.tacticalSupported=false;net.hostTacticalConfig=null;net.lastReceive=0;net.recvCount=0;net.rxBytes=0;net.txBytes=0;
+ net.moveAckMs=null;net.rttMs=null;net.lastPing=0;net.pingSequence=0;net.nextMoveSeq=0;
+ net.intent=null;net.candidates.clear();net.lastNetError=null;
+ // Wait for the old room to close before rejoining with the same app ID / room ID.
+ // Trystero may otherwise return the old (closed) room from its internal cache.
+ let closing=Promise.resolve();
+ if(channel){try{closing=Promise.resolve(channel.leave()).catch(e=>console.warn('P2P close:',e))}catch(e){console.warn('P2P close:',e)}}
+ $('lobby').hidden=true;reset();lobbyButtons();
+ return closing;
+}
+$('lobbyBtn').onclick=()=>{$('lobby').hidden=!$('lobby').hidden;uiStamp='';if(!$('lobby').hidden)$('mainMenu').hidden=true;else renderFlow()};
+$('lobbyClose').onclick=()=>{$('lobby').hidden=true;uiStamp='';renderFlow()};
+$('backFromLobby').onclick=()=>{if(net.mode!=='solo')leaveLocal();else{$('lobby').hidden=true;reset()}};
+$('hostRoom').onclick=()=>room('host');$('joinRoom').onclick=()=>room('guest');
+$('retryRoom').onclick=async()=>{
+ if(net.mode!=='connecting'||net.intent!=='guest')return;
+ const code=net.room,name=net.myName;
+ $('retryRoom').disabled=true;netLabel('Restarting the peer connection…');
+ await leaveLocal();
+ $('playerName').value=name;$('roomCode').value=code;
+ $('mainMenu').hidden=true;$('lobby').hidden=false;
+ $('retryRoom').disabled=false;
+ await room('guest');
+};
+$('shareRoom').onclick=async()=>{
+ if(!net.room)return;
+ // Inside itch.io this URL can point to the embedded HTML file on itch.zone.
+ // It is playable as a direct standalone browser link, but a new upload may change it.
+ const url=new URL(location.href);url.searchParams.set('room',net.room);url.hash='';
+ const invite=url.toString();
+ if(navigator.share){try{await navigator.share({title:'Veilwards P2P co-op',text:'Join my Veilwards match · room '+net.room,url:invite});return}
+  catch(e){if(e?.name==='AbortError')return}}
+ try{await navigator.clipboard.writeText(invite);netLabel('Invite link copied · room '+net.room+' (keep this tab open).')}
+ catch{netLabel('Room '+net.room+' · Copy this address: '+invite)}
+};
+$('beginOnline').onclick=()=>{if(net.mode!=='host'||state.phase!=='lobby')return;startDraft(net.members.map(m=>m.slot));lobbyButtons();sendSnapshot()};
+$('leaveRoom').onclick=()=>leaveLocal();
+function sendSnapshot(){
+ if(net.mode!=='host'||net.sending||net.members.length<2||!net.channel)return;
+ net.sending=true;
+ try{const packet=packState();net.txBytes=JSON.stringify(packet).length;const sent=net.actions.state.send(packet);
+  Promise.resolve(sent).catch(e=>console.warn('P2P snapshot error',e)).finally(()=>{net.sending=false});
+ }catch(e){net.sending=false;console.warn('P2P snapshot error',e)}
+}
