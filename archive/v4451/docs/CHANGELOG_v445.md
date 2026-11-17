@@ -1,0 +1,11 @@
+# v4.45 — Multi-Selection & Persistent Control Groups
+
+- Viewer-local multi-selection with primary focus; normal click/tap, Shift-click, individual card checkboxes, regiment pair header and Select All/Ctrl+A. All selected owned living squads receive the existing silhouette treatment through one shared outline mask/pass. Empty group-row space is click-through; landscape touch keeps camera buttons clear.
+- Four player-defined stable-ID groups. Ctrl+number replaces; Shift+number adds; bare number recalls. Touch Select/Set/Add row mirrors assignment and recall. Membership survives actual encounter reconstruction and guest hydration throughout the run; new run/Clear All resets it.
+- Lowest unused default group per recruit/deployment; regiment halves may share initially and split later. Never renumber custom groups or displace living members for recruits. Local banners show assigned number or `?`; other players keep their original team-colored circles, explicitly confirmed by the designer.
+- Per-squad validated command dispatch for Neutral, Attack-Move, Defense, manual targets and Hold. Multi-unit ground/anchor destinations are deterministic, reachable, distinct, separated by at least1.25 tiles where available. Allocation runs only at command time; movement/pathfinding/formation rules unchanged.
+- Ordinary enemy targeting temporarily overrides the target while preserving each squad's assigned mode and fixed destination/anchor. Explicitly arming Attack-Move/Defense before targeting still designates new spaced base destinations. Input always returns to Neutral after a completed order; assigned behaviors persist.
+- Focused-only skills/formations; existing Q/E regiment shortcut selects that focus's Alpha/Bravo only. No advanced skill routing or group filtering. Defensive visualization shows the focused defender only, with existing3/4.5 radii and one-shot preview.
+- Added46 tests; retained326 (13 updated for approved group-number/key semantics and extended callback arguments). Build/recovery docs and verifier updated. Exact v444 rollback preserved. No protocol fields/numbers, checkpoints, stats, upgrades, damage/healing, movement or balance changes.
+
+Read TEST_RESULTS_v445.md for exact evidence and limits. Stop for review; no v446 skill-routing work implemented.

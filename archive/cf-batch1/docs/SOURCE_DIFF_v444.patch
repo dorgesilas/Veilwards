@@ -1,0 +1,670 @@
+--- v443/src/engine/02_terrain_state_draft_and_shop.part
++++ v444/src/engine/02_terrain_state_draft_and_shop.part
+@@ -73,7 +73,7 @@
+ const net={mode:'solo',room:'',slot:0,members:[],channel:null,actions:null,hostPeer:null,
+  peers:new Map(),sending:false,lastSend:0,session:0,waitingSince:0,waitingNotified:false,
+  lastReceive:0,recvCount:0,txBytes:0,rxBytes:0,remoteTargets:new Map(),
+- pendingMoves:new Map(),pendingTargets:new Map(),manualTargetSupported:false,tacticalSupported:false,hostTacticalConfig:null,nextMoveSeq:0,moveAckMs:null,lastMoveAck:0,
++ pendingMoves:new Map(),pendingTargets:new Map(),navigationVersion:1,manualTargetSupported:false,tacticalSupported:false,hostTacticalConfig:null,nextMoveSeq:0,moveAckMs:null,lastMoveAck:0,
+  lastPing:0,pingSequence:0,pingSent:0,rttMs:null,
+  intent:null,candidates:new Set(),lastHello:0,lastNetError:null};
+ let state,selected=-1,lastTime=performance.now(),hover=null,pointerDown=null,currentPopup=null,dirty=true,toastTimeout=0,uiStamp='',cardsStamp='';
+@@ -83,7 +83,11 @@
+ // PROVISIONAL playtest distances in map tiles, measured from the fixed anchor.
+ // Pursuit constrains BOTH the squad center/path and its automatic target.
+ const TACTICAL_CONFIG={defensiveDetectionRadius:3,defensivePursuitRadius:4.5};
+-let armedTacticalMode='neutral'; // Viewer-local, never serialized as an order.
++let armedTacticalMode='neutral'; // One-use viewer-local input, never an assigned order.
++const TACTICAL_KEYBINDS={z:'attackMove',x:'defend',c:'neutral'};
++const FORMATION_KEY_MODIFIER='shiftKey';
++function disarmTacticalCommand(){armedTacticalMode='neutral';hover=null;dirty=true;}
++
+ function validTacticalMode(mode){return TACTICAL_MODES.includes(mode);}
+ function squadTacticalMode(s){return validTacticalMode(s?.tacticalMode)?s.tacticalMode:'neutral';}
+ function defensiveConfig(){return net.mode==='guest'&&net.hostTacticalConfig?net.hostTacticalConfig:TACTICAL_CONFIG;}
+@@ -147,7 +151,7 @@
+ function roll(arr){return arr[Math.floor(Math.random()*arr.length)]}
+ function randomDraft(){return{hero:roll(OFFENSIVE),regiment:roll(REGIMENTS)}}
+ function makeState(){return{training:false,trainingEnemyAttacks:false,trainingDummyInvincible:true,trainingFastActives:false,pendingSecondaryArrows:[],run:null,phase:'menu',time:0,wave:0,beacon:220,maxBeacon:220,paused:false,speed:1,ended:false,win:false,squads:[],enemies:[],nextId:0,queue:[],defeated:0,effects:[],strikes:[],terrainImpacts:[],skillAreas:[],players:[0],drafts:{},ready:{},wallet:{},upgradeLevels:{},upgradeOffers:{},rewardDone:{},rewardStage:0,offers:{},shopUsed:{},shopRolls:{},shopConsolationClaimed:{},shopVersion:0,roundDoneAt:0,wavePlan:null,aiOwners:[],aiNextThink:0,controlNextThink:0}}
+-function reset(){armedTacticalMode='neutral';resetCameraView();localMoveTargets.clear();net.pendingTargets.clear();state=makeState();selected=-1;uiStamp='';cardsStamp='';lastTime=performance.now();$('endOverlay').hidden=true;dirty=true;makeCards();syncHUD();renderFlow()}
++function reset(){clearWalkingVisuals();disarmTacticalCommand();resetCameraView();localMoveTargets.clear();net.pendingTargets.clear();state=makeState();selected=-1;uiStamp='';cardsStamp='';lastTime=performance.now();$('endOverlay').hidden=true;dirty=true;makeCards();syncHUD();renderFlow()}
+ function notify(str,sec=2){toastEl.textContent=str;toastEl.classList.add('show');toastTimeout=performance.now()+sec*1000}
+ function spawnPoint(owner,idx){const starts=[{x:CRYSTAL_TILE.x-2,z:CRYSTAL_TILE.z},{x:CRYSTAL_TILE.x+1,z:CRYSTAL_TILE.z-1},{x:CRYSTAL_TILE.x-2,z:CRYSTAL_TILE.z+1},{x:CRYSTAL_TILE.x-1,z:CRYSTAL_TILE.z}];const p=starts[owner]||starts[0];const near=[[0,0],[1,0],[0,1],[-1,0],[0,-1],[1,1],[-1,-1]];for(let j=idx;j<near.length;j++){const x=p.x+near[j][0],z=p.z+near[j][1];if(!blocked(x,z)&&!state.squads.some(s=>!s.retired&&Math.hypot(s.x-x,s.z-z)<.55))return{x,z}}return p}
+ function recruit(owner,archetype,type,options=null){const cost=archetype==='lone'?2:1;if(freeSlots(owner)<cost)return false;
+@@ -161,8 +165,8 @@
+   state.squads.push({...s,id:state.squads.length,cost:0,regimentHalf:1,x:second.x,z:second.z,
+    hp:s.maxHp,maxHp:s.maxHp,route:[],strikeDir:{x:0,z:1},name:s.name+' · Bravo'});
+  }
+- if(owner===net.slot&&(selected<0||options?.select))selected=s.id;cardsStamp='';dirty=true;return true}
+-function startDraft(owners=[0]){localMoveTargets.clear();net.pendingTargets.clear();state=makeState();state.run=createRun(owners);state.phase='draft';state.players=[...owners];for(const owner of owners){state.drafts[owner]=randomDraft();state.ready[owner]=false;state.wallet[owner]=0;state.upgradeLevels[owner]={};}selected=-1;uiStamp='';cardsStamp='';$('lobby').hidden=true;dirty=true;makeCards();syncHUD();renderFlow();}
++ if(owner===net.slot&&(selected<0||options?.select)){selected=s.id;disarmTacticalCommand();}cardsStamp='';dirty=true;return true}
++function startDraft(owners=[0]){clearWalkingVisuals();disarmTacticalCommand();localMoveTargets.clear();net.pendingTargets.clear();state=makeState();state.run=createRun(owners);state.phase='draft';state.players=[...owners];for(const owner of owners){state.drafts[owner]=randomDraft();state.ready[owner]=false;state.wallet[owner]=0;state.upgradeLevels[owner]={};}selected=-1;uiStamp='';cardsStamp='';$('lobby').hidden=true;dirty=true;makeCards();syncHUD();renderFlow();}
+ function beginWave(){suspendTacticalOrders();state.phase='combat';state.paused=false;state.wave++;state.queue=[];state.roundDoneAt=0;
+  // Every wave gives solo companions an immediate fresh tactical update.
+  state.aiNextThink=state.time;state.controlNextThink=state.time;
+--- v443/src/engine/03_pathfinding_ai_and_combat.part
++++ v444/src/engine/03_pathfinding_ai_and_combat.part
+@@ -1,5 +1,39 @@
+-function pf(from,target,allowed=null){const sx=clamp(Math.round(from.x),0,W-1),sz=clamp(Math.round(from.z),0,H-1),tx=clamp(Math.round(target.x),0,W-1),tz=clamp(Math.round(target.z),0,H-1);if(blocked(tx,tz)||(allowed&&!allowed(tx,tz)))return[];let q=[[sx,sz]],seen=new Set([`${sx},${sz}`]),prev=new Map();for(let p=0;p<q.length;p++){let [x,z]=q[p];if(x===tx&&z===tz){let out=[],key=`${x},${z}`;while(x!==sx||z!==sz){out.push({x,z});[x,z]=prev.get(key);key=`${x},${z}`;}return out.reverse();}for(const [dx,dz] of [[0,1],[1,0],[-1,0],[0,-1]]){let xx=x+dx,zz=z+dz,k=`${xx},${zz}`;if(!blocked(xx,zz)&&!seen.has(k)&&(!allowed||allowed(xx,zz))){seen.add(k);prev.set(k,[x,z]);q.push([xx,zz]);}}}return []}
+-function move(s,x,z){if(!s||!s.alive||blocked(x,z))return;let path=pf(s,{x,z});if(!path.length&&dist(s,{x,z})>.65){notify('Cannot reach that tile.',1);return}s.route=path;dirty=true;}
++// Eight-neighbor A*: geometric costs and deterministic tie-breaking on the
++// fixed tile grid. No entity-collision system or unit-speed multiplier added.
++const NAVIGATION_STEPS=[[0,1,1],[1,0,1],[-1,0,1],[0,-1,1],[1,1,Math.SQRT2],[-1,1,Math.SQRT2],[-1,-1,Math.SQRT2],[1,-1,Math.SQRT2]];
++function navigationCost(a,b){const x=Math.abs(a.x-b.x),z=Math.abs(a.z-b.z);return Math.max(x,z)+(Math.SQRT2-1)*Math.min(x,z);}
++function pf(from,target,allowed=null,diagonal=net.mode!=='guest'||net.navigationVersion>=2){
++ if(!Number.isFinite(from?.x)||!Number.isFinite(from?.z)||!Number.isFinite(target?.x)||!Number.isFinite(target?.z))return [];
++ const sx=clamp(Math.round(from.x),0,W-1),sz=clamp(Math.round(from.z),0,H-1),tx=Math.round(target.x),tz=Math.round(target.z);
++ const passable=(x,z)=>!blocked(x,z)&&(!allowed||allowed(x,z));
++ if(!passable(tx,tz))return [];
++ const start=sz*W+sx,goal=tz*W+tx,count=W*H;
++ const costs=new Float64Array(count).fill(Infinity),parent=new Int16Array(count).fill(-1),status=new Uint8Array(count),open=[start];
++ const heuristic=id=>{const x=Math.abs(id%W-tx),z=Math.abs(Math.floor(id/W)-tz);return diagonal?Math.max(x,z)+(Math.SQRT2-1)*Math.min(x,z):x+z;};
++ costs[start]=0;status[start]=1;
++ while(open.length){
++  let best=0;
++  for(let i=1;i<open.length;i++){
++   const a=open[i],b=open[best],fa=costs[a]+heuristic(a),fb=costs[b]+heuristic(b);
++   if(fa<fb-1e-9||(Math.abs(fa-fb)<1e-9&&(heuristic(a)<heuristic(b)-1e-9||(Math.abs(heuristic(a)-heuristic(b))<1e-9&&a<b))))best=i;
++  }
++  const id=open.splice(best,1)[0];if(id===goal){
++   const route=[];for(let at=goal;at!==start;at=parent[at])route.push({x:at%W,z:Math.floor(at/W)});
++   return route.reverse();
++  }
++  status[id]=2;const x=id%W,z=Math.floor(id/W);
++  for(let i=0;i<(diagonal?8:4);i++){
++   const [dx,dz,cost]=NAVIGATION_STEPS[i],nx=x+dx,nz=z+dz;
++   if(!passable(nx,nz)||(dx&&dz&&(!passable(x+dx,z)||!passable(x,z+dz))))continue;
++   const next=nz*W+nx;if(status[next]===2)continue;
++   const candidate=costs[id]+cost;if(candidate>=costs[next]-1e-9)continue;
++   parent[next]=id;costs[next]=candidate;
++   if(status[next]===0){status[next]=1;open.push(next);}
++  }
++ }
++ return [];
++}
++function move(s,x,z){if(!s||!s.alive||blocked(x,z))return false;let path=pf(s,{x,z});if(!path.length&&dist(s,{x,z})>.65){notify('Cannot reach that tile.',1);return false;}s.route=path;dirty=true;return true;}
+ // Smooth but authoritative tile marching.  The pathfinder remains grid-based;
+ // each waypoint is approached through a facing -> march -> braking transition.
+ const angleDelta=(a,b)=>Math.atan2(Math.sin(b-a),Math.cos(b-a));
+@@ -14,10 +48,10 @@
+  s.turnDuration=profile.turn*(.55+turn/Math.PI*.8);
+  if(s.turnProgress>=1)s.heading=heading;
+ }
+-function stepSquadMovement(s,dt){return stepMarchRoute(s,dt,marchProfile(s),marchMaxSpeed(s));}
++function stepSquadMovement(s,dt){return stepMarchRoute(s,dt,marchProfile(s),marchMaxSpeed(s),s.tacticalOrder?.rollingGoal===true);}
+ // Shared turning/acceleration movement controller. No full-speed teleporting
+ // on the first frame for either team; host alone evaluates authoritative travel.
+-function stepMarchRoute(s,dt,profile,maxSpeed){
++function stepMarchRoute(s,dt,profile,maxSpeed,rollingEnd=false){
+  s.moveVelocity=Math.max(0,s.moveVelocity||0);
+  const next=s.route?.[0];
+  if(!next){s.moveVelocity=Math.max(0,s.moveVelocity-profile.brake*dt);return;}
+@@ -42,7 +76,7 @@
+  }else s.heading=desired;
+  const turning=(s.turnProgress??1)<.999;
+  // Ease into the FINAL destination, but do not brake at every intermediate path tile.
+- const stoppingCap=s.route.length===1?Math.sqrt(2*profile.brake*.28*distance):Infinity;
++ const stoppingCap=!rollingEnd&&s.route.length===1?Math.sqrt(2*profile.brake*.28*distance):Infinity;
+  const wanted=turning?0:Math.min(maxSpeed,stoppingCap);
+  const rate=wanted>s.moveVelocity?profile.accel:profile.brake;
+  s.moveVelocity+=clamp(wanted-s.moveVelocity,-rate*dt,rate*dt);
+@@ -587,6 +621,7 @@
+  delete s.tacticalOrder;s.route=[];
+ }
+ function clearTacticalOrders(){
++ disarmTacticalCommand();
+  for(const s of state?.squads||[])clearTacticalOrder(s);
+  net.pendingTargets.clear();
+ }
+@@ -601,6 +636,7 @@
+  s.tacticalOrder=assignedTacticalOrder(mode,previous.anchor||previous.destination);s.route=[];
+ }
+ function suspendTacticalOrders(){
++ disarmTacticalCommand();
+  // Between waves the map/positions are unchanged: keep assigned modes/anchors.
+  for(const s of state?.squads||[]){
+   if(!s.alive||s.retired){clearTacticalOrder(s);continue;}
+@@ -624,29 +660,46 @@
+  else{s.tacticalOrder=assignedTacticalOrder(a.mode,{x:a.x,z:a.z});updateManualTargetOrder(s);}
+  dirty=true;return true;
+ }
++// Navigation tolerances only: these never change the strict combat range gate.
++const PURSUIT_REPLAN_SECONDS=.25,PURSUIT_RANGE_INSET=.12;
+ function manualTargetRoute(s,target,allowed=null){
+- const tile={x:Math.round(target.x),z:Math.round(target.z)};
+- if(!blocked(tile.x,tile.z)&&(!allowed||allowed(tile.x,tile.z))){
+-  const route=pf(s,tile,allowed);if(route.length)return route;
+- }
+- // Keep existing range eligibility: a blocked target tile need not block firing.
+- const firingTiles=[];
+- for(let z=0;z<H;z++)for(let x=0;x<W;x++)if(!blocked(x,z)&&(!allowed||allowed(x,z))&&dist({x,z},target)<=s.range+.001)
+-  firingTiles.push({x,z});
+- firingTiles.sort((a,b)=>dist(s,a)-dist(s,b)||a.z-b.z||a.x-b.x);
+- for(const point of firingTiles){const route=pf(s,point,allowed);if(route.length)return route;}
+- return null;
++ const collect=radius=>{
++  const tiles=[];
++  for(let z=0;z<H;z++)for(let x=0;x<W;x++)if(!blocked(x,z)&&(!allowed||allowed(x,z))&&dist({x,z},target)<=radius+.001)tiles.push({x,z});
++  tiles.sort((a,b)=>navigationCost(s,a)-navigationCost(s,b)||dist(target,a)-dist(target,b)||a.z-b.z||a.x-b.x);
++  for(const point of tiles){
++   const route=pf(s,point,allowed);
++   if(route.length)return route;
++   if(dist(s,point)>.025&&dist(s,point)<=.65)return [{...point}];
++  }
++  return null;
++ };
++ // Approach a reachable firing position, not a repeatedly moving enemy center.
++ // Keep a strict-range fallback for terrain where only the edge is reachable.
++ return collect(Math.max(.05,s.range-PURSUIT_RANGE_INSET))||collect(s.range);
+ }
+ function pursueTacticalTarget(s,o,target,allowed=null){
+- if(dist(s,target)<=s.range+.001){s.route=[];return true;}
++ const distance=dist(s,target),range=s.range+.001,settledRange=Math.max(.05,s.range-PURSUIT_RANGE_INSET);
++ // Settle a little INSIDE legal range, restart at the actual range edge.
++ // The combat loop still attacks only within its unchanged strict range.
++ if(distance<=settledRange||(o.inAttackPosition&&distance<=range)){
++  if(s.route.length)s.route=[];
++  o.inAttackPosition=true;o.rollingGoal=false;return true;
++ }
++ o.inAttackPosition=false;
+  const x=Math.round(target.x),z=Math.round(target.z);
+- // Revalidate the remaining bounded path if a playtester changes the radius.
+- if(s.route.length&&o.goalX===x&&o.goalZ===z&&(!allowed||s.route.every(p=>allowed(p.x,p.z))))return true;
+- const route=manualTargetRoute(s,target,allowed);
+- if(!route)return false;
+- s.route=route;o.goalX=x;o.goalZ=z;return true;
++ const validRoute=s.route.length&&(!allowed||s.route.every(p=>allowed(p.x,p.z)));
++ o.rollingGoal=(target.moveVelocity||0)>.09;
++ if(validRoute&&((o.goalX===x&&o.goalZ===z)||state.time<(o.nextRepathAt||0)))return true;
++ const route=manualTargetRoute(s,target,allowed);if(!route){
++  o.rollingGoal=false;
++  if(distance<=range){if(s.route.length)s.route=[];o.inAttackPosition=true;return true;}
++  return false;
++ }
++ s.route=route;o.goalX=x;o.goalZ=z;o.nextRepathAt=state.time+PURSUIT_REPLAN_SECONDS;return true;
+ }
+ function travelToTacticalDestination(s,o){
++ o.rollingGoal=false;
+  const destination=o.anchor||o.destination;
+  if(dist(s,destination)<.025){s.route=[];o.stage='idle';o.arrived=true;return;}
+  if(!s.route.length){
+@@ -712,24 +765,27 @@
+  updateAssignedTacticalOrder(s,o);
+ }
+ function action(sid,a){
+- if(!owns(sid)||state.phase!=='combat')return;
+- if(a.type==='tactical'&&net.mode==='guest'&&!net.tacticalSupported)return notify('This host does not support tactical modes.',1.8);
++ if(!owns(sid)||state.phase!=='combat'||state.ended)return false;
++ const s=state.squads[sid];
++ if(['move','hold','attack','tactical'].includes(a.type)&&(!s.alive||s.retired))return false;
++ if(a.type==='tactical'){
++  if(net.mode==='guest'&&!net.tacticalSupported){notify('This host does not support tactical modes.',1.8);return false;}
++  if(!validTacticalMode(a.mode)||!Number.isInteger(a.x)||!Number.isInteger(a.z)||blocked(a.x,a.z)||(!pf(s,a).length&&dist(s,a)>.65))return false;
++ }
+  if(a.type==='attack'){
+-  if(a.mode!==undefined&&(!validTacticalMode(a.mode)||(net.mode==='guest'&&!net.tacticalSupported)))return notify('This host does not support that tactical mode.',1.8);
+-  if(net.mode==='guest'&&!net.manualTargetSupported)return notify('This host does not support manual targeting.',1.8);
++  if(a.mode!==undefined&&(!validTacticalMode(a.mode)||(net.mode==='guest'&&!net.tacticalSupported))){notify('This host does not support that tactical mode.',1.8);return false;}
++  if(net.mode==='guest'&&!net.manualTargetSupported){notify('This host does not support manual targeting.',1.8);return false;}
++  if(!Number.isSafeInteger(a.targetId)||a.targetId<=0||!state.enemies.some(e=>e.id===a.targetId&&e.hp>0)||!Number.isInteger(a.x)||!Number.isInteger(a.z)||blocked(a.x,a.z))return false;
+   if(net.mode==='guest'&&!net.tacticalSupported)notify('Legacy host: target-loss behavior requires a v4.43 host.',2);
+-  if(!state.squads[sid].alive)return;
+  }
+  if(a.type==='move'){
+-  const s=state.squads[sid];
+-  if(!s.alive||!Number.isInteger(a.x)||!Number.isInteger(a.z)||blocked(a.x,a.z))return;
+-  if(!pf(s,a).length&&dist(s,a)>.65){notify('Cannot reach that tile.',1);return}
+-  // Do not display an intent for an order that cannot reach the host.
+-  if(net.mode==='guest'&&!net.hostPeer){sendGuestCommand(sid,a);return}
++  if(!Number.isInteger(a.x)||!Number.isInteger(a.z)||blocked(a.x,a.z))return false;
++  if(!pf(s,a).length&&dist(s,a)>.65){notify('Cannot reach that tile.',1);return false;}
+   if(net.mode!=='guest')localMoveTargets.set(sid,{x:a.x,z:a.z});
+  }else if(a.type==='hold')localMoveTargets.delete(sid);
+- if(net.mode==='guest'){sendGuestCommand(sid,a);return}
+- applyAction(sid,a,net.slot);
++ const issued=net.mode==='guest'?sendGuestCommand(sid,a):applyAction(sid,a,net.slot);
++ if(issued&&['move','hold','attack','tactical'].includes(a.type)){disarmTacticalCommand();updateTacticalDock();}
++ return issued;
+ }
+ function predictGuestOrder(sid,a,seq){
+  // Presentation-only movement prediction. Damage, collisions and the official route
+@@ -756,30 +812,36 @@
+  return true;
+ }
+ function sendGuestCommand(sid,a){
+- if(net.mode!=='guest'||!net.hostPeer)return notify('Still waiting for a host connection.',2);
++ if(net.mode!=='guest'||!net.hostPeer){notify('Still waiting for a host connection.',2);return false;}
+  // Only the room creator decides authoritative combat. A guest predicts the
+  // visual route of their OWN squad and sends the same command to that host.
+  const sequenced=['move','hold','attack','tactical'].includes(a.type);
+  const seq=sequenced?++net.nextMoveSeq:undefined;
+  if(a.type==='attack'||a.type==='tactical'){
+-  if(a.type==='tactical'&&!net.tacticalSupported)return notify('This host does not support tactical modes.',1.8);
+-  if(a.type==='attack'&&!net.manualTargetSupported)return notify('This host does not support manual targeting.',1.8);
++  if(a.type==='tactical'&&!net.tacticalSupported){notify('This host does not support tactical modes.',1.8);return false;}
++  if(a.type==='attack'&&!net.manualTargetSupported){notify('This host does not support manual targeting.',1.8);return false;}
+   const old=net.pendingMoves.get(sid);if(old)discardGuestMove(sid,old.seq);
+   net.pendingTargets.set(sid,{seq,issuedAt:performance.now()});
+  }else if(sequenced)net.pendingTargets.delete(sid);
+- if(seq!==undefined&&!predictGuestOrder(sid,a,seq))return;
+- p2pSend('cmd',{squadId:sid,action:a,...(seq!==undefined?{seq}:{})},net.hostPeer);
++ if(seq!==undefined&&!predictGuestOrder(sid,a,seq))return false;
++ const sent=p2pSend('cmd',{squadId:sid,action:a,...(seq!==undefined?{seq}:{})},net.hostPeer);
++ if(sent===false){
++  if(net.pendingMoves.get(sid)?.seq===seq)discardGuestMove(sid,seq);
++  if(net.pendingTargets.get(sid)?.seq===seq)net.pendingTargets.delete(sid);
++  return false;
++ }
++ return true;
+ }
+ function applyAction(sid,a,owner=net.slot){if(net.mode==='guest'||state.phase!=='combat'||state.ended)return;const s=state.squads[sid];if(!s||!s.alive||s.retired)return;
+  if(a.type==='attack')return applyManualTarget(s,a,owner);
+  if(a.type==='tactical')return applyTacticalDestination(s,a,owner);
+  if(a.type==='move'&&Number.isInteger(a.x)&&Number.isInteger(a.z)){
+   if(s.tacticalOrder&&(blocked(a.x,a.z)||(!pf(s,a).length&&dist(s,a)>.65)))return;
+-  clearTacticalOrder(s);move(s,a.x,a.z);
++  clearTacticalOrder(s);return move(s,a.x,a.z);
+  }
+  if(a.type==='formation'&&s.archetype==='hero')change(sid,a.key);
+  if(a.type==='skill')skill(sid,Number.isInteger(a.which)?a.which:0);
+- if(a.type==='hold'){clearTacticalOrder(s);s.route=[]}}
++ if(a.type==='hold'){clearTacticalOrder(s);s.route=[];return true;}}
+ function playerAction(a){if(net.mode==='guest'){sendGuestCommand(-1,a);return}applyPlayerAction(net.slot,a)}
+ function applyPlayerAction(owner,a){if(!players().includes(owner))return;
+  if(a.type==='draft')draftPick(owner,a.choice);
+--- v443/src/engine/04_world_camera_and_rendering.part
++++ v444/src/engine/04_world_camera_and_rendering.part
+@@ -360,9 +360,9 @@
+ // The v0.7 ceramic mesh profiles are restored, with a subtle 6% width increase to the body only.
+ // Faces remain blank, hats remain open kettle hats, and class colors stay on robes/capes for readability.
+ // Weapons are now class-specific in the actual game build rather than placeholders.
+-function soldier(x,y,z,color,heading,hero,type,t,motion,enemy=false,scale=1,outlineBoost=.08,banner=false,allyTint=null,turnHop=0){
++function soldier(x,y,z,color,heading,hero,type,t,motion,enemy=false,scale=1,outlineBoost=.08,banner=false,allyTint=null,turnHop=0,walkPhase=0){
+  const k=(hero?1.00:.515)*scale;
+- const bob=Math.sin(t*(motion?11:2)+x*17+z*11)*.009*(motion?2:1);
++ const bob=motion?Math.sin(walkPhase)*.018:Math.sin(t*2+walkPhase)*.004;
+  const porcelain=enemy?'#df8c92':'#ddd4c7', robe=allyTint?allyTint:color;
+  const mantle=enemy?'#d55b70':blendHex('#eadfce',robe,.88), trim=enemy?'#a43e51':blendHex('#70828a',robe,.87);
+  const angle=heading,co=Math.cos(angle),si=Math.sin(angle);
+@@ -549,12 +549,29 @@
+  return jump;
+ }
+ function lungeWave(attackPulse,delay,amp=.16,total=.34){const elapsed=total-Math.max(0,attackPulse||0);if(elapsed<delay)return 0;const span=Math.max(.06,total-delay);const prog=(elapsed-delay)/span;if(prog<=0||prog>=1)return 0;return Math.sin(prog*Math.PI)*amp}
++// Viewer-local gait follows displayed travel distance, not world X/Z phase.
++// Entries survive guest hydration by stable ID; no per-frame geometry/materials.
++const WALK_VISUAL_CACHES=[new Map(),new Map()];
++const WALK_PHASE_PER_TILE=8;
++let walkVisualFrame=0;
++function clearWalkingVisuals(){for(const cache of WALK_VISUAL_CACHES)cache.clear();}
++function walkingVisual(entity,enemy=false){
++ const cache=WALK_VISUAL_CACHES[enemy?1:0];let v=cache.get(entity.id);
++ if(!v){v={x:entity.x,z:entity.z,phase:(entity.id*1.7)%(Math.PI*2),moving:false,frame:walkVisualFrame};cache.set(entity.id,v);}
++ else{
++  const distance=Math.hypot(entity.x-v.x,entity.z-v.z);
++  v.moving=distance>1e-6&&distance<1&&(entity.moveVelocity||0)>.09;
++  if(v.moving)v.phase=(v.phase+distance*WALK_PHASE_PER_TILE)%(Math.PI*2);
++  v.x=entity.x;v.z=entity.z;v.frame=walkVisualFrame;
++ }
++ return v;
++}
+ function drawSquad(s,t){
+  if(s.retired)return;const baseY=terrain(s.x,s.z),groundY=baseY-tileCompressionAt(Math.round(s.x),Math.round(s.z),t),co=s.type==='knight'?'#91b9b3':colors[s.type],allyTint=otherAllyColor(s.owner);
+  const layout=formationLayout(s),soldiers=layout.soldiers,hero=layout.hero;
+  const [x,,z]=world(s.x,0,s.z),vd=s.strikeDir||{x:0,z:0};if(!s.alive){draw(cube,x,baseY+.04,z,.48,.07,.48,'#4b5558');return}
+  // Selected unit ground feedback is now a thin projected CIRCLE in the FX layer.
+- const body=s.bodyHeading??s.heading,moving=(s.moveVelocity||0)>.09;
++ const body=s.bodyHeading??s.heading,walk=walkingVisual(s),moving=walk.moving;
+  const backup=phase2RegimentHasBackup(s)&&s.soldiers>0;
+  const backupSlot=s.regimentHalf===0?1:2; // rear-left Q, rear-right E
+  const meleeSlots=backup?(s.regimentHalf===0?[0,2,3,4]:[0,1,3,4]):[0,1,2,3,4];
+@@ -563,11 +580,11 @@
+  for(let index=0;index<shown.length;index++){
+   const i=shown[index],isArcher=backup&&i===backupSlot;
+   const off=formationMemberOffset(s,soldiers[i%soldiers.length],i,false),lunge=lungeWave(s.attackPulse||0,i*.04,.15,.34);
+-  soldier(x+off.x+vd.x*lunge,baseY-.85*tileCompressionAt(Math.round(s.x+off.x),Math.round(s.z+off.z),t),z+off.z+vd.z*lunge,s.flash>0?'#f2ebd6':isArcher?colors.archer:co,body,false,isArcher?'archer':s.archetype==='regiment'&&s.type==='knight'?'knight':s.type,t,moving,false,s.archetype==='regiment'&&i===0?1.09:1,selected===s.id&&owns(s.id)?.82:0,s.archetype==='regiment'&&i===0,allyTint,turnHopHeight(s,i,false));
++  soldier(x+off.x+vd.x*lunge,baseY-.85*tileCompressionAt(Math.round(s.x+off.x),Math.round(s.z+off.z),t),z+off.z+vd.z*lunge,s.flash>0?'#f2ebd6':isArcher?colors.archer:co,body,false,isArcher?'archer':s.archetype==='regiment'&&s.type==='knight'?'knight':s.type,t,moving,false,s.archetype==='regiment'&&i===0?1.09:1,selected===s.id&&owns(s.id)?.82:0,s.archetype==='regiment'&&i===0,allyTint,turnHopHeight(s,i,false),walk.phase+i*1.1);
+  }
+  if(s.archetype!=='regiment'){
+   const off=formationMemberOffset(s,hero,5,true),lunge=lungeWave(s.attackPulse||0,.12,.11,.34);
+-  soldier(x+off.x+vd.x*lunge,baseY-.85*tileCompressionAt(Math.round(s.x+off.x),Math.round(s.z+off.z),t),z+off.z+vd.z*lunge,s.flash>0?'#ffffff':co,body,true,s.type,t,moving,false,s.archetype==='lone'?1.22:1,selected===s.id&&owns(s.id)?.82:0,false,allyTint,turnHopHeight(s,4,true));
++  soldier(x+off.x+vd.x*lunge,baseY-.85*tileCompressionAt(Math.round(s.x+off.x),Math.round(s.z+off.z),t),z+off.z+vd.z*lunge,s.flash>0?'#ffffff':co,body,true,s.type,t,moving,false,s.archetype==='lone'?1.22:1,selected===s.id&&owns(s.id)?.82:0,false,allyTint,turnHopHeight(s,4,true),walk.phase+5.5);
+  }
+  // Regiment detachments no longer receive an always-on glowing ground disk.
+  // The selected owner gets a low-opacity circular ring in renderVectorFX().
+@@ -576,9 +593,10 @@
+ function drawEnemy(e,t){
+  // Defeated Training records remain available to Reset Combat, not rendering.
+  if(e.hp<=0)return;
++ const walk=walkingVisual(e,true);
+  let [x,,z]=world(e.x,0,e.z),y=terrain(e.x,e.z),sc=e.kind==='brute'?1.28:e.kind==='swift'?.90:1;
+  const dir=e.strikeDir||{x:0,z:0},pulse=(e.attackPulse||0)/.23,lunge=pulse>0?Math.sin((1-pulse)*Math.PI)*.12:0;
+- soldier(x+dir.x*lunge,y-.85*tileCompressionAt(Math.round(e.x),Math.round(e.z),t),z+dir.z*lunge,e.flash>0?'#f5adb0':e.trainingPatrol?'#dbb068':'#ca5668',e.heading||0,false,'lancer',t,(e.moveVelocity||0)>.09,true,sc,0);
++ soldier(x+dir.x*lunge,y-.85*tileCompressionAt(Math.round(e.x),Math.round(e.z),t),z+dir.z*lunge,e.flash>0?'#f5adb0':e.trainingPatrol?'#dbb068':'#ca5668',e.heading||0,false,'lancer',t,walk.moving,true,sc,0,false,null,0,walk.phase);
+  const hp=clamp(e.hp/e.maxHp,0,1);
+  draw(cube,x,y+(.74*sc),z,.44,.036,.06,'#743e4a');
+  if(hp>.001)draw(cube,x-(1-hp)*.22,y+.74*sc+.008,z,.44*hp,.045,.065,'#ed8794');
+@@ -646,9 +664,10 @@
+ function defensiveAreaIndicator(){
+  const s=selectedCommandableSquads()[0],o=s?.tacticalOrder;
+  if(state?.phase!=='combat'||!o||squadTacticalMode(s)!=='defend'||net.pendingMoves.has(s.id))return null;
+- return {anchor:{...(o.anchor||o.destination)},radius:defensiveConfig().defensivePursuitRadius};
+-}
+-function drawDefensiveCircle(area,preview=false){
++ return {anchor:{...(o.anchor||o.destination)},radius:defensiveConfig().defensivePursuitRadius,detectionRadius:Math.min(defensiveConfig().defensiveDetectionRadius,defensiveConfig().defensivePursuitRadius)};
++}
++const DEFENSE_DETECTION_DASH=[2,5],DEFENSE_SOLID_DASH=[];
++function drawDefensiveCircle(area,preview=false,inner=false){
+  if(!area)return;
+  fxCtx.save();fxCtx.beginPath();
+  for(let i=0;i<DEFENSIVE_CIRCLE_SAMPLES.length;i++){
+@@ -657,11 +676,13 @@
+   if(i===0)fxCtx.moveTo(point.x,point.y);else fxCtx.lineTo(point.x,point.y);
+  }
+  fxCtx.closePath();fxCtx.fillStyle='#80b9d1';fxCtx.strokeStyle='#80b9d1';
+- fxCtx.globalAlpha=preview?.018:.025;fxCtx.fill();
+- fxCtx.globalAlpha=preview?.20:.28;fxCtx.lineWidth=1;fxCtx.stroke();fxCtx.restore();
++ if(!inner){fxCtx.globalAlpha=preview?.012:.018;fxCtx.fill();}
++ fxCtx.setLineDash(inner?DEFENSE_DETECTION_DASH:DEFENSE_SOLID_DASH);
++ fxCtx.globalAlpha=inner?.12:preview?.18:.24;fxCtx.lineWidth=1;fxCtx.stroke();fxCtx.restore();
+ }
+ function drawDefensiveAreas(){
+  const assigned=defensiveAreaIndicator();drawDefensiveCircle(assigned);
++ if(assigned&&assigned.detectionRadius<assigned.radius-.01)drawDefensiveCircle({anchor:assigned.anchor,radius:assigned.detectionRadius},false,true);
+  const preview=defensivePlacementPreview();
+  if(preview&&(!assigned||dist(assigned.anchor,preview.anchor)>.01))drawDefensiveCircle(preview,true);
+ }
+@@ -994,6 +1015,7 @@
+ }
+ let lastShadowCasterCount=0;
+ function render(){
++ walkVisualFrame++;
+  // Count total actual passes including shadows and the selected outline.
+  renderer.info.autoReset=false;renderer.info.reset();
+  resize();updateTerrainOcclusion();resetSelectedOutline();startDraw();drawTerrain();
+@@ -1001,6 +1023,7 @@
+  if(outlined)selectedOutlineColor=colors[outlined.type]||'#a9e7f1';
+  const pieces=[...state.enemies.map(e=>({d:e.x+e.z,e,type:'enemy'})),...state.squads.map(s=>({d:s.x+s.z,e:s,type:'squad'}))];
+  for(const p of pieces){p.type==='squad'?drawSquad(p.e,state.time):drawEnemy(p.e,state.time)}
++ for(const cache of WALK_VISUAL_CACHES)for(const [id,v] of cache)if(v.frame!==walkVisualFrame)cache.delete(id);
+  for(const e of state.effects){let [x,,z]=world(e.x,0,e.z),r=e.size*(1-e.life/e.max+.45);draw(cone,x,terrain(e.x,e.z)+.05,z,r,.09,r,e.c)}
+  finishDraw();
+  lastShadowCasterCount=0;
+--- v443/src/engine/05_ui_input_and_screen_flow.part
++++ v444/src/engine/05_ui_input_and_screen_flow.part
+@@ -14,6 +14,7 @@
+ const DOUBLE_SELECT_MS=340;
+ let lastUnitActivation={source:'',id:-1,at:-Infinity};
+ function activateUnitSelection(id,source,now=performance.now()){
++ disarmTacticalCommand();
+  const unit=state?.squads?.[id];
+  if(!unit?.alive||unit.retired||!owns(id))return false;
+  const twice=lastUnitActivation.source===source&&lastUnitActivation.id===id&&
+@@ -53,7 +54,7 @@
+     </div>`;
+    card.querySelectorAll('.regHalf').forEach(btn=>btn.onclick=e=>{e.stopPropagation();const id=Number(btn.dataset.halfId);activateUnitSelection(id,'card:'+id)});
+   }else{
+-   card.innerHTML=`${slotBadge}<div class="cardContent">${portrait}<div class="rightPart"><div class="name">${s.name}</div><div class="sub">${s.role}</div><div class="formation"><button type="button" class="currentForm" aria-label="Change formation">◇ Balanced</button><div class="formButtons">${Object.entries(fkeys).map(([key,val])=>`<button type="button" class="fbtn" data-key="${val}" title="${form[val].name}">${formShort[val]} ${key.toUpperCase()}</button>`).join('')}</div></div>${hp}</div></div>`;
++   card.innerHTML=`${slotBadge}<div class="cardContent">${portrait}<div class="rightPart"><div class="name">${s.name}</div><div class="sub">${s.role}</div><div class="formation"><button type="button" class="currentForm" aria-label="Change formation">◇ Balanced</button><div class="formButtons">${Object.entries(fkeys).map(([key,val])=>`<button type="button" class="fbtn" data-key="${val}" title="${form[val].name}">${formShort[val]} ⇧${key.toUpperCase()}</button>`).join('')}</div></div>${hp}</div></div>`;
+    // Portrait is selection-only, including on the first tap of a double tap.
+    // Hero skill remains on Q and the skill dock; no accidental spell casts.
+    card.querySelector('.face').onclick=e=>{e.stopPropagation();activateUnitSelection(s.id,'card:'+s.id)};
+@@ -67,7 +68,7 @@
+  cardsStamp=JSON.stringify(ownSquads().map(s=>[s.id,s.name,s.cost,s.retired,s.groupId]));updateCards();
+ }
+ function ensureCards(){const mark=JSON.stringify(ownSquads().map(s=>[s.id,s.name,s.cost,s.retired,s.groupId]));if(mark!==cardsStamp)makeCards()}
+-function setSelected(id){if(!owns(id)){notify('That unit belongs to another player.',1.5);return}selected=id;dirty=true;updateCards();updateTacticalDock()}
++function setSelected(id){disarmTacticalCommand();if(!owns(id)){notify('That unit belongs to another player.',1.5);return}selected=id;dirty=true;updateCards();updateTacticalDock()}
+ function syncHUD(){if(!state)return;if(state.training){
+  $('stageTitle').textContent='TRAINING GROUND';$('beaconText').textContent='FREE PLAY';$('beaconFill').style.width='100%';$('waveText').textContent='∞';$('enemyText').textContent=`${state.enemies.length} dummies`;$('scaleText').textContent=`${ownDeployments().length} squads`;$('pauseBtn').textContent=state.paused?'▶ Resume':'Ⅱ Pause';$('speedBtn').textContent=`${state.speed}× Speed`;$('endOverlay').hidden=true;ensureCards();updateCards();renderFlow();return;}$('beaconText').textContent=`${Math.ceil(state.beacon)} / ${state.maxBeacon}`;$('stageTitle').textContent=currentEncounter()?.name?.toUpperCase()||'OUTPOST 07';$('beaconFill').style.width=`${clamp(state.beacon/state.maxBeacon*100,0,100)}%`;
+  $('waveText').textContent=state.run?`${state.run.encounterIndex+1}:${state.wave}/${encounterWaveLimit()}`:`${state.wave}/${MAX_WAVES}`;$('enemyText').textContent=`${state.enemies.length+state.queue.length} left`;
+@@ -245,9 +246,15 @@
+  }
+  return winner;
+ }
++function issueArmedBattlefieldOrder(a){
++ const issued=action(selected,a);
++ // A completed invalid click is a cancelled input, not a deferred aggressive order.
++ if(!issued){disarmTacticalCommand();updateTacticalDock();}
++ return !!issued;
++}
+ function commandAt(p,forced=false,pressedId=null,pressedEnemy=null){
+- if(state.phase!=='combat')return;
+- if(state.training&&trainingPlacementArmed&&!forced){const tile=pickTile(p);if(tile)trainingSpawnAt(tile.x,tile.z);else notify('Tap a tile within the training field.',1.5);return;}
++ if(state.phase!=='combat'){disarmTacticalCommand();return false;}
++ if(state.training&&trainingPlacementArmed&&!forced){disarmTacticalCommand();const tile=pickTile(p);if(tile)trainingSpawnAt(tile.x,tile.z);else notify('Tap a tile within the training field.',1.5);return;}
+  // Tapping a moving figure should select the unit beneath the original press,
+  // even if it has marched away before pointerup. Right-click forces a ground
+  // order (bypassing selection/targeting) using the persistently armed mode.
+@@ -261,12 +268,13 @@
+   const enemy=pressedEnemy!==null?state.enemies.find(e=>e.id===pressedEnemy.id&&e.hp>0):findEnemy(p);
+   if(pressedEnemy!==null||enemy){
+    if(enemy){const destination=pressedEnemy?.destination||{x:Math.round(enemy.x),z:Math.round(enemy.z)};
+-    action(selected,tacticalBattlefieldAction(destination,enemy));}
++    issueArmedBattlefieldOrder(tacticalBattlefieldAction(destination,enemy));}
++   if(!enemy){disarmTacticalCommand();updateTacticalDock();}
+    return;
+   }
+  }
+- if(tile&&!blocked(tile.x,tile.z))action(selected,tacticalBattlefieldAction({x:tile.x,z:tile.z},null,forced));
+- else notify('That tile is blocked or outside the battlefield.',1.2);
++ if(tile&&!blocked(tile.x,tile.z))return issueArmedBattlefieldOrder(tacticalBattlefieldAction({x:tile.x,z:tile.z},null,forced));
++ disarmTacticalCommand();updateTacticalDock();notify('That tile is blocked or outside the battlefield.',1.2);return false;
+ }
+ // Camera gestures are intentionally decoupled from click orders. Any drag,
+ // pinch or two-finger twist cancels the tap, including when over a soldier.
+@@ -332,6 +340,7 @@
+     Math.hypot(p.x-g.start.x,p.y-g.start.y)<(e.pointerType==='touch'?20:10)){
+   commandAt(p,false,g.pressedId,g.pressedEnemy);
+  }
++ if(cancelled||g?.dragged||g?.multi){disarmTacticalCommand();updateTacticalDock();}
+  if(!activeCanvasPointers.size)cameraGesture=null;
+  else if(cameraGesture){cameraGesture.multi=true;cameraGesture.dragged=true;cameraGesture.pair=gesturePair();}
+  hover=null;
+@@ -368,9 +377,19 @@
+ $('playAgain').onclick=()=>{if(net.mode==='guest')leaveLocal();else if(net.mode==='host')leaveLocal();else reset()};
+ window.addEventListener('keydown',e=>{
+  if(e.key.toLowerCase()==='escape'&&state?.phase==='shop'&&pendingShopPurchase){e.preventDefault();cancelShopPurchase();return}
+- if(['INPUT','TEXTAREA'].includes(document.activeElement.tagName)||!$('lobby').hidden||state.phase!=='combat')return;
++ if(['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName)||document.activeElement?.isContentEditable||e.isComposing||!$('lobby').hidden||state.phase!=='combat'||state.ended)return;
+  // Use physical digit codes so Shift+1 (usually reported as '!') still selects Bravo.
+  const k=/^Digit[1-4]$/.test(e.code||'')?e.code.slice(-1):e.key.toLowerCase();
++ if(TACTICAL_KEYBINDS[k]){
++  if(e.repeat||e.ctrlKey||e.metaKey||e.altKey)return;
++  e.preventDefault();
++  if(e[FORMATION_KEY_MODIFIER]){if(state.squads[selected]?.archetype==='hero')action(selected,{type:'formation',key:fkeys[k]});}
++  else armTacticalMode(TACTICAL_KEYBINDS[k]);
++  return;
++ }
++ if(k==='escape'&&e.repeat)return;
++ if(k==='escape'&&armedTacticalMode!=='neutral'){e.preventDefault();disarmTacticalCommand();updateTacticalDock();return;}
++
+  if(['home','arrowup','arrowdown','arrowleft','arrowright','[',']','+','-','='].includes(k)){
+   e.preventDefault();
+   if(k==='home'){resetCameraView();resize()}
+@@ -409,7 +428,7 @@
+   else toggleCameraFollow();
+  }
+  else if(['q','e','r'].includes(k))action(selected,{type:'skill',which:['q','e','r'].indexOf(k)});
+- else if(fkeys[k]&&state.squads[selected]?.archetype==='hero')action(selected,{type:'formation',key:fkeys[k]});else if(k==='h')action(selected,{type:'hold'});
++ else if(k==='h')action(selected,{type:'hold'});
+  else if(k===' '||k==='escape')$('pauseBtn').click()
+ });
+ function updateSkillDock(){const dock=$('skillDock'),s=state.squads[selected];dock.hidden=state.phase!=='combat'||!s||!owns(s.id)||!s.alive||s.archetype!=='hero';
+--- v443/src/engine/06_multiplayer_transport_and_sync.part
++++ v444/src/engine/06_multiplayer_transport_and_sync.part
+@@ -7,9 +7,9 @@
+ function netLabel(str){$('netStatus').textContent=str}
+ function generateCode(){const bytes=new Uint8Array(3);crypto.getRandomValues(bytes);return [...bytes].map(v=>v.toString(16).padStart(2,'0')).join('').toUpperCase()}
+ function p2pSend(key,data,target){
+- const act=net.actions?.[key];if(!act)return;
+- try{const result=target?act.send(data,{target}):act.send(data);if(result?.catch)result.catch(e=>console.warn('P2P send failed',key,e))}
+- catch(e){console.warn('P2P send failed',key,e)}
++ const act=net.actions?.[key];if(!act)return false;
++ try{const result=target?act.send(data,{target}):act.send(data);if(result?.catch)result.catch(e=>console.warn('P2P send failed',key,e));return true;}
++ catch(e){console.warn('P2P send failed',key,e);return false;}
+ }
+ function lobbyButtons(){
+  const joined=net.mode==='host'||net.mode==='guest',connecting=net.mode==='connecting';
+@@ -43,7 +43,7 @@
+ function packSquad(s){return packRecord(s,SQUAD_WIRE_KEYS)}
+ function packEnemy(e){return packRecord(e,ENEMY_WIRE_KEYS)}
+ function packState(){
+- return {wireVersion:10,manualTargetVersion:1,tacticalVersion:1,defensiveConfig:{...TACTICAL_CONFIG},
++ return {wireVersion:10,navigationVersion:2,manualTargetVersion:1,tacticalVersion:1,defensiveConfig:{...TACTICAL_CONFIG},
+   tacticalModesById:Object.fromEntries(state.squads.filter(s=>s.alive&&!s.retired).map(s=>[s.id,squadTacticalMode(s)])),
+   tacticalOrdersById:Object.fromEntries(state.squads.filter(s=>s.alive&&!s.retired&&s.tacticalOrder).map(s=>[s.id,{kind:s.tacticalOrder.kind,targetId:s.tacticalOrder.targetId,destination:{...s.tacticalOrder.destination},anchor:s.tacticalOrder.anchor?{...s.tacticalOrder.anchor}:undefined,engagementTargetId:s.tacticalOrder.engagementTargetId,stage:s.tacticalOrder.stage}])),
+   run:publicRunState(state.run),phase:state.phase,time:state.time,wave:state.wave,beacon:state.beacon,maxBeacon:state.maxBeacon,
+@@ -118,6 +118,7 @@
+  if(net.mode!=='guest'||!packet||typeof packet!=='object'||!Array.isArray(packet.squads)||!Array.isArray(packet.players))return;
+  const wireBytes=JSON.stringify(packet).length;
+  if(packet.wireVersion!==10)return;
++ net.navigationVersion=packet.navigationVersion===2?2:1;
+  net.manualTargetSupported=packet.manualTargetVersion===1;
+  net.tacticalSupported=packet.tacticalVersion===1;
+  const config=packet.defensiveConfig;
+@@ -127,7 +128,7 @@
+  packet.enemies=packet.enemies.map(v=>unpackRecord(v,ENEMY_WIRE_KEYS));
+  const wasWaiting=state.phase==='lobby', sameBattle=state.phase==='combat'&&packet.phase==='combat'&&state.wave===packet.wave&&
+   state.run?.id===packet.run?.id&&state.run?.encounterIndex===packet.run?.encounterIndex;
+- if(!sameBattle){net.pendingMoves.clear();net.pendingTargets.clear();localMoveTargets.clear();guestMoveAuthority.clear();}
++ if(!sameBattle){disarmTacticalCommand();net.pendingMoves.clear();net.pendingTargets.clear();localMoveTargets.clear();guestMoveAuthority.clear();}
+  const previousSquads=sameBattle?new Map(state.squads.map(s=>[s.id,s])):new Map();
+  const previousEnemies=sameBattle?new Map(state.enemies.map(e=>[e.id,e])):new Map();
+  const targets=new Map();
+@@ -192,7 +193,7 @@
+  net.remoteTargets=targets;net.lastReceive=now;net.recvCount++;
+  net.rxBytes=wireBytes;
+  if(wasWaiting&&state.phase!=='lobby')$('lobby').hidden=true;
+- if(!owns(selected))selected=ownSquads()[0]?.id??-1;
++ if(!owns(selected)){selected=ownSquads()[0]?.id??-1;disarmTacticalCommand();}
+  dirty=true; // HUD is throttled in the normal animation frame.
+ }
+ function advanceRouteVisual(position,entity,dt){
+@@ -286,7 +287,7 @@
+ function registerHostPeer(peerId,msg){
+  if(net.mode!=='host'||!msg||msg.protocol!==PROTOCOL)return;
+  if(net.peers.has(peerId)){
+-  p2pSend('welcome',{slot:net.peers.get(peerId),members:net.members,protocol:PROTOCOL,manualTargetVersion:1,tacticalVersion:1},peerId);
++  p2pSend('welcome',{slot:net.peers.get(peerId),members:net.members,protocol:PROTOCOL,manualTargetVersion:1,tacticalVersion:1,navigationVersion:2},peerId);
+   return;
+  }
+  // Fresh mid-run players can join only during a between-wave SHOP.
+@@ -313,7 +314,7 @@
+   state.shopConsolationClaimed[slot]=false;rollShopOffers(slot);
+   state.rewardDone[slot]=true;uiStamp='';dirty=true;
+  }
+- p2pSend('welcome',{protocol:PROTOCOL,slot,members:net.members,hostId:net.localPeer,manualTargetVersion:1,tacticalVersion:1},peerId);
++ p2pSend('welcome',{protocol:PROTOCOL,slot,members:net.members,hostId:net.localPeer,manualTargetVersion:1,tacticalVersion:1,navigationVersion:2},peerId);
+  p2pSend('roster',{members:net.members});
+  lobbyButtons();notify(name+' joined the room.',2);
+ }
+@@ -327,6 +328,7 @@
+   // Only accept a host that is identified as the original room creator (slot 0).
+   if(!Array.isArray(msg.members)||!msg.members.some(m=>m.slot===0&&m.peerId===peerId))return;
+   net.mode='guest';net.hostPeer=peerId;net.slot=msg.slot;net.members=msg.members;
++  net.navigationVersion=msg.navigationVersion===2?2:1;
+   net.manualTargetSupported=msg.manualTargetVersion===1;net.tacticalSupported=msg.tacticalVersion===1;
+   net.waitingNotified=false;net.lastNetError=null;net.candidates.clear();
+   netLabel(`Connected! You're player ${msg.slot+1}. Waiting for host to start.`);
+@@ -474,7 +476,7 @@
+  if(net.mode==='host')p2pSend('bye',{reason:'Host ended room'});
+  net.channel=null;net.actions=null;net.mode='solo';net.room='';net.slot=0;net.members=[];
+  net.hostPeer=null;net.peers=new Map();net.sending=false;net.waitingNotified=false;
+- net.remoteTargets.clear();net.pendingMoves.clear();net.pendingTargets.clear();net.manualTargetSupported=false;net.tacticalSupported=false;net.hostTacticalConfig=null;net.lastReceive=0;net.recvCount=0;net.rxBytes=0;net.txBytes=0;
++ net.remoteTargets.clear();net.pendingMoves.clear();net.pendingTargets.clear();net.navigationVersion=1;net.manualTargetSupported=false;net.tacticalSupported=false;net.hostTacticalConfig=null;net.lastReceive=0;net.recvCount=0;net.rxBytes=0;net.txBytes=0;
+  net.moveAckMs=null;net.rttMs=null;net.lastPing=0;net.pingSequence=0;net.nextMoveSeq=0;
+  net.intent=null;net.candidates.clear();net.lastNetError=null;
+  // Wait for the old room to close before rejoining with the same app ID / room ID.
+--- v443/src/engine/07_run_controller_and_encounters.part
++++ v444/src/engine/07_run_controller_and_encounters.part
+@@ -129,7 +129,7 @@
+  const spec=currentEncounter(run);state.maxBeacon=spec.beaconHp;state.beacon=spec.beaconHp;
+  for(const owner of players())state.ready[owner]=false;
+  localMoveTargets.clear();net.pendingMoves.clear();net.remoteTargets.clear();
+- selected=ownSquads().find(s=>s.alive)?.id??-1;
++ selected=ownSquads().find(s=>s.alive)?.id??-1;disarmTacticalCommand();
+  uiStamp='';cardsStamp='';dirty=true;$('endOverlay').hidden=true;
+  beginWave();makeCards();syncHUD();renderFlow();
+  return true;
+--- v443/src/engine/07b_training_ground.part
++++ v444/src/engine/07b_training_ground.part
+@@ -118,7 +118,7 @@
+  s.hp=s.maxHp;s.alive=true;s.soldiers=s.soldiersMax;s.flash=0;}
+  cardsStamp='';dirty=true;syncHUD();notify('All units healed and revived.',1.5);};
+ $('trainingClearEnemies').onclick=()=>{if(!state.training)return;state.enemies=[];dirty=true;syncHUD();notify('Dummies cleared.',1.2)};
+-$('trainingClearAll').onclick=()=>{if(!state.training)return;state.pendingSecondaryArrows=[];state.squads=[];state.enemies=[];state.effects=[];state.strikes=[];state.terrainImpacts=[];state.skillAreas=[];state.nextId=0;selected=-1;localMoveTargets.clear();clearTrainingEventLog();cardsStamp='';dirty=true;makeCards();syncHUD();notify('Training field and log cleared.',1.4)};
++$('trainingClearAll').onclick=()=>{if(!state.training)return;state.pendingSecondaryArrows=[];state.squads=[];state.enemies=[];state.effects=[];state.strikes=[];state.terrainImpacts=[];state.skillAreas=[];state.nextId=0;selected=-1;clearWalkingVisuals();disarmTacticalCommand();localMoveTargets.clear();clearTrainingEventLog();cardsStamp='';dirty=true;makeCards();syncHUD();notify('Training field and log cleared.',1.4)};
+ 
+ // Phase 2: training-only upgrade allocation. Campaign claims are never bypassed.
+ const PHASE2_TRAINING_LABELS={
+@@ -166,6 +166,7 @@
+ }
+ function resetTrainingCombatTest(){
+  if(!state.training||net.mode!=='solo')return false;
++ disarmTacticalCommand();
+  // Preserve identities, current coordinates, each army's selected upgrades.
+  state.time=0;state.controlNextThink=0;state.pendingSecondaryArrows=[];state.effects=[];state.strikes=[];
+  state.terrainImpacts=[];state.skillAreas=[];state.defeated=0;
+--- v443/src/engine/08_game_loop_and_boot.part
++++ v444/src/engine/08_game_loop_and_boot.part
+@@ -72,7 +72,7 @@
+ }
+ if(BUILD_MODE==='solo'){
+  $('startMultiplayer').hidden=true;$('lobbyBtn').hidden=true;$('lobby').hidden=true;
+- const brand=document.querySelector('.brand small');if(brand)brand.textContent='ROGUELITE · SOLO 4.43';
++ const brand=document.querySelector('.brand small');if(brand)brand.textContent='ROGUELITE · SOLO 4.44';
+  // No menu marketing copy or dynamic replacement. Intermission copy remains untouched.
+ }
+ requestAnimationFrame(frame);
+--- v443/src/index.template.html
++++ v444/src/index.template.html
+@@ -1,10 +1,10 @@
+-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no"><title>Veilwards — Tactical Modes v4.43</title><meta name="theme-color" content="#0d1723"><style>{{INLINE_CSS}}</style></head><body><div class="outer"><main class="stage" id="stage"><canvas id="scene" aria-label="3D tactical battlefield"></canvas><canvas id="fxLayer" aria-hidden="true"></canvas>
+-<div id="netPerf" class="netPerf" hidden></div><div class="topHud"><div class="brand"><b>◇ VEILWARDS</b><small>ROGUELITE · BUILD 4.43</small></div><div class="boss"><div class="bosshead"><b>BEACON</b><span id="beaconText">220 / 220</span></div><div class="hpbar"><div id="beaconFill" class="hpfill"></div></div></div><div class="wavebox"><div class="stat"><small>Wave</small><b id="waveText">0 / 3</b><small id="scaleText" class="scaleText">1P · 100%</small></div><div class="stat"><small>Enemies</small><b id="enemyText">0 left</b></div></div></div>
++<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no"><title>Veilwards — Tactical Control &amp; Movement Refinement v4.44</title><meta name="theme-color" content="#0d1723"><style>{{INLINE_CSS}}</style></head><body><div class="outer"><main class="stage" id="stage"><canvas id="scene" aria-label="3D tactical battlefield"></canvas><canvas id="fxLayer" aria-hidden="true"></canvas>
++<div id="netPerf" class="netPerf" hidden></div><div class="topHud"><div class="brand"><b>◇ VEILWARDS</b><small>ROGUELITE · BUILD 4.44</small></div><div class="boss"><div class="bosshead"><b>BEACON</b><span id="beaconText">220 / 220</span></div><div class="hpbar"><div id="beaconFill" class="hpfill"></div></div></div><div class="wavebox"><div class="stat"><small>Wave</small><b id="waveText">0 / 3</b><small id="scaleText" class="scaleText">1P · 100%</small></div><div class="stat"><small>Enemies</small><b id="enemyText">0 left</b></div></div></div>
+ <div class="controls"><button class="controlBtn" id="shadowBtn" aria-pressed="true" title="Toggle hard cast shadows">◩ Shadows ON</button><button class="controlBtn" id="pauseBtn">Ⅱ Pause</button><button class="controlBtn" id="speedBtn">1× Speed</button><button class="controlBtn" id="resetBtn">↻ Menu</button><button class="controlBtn" id="lobbyBtn">Room</button><button class="controlBtn" type="button" id="upgradeBagToggle" hidden>◇ Upgrades</button></div>
+ <div class="tacticalDock" id="tacticalDock" role="group" aria-label="Tactical command mode" hidden>
+- <button type="button" id="tactical-attackMove" class="tacticalMode" data-mode="attackMove" aria-label="Attack-Move" aria-pressed="false" title="Arm Attack-Move for the next battlefield order"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 3l3 0 0 3-10 10-3-3zM6 12l6 6M3 21l5-5"/></svg><span id="tactical-count-attackMove" class="tacticalCount">0</span></button>
+- <button type="button" id="tactical-defend" class="tacticalMode" data-mode="defend" aria-label="Defensive Position" aria-pressed="false" title="Arm a fixed Defensive Position for the next battlefield order"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 4-4 7-8 9-4-2-8-5-8-9V6z"/></svg><span id="tactical-count-defend" class="tacticalCount">0</span></button>
+- <button type="button" id="tactical-neutral" class="tacticalMode armed" data-mode="neutral" aria-label="Neutral" aria-pressed="true" title="Arm ordinary movement and automatic combat"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/></svg><span id="tactical-count-neutral" class="tacticalCount">0</span></button>
++ <button type="button" id="tactical-attackMove" aria-keyshortcuts="Z" class="tacticalMode" data-mode="attackMove" aria-label="Attack-Move" aria-pressed="false" title="Arm Attack-Move for the next battlefield order"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 3l3 0 0 3-10 10-3-3zM6 12l6 6M3 21l5-5"/></svg><span class="tacticalShortcut" aria-hidden="true">Z</span><span id="tactical-count-attackMove" class="tacticalCount">0</span></button>
++ <button type="button" id="tactical-defend" aria-keyshortcuts="X" class="tacticalMode" data-mode="defend" aria-label="Defensive Position" aria-pressed="false" title="Arm a fixed Defensive Position for the next battlefield order"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 4-4 7-8 9-4-2-8-5-8-9V6z"/></svg><span class="tacticalShortcut" aria-hidden="true">X</span><span id="tactical-count-defend" class="tacticalCount">0</span></button>
++ <button type="button" id="tactical-neutral" aria-keyshortcuts="C" class="tacticalMode armed" data-mode="neutral" aria-label="Neutral" aria-pressed="true" title="Arm ordinary movement and automatic combat"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/></svg><span class="tacticalShortcut" aria-hidden="true">C</span><span id="tactical-count-neutral" class="tacticalCount">0</span></button>
+ </div>
+ <div class="trainingPanel" id="trainingPanel" hidden aria-label="Training Ground unit spawner">
+  <div class="trainingPanelTop"><strong>⚒ TRAINING GROUND</strong><button type="button" id="trainingCollapse" title="Minimize spawner">−</button></div>
+@@ -35,7 +35,7 @@
+  <small id="trainingHint">Place units and dummies, then test upgrades. Q/E are manual Lone Hero skills. The Training Ground has no stage rewards.</small>
+  </div>
+  </div>
+- <div class="cameraDock" aria-label="Battlefield camera controls"><button id="cameraIn" type="button" title="Zoom in">+</button><button id="cameraOut" type="button" title="Zoom out">−</button><button id="cameraRotate" type="button" title="Rotate camera 45 degrees">⟳</button><button id="cameraHome" type="button" title="Reset camera">⌂</button><button id="cameraFollow" type="button" title="Follow selected unit (F)" aria-label="Toggle follow selected unit" aria-pressed="false">◎</button></div><div class="skillDock" id="skillDock" hidden></div><div class="notice" id="notice"><strong id="stageTitle">OUTPOST 07</strong> · Tap to command, drag to pan, pinch to zoom. Select a squad, then tap ground to move. The Crystal heals allies within 2 tiles; Mira can join after wave 1.</div><div class="toast" id="toast"></div><div class="bar" id="bar"></div><div class="formationPopup" id="formationPopup" hidden></div><div class="footer">DRAG PAN · WHEEL/PINCH ZOOM · ALT+DRAG OR TWO-FINGER TWIST ROTATE · HOME RESET · F FOLLOW · DOUBLE-TAP CARD / DOUBLE-PRESS 1–4 CENTER · SHIFT+F FOURTH LONE SKILL · 1–4 SELECT SLOT · REGIMENT Q/E = ALPHA/BRAVO · Z/X/C FORMATION · HERO Q/E/R + SHIFT+F SKILLS · H HOLD · SPACE PAUSE</div>
++ <div class="cameraDock" aria-label="Battlefield camera controls"><button id="cameraIn" type="button" title="Zoom in">+</button><button id="cameraOut" type="button" title="Zoom out">−</button><button id="cameraRotate" type="button" title="Rotate camera 45 degrees">⟳</button><button id="cameraHome" type="button" title="Reset camera">⌂</button><button id="cameraFollow" type="button" title="Follow selected unit (F)" aria-label="Toggle follow selected unit" aria-pressed="false">◎</button></div><div class="skillDock" id="skillDock" hidden></div><div class="notice" id="notice"><strong id="stageTitle">OUTPOST 07</strong> · Tap to command, drag to pan, pinch to zoom. Select a squad, then tap ground to move. The Crystal heals allies within 2 tiles; Mira can join after wave 1.</div><div class="toast" id="toast"></div><div class="bar" id="bar"></div><div class="formationPopup" id="formationPopup" hidden></div><div class="footer">DRAG PAN · WHEEL/PINCH ZOOM · ALT+DRAG OR TWO-FINGER TWIST ROTATE · HOME RESET · F FOLLOW · DOUBLE-TAP CARD / DOUBLE-PRESS 1–4 CENTER · SHIFT+F FOURTH LONE SKILL · 1–4 SELECT SLOT · REGIMENT Q/E = ALPHA/BRAVO · Z/X/C TACTICAL · SHIFT+Z/X/C FORMATION · HERO Q/E/R + SHIFT+F SKILLS · H HOLD · SPACE PAUSE</div>
+ <div class="lobby" id="lobby" hidden><button class="close" id="lobbyClose">✕</button><h3>WebRTC co-op · Player-hosted</h3><p>Create a room to host the battle in your browser. Share the link or six-character code with up to three friends. No dedicated game server; the host must keep this tab open.</p><div class="row"><input id="playerName" maxlength="16" value="Commander" placeholder="Name"><input id="roomCode" maxlength="6" placeholder="CODE"><button id="hostRoom">Create</button><button id="joinRoom">Join</button><button id="retryRoom" type="button" hidden>↻ Retry Join</button><button id="leaveRoom" hidden>Leave</button><button type="button" id="shareRoom" hidden>Share invite link</button></div><div class="small" id="netStatus">Browser-to-browser WebRTC. No server install. Some restrictive networks may block direct connections.</div><div class="small" id="netPlayers"></div><div class="small" id="connectionHelp">Joining can take a few seconds. If it fails, retry once. If the same two devices repeatedly cannot connect, try a different Wi-Fi or mobile-data network. A TURN relay may be needed for reliable P2P across restrictive networks.</div><div class="small" style="color:#e3c997">If an itch.io invitation opens as a standalone game, that is normal. You can also share the itch.io game page and enter the room code manually.</div><button id="beginOnline" class="beginOnline" hidden>Start opening draft</button><button id="backFromLobby" class="returnMenu">Back to main menu</button></div>
+ <div class="flowScreen" id="mainMenu">
+  <div class="flowPanel introPanel menuMinimal">
+--- v443/src/styles.css
++++ v444/src/styles.css
+@@ -242,3 +242,8 @@
+ .stage.training-active .trainingPanel{right:58px}
+ @media(pointer:coarse){.tacticalDock{right:7px}.tacticalMode{width:39px;height:39px}.stage.training-active .trainingPanel{right:55px}}
+ @media(orientation:portrait) and (pointer:coarse){.tacticalDock{top:30%}}
++
++/* One-letter hints sit beside the existing compact buttons. */
++.tacticalShortcut{position:absolute;right:calc(100% + 5px);top:50%;transform:translateY(-50%);color:#d9e5e6;font-size:10px;line-height:1;font-weight:750;pointer-events:none}
++.stage.training-active .trainingPanel{right:76px}
++@media(pointer:coarse){.stage.training-active .trainingPanel{right:74px}}
+--- v443/build.py
++++ v444/build.py
+@@ -33,9 +33,9 @@
+ (DIST / 'game3d.mjs').write_text(js, encoding='utf-8')
+ (DIST / 'p2p_transport.mjs').write_text(bridge, encoding='utf-8')
+ solo = html.replace(tag, "<script>window.VEILWARDS_BUILD_MODE='solo';</script>\n<script type=\"module\">\n" + js + "\n</script>")
+-(DIST / 'Veilwards_v443_Solo.html').write_text(solo, encoding='utf-8')
++(DIST / 'Veilwards_v444_Solo.html').write_text(solo, encoding='utf-8')
+ # Use a fixed ZIP timestamp so the output hash is reproducible across builds/chats.
+-with zipfile.ZipFile(DIST / 'Veilwards_v443_Itch_Multiplayer.zip', 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as z:
++with zipfile.ZipFile(DIST / 'Veilwards_v444_Itch_Multiplayer.zip', 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+     for name, content in [('index.html',html), ('game3d.mjs',js), ('p2p_transport.mjs',bridge)]:
+         info=zipfile.ZipInfo(name, date_time=(2026,11,10,0,0,0))
+         info.compress_type=zipfile.ZIP_DEFLATED

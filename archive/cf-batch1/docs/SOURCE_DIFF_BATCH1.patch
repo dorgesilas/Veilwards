@@ -1,0 +1,379 @@
+--- v4451/src/engine/02_terrain_state_draft_and_shop.part
++++ batch1/src/engine/02_terrain_state_draft_and_shop.part
+@@ -39,6 +39,8 @@
+  return Math.max(.2,(s.speed||1)*p.pace*horse*(form[s.formation]?.speed||1)*training);
+ }
+ 
++// ATK shares only; HP reserves/recovery remain a separate later batch.
++const COMBAT_ATK_PROFILE=Object.freeze({warbandHero:.60,warbandSoldier:.10,warbandMaxSoldiers:4,regimentMaxModels:5});
+ const specs=[
+ {id:0,name:'Bran',type:'vanguard',role:'AoE melee',hp:185,damage:19,range:1.5,rate:1.12,speed:2.0,cd:13,ability:'Roundhouse'},
+ {id:1,name:'Kael',type:'lancer',role:'2-tile spear',hp:169,damage:31,range:2,rate:1.05,speed:2.2,cd:12,ability:'Long Thrust'},
+@@ -361,7 +363,7 @@
+    const unit=state.squads[offer.unitId];
+    if(!unit)return false;
+    unit.cost++;unit.maxHp=Math.round(unit.maxHp*1.2);unit.hp=Math.round(unit.hp*1.2);
+-   unit.damage=Math.round(unit.damage*1.16);
++   unit.damage*=1.16;
+    unit.role=unit.cost===3?'Champion • 3 skills':'Legend • 4 skills';
+    unit.name=unit.cost===3?'Champion Swordsman':'Legendary Swordsman';
+    state.wallet[owner]-=price;
+--- v4451/src/engine/03_pathfinding_ai_and_combat.part
++++ batch1/src/engine/03_pathfinding_ai_and_combat.part
+@@ -420,10 +420,12 @@
+ }
+ function phase2ResolveLoneSpin(s,cast,bonus=false){
+  const which=cast.which;
+- const damage=Math.round(phase2SurvivingPower(s)*(which===0?1.5:1));
++ // First authoritative swing is commitment, after the existing windup.
++ const offense=cast.offense||(cast.offense=captureOffense(s));
++ const damage=offense.combinedATK*(which===0?1.5:1);
+  const action=beginCombatAction(s,bonus?'secondary':'skill',{
+   source:bonus?'hero-extra-whirlwind-spin':which===0?'wide-slash':'whirlwind',
+-  parent:bonus?cast.firstAction:null
++  parent:bonus?cast.firstAction:null,offense
+  });
+  if(!action)return;
+  if(!bonus)cast.firstAction=action;
+@@ -475,15 +477,51 @@
+   delete s.skillCast;s.combatFaceTime=0;
+  }
+ }
+-// Use the existing stable squad damage value as FULL five-member base output.
+-// Hero warbands retain a 1/5 hero contribution when four soldiers are lost.
+-function phase2SurvivingPower(s){
+- const fraction=s.archetype==='hero'?(1+Math.min(s.soldiers||0,4))/5:
+-  s.archetype==='regiment'?Math.min(s.soldiers||0,5)/5:1;
++// Pure effective inputs: percentage bonuses are fractions, not formatted UI values.
++// Generic stat-item aggregation remains Batch3; no new progression is activated.
++function evaluateCombinedATK(baseATK,flatATK=0,percentageATK=0,contribution=1){
++ if(![baseATK,flatATK,percentageATK,contribution].every(Number.isFinite))return NaN;
++ return Math.max(0,(baseATK+flatATK)*contribution*(1+percentageATK));
++}
++function unitAttackContribution(s){
++ if(!s||s.retired||s.alive===false||s.hp<=0)return 0;
++ const count=Number.isFinite(s.soldiers)?Math.max(0,Math.floor(s.soldiers)):0;
++ if(s.archetype==='hero')return COMBAT_ATK_PROFILE.warbandHero+
++  COMBAT_ATK_PROFILE.warbandSoldier*Math.min(count,COMBAT_ATK_PROFILE.warbandMaxSoldiers);
++ if(s.archetype==='regiment'){
++  const maximum=Number.isFinite(s.soldiersMax)&&s.soldiersMax>0?s.soldiersMax:COMBAT_ATK_PROFILE.regimentMaxModels;
++  return Math.min(count,maximum)/maximum;
++ }
++ return 1; // Lone Heroes and current single-model enemies have no soldier dependency.
++}
++function evaluateUnitCombinedATK(s,{flatATK=0,percentageATK=0,heroFlatATK=0}={}){
++ const contribution=unitAttackContribution(s);
++ const general=evaluateCombinedATK(s?.damage,flatATK,percentageATK,contribution);
++ // An already-effective, explicitly hero-targeted flat amount belongs to the
++ // surviving hero, not to all five members. No current item supplies this input.
++ const individual=s?.archetype==='hero'&&contribution>0&&Number.isFinite(heroFlatATK)&&Number.isFinite(percentageATK)?heroFlatATK*(1+percentageATK):0;
++ return Math.max(0,general+individual);
++}
++function currentCombinedATK(s,modifiers={}){
++ const base=evaluateUnitCombinedATK(s,modifiers);
++ if(!s?.archetype)return base; // Existing enemies do not receive allied support auras.
+  const nearby=state.squads.filter(a=>a!==s&&a.alive&&!a.retired&&a.archetype==='regiment'&&dist(a,s)<=2.6);
+  const aura=Math.min(.36,nearby.reduce((v,a)=>v+(a.type==='knight'?.04:.05),0));
+- return s.damage*form[s.formation].damage*(1+aura)*fraction;
+-}
++ return base*(form[s.formation]?.damage??1)*(1+aura);
++}
++function offensiveDamageMultiplier(s,rank=upgradeLevel(s?.owner,'lone-damage-training')){
++ return s?.archetype==='lone'?1+.1*rank:1;
++}
++function captureOffense(s,modifiers={}){
++ return Object.freeze({combinedATK:currentCombinedATK(s,modifiers),
++  damageMultiplier:offensiveDamageMultiplier(s,modifiers.damageTrainingRank),
++  formationMultiplier:form[s?.formation]?.damage??1});
++}
++function hasOffensiveAttackCapability(s){
++ return !!s&&s.type!=='healer'&&unitAttackContribution(s)>0;
++}
++// Compatibility wrapper: one formula, no rounding and no actions/counters/UI writes.
++function phase2SurvivingPower(s){return currentCombinedATK(s);}
+ function phase2RegimentHasBackup(s){return s.archetype==='regiment'&&['vanguard','lancer','knight'].includes(s.type)&&
+  upgradeLevel(s.owner,'regiment-archer-backup')>0;}
+ function phase2MemberCanReach(s,target){
+@@ -512,9 +550,10 @@
+   phase2MemberCanReach(s,target));
+ }
+ function coordinateSingleAttack(s,target,parent,kael){
+- const amount=Math.round(phase2SurvivingPower(s)*.2);
++ if(!hasOffensiveAttackCapability(s))return false;
++ const offense=captureOffense(s),amount=offense.combinedATK*.2;
+  if(amount<=0)return false;
+- const action=beginCombatAction(s,'secondary',{source:'kael-coordinated-attack',parent});
++ const action=beginCombatAction(s,'secondary',{source:'kael-coordinated-attack',parent,offense});
+  if(!action)return false;
+  strike(s,target,s.type==='archer'?'bow':'stab');
+  // Tactical pulse, same lightweight strikes array already sent to guests.
+@@ -538,7 +577,7 @@
+ function phase2WrenPiercingStrike(s,target,action){
+  const dx=target.x-s.x,dz=target.z-s.z,mag=Math.hypot(dx,dz)||1;
+  const ux=dx/mag,uz=dz/mag;
+- const amount=Math.round(phase2SurvivingPower(s)*.70);
++ const amount=action.offense.combinedATK*.70;
+  const hits=state.enemies.filter(e=>{
+   if(e.hp<=0)return false;
+   const ex=e.x-s.x,ez=e.z-s.z;
+@@ -563,7 +602,7 @@
+  const target=inRange.find(e=>e!==melee)||inRange[0];
+  s.backupAttack=1.08;
+  const action=beginCombatAction(s,'secondary',{source:'regiment-archer-backup'});
+- resolveCombatEnemyHit(action,target,Math.round(s.damage*.5));
++ resolveCombatEnemyHit(action,target,action.offense.combinedATK*.5);
+  strike(s,target,'bow');
+ }
+ 
+@@ -575,16 +614,17 @@
+  if(s.archetype==='lone'&&which>=s.cost)return;
+  if(s.archetype==='lone'&&which<=1){phase2StartLoneSkill(s,which);return;}
+  const nearest=state.enemies.filter(e=>e.hp>0&&dist(s,e)<=s.range+1.6).sort((a,b)=>dist(s,a)-dist(s,b))[0];let used=false,skillName='',areaPlan=null;
+- let skillAttack=null;const skillDamage=(target,amount)=>{if(!skillAttack)skillAttack=beginCombatAction(s,'skill',{source:'skill-'+which});return resolveCombatEnemyHit(skillAttack,target,amount)};
++ const offense=captureOffense(s);
++ let skillAttack=null;const skillDamage=(target,amount)=>{if(!skillAttack)skillAttack=beginCombatAction(s,'skill',{source:'skill-'+which,offense});return resolveCombatEnemyHit(skillAttack,target,amount)};
+  const strikeEnemies=(range,dmg,impactKind='radial')=>{const near=state.enemies.filter(e=>e.hp>0&&dist(s,e)<=range);for(const e of near)skillDamage(e,dmg);if(near.length){strike(s,near[0],'skill');queueTerrainImpact(s,impactKind,range);areaPlan={x:s.x,z:s.z,radius:range,kind:'aoe'}}return !!near.length};
+  if(s.archetype==='lone'){
+   if(which===2){used=strikeEnemies(2.45,120+16*s.level,'radial');skillName='Champion Whirl';}
+   if(which===3){used=strikeEnemies(3.2,220+24*s.level,'radial');skillName='Legendfall';}
+  }else{
+-  const mult=form[s.formation].damage;
+-  if(s.type==='vanguard'){used=strikeEnemies(1.9,Math.round(48*mult),'radial');skillName='Roundhouse';}
+-  else if(s.type==='lancer'&&nearest){skillDamage(nearest,Math.round(100*mult));strike(s,nearest,'stab');used=true;areaPlan={x:nearest.x,z:nearest.z,kind:'target'};skillName='Long Thrust';}
+-  else if(s.type==='archer'&&nearest){skillDamage(nearest,Math.round(112*mult));strike(s,nearest,'bow');used=true;areaPlan={x:nearest.x,z:nearest.z,kind:'target'};skillName='Bullseye';}
++  const mult=offense.formationMultiplier;
++  if(s.type==='vanguard'){used=strikeEnemies(1.9,48*mult,'radial');skillName='Roundhouse';}
++  else if(s.type==='lancer'&&nearest){skillDamage(nearest,100*mult);strike(s,nearest,'stab');used=true;areaPlan={x:nearest.x,z:nearest.z,kind:'target'};skillName='Long Thrust';}
++  else if(s.type==='archer'&&nearest){skillDamage(nearest,112*mult);strike(s,nearest,'bow');used=true;areaPlan={x:nearest.x,z:nearest.z,kind:'target'};skillName='Bullseye';}
+   else if(s.type==='healer'){const friend=healTarget(s);if(friend){
+    const heal=beginCombatAction(s,'skill',{source:'focused-mend'});heal.primaryHealPower=72;
+    recordCombatHeal(heal,friend,72);strike(s,friend,'heal');used=true;
+@@ -886,19 +926,18 @@
+    const heal=beginCombatAction(s,'skill',{source:'healer-basic'});heal.primaryHealPower=17;
+    recordCombatHeal(heal,t,17);strike(s,t,'heal');effect(t.x,t.z,'#99d6bf',.35,.65);
+   }}continue}
+-  if(s.attack<=0&&!s.skillCast&&!(phase2RegimentHasBackup(s)&&s.soldiers<=1)){const enemies=state.enemies.filter(e=>e.hp>0&&dist(s,e)<=s.range+.001).sort((a,b)=>dist(s,a)-dist(s,b));
++  if(s.attack<=0&&!s.skillCast&&hasOffensiveAttackCapability(s)&&!(phase2RegimentHasBackup(s)&&s.soldiers<=1)){const enemies=state.enemies.filter(e=>e.hp>0&&dist(s,e)<=s.range+.001).sort((a,b)=>dist(s,a)-dist(s,b));
+    const kaelReady=s.archetype==='hero'&&s.type==='lancer'&&upgradeLevel(s.owner,'kael-coordinated-attack')>0&&state.time>=s.coordinationDue;
+    if(kaelReady)enemies.reverse();
+    // Explicit basic-attack priority only; skills, Backup and hit math are unchanged.
+    const targetIndex=marked?enemies.findIndex(e=>e.id===marked.id):-1;
+    if(targetIndex>0)enemies.unshift(enemies.splice(targetIndex,1)[0]);
+    if(enemies.length){s.attack=s.rate;
+-    const nearbyArmy=state.squads.filter(a=>a!==s&&a.alive&&!a.retired&&a.archetype==='regiment'&&dist(a,s)<=2.6);
+-    const aura=Math.min(.36,nearbyArmy.reduce((v,a)=>v+(a.type==='knight'?.04:.05),0));const power=Math.round(s.damage*form[s.formation].damage*(1+aura));
+     s.hitCount++;
+     const wrenPierce=s.archetype==='hero'&&s.type==='archer'&&
+       upgradeLevel(s.owner,'wren-piercing-strike')>0&&((s.mainActionCount||0)+1)%5===0;
+     const basicAction=beginCombatAction(s,'main',{source:wrenPierce?'wren-piercing-strike':'basic'});
++    const power=basicAction.offense.combinedATK;
+     if(kaelReady)basicAction.kaelCoordinationReady=true;
+     if(wrenPierce){phase2WrenPiercingStrike(s,enemies[0],basicAction);}
+     else if(s.type==='vanguard'||s.type==='knight'){
+@@ -906,8 +945,8 @@
+       // exclusively to manually cast skills. Legacy cleave remains mutation-only.
+       const sweep=s.mutation==='cleave'&&s.hitCount%3===0;
+       (sweep?enemies:enemies.slice(0,1)).forEach(e=>resolveCombatEnemyHit(basicAction,e,power));strike(s,enemies[0],sweep?'slash':'stab');
+-    }else{resolveCombatEnemyHit(basicAction,enemies[0],power);if(s.mutation==='double'&&s.type==='lancer')resolveCombatEnemyHit(beginCombatAction(s,'secondary',{source:'legacy-double',parent:basicAction}),enemies[0],Math.round(power*.55));
+-      if(s.mutation==='pierce'&&s.type==='archer'&&enemies[1])resolveCombatEnemyHit(beginCombatAction(s,'secondary',{source:'legacy-pierce',parent:basicAction}),enemies[1],Math.round(power*.6));
++    }else{resolveCombatEnemyHit(basicAction,enemies[0],power);if(s.mutation==='double'&&s.type==='lancer')resolveCombatEnemyHit(beginCombatAction(s,'secondary',{source:'legacy-double',parent:basicAction,offense:basicAction.offense}),enemies[0],power*.55);
++      if(s.mutation==='pierce'&&s.type==='archer'&&enemies[1])resolveCombatEnemyHit(beginCombatAction(s,'secondary',{source:'legacy-pierce',parent:basicAction,offense:basicAction.offense}),enemies[1],power*.6);
+       strike(s,enemies[0],s.type==='archer'?'bow':'stab');if(s.type==='archer')effect(enemies[0].x,enemies[0].z,'#f1ce9d',.5,.6)}
+    }}
+  }
+@@ -919,9 +958,9 @@
+   // Engaged enemies stop marching and snap to the threat as readily as allies.
+   e.route=[];e.moveVelocity=Math.max(0,(e.moveVelocity||0)-enemyMarchProfile(e).brake*dt);
+   e.heading=stepAngle(e.heading||0,Math.atan2(t.x-e.x,t.z-e.z),19*dt);
+-  if(e.attack<=0){e.attack=e.rate;e.attackPulse=.23;const enemyAction=beginCombatAction(e,'enemy',{source:'enemy-basic'});const dx=t.x-e.x,dz=t.z-e.z,dl=Math.hypot(dx,dz)||1;e.strikeDir={x:dx/dl,z:dz/dl};if(t.beacon){const beforeBeacon=state.beacon;state.beacon=Math.max(0,state.beacon-e.damage);pushCombatEvent({event:'damage',kind:'enemy',actionId:enemyAction.id,actorId:e.id,targetId:'beacon',amount:beforeBeacon-state.beacon,source:'enemy-basic'});effect(CRYSTAL_TILE.x,CRYSTAL_TILE.z,'#fa9c88',.4,1.2)}else{
++  if(e.attack<=0){e.attack=e.rate;e.attackPulse=.23;const enemyAction=beginCombatAction(e,'enemy',{source:'enemy-basic'});const dx=t.x-e.x,dz=t.z-e.z,dl=Math.hypot(dx,dz)||1;e.strikeDir={x:dx/dl,z:dz/dl};if(t.beacon){const beforeBeacon=state.beacon;state.beacon=Math.max(0,state.beacon-enemyAction.offense.combinedATK);pushCombatEvent({event:'damage',kind:'enemy',actionId:enemyAction.id,actorId:e.id,targetId:'beacon',amount:beforeBeacon-state.beacon,source:'enemy-basic'});effect(CRYSTAL_TILE.x,CRYSTAL_TILE.z,'#fa9c88',.4,1.2)}else{
+  const guards=state.squads.filter(a=>a!==t&&a.alive&&!a.retired&&a.archetype==='regiment'&&a.type==='knight'&&dist(a,t)<=2.6).length;
+- resolveCombatAllyHit(enemyAction,t,e.damage*form[t.formation].incoming*Math.max(.55,1-guards*.13));
++ resolveCombatAllyHit(enemyAction,t,enemyAction.offense.combinedATK*form[t.formation].incoming*Math.max(.55,1-guards*.13));
+  reactToHit(t,e);if(t.hp<=0){t.alive=false;t.route=[];clearTacticalOrder(t);notify(`${t.name} was routed!`,2)}}}}
+  else travel(e,t,dt)}
+  state.enemies=state.enemies.filter(e=>e.hp>0||(state.training&&e.trainingDummy));state.effects=state.effects.filter(e=>(e.life-=dt)>0);state.strikes=(state.strikes||[]).filter(e=>(e.life-=dt)>0);state.terrainImpacts=(state.terrainImpacts||[]).filter(e=>state.time<e.at+e.duration);state.skillAreas=(state.skillAreas||[]).filter(e=>state.time<e.at+e.duration);
+--- v4451/src/engine/03a_combat_effects_and_upgrade_registry.part
++++ batch1/src/engine/03a_combat_effects_and_upgrade_registry.part
+@@ -50,11 +50,14 @@
+ }
+ function beginCombatAction(attacker,kind='main',options={}){
+  if(!attacker||!['main','secondary','skill','enemy'].includes(kind))throw Error('Invalid combat action kind');
++ // Reject empty detachments before counters, ledger entries or attack effects.
++ if(kind==='main'&&attacker.archetype==='regiment'&&unitAttackContribution(attacker)<=0)return null;
++ const offense=options.offense||captureOffense(attacker);
+  const parent=options.parent||null,depth=parent?parent.depth+1:0;
+  if(depth>COMBAT_TRIGGER_DEPTH_LIMIT)return null;
+  const ledger=combatLedger();const id=++ledger.nextId;
+  const action={id,rootId:parent?parent.rootId:id,parentId:parent?parent.id:null,depth,
+-  actorId:attacker.id,owner:attacker.owner??null,kind,source:options.source||'basic',hits:0};
++  actorId:attacker.id,owner:attacker.owner??null,kind,source:options.source||'basic',hits:0,offense};
+  if(kind==='main')attacker.mainActionCount=(attacker.mainActionCount||0)+1;
+  // A Lone Hero has fought whenever it performs a combat action, even if a
+  // secondary attack has no target. Regeneration starts counting anew.
+@@ -71,13 +74,10 @@
+ }
+ function resolveCombatEnemyHit(action,target,amount){
+  if(!action||!target||target.hp<=0)return 0;
+- // Damage Training is applied ONCE at resolution. This covers every Lone
+- // Hero damage source (basic, manual skills, and damaging passives), without
+- // inflating the underlying attack-power value or double-scaling followups.
+- const attacker=state.squads[action.actorId];
+- if(attacker?.id===action.actorId&&attacker.archetype==='lone'&&attacker.owner===action.owner){
+-  amount=Math.round(amount*(1+.1*upgradeLevel(action.owner,'lone-damage-training')));
+- }
++ // The committed offensive multiplier applies once, without live attacker
++ // lookups or rounding. Target validity/defeat and hit/damage order stay intact.
++ amount*=action.offense?.damageMultiplier??1;
++ if(!Number.isFinite(amount)||amount<0)return 0;
+  action.hits++;
+  pushCombatEvent({event:'hit',kind:action.kind,actionId:action.id,actorId:action.actorId,targetId:target.id,hitIndex:action.hits,source:action.source});
+  dispatchCombatEffects('hit',action,{target,amount});
+@@ -320,10 +320,10 @@
+   if((squad.mainActionCount||0)%3!==0)return;
+   action.inspiredResolved=true;
+   const rank=upgradeLevel(squad.owner,'regiment-inspired-strike');
+-  const damage=Math.round(phase2SurvivingPower(squad)*rank*.10);
++  const damage=action.offense.combinedATK*rank*.10;
+   const center={x:Math.round(target.x),z:Math.round(target.z)};
+   const cells=[[0,0],[0,-1],[1,0],[0,1],[-1,0]].map(([dx,dz])=>({x:center.x+dx,z:center.z+dz}));
+-  const child=beginCombatAction(squad,'secondary',{source:'regiment-inspired-strike',parent:action});
++  const child=beginCombatAction(squad,'secondary',{source:'regiment-inspired-strike',parent:action,offense:action.offense});
+   if(!child)return;
+   pushCombatEvent({event:'trigger',kind:'main',actionId:action.id,actorId:squad.id,
+    targetId:target.id,source:'regiment-inspired-strike',rank,damage,cells:cells.map(c=>[c.x,c.z])});
+@@ -372,9 +372,9 @@
+   const rank=upgradeLevel(unit.owner,'regiment-veterancy-training');
+   const candidates=state.enemies.filter(e=>e.hp>0&&e.id!==target.id&&dist(unit,e)<=unit.range+1e-6)
+    .sort((a,b)=>dist(unit,a)-dist(unit,b)||a.id-b.id).slice(0,rank);
+-  const power=Math.round(phase2SurvivingPower(unit));
++  const power=action.offense.combinedATK;
+   for(const enemy of candidates){
+-   const extra=beginCombatAction(unit,'secondary',{source:'regiment-veterancy-training',parent:action});
++   const extra=beginCombatAction(unit,'secondary',{source:'regiment-veterancy-training',parent:action,offense:action.offense});
+    if(extra)resolveCombatEnemyHit(extra,enemy,power);
+   }
+   if(candidates.length)pushCombatEvent({event:'trigger',kind:'main',actionId:action.id,actorId:unit.id,
+--- v4451/src/engine/05_ui_input_and_screen_flow.part
++++ batch1/src/engine/05_ui_input_and_screen_flow.part
+@@ -581,7 +581,7 @@
+ const REWARD_INFO={
+  'hero-extra-whirlwind-spin':{name:'Additional Whirlwind Spin',unit:'Lone Hero · Whirlwind',description:'Adds one Secondary spin with 100% of normal Whirlwind damage. Checks enemies in range again when it lands.',details:'360° · 2.3-tile radius · same 12s E cooldown.'},
+  'kael-coordinated-attack':{name:"Kael's Coordinated Attack",unit:'Kael · Lancer Warband',description:'After 5s, the next regular spear hit calls eligible allied squads within 9 tiles to make one 20%-power Secondary attack on that same target.',details:'2-tile spear · no additional Kael attack · no normal cooldown reset.'},
+- 'regiment-archer-backup':{name:'Archer Backup',unit:'Melee Regiments · both detachments',description:'Replaces a rear melee soldier with an independently firing backup archer, dealing 50% of that detachment’s base damage.',details:'3.4-tile bow range · 1.08s attack interval · fire while marching.'},
++ 'regiment-archer-backup':{name:'Archer Backup',unit:'Melee Regiments · both detachments',description:'Replaces a rear melee soldier with an independently firing backup archer, dealing 50% of that detachment’s current combined ATK.',details:'3.4-tile bow range · 1.08s attack interval · fire while marching.'},
+  'lone-damage-training':{name:'Damage Training',unit:'Lone Heroes · all damage',description:'Increases all damage from Lone Hero attacks, skills and damaging passives by 10% per rank, up to 50%.',details:'Rank 1–5 · additive bonus · applies only once per hit.'},
+  'wren-piercing-strike':{name:'Piercing Strike',unit:'Wren · Archer Warband',description:'Every fifth Main Attack is replaced by a five-tile piercing shot. Each target in its path takes 70% of current combined Warband attack power.',details:'Full damage per target · casualties already included in power · counts as one Main Attack.'},
+  'regiment-inspired-strike':{name:'Inspired Strike',unit:'Regiments · Alpha & Bravo',description:'Every third Main Attack causes a Secondary splash centered on the struck enemy. Damage rises 10% per rank to 40%.',details:'Center impact plus 4 adjacent cardinal tiles · independent Q/E counters · killing blows still trigger.'},
+@@ -615,9 +615,9 @@
+  const label=s=>s.name+(s.archetype==='regiment'?(s.regimentHalf===0?' (Q)':' (E)'):'');
+  const add=(s,metrics,note='Snapshot potential; targets and actual HP change are not guaranteed.',name=label(s))=>
+   model.entries.push({unitId:s.id,label:name,metrics,note});
+- // Match final resolution's second rounding, including Lone-only Damage Training.
++ // Pure shared arithmetic; only formatRewardMetric rounds for display.
+  const finalDamage=(s,amount,trainingRank=upgradeLevel(s.owner,'lone-damage-training'))=>
+-  s.archetype==='lone'?Math.round(amount*(1+.1*trainingRank)):amount;
++  amount*offensiveDamageMultiplier(s,trainingRank);
+  const lone=own.filter(s=>s.archetype==='lone');
+  const regiments=own.filter(s=>s.archetype==='regiment');
+  if(id==='mira-additional-healing'){
+@@ -628,37 +628,37 @@
+  }else if(id==='lone-damage-training'){
+   model.effectMetrics=[metric('Damage multiplier',1+.1*rank,'×'),metric('Additive bonus',10*rank,'%')];
+   for(const s of lone){const power=phase2SurvivingPower(s);add(s,
+-   [metric('Basic',finalDamage(s,Math.round(power),rank),'damage/target'),
+-    metric('Wide Slash',finalDamage(s,Math.round(power*1.5),rank),'damage/target'),
+-    metric('Whirlwind per spin',finalDamage(s,Math.round(power),rank),'damage/target')],
+-   'Snapshot potential with current stance/aura and displayed rank; rounding matches resolution. Examples only: other damaging skills also receive the multiplier.');}
++   [metric('Basic',finalDamage(s,power,rank),'damage/target'),
++    metric('Wide Slash',finalDamage(s,power*1.5,rank),'damage/target'),
++    metric('Whirlwind per spin',finalDamage(s,power,rank),'damage/target')],
++   'Snapshot potential with current stance/aura and displayed rank; fractional values match resolution before display rounding. Examples only: other damaging skills also receive the multiplier.');}
+  }else if(id==='hero-extra-whirlwind-spin'){
+   model.effectMetrics=[metric('Additional',rank,'spin'),metric('Spin power',100,'% Whirlwind power')];
+-  for(const s of lone.filter(s=>s.cost>=2))add(s,[metric('Bonus spin',rank?finalDamage(s,Math.round(phase2SurvivingPower(s))):0,'damage/target')],
++  for(const s of lone.filter(s=>s.cost>=2))add(s,[metric('Bonus spin',rank?finalDamage(s,phase2SurvivingPower(s)):0,'damage/target')],
+    'Snapshot potential including currently owned Damage Training; the bonus spin checks targets again.');
+  }else if(id==='wren-piercing-strike'){
+   model.effectMetrics=[metric('Power',70,'% surviving power'),metric('Every',5,'Main attacks')];
+   for(const s of own.filter(s=>s.archetype==='hero'&&s.type==='archer'))add(s,
+-   [metric('Piercing hit',Math.round(phase2SurvivingPower(s)*.7),'damage/target')],
++   [metric('Piercing hit',phase2SurvivingPower(s)*.7,'damage/target')],
+    'Snapshot potential per enemy in the line; replaces the fifth Main Attack. No target-count or total-damage prediction.');
+  }else if(id==='regiment-inspired-strike'){
+   model.effectMetrics=[metric('Splash power',rank*10,'% surviving power'),metric('Every',3,'Main attacks')];
+-  for(const s of regiments)add(s,[metric('Secondary splash',Math.round(phase2SurvivingPower(s)*rank*.10),'damage/target')],
++  for(const s of regiments)add(s,[metric('Secondary splash',phase2SurvivingPower(s)*rank*.10,'damage/target')],
+    'Snapshot potential on four cardinal neighbor tiles, not diagonals; the center receives its original Main hit only.');
+  }else if(id==='regiment-veterancy-training'){
+   model.effectMetrics=[metric('Up to',rank+1,'total targets'),metric('Additional',rank,'targets')];
+-  for(const s of regiments)add(s,[metric('Each Secondary hit',Math.round(phase2SurvivingPower(s)),'damage/target')],
++  for(const s of regiments)add(s,[metric('Each Secondary hit',phase2SurvivingPower(s),'damage/target')],
+    'Snapshot potential per distinct in-range extra enemy; unused extra attacks are skipped.');
+  }else if(id==='regiment-archer-backup'){
+-  model.effectMetrics=[metric('Power',50,'% base damage'),metric('Interval',1.08,'s'),metric('Range',3.4,'tiles')];
++  model.effectMetrics=[metric('Power',50,'% current combined ATK'),metric('Interval',1.08,'s'),metric('Range',3.4,'tiles')];
+   for(const s of regiments.filter(phase2IsMeleeRegiment))add(s,
+-   [metric('Backup arrow',rank&&s.soldiers>=1?Math.round(s.damage*.5):0,'damage/arrow')],
+-   'Snapshot potential from base detachment damage; no formation/aura multiplier. Backup must survive and find a target.');
++   [metric('Backup arrow',rank&&s.soldiers>=1?phase2SurvivingPower(s)*.5:0,'damage/arrow')],
++   'Snapshot potential includes casualties, current formation and support aura. Backup must survive and find a target.');
+  }else if(id==='kael-coordinated-attack'){
+   model.effectMetrics=[metric('Readiness',5,'s'),metric('Participation radius',9,'tiles'),metric('Power',20,'% surviving power')];
+   for(const kael of own.filter(s=>s.archetype==='hero'&&s.type==='lancer')){
+-   for(const s of own.filter(s=>s!==kael&&dist(s,kael)<=9+1e-6&&(!phase2RegimentHasBackup(s)||s.soldiers>1))){
+-    const amount=Math.round(phase2SurvivingPower(s)*.2);
++   for(const s of own.filter(s=>s!==kael&&hasOffensiveAttackCapability(s)&&dist(s,kael)<=9+1e-6&&(!phase2RegimentHasBackup(s)||s.soldiers>1))){
++    const amount=phase2SurvivingPower(s)*.2;
+     if(amount>0)add(s,[metric('Follow-up',finalDamage(s,amount),'damage/target')],
+      'Conditional snapshot potential: participant must reach Kael’s surviving spear target; ranged follow-up may lose its target. No combined total.',`${kael.name} → ${label(s)}`);
+    }
+--- v4451/src/engine/07b_training_ground.part
++++ batch1/src/engine/07b_training_ground.part
+@@ -79,7 +79,7 @@
+   if(tier){
+    const count=tier==='champion'?3:4;
+    unit.cost=count;unit.maxHp=Math.round(unit.maxHp*(count===3?1.2:1.44));
+-   unit.hp=unit.maxHp;unit.damage=Math.round(unit.damage*(count===3?1.16:1.35));
++   unit.hp=unit.maxHp;unit.damage*=count===3?1.16:1.35;
+    unit.name=tier==='champion'?'Champion Swordsman':'Legendary Swordsman';
+    unit.role=count===3?'Champion • 3 skills':'Legend • 4 skills';
+   }
+--- v4451/src/engine/08_game_loop_and_boot.part
++++ batch1/src/engine/08_game_loop_and_boot.part
+@@ -72,7 +72,7 @@
+ }
+ if(BUILD_MODE==='solo'){
+  $('startMultiplayer').hidden=true;$('lobbyBtn').hidden=true;$('lobby').hidden=true;
+- const brand=document.querySelector('.brand small');if(brand)brand.textContent='ROGUELITE · SOLO 4.45.1';
++ const brand=document.querySelector('.brand small');if(brand)brand.textContent='SOLO · CF BATCH 1 CANDIDATE';
+  // No menu marketing copy or dynamic replacement. Intermission copy remains untouched.
+ }
+ requestAnimationFrame(frame);
+--- v4451/src/index.template.html
++++ batch1/src/index.template.html
+@@ -1,5 +1,5 @@
+-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no"><title>Veilwards — Eight Groups &amp; Smart Roster Insertion v4.45.1</title><meta name="theme-color" content="#0d1723"><style>{{INLINE_CSS}}</style></head><body><div class="outer"><main class="stage" id="stage"><canvas id="scene" aria-label="3D tactical battlefield"></canvas><canvas id="fxLayer" aria-hidden="true"></canvas>
+-<div id="netPerf" class="netPerf" hidden></div><div class="topHud"><div class="brand"><b>◇ VEILWARDS</b><small>ROGUELITE · BUILD 4.45.1</small></div><div class="boss"><div class="bosshead"><b>BEACON</b><span id="beaconText">220 / 220</span></div><div class="hpbar"><div id="beaconFill" class="hpfill"></div></div></div><div class="wavebox"><div class="stat"><small>Wave</small><b id="waveText">0 / 3</b><small id="scaleText" class="scaleText">1P · 100%</small></div><div class="stat"><small>Enemies</small><b id="enemyText">0 left</b></div></div></div>
++<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no"><title>Veilwards Combat Foundations — Batch 1 Development Candidate (v4.45.1 baseline)</title><meta name="theme-color" content="#0d1723"><style>{{INLINE_CSS}}</style></head><body><div class="outer"><main class="stage" id="stage"><canvas id="scene" aria-label="3D tactical battlefield"></canvas><canvas id="fxLayer" aria-hidden="true"></canvas>
++<div id="netPerf" class="netPerf" hidden></div><div class="topHud"><div class="brand"><b>◇ VEILWARDS</b><small>CF BATCH 1 · CANDIDATE</small></div><div class="boss"><div class="bosshead"><b>BEACON</b><span id="beaconText">220 / 220</span></div><div class="hpbar"><div id="beaconFill" class="hpfill"></div></div></div><div class="wavebox"><div class="stat"><small>Wave</small><b id="waveText">0 / 3</b><small id="scaleText" class="scaleText">1P · 100%</small></div><div class="stat"><small>Enemies</small><b id="enemyText">0 left</b></div></div></div>
+ <div class="controls"><button class="controlBtn" id="shadowBtn" aria-pressed="true" title="Toggle hard cast shadows">◩ Shadows ON</button><button class="controlBtn" id="pauseBtn">Ⅱ Pause</button><button class="controlBtn" id="speedBtn">1× Speed</button><button class="controlBtn" id="resetBtn">↻ Menu</button><button class="controlBtn" id="lobbyBtn">Room</button><button class="controlBtn" type="button" id="upgradeBagToggle" hidden>◇ Upgrades</button></div>
+ <div class="tacticalDock" id="tacticalDock" role="group" aria-label="Tactical command mode" hidden>
+  <button type="button" id="tactical-attackMove" aria-keyshortcuts="Z" class="tacticalMode" data-mode="attackMove" aria-label="Attack-Move" aria-pressed="false" title="Arm Attack-Move for the next battlefield order"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 3l3 0 0 3-10 10-3-3zM6 12l6 6M3 21l5-5"/></svg><span class="tacticalShortcut" aria-hidden="true">Z</span><span id="tactical-count-attackMove" class="tacticalCount">0</span></button>
+--- v4451/build.py
++++ batch1/build.py
+@@ -33,11 +33,11 @@
+ (DIST / 'game3d.mjs').write_text(js, encoding='utf-8')
+ (DIST / 'p2p_transport.mjs').write_text(bridge, encoding='utf-8')
+ solo = html.replace(tag, "<script>window.VEILWARDS_BUILD_MODE='solo';</script>\n<script type=\"module\">\n" + js + "\n</script>")
+-(DIST / 'Veilwards_v4451_Solo.html').write_text(solo, encoding='utf-8')
++(DIST / 'Veilwards_Combat_Foundations_Batch1_Solo.html').write_text(solo, encoding='utf-8')
+ # Use a fixed ZIP timestamp so the output hash is reproducible across builds/chats.
+-with zipfile.ZipFile(DIST / 'Veilwards_v4451_Itch_Multiplayer.zip', 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as z:
++with zipfile.ZipFile(DIST / 'Veilwards_Combat_Foundations_Batch1_Itch_Multiplayer.zip', 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+     for name, content in [('index.html',html), ('game3d.mjs',js), ('p2p_transport.mjs',bridge)]:
+-        info=zipfile.ZipInfo(name, date_time=(2026,11,11,0,0,0))
++        info=zipfile.ZipInfo(name, date_time=(2026,11,12,0,0,0))
+         info.compress_type=zipfile.ZIP_DEFLATED
+         info.external_attr=0o644<<16
+         z.writestr(info, content, compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)

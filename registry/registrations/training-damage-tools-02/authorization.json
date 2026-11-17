@@ -1,0 +1,34 @@
+{
+  "authorized_by": "Veilwards project owner (user)",
+  "candidate_id": "training-damage-tools-02",
+  "changed_test_files": {},
+  "decisions": {
+    "known_healing_issue": "Ordinary healing restoring HP but not soldiers remains unchanged and is regression-observed.",
+    "reset": "Reuse Reset Combat (all), whose shared clock, delayed attacks, casts and ledger make isolated resurrection unsafe; clearly label all-target scope. This testing reset does not change ordinary healing.",
+    "status": "Development review candidate only; no activation, acceptance or promotion. Latest official release4451 and active candidatecf-batch1 unchanged.",
+    "superseded_earlier_behavior": [
+      "Reject all enemy Damage Tools targets, preserving ordinary invulnerable enemy logging.",
+      "Use enemy incoming classification, replacing prior passive classification.",
+      "Shared ally defeat transition also covers direct resolver calls.",
+      "Inspector adds before/after model and soldier state."
+    ],
+    "toolkit_limit": "M1.1 registration.parent_archive() shadows the ZIP digest when iterating seal payload; for registered candidate parents it reports a member digest as archive SHA. Use the unaffected frozen Batch1 parent path; record true archive hashes separately and do not change tooling.",
+    "valid_existing_work": "Carry forward candidate training-damage-tools-01 source changes selectively; preserve that profile and archive unchanged. Register directly from immutable authorized Batch1 gameplay source, not official4451."
+  },
+  "modified_tests": {},
+  "parent_archive_sha256": "37b79841d1eebf67cf69b3636a1c7800babcafc09626b1ae0bd022bdef87d5dc",
+  "parent_source_id": "8e95782c8dadfadbf9f7d8d309f717dad93ad812080f94e61cfcdd042f0fbe7a",
+  "permitted_paths": [
+    "src/engine/03_pathfinding_ai_and_combat.part",
+    "src/engine/03a_combat_effects_and_upgrade_registry.part",
+    "src/engine/05_ui_input_and_screen_flow.part",
+    "src/engine/07b_training_ground.part",
+    "src/engine/08_game_loop_and_boot.part",
+    "src/index.template.html",
+    "src/styles.css",
+    "tools/regression.test.mjs"
+  ],
+  "reference": "User consolidated CODEX IMPLEMENTATION SCROLL \u2014 Training Ground Damage Tools \u00b7 Final Consolidated Specification, revised November 12, 2026, current conversation",
+  "schema": 1,
+  "scope": "Bounded solo Training Ground incoming damage buttons; genuine existing mitigation and ally-hit resolution; small shared idempotent defeat transition; enemy incoming classification without actor or attack generation; explicit single friendly focus; inspection and labeled existing Reset Combat (all); mobile layout and behavioral regressions. No Batch2, healing/casualty redesign, balance, protocol, controls refactor or tooling changes."
+}

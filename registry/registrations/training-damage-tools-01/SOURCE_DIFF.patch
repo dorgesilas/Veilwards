@@ -1,0 +1,396 @@
+--- parent/src/engine/03_pathfinding_ai_and_combat.part
++++ candidate/src/engine/03_pathfinding_ai_and_combat.part
+@@ -186,6 +186,19 @@
+ }
+ function effect(x,z,c,life=.45,size=.4){state.effects.push({x,z,c,life,max:life,size})}
+ function hurt(e,dmg){if(e.hp<=0)return;if(e.invulnerable){e.flash=.2;effect(e.x,e.z,'#f7cf9a',.24,.42);return}e.hp-=dmg;e.flash=.2;effect(e.x,e.z,'#f7cf9a',.24,.42);if(e.hp<=0){e.hp=0;state.defeated++;effect(e.x,e.z,'#e99bab',.55,.85)}}
++// Shared impact-time defenses and defeat cleanup for genuine incoming damage.
++// Keep the original multiplication order and cross-owner Knight support scan.
++function incomingAllyDefense(t){
++ const guards=state.squads.filter(a=>a!==t&&a.alive&&!a.retired&&a.archetype==='regiment'&&a.type==='knight'&&dist(a,t)<=2.6).length;
++ return {formation:form[t.formation].incoming,support:Math.max(.55,1-guards*.13)};
++}
++function resolveIncomingAllyDamage(action,t,raw,attacker=null){
++ const defense=incomingAllyDefense(t);
++ const actual=resolveCombatAllyHit(action,t,raw*defense.formation*defense.support);
++ if(attacker)reactToHit(t,attacker);
++ if(t.hp<=0){t.alive=false;t.route=[];clearTacticalOrder(t);notify(`${t.name} was routed!`,2)}
++ return actual;
++}
+ function healTarget(s){return state.squads.filter(t=>t.alive&&t.hp<t.maxHp-1&&dist(s,t)<=3).sort((a,b)=>a.hp/a.maxHp-b.hp/b.maxHp)[0]}
+ // Purely visual attack feedback. Combat stays resolved by the original squad simulation.
+ function strike(from,to,kind){
+@@ -959,9 +972,7 @@
+   e.route=[];e.moveVelocity=Math.max(0,(e.moveVelocity||0)-enemyMarchProfile(e).brake*dt);
+   e.heading=stepAngle(e.heading||0,Math.atan2(t.x-e.x,t.z-e.z),19*dt);
+   if(e.attack<=0){e.attack=e.rate;e.attackPulse=.23;const enemyAction=beginCombatAction(e,'enemy',{source:'enemy-basic'});const dx=t.x-e.x,dz=t.z-e.z,dl=Math.hypot(dx,dz)||1;e.strikeDir={x:dx/dl,z:dz/dl};if(t.beacon){const beforeBeacon=state.beacon;state.beacon=Math.max(0,state.beacon-enemyAction.offense.combinedATK);pushCombatEvent({event:'damage',kind:'enemy',actionId:enemyAction.id,actorId:e.id,targetId:'beacon',amount:beforeBeacon-state.beacon,source:'enemy-basic'});effect(CRYSTAL_TILE.x,CRYSTAL_TILE.z,'#fa9c88',.4,1.2)}else{
+- const guards=state.squads.filter(a=>a!==t&&a.alive&&!a.retired&&a.archetype==='regiment'&&a.type==='knight'&&dist(a,t)<=2.6).length;
+- resolveCombatAllyHit(enemyAction,t,enemyAction.offense.combinedATK*form[t.formation].incoming*Math.max(.55,1-guards*.13));
+- reactToHit(t,e);if(t.hp<=0){t.alive=false;t.route=[];clearTacticalOrder(t);notify(`${t.name} was routed!`,2)}}}}
++ resolveIncomingAllyDamage(enemyAction,t,enemyAction.offense.combinedATK,e);}}}
+  else travel(e,t,dt)}
+  state.enemies=state.enemies.filter(e=>e.hp>0||(state.training&&e.trainingDummy));state.effects=state.effects.filter(e=>(e.life-=dt)>0);state.strikes=(state.strikes||[]).filter(e=>(e.life-=dt)>0);state.terrainImpacts=(state.terrainImpacts||[]).filter(e=>state.time<e.at+e.duration);state.skillAreas=(state.skillAreas||[]).filter(e=>state.time<e.at+e.duration);
+  if(state.training){renderTrainingEventLog();dirty=true;return;}
+--- parent/src/engine/03a_combat_effects_and_upgrade_registry.part
++++ candidate/src/engine/03a_combat_effects_and_upgrade_registry.part
+@@ -84,7 +84,7 @@
+  const old=target.hp;
+  hurt(target,amount); // Unchanged legacy enemy damage / effects / defeat rules.
+  // Invincible training dummies preserve HP but expose the FULL calculated hit.
+- const actual=target.invulnerable&&target.trainingDummy?Math.max(0,amount):Math.max(0,old-target.hp);
++ const actual=target.invulnerable&&target.trainingDummy&&action.source!=='TRAINING_DAMAGE'?Math.max(0,amount):Math.max(0,old-target.hp);
+  pushCombatEvent({event:'damage',kind:action.kind,actionId:action.id,actorId:action.actorId,targetId:target.id,amount:actual,source:action.source});
+  dispatchCombatEffects('damage',action,{target,amount:actual});
+  return actual;
+--- parent/src/engine/05_ui_input_and_screen_flow.part
++++ candidate/src/engine/05_ui_input_and_screen_flow.part
+@@ -80,7 +80,7 @@
+ }
+ function rosterCardsStamp(){return JSON.stringify([rosterOrder,ownSquads().map(s=>[s.id,s.name,s.cost,s.retired,s.groupId])]);}
+ function ensureCards(){const mark=rosterCardsStamp();if(mark!==cardsStamp)makeCards()}
+-function refreshSelectionUI(){dirty=true;updateCards();updateTacticalDock();}
++function refreshSelectionUI(){dirty=true;updateCards();updateTacticalDock();if(state?.training&&typeof trainingDamageFocusSelected==='function')trainingDamageFocusSelected();}
+ function setSelected(id,toggle=false){
+  if(!commandableSquad(state?.squads?.[id])){disarmTacticalCommand();return false;}
+  if(toggle){
+--- parent/src/engine/07b_training_ground.part
++++ candidate/src/engine/07b_training_ground.part
+@@ -4,13 +4,96 @@
+ // This layer uses the SAME combat/update/render pipelines for honest mechanics
+ // comparisons. Only the terrain collision/top geometry and sandbox controls vary.
+ let trainingPlacementArmed=false;
++// Viewer-local lab focus is pinned to the object as well as its ID: Clear All
++// may reuse IDs, but cannot redirect a pending click to a different unit.
++let trainingDamageTarget=null,trainingDamageLastHit=null,trainingDamagePickerStamp='';
++function trainingDamageAllowed(){return !!state?.training&&net.mode==='solo'&&net.slot===0&&state.phase==='combat'&&!state.ended;}
++function trainingDamageEntity(){
++ if(!trainingDamageAllowed()||!trainingDamageTarget)return null;
++ const {kind,unit}=trainingDamageTarget;
++ const list=kind==='ally'?state.squads:state.enemies;
++ return list.includes(unit)&&!unit.retired&&(kind!=='ally'||unit.owner===net.slot)?unit:null;
++}
++function trainingDamageCanHit(unit=trainingDamageEntity()){
++ return !!unit&&Number.isFinite(unit.hp)&&unit.hp>0&&Number.isFinite(unit.maxHp)&&unit.maxHp>0&&
++  (trainingDamageTarget.kind!=='ally'||unit.alive);
++}
++function trainingDamageIdentity(kind,unit){return `${unit.name||unit.kind||'Unit'} #${unit.id}${kind==='ally'&&unit.archetype==='regiment'?' · '+(unit.regimentHalf===0?'Alpha':'Bravo'):''}`;}
++function selectTrainingDamageTarget(kind,id){
++ if(!trainingDamageAllowed()||!['ally','enemy'].includes(kind))return false;
++ const unit=(kind==='ally'?state.squads:state.enemies).find(u=>u.id===id&&!u.retired&&(kind!=='ally'||u.owner===net.slot));
++ if(!unit)return false;
++ if(trainingDamageTarget?.unit!==unit||trainingDamageTarget.kind!==kind)trainingDamageLastHit=null;
++ trainingDamageTarget={kind,unit,label:trainingDamageIdentity(kind,unit)};
++ renderTrainingDamageControls();return true;
++}
++function trainingDamageFocusSelected(){
++ if(!trainingDamageAllowed())return;
++ const unit=state.squads[selected];
++ if(unit&&isSquadSelected(unit.id))selectTrainingDamageTarget('ally',unit.id);
++ else{trainingDamageTarget=null;trainingDamageLastHit=null;renderTrainingDamageControls();}
++}
++function trainingDamageNumber(value){return Number.isFinite(value)?String(Number(value.toPrecision(12))):'unavailable';}
++function trainingDamageText(id,text){const node=$(id);if(node.textContent!==text)node.textContent=text;}
++function trainingDamageModels(unit,kind){
++ if(unit.hp<=0||(kind==='ally'&&!unit.alive))return 0;
++ return kind==='enemy'||unit.archetype==='lone'?1:(unit.soldiers||0)+(unit.archetype==='hero'?1:0);
++}
++function applyTrainingDamage(command){
++ const target=trainingDamageEntity();
++ if(!trainingDamageCanHit(target))return false;
++ const percentages={'25':.25,'50':.5,'75':.75,'99':.99};
++ if(command!=='lethal'&&!Object.hasOwn(percentages,command))return false;
++ const kind=trainingDamageTarget.kind,defense=kind==='ally'?incomingAllyDefense(target):{formation:1,support:1};
++ const factor=defense.formation*defense.support;
++ const raw=command==='lethal'?(Math.max(target.hp,target.maxHp)/(factor>0?factor:1))*2:target.maxHp*percentages[command];
++ if(!Number.isFinite(raw)||raw<0)return false;
++ const before=target.hp,maxHp=target.maxHp;
++ // Existing Passive taxonomy; no actor, attack event, Main/skill counter or
++ // attack-generation effects. One incoming hit and one damage record only.
++ const ledger=combatLedger(),id=++ledger.nextId;
++ const action={id,rootId:id,parentId:null,depth:0,actorId:null,owner:null,kind:'passive',source:'TRAINING_DAMAGE',hits:0};
++ const actual=kind==='ally'?resolveIncomingAllyDamage(action,target,raw):resolveCombatEnemyHit(action,target,raw);
++ const protectedHit=kind==='enemy'&&!!target.invulnerable;
++ const afterDefenses=protectedHit?0:raw*defense.formation*defense.support;
++ const inspection={target:trainingDamageTarget.label,command:command==='lethal'?'LETHAL HIT':command+'% DMG',
++  maxHp,hpBefore:before,raw,effectiveReduction:raw>0?1-afterDefenses/raw:0,
++  prevented:Math.max(0,raw-afterDefenses),amplified:Math.max(0,afterDefenses-raw),
++  afterDefenses,finalDamage:actual,overkill:Math.max(0,afterDefenses-actual),hpAfter:target.hp,
++  defeated:target.hp<=0,protected:protectedHit,models:trainingDamageModels(target,kind)};
++ // Enrich the resolver's own event; never fabricate another damage event.
++ const event=ledger.events.findLast(e=>e.actionId===id&&e.event==='damage');
++ if(event)event.training=inspection;
++ trainingDamageLastHit=inspection;dirty=true;cardsStamp='';syncHUD();
++ renderTrainingDamageControls();renderTrainingEventLog(true);return inspection;
++}
++function renderTrainingDamageControls(){
++ const target=trainingDamageEntity(),picker=$('trainingDamageTarget');
++ const entries=trainingDamageAllowed()?[
++  ...state.squads.filter(s=>!s.retired&&s.owner===net.slot).map(s=>['ally',s]),
++  ...state.enemies.map(e=>['enemy',e])]:[];
++ const signature=JSON.stringify(entries.map(([kind,u])=>[kind,u.id,u.hp>0,u.name||u.kind,u.regimentHalf]));
++ if(picker&&typeof picker.replaceChildren==='function'&&typeof Option==='function'&&signature!==trainingDamagePickerStamp){
++  picker.replaceChildren(new Option('Choose one target',''));
++  for(const [kind,u] of entries)picker.add(new Option(trainingDamageIdentity(kind,u)+(u.hp<=0?' · defeated':''),kind+':'+u.id));
++  trainingDamagePickerStamp=signature;
++ }
++ if(picker){const value=target?trainingDamageTarget.kind+':'+target.id:'';if(picker.value!==value)picker.value=value;}
++ trainingDamageText('trainingDamageFocus',target?'Selected: '+trainingDamageTarget.label+(target.hp<=0?' · defeated':''):
++  trainingDamageTarget?'Target removed · choose a target':'Selected: none · choose one target');
++ for(const id of ['25','50','75','99','Lethal'])$('trainingDamage'+id).disabled=!trainingDamageCanHit(target);
++ $('trainingDamageReset').disabled=!trainingDamageAllowed();
++ const hit=trainingDamageLastHit;
++ trainingDamageText('trainingDamageSummary',hit?`${hit.target} · ${hit.command}\nRaw ${trainingDamageNumber(hit.raw)} · Prevented ${trainingDamageNumber(hit.prevented)} · HP loss ${trainingDamageNumber(hit.finalDamage)}\nHP ${trainingDamageNumber(hit.hpAfter)} / ${trainingDamageNumber(hit.maxHp)}${hit.defeated?' · defeated':''}${hit.protected?' · protected':''} · Models ${hit.models}`:
++  'Last hit: none. Damage uses max HP and current defenses.');
++}
+ const TRAINING_MAX_DEPLOYMENTS=32,TRAINING_MAX_DUMMIES=36;
+ function startTrainingGround(){
+  if(net.mode!=='solo'){notify('Training Ground is local only. Leave the room first.',2);return false;}
+  reset();trainingLogPrevious='';trainingLogCleared=false;state.training=true;state.trainingEnemyAttacks=false;state.trainingDummyInvincible=true;state.trainingFastActives=false;state.phase='combat';state.players=[0];
+  renderTrainingUpgradeRows();
+  state.queue=[];state.wave=0;state.run=null;state.enemies=[];
+- selected=-1;trainingPlacementArmed=false;
++ selected=-1;trainingPlacementArmed=false;trainingDamageTarget=null;trainingDamageLastHit=null;trainingDamagePickerStamp='';
+  // Restore any cached terrain outlines/occlusion and start at the center.
+  resetCameraView();uiStamp='';cardsStamp='';dirty=true;
+  makeCards();syncHUD();renderFlow();notify('Training Ground · Choose a unit and place it on a tile.',3);
+@@ -83,11 +166,13 @@
+    unit.name=tier==='champion'?'Champion Swordsman':'Legendary Swordsman';
+    unit.role=count===3?'Champion • 3 skills':'Legend • 4 skills';
+   }
++  selectTrainingDamageTarget('ally',unit.id);
+   cardsStamp='';makeCards();notify(`${unit.name} deployed.`,1.3);
+  }
+- dirty=true;return true;
++ renderTrainingDamageControls();dirty=true;return true;
+ }
+ function updateTrainingControls(){
++ renderTrainingDamageControls();
+  const mode=$('trainingFaction').value,enemy=mode==='enemy';
+  $('trainingUnit').hidden=enemy;$('trainingEnemyType').hidden=!enemy;
+  $('trainingPlace').setAttribute('aria-pressed',String(trainingPlacementArmed));
+@@ -181,7 +266,7 @@
+   e.attack=1;e.route=[];e.moveVelocity=0;e.flash=0;e.branSlowed=false;e.intimidated=false;
+   if(e.trainingPatrol){e.x=e.trainingPatrol.start.x;e.z=e.trainingPatrol.start.z;e.trainingPatrol.toEnd=true;e.turnProgress=1;}
+  }
+- trainingLogPrevious='';trainingLogCleared=false;cardsStamp='';makeCards();syncHUD();renderTrainingEventLog(true);dirty=true;
++ trainingLogPrevious='';trainingLogCleared=false;trainingDamageLastHit=null;cardsStamp='';makeCards();syncHUD();renderTrainingEventLog(true);dirty=true;
+  notify('Combat test reset; positions and upgrades preserved.',1.7);return true;
+ }
+ // Only discard presentation history. Clearing the log must NOT rewind action IDs,
+@@ -198,6 +283,7 @@
+  return true;
+ }
+ function renderTrainingEventLog(force=false){
++ if(state?.training)renderTrainingDamageControls();
+  if(!state?.training||!$('trainingLog')?.open)return;
+  // Do not rebuild events while the user is scrolling through a long list.
+  // Explicit buttons, filter changes and test reset must ALWAYS bypass this.
+@@ -224,7 +310,7 @@
+  const matches=filtered.slice(-32).reverse();
+  // Include source, target, participants and current event count: two distinct
+  // events may otherwise produce identical signatures and leave stale details.
+- const signature=JSON.stringify([matches.map(e=>[e.time,e.actionId,e.rootId,e.event,e.kind,e.amount,e.actorId,e.targetId,e.hitIndex,e.source,e.participants]),filters,log.length,trainingLogCleared]);
++ const signature=JSON.stringify([matches.map(e=>[e.time,e.actionId,e.rootId,e.event,e.kind,e.amount,e.actorId,e.targetId,e.hitIndex,e.source,e.participants,e.training]),filters,log.length,trainingLogCleared]);
+  if(!force&&signature===trainingLogPrevious)return;
+  trainingLogPrevious=signature;
+  const status=$('trainingLogStatus');
+@@ -241,8 +327,9 @@
+  for(const e of matches){
+   const detail=document.createElement('details'),summary=document.createElement('summary');
+   detail._trainingEvent=e;detail.open=expanded.has(e);
+-  summary.textContent=`${e.time.toFixed(1)}s · ${e.kind} · ${e.event} · #${e.actorId}${e.amount!==undefined?' · '+Number(e.amount).toFixed(1)+' dmg':''}`;
++  summary.textContent=e.training?`${e.time.toFixed(1)}s · TRAINING_DAMAGE · ${e.training.command} · ${trainingDamageNumber(e.amount)} HP dmg`:`${e.time.toFixed(1)}s · ${e.kind} · ${e.event} · #${e.actorId}${e.amount!==undefined?' · '+Number(e.amount).toFixed(1)+' dmg':''}`;
+   const metadata=document.createElement('p');metadata.textContent=`source=${e.source||'none'} · target=${e.targetId??'—'} · action=${e.actionId??'—'} · ${e.participants?'allies='+e.participants.join(','):''}`;
++  if(e.training){const t=e.training;metadata.textContent+=`\n${t.target} · ${t.command}\nMax HP ${trainingDamageNumber(t.maxHp)} · HP before ${trainingDamageNumber(t.hpBefore)}\nRaw ${trainingDamageNumber(t.raw)} · effective reduction ${trainingDamageNumber(t.effectiveReduction*100)}% · prevented ${trainingDamageNumber(t.prevented)} · amplified ${trainingDamageNumber(t.amplified)}\nAfter defenses ${trainingDamageNumber(t.afterDefenses)} · final HP damage ${trainingDamageNumber(t.finalDamage)} · overkill ${trainingDamageNumber(t.overkill)}\nHP after ${trainingDamageNumber(t.hpAfter)} · defeated ${t.defeated} · living models (existing) ${t.models}`;}
+   detail.append(summary,metadata);root.appendChild(detail);
+  }
+ }
+@@ -269,3 +356,15 @@
+  $(name).onchange=()=>{trainingLogPrevious='';renderTrainingEventLog(true)};
+ $('trainingLog').ontoggle=()=>{trainingLogPrevious='';renderTrainingEventLog(true)};
+ $('trainingPanel').addEventListener?.('scroll',()=>{if($('trainingPanel').scrollTop<=12)renderTrainingEventLog(true)},{passive:true});
++$('trainingDamageTarget').onchange=()=>{
++ const value=$('trainingDamageTarget').value;
++ if(!value){trainingDamageTarget=null;trainingDamageLastHit=null;renderTrainingDamageControls();return;}
++ const [kind,id]=value.split(':');
++ if(kind==='ally'&&state.squads.find(s=>s.id===Number(id))?.alive)setSelected(Number(id));
++ selectTrainingDamageTarget(kind,Number(id));
++};
++for(const command of ['25','50','75','99'])$('trainingDamage'+command).onclick=()=>applyTrainingDamage(command);
++$('trainingDamageLethal').onclick=()=>applyTrainingDamage('lethal');
++// Existing reset coordinates a shared clock, casts, delayed arrows and ledger.
++// Reuse it explicitly rather than introducing a fragile partial resurrection.
++$('trainingDamageReset').onclick=()=>trainingDamageAllowed()?resetTrainingCombatTest():false;
+--- parent/src/engine/08_game_loop_and_boot.part
++++ candidate/src/engine/08_game_loop_and_boot.part
+@@ -72,7 +72,7 @@
+ }
+ if(BUILD_MODE==='solo'){
+  $('startMultiplayer').hidden=true;$('lobbyBtn').hidden=true;$('lobby').hidden=true;
+- const brand=document.querySelector('.brand small');if(brand)brand.textContent='SOLO · CF BATCH 1 CANDIDATE';
++ const brand=document.querySelector('.brand small');if(brand)brand.textContent='SOLO · DEV CANDIDATE · training-damage-tools-01';
+  // No menu marketing copy or dynamic replacement. Intermission copy remains untouched.
+ }
+ requestAnimationFrame(frame);
+--- parent/src/index.template.html
++++ candidate/src/index.template.html
+@@ -1,5 +1,5 @@
+-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no"><title>Veilwards Combat Foundations — Batch 1 Development Candidate (v4.45.1 baseline)</title><meta name="theme-color" content="#0d1723"><style>{{INLINE_CSS}}</style></head><body><div class="outer"><main class="stage" id="stage"><canvas id="scene" aria-label="3D tactical battlefield"></canvas><canvas id="fxLayer" aria-hidden="true"></canvas>
+-<div id="netPerf" class="netPerf" hidden></div><div class="topHud"><div class="brand"><b>◇ VEILWARDS</b><small>CF BATCH 1 · CANDIDATE</small></div><div class="boss"><div class="bosshead"><b>BEACON</b><span id="beaconText">220 / 220</span></div><div class="hpbar"><div id="beaconFill" class="hpfill"></div></div></div><div class="wavebox"><div class="stat"><small>Wave</small><b id="waveText">0 / 3</b><small id="scaleText" class="scaleText">1P · 100%</small></div><div class="stat"><small>Enemies</small><b id="enemyText">0 left</b></div></div></div>
++<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no"><title>Veilwards — Training Ground Damage Tools 01 — Development Candidate [training-damage-tools-01]</title><meta name="theme-color" content="#0d1723"><style>{{INLINE_CSS}}</style></head><body><div class="outer"><main class="stage" id="stage"><canvas id="scene" aria-label="3D tactical battlefield"></canvas><canvas id="fxLayer" aria-hidden="true"></canvas>
++<div id="netPerf" class="netPerf" hidden></div><div class="topHud"><div class="brand"><b>◇ VEILWARDS</b><small>DEV CANDIDATE · training-damage-tools-01</small></div><div class="boss"><div class="bosshead"><b>BEACON</b><span id="beaconText">220 / 220</span></div><div class="hpbar"><div id="beaconFill" class="hpfill"></div></div></div><div class="wavebox"><div class="stat"><small>Wave</small><b id="waveText">0 / 3</b><small id="scaleText" class="scaleText">1P · 100%</small></div><div class="stat"><small>Enemies</small><b id="enemyText">0 left</b></div></div></div>
+ <div class="controls"><button class="controlBtn" id="shadowBtn" aria-pressed="true" title="Toggle hard cast shadows">◩ Shadows ON</button><button class="controlBtn" id="pauseBtn">Ⅱ Pause</button><button class="controlBtn" id="speedBtn">1× Speed</button><button class="controlBtn" id="resetBtn">↻ Menu</button><button class="controlBtn" id="lobbyBtn">Room</button><button class="controlBtn" type="button" id="upgradeBagToggle" hidden>◇ Upgrades</button></div>
+ <div class="tacticalDock" id="tacticalDock" role="group" aria-label="Tactical command mode" hidden>
+  <button type="button" id="tactical-attackMove" aria-keyshortcuts="Z" class="tacticalMode" data-mode="attackMove" aria-label="Attack-Move" aria-pressed="false" title="Arm Attack-Move for the next battlefield order"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 3l3 0 0 3-10 10-3-3zM6 12l6 6M3 21l5-5"/></svg><span class="tacticalShortcut" aria-hidden="true">Z</span><span id="tactical-count-attackMove" class="tacticalCount">0</span></button>
+@@ -26,6 +26,16 @@
+  <label class="trainingToggle"><input id="trainingFastActives" type="checkbox"> Active skills: 1s cooldown (Training only)</label>
+  <label class="trainingToggle"><input id="trainingInvincible" type="checkbox" checked> Invincible dummies (log full damage)</label>
+  <div class="trainingActions"><button type="button" id="trainingHeal">Heal all units</button><button type="button" id="trainingResetCombat">Reset Combat Test</button><button type="button" id="trainingClearEnemies">Clear enemies</button><button type="button" id="trainingClearAll">Clear all</button></div>
++ <section class="trainingDamage" aria-label="Damage Testing">
++ <strong>DAMAGE TESTING</strong>
++ <label for="trainingDamageTarget">Test target · one only</label><select id="trainingDamageTarget"><option value="">Choose one target</option></select>
++ <small id="trainingDamageFocus">Selected: none · choose one target</small>
++ <div class="trainingDamageGrid"><button type="button" id="trainingDamage25" disabled>25% DMG</button><button type="button" id="trainingDamage50" disabled>50% DMG</button><button type="button" id="trainingDamage75" disabled>75% DMG</button><button type="button" id="trainingDamage99" disabled>99% DMG</button></div>
++ <button type="button" id="trainingDamageLethal" disabled>LETHAL HIT</button>
++ <button type="button" id="trainingDamageReset" title="Existing Reset Combat: restores all units and dummies; preserves positions and upgrades">Reset Combat (all)</button>
++ <small>Reset restores all targets, clears combat state and keeps upgrades. Choose a dummy above; friendly selection sets the focused test target.</small>
++ <output id="trainingDamageSummary" aria-live="polite">Last hit: none.</output>
++ </section>
+  <details class="trainingDetail" id="trainingUpgrades"><summary>General upgrades · Phase 2</summary>
+  <div class="trainingUpgradeRows" id="trainingUpgradeRows"></div>
+  <button type="button" id="trainingResetUpgrades">Reset all upgrades</button>
+--- parent/src/styles.css
++++ candidate/src/styles.css
+@@ -266,3 +266,13 @@
+ /* v4.45.1: occupied-only groups; a temporary picker creates hidden numbers. */
+ .selectionTools{flex-wrap:wrap;row-gap:3px}.groupButtons{flex-wrap:wrap;max-width:100%;min-width:0}
+ .selectionTools [hidden]{display:none!important}.groupButton.unavailable{opacity:.45}.selectionSummary{flex:1;min-width:40px}
++/* Training-only incoming damage laboratory; retain the existing scroll surface. */
++.trainingDamage{display:flex;flex-direction:column;gap:6px;border-top:1px solid #648f9e66;padding-top:8px}
++.trainingDamageGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
++.trainingDamage button{min-height:38px;font-size:11px;font-weight:700}
++.trainingDamage button:disabled{opacity:.45;cursor:default}
++.trainingDamage output{font-size:11px;line-height:1.45;white-space:pre-line;overflow-wrap:anywhere;color:#d7e9e0}
++.trainingDamage #trainingDamageLethal{border-color:#ac7978;background:#563b44}
++.trainingDamage select{min-height:36px;max-width:100%}
++.trainingEvents p{white-space:pre-line;overflow-wrap:anywhere}
++@media(pointer:coarse){.trainingDamage button{min-height:42px}}
+--- parent/tools/regression.test.mjs
++++ candidate/tools/regression.test.mjs
+@@ -4931,3 +4931,116 @@
+  const power=a.getUnit(0).damage;assertNear(power,65.9344);const packet=a.packState();assert.equal(packet.squads[0][Array.from(a.squadWireKeys()).indexOf('damage')],power);
+  const guest=guestMovementHarness();guest.deliver('state',packet);assert.equal(guest.api.getUnit(0).damage,power);assertNear(guest.api.phase2SurvivingPower(guest.api.getUnit(0)),power);
+ });
++
++// Training damage tools: actual button callbacks and production resolvers.
++function damageToolsHarness(archetype='lone',type='vanguard',maxHp=1000,hp=maxHp){
++ const h=makeTrainingLogHarness();h.train.startTrainingGround();h.api.recruit(0,archetype,type);
++ const u=h.api.getUnit(0);Object.assign(u,{maxHp,hp,formation:'balanced'});
++ const picker=h.el('trainingDamageTarget');picker.children=[];picker.replaceChildren=function(...n){this.children=n};picker.add=function(n){this.children.push(n)};
++ h.ctx.Option=function(label,value){return {textContent:label,value}};
++ h.pick=(kind,id)=>runInContext(`selectTrainingDamageTarget(${JSON.stringify(kind)},${id})`,h.ctx);
++ h.hit=command=>h.el('trainingDamage'+(command==='lethal'?'Lethal':command)).onclick();
++ h.last=()=>runInContext('trainingDamageLastHit',h.ctx);
++ h.render=()=>runInContext('renderTrainingDamageControls()',h.ctx);
++ h.pick('ally',u.id);return {...h,u};
++}
++for(const [command,expected] of [['25',250],['50',500],['75',750],['99',990]])test(`Damage tools: ${command}% button resolves ${expected} from 1000 maximum HP`,()=>{
++ const h=damageToolsHarness();const result=h.hit(command);assertNear(result.raw,expected);assertNear(result.finalDamage,expected);assertNear(h.u.hp,1000-expected);
++ const events=h.api.combatLedger().events;assert.equal(events.filter(e=>e.event==='damage').length,1);assert.equal(events.filter(e=>e.event==='attack').length,0);
++});
++test('Damage tools: controlled 20% mitigation fixture produces 400 final from 50%, without introducing a game stat',()=>{
++ const h=damageToolsHarness();runInContext('form.balanced.incoming=.8',h.ctx);
++ const result=h.hit('50');assertNear(result.raw,500);assertNear(result.prevented,100);assertNear(result.finalDamage,400);assertNear(h.u.hp,600);
++});
++test('Damage tools: repeated presses always use maximum HP rather than remaining HP',()=>{
++ const h=damageToolsHarness('lone','vanguard',1000,700);assertNear(h.hit('25').raw,250);assertNear(h.u.hp,450);
++ assertNear(h.hit('25').raw,250);assertNear(h.u.hp,200);assert.equal(h.api.combatLedger().events.filter(e=>e.event==='damage').length,2);
++});
++test('Damage tools: fractional maximum HP, mitigation and actual HP retain binary64 precision',()=>{
++ const h=damageToolsHarness('hero','vanguard',1000.125);h.u.formation='shield';const expected=1000.125*.25*.7;
++ const r=h.hit('25');assertNear(r.raw,250.03125);assertNear(r.finalDamage,expected);assertNear(h.u.hp,1000.125-expected);
++});
++test('Damage tools: real Shieldwall and live Knight support use existing incoming mitigation and cap',()=>{
++ const h=damageToolsHarness();h.u.x=8;h.u.z=7;h.u.formation='shield';h.api.recruit(0,'regiment','knight');
++ for(const s of h.api.squads().slice(1)){s.x=8;s.z=7;}
++ assertNear(h.hit('50').finalDamage,500*.7*.74);
++ h.el('trainingDamageReset').onclick();for(let i=0;i<3;i++)h.api.recruit(0,'regiment','knight');
++ for(const s of h.api.squads().slice(1)){s.x=8;s.z=7;}
++ assertNear(h.hit('50').finalDamage,500*.7*.55);
++});
++test('Damage tools: actual ally HP mutation calls the combat resolver exactly once',()=>{
++ const h=damageToolsHarness();runInContext('globalThis.resolverCalls=[];const originalAllyDamage=resolveCombatAllyHit;resolveCombatAllyHit=(action,target,amount)=>{resolverCalls.push([action.source,target.id,amount]);return originalAllyDamage(action,target,amount)};',h.ctx);
++ h.hit('25');assert.equal(h.ctx.resolverCalls.length,1);assert.equal(h.ctx.resolverCalls[0][0],'TRAINING_DAMAGE');assertNear(h.ctx.resolverCalls[0][2],250);assertNear(h.u.hp,750);
++});
++test('Damage tools: target-side damage effects and Lone regeneration reset match ordinary incoming hits',()=>{
++ const h=damageToolsHarness();const a=h.api;h.u.lastCombatAt=-100;h.u.regenTicksPaid=9;a.getState().time=12;
++ runInContext("globalThis.received=[];registeredCombatEffect('training-receive-probe',{event:'damage',kinds:['enemy','passive'],handle({target,amount}){received.push([target.id,amount])}})",h.ctx);
++ h.hit('25');assert.equal(h.u.lastCombatAt,12);assert.equal(h.u.regenTicksPaid,0);assert.equal(h.ctx.received.length,1);
++ const ordinary=a.beginCombatAction({id:700,damage:250,owner:1,hp:100,formation:'balanced'},'enemy');a.resolveCombatAllyHit(ordinary,h.u,250);
++ assert.equal(h.ctx.received.length,2);assertNear(h.ctx.received[0][1],h.ctx.received[1][1]);
++});
++test('Damage tools: no Main/Secondary/skill generation, hit credit or Kael offensive procs',()=>{
++ const h=damageToolsHarness('hero','lancer');h.api.gainGeneralUpgrade(0,'kael-coordinated-attack');
++ h.api.getState().enemies=[{id:400,kind:'brute',x:8,z:7,hp:1000,maxHp:1000,trainingDummy:true,invulnerable:false}];h.pick('enemy',400);
++ const before={main:h.u.mainActionCount,hit:h.u.hitCount,cooldown:h.u.cooldown};h.hit('25');
++ assert.deepEqual({main:h.u.mainActionCount,hit:h.u.hitCount,cooldown:h.u.cooldown},before);
++ const events=h.api.combatLedger().events;assert.equal(events.length,2);assert.ok(events.every(e=>e.kind==='passive'&&e.actorId===null&&e.source==='TRAINING_DAMAGE'));assert.equal(events.filter(e=>e.event==='attack'||e.event==='trigger').length,0);
++});
++test('Damage tools: one lethal hit defeats a mitigated ally and uses ordinary route/order cleanup',()=>{
++ const h=damageToolsHarness('hero','vanguard');h.u.formation='shield';h.u.route=[{x:4,z:4}];h.u.tacticalMode='attackMove';h.u.tacticalDestination={x:4,z:4};
++ const r=h.hit('lethal');assert.equal(r.defeated,true);assert.equal(h.u.hp,0);assert.equal(h.u.alive,false);assert.equal(h.u.route.length,0);
++ assert.equal(h.api.combatLedger().events.filter(e=>e.event==='damage').length,1);assert.equal(h.hit('lethal'),false);
++});
++test('Damage tools: enemy dummies use hurt, defeat once, and never splash or retarget',()=>{
++ const h=damageToolsHarness();const s=h.api.getState();s.enemies=[{id:41,kind:'brute',x:8,z:8,hp:1000,maxHp:1000,trainingDummy:true},{id:42,kind:'wisp',x:8,z:8,hp:500,maxHp:500,trainingDummy:true}];
++ h.pick('enemy',41);runInContext('globalThis.hurtCalls=0;const originalHurt=hurt;hurt=(t,n)=>{hurtCalls++;return originalHurt(t,n)};',h.ctx);
++ h.hit('lethal');assert.equal(h.ctx.hurtCalls,1);assert.equal(s.enemies[0].hp,0);assert.equal(s.enemies[1].hp,500);assert.equal(s.defeated,1);assert.equal(h.hit('25'),false);assert.equal(s.defeated,1);
++});
++test('Damage tools: invulnerable dummy prevents lethal damage and reports actual zero HP loss',()=>{
++ const h=damageToolsHarness();h.api.getState().enemies=[{id:41,kind:'brute',x:8,z:7,hp:900,maxHp:1000,trainingDummy:true,invulnerable:true}];h.pick('enemy',41);
++ const r=h.hit('lethal');assert.equal(r.hpAfter,900);assert.equal(r.finalDamage,0);assert.equal(r.protected,true);assert.equal(r.prevented,r.raw);assert.equal(r.defeated,false);
++ assert.equal(h.api.combatLedger().events.find(e=>e.event==='damage').amount,0);
++});
++test('Damage tools: ordinary invulnerable dummy full-calculation logging remains unchanged',()=>{
++ const h=damageToolsHarness();const target={id:41,x:8,z:7,hp:900,maxHp:1000,trainingDummy:true,invulnerable:true};
++ const action=h.api.beginCombatAction(h.u,'main');assertNear(h.api.resolveCombatEnemyHit(action,target,250),250);assert.equal(target.hp,900);
++});
++test('Damage tools: multiselection uses only explicitly focused friendly, including detachment Bravo',()=>{
++ const h=damageToolsHarness('regiment','vanguard');const a=h.api;const bravo=a.getUnit(1);bravo.maxHp=1000;bravo.hp=1000;
++ a.replaceViewerSelection([0,1],0);a.focusSquad(1);assert.match(h.el('trainingDamageFocus').textContent,/Bravo/);
++ const before=h.u.hp;h.hit('25');assert.equal(h.u.hp,before);assertNear(bravo.hp,750);
++});
++test('Damage tools: dead focused unit does not silently redirect to the automatic selection fallback',()=>{
++ const h=damageToolsHarness();h.api.recruit(0,'hero','vanguard');h.api.replaceViewerSelection([0,1],0);h.pick('ally',0);
++ const other=h.api.getUnit(1),hp=other.hp;h.hit('lethal');h.api.reconcileViewerControls();h.render();
++ assert.equal(h.el('trainingDamage25').disabled,true);assert.equal(h.hit('25'),false);assert.equal(other.hp,hp);
++});
++test('Damage tools: removed targets and reused IDs cannot inherit a stale target reference',()=>{
++ const h=damageToolsHarness();const old=h.u;h.api.getState().squads=[];h.render();assert.equal(h.hit('25'),false);
++ const replacement={...old,hp:1000};h.api.getState().squads=[replacement];h.render();assert.equal(h.hit('25'),false);assert.equal(replacement.hp,1000);
++});
++test('Damage tools: foreign ownership and host/guest/connecting modes reject commands',()=>{
++ for(const mode of ['host','guest','connecting']){const h=damageToolsHarness();h.api.setMode(mode);assert.equal(h.hit('25'),false);assert.equal(h.u.hp,1000);}
++ const h=damageToolsHarness();h.u.owner=1;assert.equal(h.hit('25'),false);assert.equal(h.pick('ally',0),false);
++});
++test('Damage tools: controls reject regular campaign, other phases and malformed numeric targets',()=>{
++ const h=damageToolsHarness();h.api.getState().training=false;h.render();assert.equal(h.el('trainingDamage25').disabled,true);assert.equal(h.hit('25'),false);
++ h.api.getState().training=true;h.api.setPhase('shop');assert.equal(h.hit('lethal'),false);h.api.setPhase('combat');h.u.maxHp=NaN;h.render();assert.equal(h.el('trainingDamage25').disabled,true);assert.equal(h.hit('25'),false);
++});
++test('Damage tools: labeled all-target reset reuses existing combat reset and retains upgrades',()=>{
++ const h=damageToolsHarness();h.api.recruit(0,'hero','vanguard');h.api.getUnit(1).hp=1;h.api.gainGeneralUpgrade(0,'lone-damage-training');h.hit('lethal');
++ h.api.getState().pendingSecondaryArrows=[{targetId:88,at:9}];assert.equal(h.el('trainingDamageReset').onclick(),true);
++ assert.equal(h.u.alive,true);assert.equal(h.u.hp,h.u.maxHp);assert.equal(h.api.getUnit(1).hp,h.api.getUnit(1).maxHp);assert.equal(h.api.upgradeLevel(0,'lone-damage-training'),1);assert.equal(h.api.getState().pendingSecondaryArrows.length,0);assert.equal(h.last(),null);
++});
++test('Damage tools: inspector augments the resolver event and preserves full numeric values in the scroll-paused log',()=>{
++ const h=damageToolsHarness('lone','vanguard',1000.5);h.el('trainingPanel').scrollTop=120;const r=h.hit('25');
++ const event=h.api.combatLedger().events.find(e=>e.event==='damage');assert.equal(event.training,r);assertNear(event.training.raw,250.125);assertNear(event.amount,250.125);
++ const detail=h.el('trainingEvents').children.find(d=>d._trainingEvent===event);assert.ok(detail);assert.match(detail.children[1].textContent,/250\.125/);assert.match(h.el('trainingDamageSummary').textContent,/250\.125/);
++});
++test('Damage tools: amplification and overkill are not falsely reported as prevented damage',()=>{
++ const h=damageToolsHarness('lone','vanguard',1000,100);h.u.formation='spear';const r=h.hit('25');assertNear(r.afterDefenses,362.5);assertNear(r.finalDamage,100);assertNear(r.amplified,112.5);assert.equal(r.prevented,0);assertNear(r.overkill,262.5);
++});
++test('Damage tools: target identity shows Alpha/Bravo only for actual regiment detachments',()=>{
++ for(const [archetype,type] of [['lone','vanguard'],['hero','healer']]){const h=damageToolsHarness(archetype,type);assert.doesNotMatch(h.el('trainingDamageFocus').textContent,/Alpha|Bravo/);assertNear(h.hit('25').finalDamage,250);}
++ const h=damageToolsHarness('regiment','vanguard');assert.match(h.el('trainingDamageFocus').textContent,/Alpha/);h.pick('ally',1);assert.match(h.el('trainingDamageFocus').textContent,/Bravo/);
++});

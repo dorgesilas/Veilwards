@@ -1,0 +1,98 @@
+ORIGINAL UNCHANGED SUITE — 34/35; diagnostic assertion mismatch
+
+M1.1 disposable lifecycle: Batch1 → fixture-alpha(448) → fixture-beta(449) → clean recovery; original 403/447 suites pass.
+test_01_registration_is_not_test_success (__main__.MaintenanceM11.test_01_registration_is_not_test_success) ... ok
+test_02_new_candidate_and_reusable_second_generation (__main__.MaintenanceM11.test_02_new_candidate_and_reusable_second_generation) ... ok
+test_03_package_and_clean_recovery_exclude_old_kits (__main__.MaintenanceM11.test_03_package_and_clean_recovery_exclude_old_kits) ... ok
+test_04_unregistered_source_change_rejected (__main__.MaintenanceM11.test_04_unregistered_source_change_rejected) ... ok
+test_05_unauthorized_draft_source_change (__main__.MaintenanceM11.test_05_unauthorized_draft_source_change) ... ok
+test_06_wrong_parent_identity (__main__.MaintenanceM11.test_06_wrong_parent_identity) ... ok
+test_07_wrong_parent_archive (__main__.MaintenanceM11.test_07_wrong_parent_archive) ... ok
+test_08_wrong_candidate_title (__main__.MaintenanceM11.test_08_wrong_candidate_title) ... ok
+test_09_old_runtime_solo_label (__main__.MaintenanceM11.test_09_old_runtime_solo_label) ... ok
+test_10_official_role_metadata_rejected (__main__.MaintenanceM11.test_10_official_role_metadata_rejected) ... ok
+test_11_missing_authorization_scope (__main__.MaintenanceM11.test_11_missing_authorization_scope) ... ok
+test_12_missing_mandatory_parent_test (__main__.MaintenanceM11.test_12_missing_mandatory_parent_test) ... ok
+test_13_silent_test_modification (__main__.MaintenanceM11.test_13_silent_test_modification) ... ok
+test_14_changed_inventory_generator (__main__.MaintenanceM11.test_14_changed_inventory_generator) ... ok
+test_15_stale_proposal_after_source_change (__main__.MaintenanceM11.test_15_stale_proposal_after_source_change) ... ok
+test_16_wrong_proposal_hash (__main__.MaintenanceM11.test_16_wrong_proposal_hash) ... ok
+test_17_missing_receipt_cannot_package_registered_candidate (__main__.MaintenanceM11.test_17_missing_receipt_cannot_package_registered_candidate) ... ok
+test_18_stale_receipt_source_identity (__main__.MaintenanceM11.test_18_stale_receipt_source_identity) ... ok
+test_19_tools_changed_after_verification (__main__.MaintenanceM11.test_19_tools_changed_after_verification) ... FAIL
+test_20_tests_changed_after_verification (__main__.MaintenanceM11.test_20_tests_changed_after_verification) ... ok
+test_21_artifacts_changed_after_verification (__main__.MaintenanceM11.test_21_artifacts_changed_after_verification) ... ok
+test_22_extra_draft_input (__main__.MaintenanceM11.test_22_extra_draft_input) ... ok
+test_23_missing_draft_input (__main__.MaintenanceM11.test_23_missing_draft_input) ... ok
+test_24_duplicate_identity_cannot_start (__main__.MaintenanceM11.test_24_duplicate_identity_cannot_start) ... ok
+test_25_safe_activation_preserves_manifests_and_official_status (__main__.MaintenanceM11.test_25_safe_activation_preserves_manifests_and_official_status) ... ok
+test_26_maintenance_adoption_does_not_accept_or_promote_game (__main__.MaintenanceM11.test_26_maintenance_adoption_does_not_accept_or_promote_game) ... ok
+test_27_activation_cannot_promote_official_release (__main__.MaintenanceM11.test_27_activation_cannot_promote_official_release) ... ok
+test_28_unverified_parent_cannot_start (__main__.MaintenanceM11.test_28_unverified_parent_cannot_start) ... ok
+test_29_optimized_execution_keeps_authorization_gate (__main__.MaintenanceM11.test_29_optimized_execution_keeps_authorization_gate) ... ok
+test_30_active_tools_have_no_python_assert_statements (__main__.MaintenanceM11.test_30_active_tools_have_no_python_assert_statements) ... ok
+test_31_failed_game_test_never_creates_receipt (__main__.MaintenanceM11.test_31_failed_game_test_never_creates_receipt) ... ok
+test_32_skipped_game_test_never_creates_receipt (__main__.MaintenanceM11.test_32_skipped_game_test_never_creates_receipt) ... ok
+test_33_direct_state_edit_cannot_replace_transition (__main__.MaintenanceM11.test_33_direct_state_edit_cannot_replace_transition) ... ok
+test_34_invalid_timestamp_has_explicit_metadata_diagnostic (__main__.MaintenanceM11.test_34_invalid_timestamp_has_explicit_metadata_diagnostic) ... ok
+test_35_protocol_source_cannot_disagree_with_metadata (__main__.MaintenanceM11.test_35_protocol_source_cannot_disagree_with_metadata) ... ok
+
+======================================================================
+FAIL: test_19_tools_changed_after_verification (__main__.MaintenanceM11.test_19_tools_changed_after_verification)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/workspace/work/cf-batch1-final-01/parent/Veilwards_combat-diagnostic-recorder-01_Development_Candidate/tools/test_m11.py", line 230, in test_19_tools_changed_after_verification
+    self.reject('E_PAYLOAD_HASH',self.root,'tools/package_release.py','--output',self.top/'bad.zip')
+  File "/workspace/work/cf-batch1-final-01/parent/Veilwards_combat-diagnostic-recorder-01_Development_Candidate/tools/test_m11.py", line 139, in reject
+    self.assertNotEqual(p.returncode,0,p.stdout);self.assertIn(code,p.stderr)
+                                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'E_PAYLOAD_HASH' not found in 'M1 FAILED: E_RECIPE: combat-diagnostic-recorder-01: exact registered recipe required\n'
+
+----------------------------------------------------------------------
+Ran 35 tests in 349.011s
+
+FAILED (failures=1)
+
+EXTERNAL DIAGNOSTIC-COMPATIBLE COPY — 35/35; production tools unchanged
+
+M1.1 disposable lifecycle: Batch1 → fixture-alpha(448) → fixture-beta(449) → clean recovery; original 403/447 suites pass.
+test_01_registration_is_not_test_success (__main__.MaintenanceM11.test_01_registration_is_not_test_success) ... ok
+test_02_new_candidate_and_reusable_second_generation (__main__.MaintenanceM11.test_02_new_candidate_and_reusable_second_generation) ... ok
+test_03_package_and_clean_recovery_exclude_old_kits (__main__.MaintenanceM11.test_03_package_and_clean_recovery_exclude_old_kits) ... ok
+test_04_unregistered_source_change_rejected (__main__.MaintenanceM11.test_04_unregistered_source_change_rejected) ... ok
+test_05_unauthorized_draft_source_change (__main__.MaintenanceM11.test_05_unauthorized_draft_source_change) ... ok
+test_06_wrong_parent_identity (__main__.MaintenanceM11.test_06_wrong_parent_identity) ... ok
+test_07_wrong_parent_archive (__main__.MaintenanceM11.test_07_wrong_parent_archive) ... ok
+test_08_wrong_candidate_title (__main__.MaintenanceM11.test_08_wrong_candidate_title) ... ok
+test_09_old_runtime_solo_label (__main__.MaintenanceM11.test_09_old_runtime_solo_label) ... ok
+test_10_official_role_metadata_rejected (__main__.MaintenanceM11.test_10_official_role_metadata_rejected) ... ok
+test_11_missing_authorization_scope (__main__.MaintenanceM11.test_11_missing_authorization_scope) ... ok
+test_12_missing_mandatory_parent_test (__main__.MaintenanceM11.test_12_missing_mandatory_parent_test) ... ok
+test_13_silent_test_modification (__main__.MaintenanceM11.test_13_silent_test_modification) ... ok
+test_14_changed_inventory_generator (__main__.MaintenanceM11.test_14_changed_inventory_generator) ... ok
+test_15_stale_proposal_after_source_change (__main__.MaintenanceM11.test_15_stale_proposal_after_source_change) ... ok
+test_16_wrong_proposal_hash (__main__.MaintenanceM11.test_16_wrong_proposal_hash) ... ok
+test_17_missing_receipt_cannot_package_registered_candidate (__main__.MaintenanceM11.test_17_missing_receipt_cannot_package_registered_candidate) ... ok
+test_18_stale_receipt_source_identity (__main__.MaintenanceM11.test_18_stale_receipt_source_identity) ... ok
+test_19_tools_changed_after_verification (__main__.MaintenanceM11.test_19_tools_changed_after_verification) ... ok
+test_20_tests_changed_after_verification (__main__.MaintenanceM11.test_20_tests_changed_after_verification) ... ok
+test_21_artifacts_changed_after_verification (__main__.MaintenanceM11.test_21_artifacts_changed_after_verification) ... ok
+test_22_extra_draft_input (__main__.MaintenanceM11.test_22_extra_draft_input) ... ok
+test_23_missing_draft_input (__main__.MaintenanceM11.test_23_missing_draft_input) ... ok
+test_24_duplicate_identity_cannot_start (__main__.MaintenanceM11.test_24_duplicate_identity_cannot_start) ... ok
+test_25_safe_activation_preserves_manifests_and_official_status (__main__.MaintenanceM11.test_25_safe_activation_preserves_manifests_and_official_status) ... ok
+test_26_maintenance_adoption_does_not_accept_or_promote_game (__main__.MaintenanceM11.test_26_maintenance_adoption_does_not_accept_or_promote_game) ... ok
+test_27_activation_cannot_promote_official_release (__main__.MaintenanceM11.test_27_activation_cannot_promote_official_release) ... ok
+test_28_unverified_parent_cannot_start (__main__.MaintenanceM11.test_28_unverified_parent_cannot_start) ... ok
+test_29_optimized_execution_keeps_authorization_gate (__main__.MaintenanceM11.test_29_optimized_execution_keeps_authorization_gate) ... ok
+test_30_active_tools_have_no_python_assert_statements (__main__.MaintenanceM11.test_30_active_tools_have_no_python_assert_statements) ... ok
+test_31_failed_game_test_never_creates_receipt (__main__.MaintenanceM11.test_31_failed_game_test_never_creates_receipt) ... ok
+test_32_skipped_game_test_never_creates_receipt (__main__.MaintenanceM11.test_32_skipped_game_test_never_creates_receipt) ... ok
+test_33_direct_state_edit_cannot_replace_transition (__main__.MaintenanceM11.test_33_direct_state_edit_cannot_replace_transition) ... ok
+test_34_invalid_timestamp_has_explicit_metadata_diagnostic (__main__.MaintenanceM11.test_34_invalid_timestamp_has_explicit_metadata_diagnostic) ... ok
+test_35_protocol_source_cannot_disagree_with_metadata (__main__.MaintenanceM11.test_35_protocol_source_cannot_disagree_with_metadata) ... ok
+
+----------------------------------------------------------------------
+Ran 35 tests in 236.791s
+
+OK

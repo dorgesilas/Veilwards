@@ -1,0 +1,98 @@
+--- original/tools/registration.py
++++ corrected/tools/registration.py
+@@ -23,6 +23,24 @@
+ def recipe_id():
+     return sha(canonical({n: sha((ROOT / n).read_bytes()) for n in
+                          ('build.py', 'tools/m1_core.py', 'tools/registration.py', 'tools/candidate.py')}))
++
++
++def legacy_recipe(profile):
++    """Only exact pre-correction profile manifests can use the preserved recipe."""
++    compat = load(ROOT / 'compat/recipe_compatibility.json')
++    digest = compat['profiles'].get(profile['id'])
++    if digest is None:
++        return None
++    require(digest == sha(encoded(profile)), 'E_RECIPE_PROFILE', profile['id'])
++    rid = compat['legacy_recipe_id']
++    require(re.fullmatch(r'[a-f0-9]{64}', rid) is not None, 'E_RECIPE', 'invalid legacy recipe ID')
++    names = ('build.py', 'tools/m1_core.py', 'tools/registration.py', 'tools/candidate.py')
++    require(set(compat['recipe_files']) == set(names), 'E_RECIPE', 'exact legacy recipe inputs required')
++    folder = ROOT / 'compat/recipes' / rid
++    actual = {n: sha((folder / n).read_bytes()) for n in names}
++    require(actual == compat['recipe_files'] and sha(canonical(actual)) == rid,
++            'E_RECIPE_HASH', 'preserved historical recipe differs')
++    return rid, folder
+ 
+ 
+ def candidate_source_id(p):
+@@ -140,7 +158,9 @@
+ 
+ def validate_registered(key, p, index):
+     require(p['source_id'] == candidate_source_id(p), 'E_SOURCE_ID', key)
+-    require(p['build_recipe_sha256'] == recipe_id(), 'E_RECIPE', f'{key}: changed builder requires a separate tooling checkpoint')
++    preserved = legacy_recipe(p)
++    expected_recipe = preserved[0] if preserved else recipe_id()
++    require(p['build_recipe_sha256'] == expected_recipe, 'E_RECIPE', f'{key}: exact registered recipe required')
+     require(p['labels'] == labels(key, p['label']), 'E_LABEL', key)
+     boot = (source_dir(key) / 'src/engine/08_game_loop_and_boot.part').read_text()
+     require(boot.count("brand.textContent='" + p['labels']['solo_brand'] + "'") == 1,
+@@ -177,9 +197,9 @@
+     path = path.resolve()
+     require(path.is_file() and not path.is_relative_to(ROOT), 'E_PARENT_ARCHIVE', 'parent archive must exist outside workspace')
+     data = path.read_bytes()
+-    digest = sha(data)
++    archive_digest = sha(data)
+     if parent['kind'] == 'frozen':
+-        require(digest == parent['archive']['sha256'], 'E_PARENT_ARCHIVE', 'original archive hash mismatch')
++        require(archive_digest == parent['archive']['sha256'], 'E_PARENT_ARCHIVE', 'original archive hash mismatch')
+         return parent['archive']
+     with zipfile.ZipFile(io.BytesIO(data)) as z:
+         names = z.namelist()
+@@ -202,12 +222,17 @@
+         require(set(seal['payload']) | {'M1_MANIFEST.json'} <= actual and
+                 actual <= set(seal['payload']) | {'M1_MANIFEST.json'} | generated_paths(archived_profiles),
+                 'E_PARENT_ARCHIVE', 'archive inventory differs from its approved manifest')
+-        for rel, digest in seal['payload'].items():
++        for rel, member_digest in seal['payload'].items():
+             require(not Path(rel).is_absolute() and '..' not in Path(rel).parts and '\\' not in rel,
+                     'E_PARENT_ARCHIVE', 'unsafe member path')
+-            require(sha(z.read(root + rel)) == digest, 'E_PARENT_ARCHIVE', rel)
+-        for rel in ('build.py', 'tools/m1_core.py', 'tools/registration.py', 'tools/candidate.py'):
+-            require(z.read(root + rel) == (ROOT / rel).read_bytes(), 'E_PARENT_ARCHIVE', 'parent build-recipe files differ')
++            require(sha(z.read(root + rel)) == member_digest, 'E_PARENT_ARCHIVE', rel)
++        names = ('build.py', 'tools/m1_core.py', 'tools/registration.py', 'tools/candidate.py')
++        archived_recipe = {rel: sha(z.read(root + rel)) for rel in names}
++        current_recipe = {rel: sha((ROOT / rel).read_bytes()) for rel in names}
++        preserved = legacy_recipe(parent)
++        require(archived_recipe == current_recipe or
++                (preserved is not None and sha(canonical(archived_recipe)) == preserved[0]),
++                'E_PARENT_ARCHIVE', 'parent build-recipe files differ from current or exact preserved recipe')
+         receipt = json.loads(z.read(root + f'verification/{parent["id"]}/receipt.json'))
+         require(receipt['status'] == 'verified' and receipt['source_id'] == parent['source_id'] and
+                 receipt['release_index_sha256'] == sha(archived_index) and receipt['toolchain_id'] == seal['toolchain_id'] and
+@@ -216,7 +241,7 @@
+                 'E_PARENT_ARCHIVE', 'invalid archived parent receipt')
+         for name, h in receipt['evidence_sha256'].items():
+             require(sha(z.read(root + f'verification/{parent["id"]}/' + name)) == h, 'E_PARENT_ARCHIVE', 'evidence mismatch')
+-    return {'file_name': path.name, 'sha256': digest, 'size_bytes': len(data), 'object_name': digest + '.zip'}
++    return {'file_name': path.name, 'sha256': archive_digest, 'size_bytes': len(data), 'object_name': archive_digest + '.zip'}
+ 
+ 
+ def start(parent_key, archive, key, label, workspace):
+--- original/tools/m1_core.py
++++ corrected/tools/m1_core.py
+@@ -163,6 +163,14 @@
+ 
+ def render(key, profile, root=None, *, staged=False):
+     root = root or source_dir(key)
++    # Execute the preserved renderer for exact historical profiles, after
++    # checking its complete original recipe identity. New profiles use this recipe.
++    from registration import legacy_recipe
++    preserved = legacy_recipe(profile)
++    if preserved:
++        import runpy
++        renderer = runpy.run_path(str(preserved[1] / 'tools/m1_core.py'))['render']
++        return renderer(key, profile, root, staged=staged)
+     js = ''.join((root / rel).read_text(encoding='utf-8') for rel in ENGINE)
+     template = (root / 'src/index.template.html').read_text(encoding='utf-8')
+     require(template.count('{{INLINE_CSS}}') == 1, 'E_TEMPLATE', 'expected one CSS insertion point')

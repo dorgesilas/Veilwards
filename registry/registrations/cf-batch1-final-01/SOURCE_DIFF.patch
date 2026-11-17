@@ -1,0 +1,152 @@
+--- parent/src/engine/03a_combat_effects_and_upgrade_registry.part
++++ candidate/src/engine/03a_combat_effects_and_upgrade_registry.part
+@@ -509,8 +509,8 @@
+   }else if(e.type==='healing'){summary.healingEvents++;summary.effectiveHealing+=e.effectiveHealing;}
+   else if(e.type==='defeat')summary.defeatEvents++;
+  }
+- return {schema:'veilwards-combat-report/1.0',metadata:{buildId:'combat-diagnostic-recorder-01',parentCandidateId:'training-damage-tools-02',
+-  parentSourceId:'6bd0133bcc14d60dc78e0ecc69d1d1e24eb1d87900007c7a353b77bdadfab3ff',mode:'solo',trainingGround:'local-training-ground',
++ return {schema:'veilwards-combat-report/1.0',metadata:{buildId:'cf-batch1-final-01',parentCandidateId:'combat-diagnostic-recorder-01',
++  parentSourceId:'7d445651fe0b44f26614c6355d8f39384f8b43ff5b1d31f7725a4f447e230ef8',mode:'solo',trainingGround:'local-training-ground',
+   startedAt:r.startedAt,stoppedAt:r.stoppedAt,durationMs:r.durationMs,eventCount:r.events.length,complete:!r.truncated,truncated:r.truncated,stopReason:r.stopReason,
+   limits:{events:COMBAT_RECORDER_EVENT_LIMIT,estimatedEventBytes:COMBAT_RECORDER_BYTE_LIMIT}},
+   limitations:['Null means unavailable; no inferred modifier breakdown.','Offense snapshots are authoritative committed values; live aura/item decomposition is unavailable.',
+--- parent/src/engine/05_ui_input_and_screen_flow.part
++++ candidate/src/engine/05_ui_input_and_screen_flow.part
+@@ -752,6 +752,7 @@
+ $('upgradeBagToggle').onclick=()=>{$('upgradeLedger').hidden=!$('upgradeLedger').hidden;if(!$('upgradeLedger').hidden)renderAcquiredUpgrades(net.slot);};
+ $('upgradeBagClose').onclick=()=>{$('upgradeLedger').hidden=true;};
+ function renderFlow(){if(!state)return;updateTacticalDock();
++ if(typeof renderCombatRecorderControls==='function')renderCombatRecorderControls();
+  const me=net.slot;
+  const mark=JSON.stringify([state.training,state.phase,state.run?.encounterIndex,state.run?.status,state.run?.completed.length,net.mode,net.slot,state.shopVersion,players().map(p=>[p,state.ready[p]]),state.ready[me],state.wallet[me],state.drafts[me],state.offers[me],state.shopUsed?.[me],state.shopRolls?.[me],state.shopConsolationClaimed?.[me],pendingShopPurchase,shopManagementOpen,state.upgradeOffers?.[me],state.rewardDone,state.rewardStage,state.upgradeLevels?.[me],ownSquads().map(s=>[s.id,s.name,s.cost,s.level,s.hp,s.retired]),net.members.map(m=>m.slot)]);
+  if(mark===uiStamp){updateSkillDock();return}uiStamp=mark;
+--- parent/src/engine/07b_training_ground.part
++++ candidate/src/engine/07b_training_ground.part
+@@ -388,6 +388,7 @@
+ 
+ // Recorder controls are local diagnostics and never dispatch game/network commands.
+ function renderCombatRecorderControls(){
++ $('combatRecorderHud').hidden=!combatRecorderAllowed();
+  if(combatRecording?.status==='recording'&&!combatRecorderAllowed()){stopCombatRecording('left-solo-training',true);return;}
+  const r=combatRecording,allowed=combatRecorderAllowed(),active=r?.status==='recording';
+  const status=!r?'Idle':active?'● Recording':r.status==='limit'?'Recording Limit Reached':'Stopped / Ready to Export';
+@@ -409,6 +410,10 @@
+ $('combatRecorderStop').onclick=()=>stopCombatRecording();
+ $('combatRecorderExport').onclick=()=>exportCombatRecording();
+ $('combatRecorderClear').onclick=()=>clearCombatRecording();
++// Keep native button focus/activation, while isolating the HUD from game input.
++function containRecorderHudInput(event){event.stopPropagation();}
++for(const type of ['pointerdown','pointerup','pointermove','pointercancel','click','dblclick','contextmenu','wheel','touchstart','touchmove','touchend','keydown','keyup'])
++ $('combatRecorderHud').addEventListener?.(type,containRecorderHudInput,{passive:true});
+ // Existing sandbox utilities stay separate. Observations occur only on actual
+ // explicit mutations; no continuous state polling or per-frame snapshots.
+ for(const [id,reason] of [['trainingHeal','training-heal-all'],['trainingClearEnemies','clear-enemies'],['trainingClearAll','clear-all'],['trainingResetUpgrades','upgrade-reset']]){
+--- parent/src/engine/08_game_loop_and_boot.part
++++ candidate/src/engine/08_game_loop_and_boot.part
+@@ -72,7 +72,7 @@
+ }
+ if(BUILD_MODE==='solo'){
+  $('startMultiplayer').hidden=true;$('lobbyBtn').hidden=true;$('lobby').hidden=true;
+- const brand=document.querySelector('.brand small');if(brand)brand.textContent='SOLO · DEV CANDIDATE · combat-diagnostic-recorder-01';
++ const brand=document.querySelector('.brand small');if(brand)brand.textContent='SOLO · DEV CANDIDATE · cf-batch1-final-01';
+  // No menu marketing copy or dynamic replacement. Intermission copy remains untouched.
+ }
+ requestAnimationFrame(frame);
+--- parent/src/index.template.html
++++ candidate/src/index.template.html
+@@ -1,5 +1,5 @@
+-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no"><title>Veilwards — Combat Diagnostic Recorder 01 — Development Candidate [combat-diagnostic-recorder-01]</title><meta name="theme-color" content="#0d1723"><style>{{INLINE_CSS}}</style></head><body><div class="outer"><main class="stage" id="stage"><canvas id="scene" aria-label="3D tactical battlefield"></canvas><canvas id="fxLayer" aria-hidden="true"></canvas>
+-<div id="netPerf" class="netPerf" hidden></div><div class="topHud"><div class="brand"><b>◇ VEILWARDS</b><small>DEV CANDIDATE · combat-diagnostic-recorder-01</small></div><div class="boss"><div class="bosshead"><b>BEACON</b><span id="beaconText">220 / 220</span></div><div class="hpbar"><div id="beaconFill" class="hpfill"></div></div></div><div class="wavebox"><div class="stat"><small>Wave</small><b id="waveText">0 / 3</b><small id="scaleText" class="scaleText">1P · 100%</small></div><div class="stat"><small>Enemies</small><b id="enemyText">0 left</b></div></div></div>
++<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no"><title>Veilwards — Combat Foundations Batch 1 Final Consolidation 01 — Development Candidate [cf-batch1-final-01]</title><meta name="theme-color" content="#0d1723"><style>{{INLINE_CSS}}</style></head><body><div class="outer"><main class="stage" id="stage"><canvas id="scene" aria-label="3D tactical battlefield"></canvas><canvas id="fxLayer" aria-hidden="true"></canvas>
++<div id="netPerf" class="netPerf" hidden></div><div class="topHud"><div class="brand"><b>◇ VEILWARDS</b><small>DEV CANDIDATE · cf-batch1-final-01</small></div><div class="boss"><div class="bosshead"><b>BEACON</b><span id="beaconText">220 / 220</span></div><div class="hpbar"><div id="beaconFill" class="hpfill"></div></div></div><section id="combatRecorderHud" class="combatRecorderHud" aria-label="Combat Diagnostic Recorder" hidden><div class="recorderHudButtons"><button type="button" id="combatRecorderStart" aria-label="Start Record" title="Start a new recording; an unexported session must be explicitly cleared first."><span aria-hidden="true">▶</span> <span class="recorderFull">START RECORD</span><span class="recorderShort">Start</span></button><button type="button" id="combatRecorderStop" aria-label="Stop Record" title="Stop recording without pausing gameplay." disabled><span aria-hidden="true">■</span> <span class="recorderFull">STOP RECORD</span><span class="recorderShort">Stop</span></button><button type="button" id="combatRecorderClear" aria-label="Clear Record" title="Discard this recording only; the battlefield is unchanged." disabled><span aria-hidden="true">×</span> <span class="recorderFull">CLEAR RECORD</span><span class="recorderShort">Clear</span></button><button type="button" id="combatRecorderExport" aria-label="Export Record" title="Download the stopped recording as a local JSON report." disabled><span aria-hidden="true">↓</span> <span class="recorderFull">EXPORT RECORD</span><span class="recorderShort">Export</span></button></div><output id="combatRecorderStatus" role="status" aria-live="polite">Idle · 0 events</output></section><div class="wavebox"><div class="stat"><small>Wave</small><b id="waveText">0 / 3</b><small id="scaleText" class="scaleText">1P · 100%</small></div><div class="stat"><small>Enemies</small><b id="enemyText">0 left</b></div></div></div>
+ <div class="controls"><button class="controlBtn" id="shadowBtn" aria-pressed="true" title="Toggle hard cast shadows">◩ Shadows ON</button><button class="controlBtn" id="pauseBtn">Ⅱ Pause</button><button class="controlBtn" id="speedBtn">1× Speed</button><button class="controlBtn" id="resetBtn">↻ Menu</button><button class="controlBtn" id="lobbyBtn">Room</button><button class="controlBtn" type="button" id="upgradeBagToggle" hidden>◇ Upgrades</button></div>
+ <div class="tacticalDock" id="tacticalDock" role="group" aria-label="Tactical command mode" hidden>
+  <button type="button" id="tactical-attackMove" aria-keyshortcuts="Z" class="tacticalMode" data-mode="attackMove" aria-label="Attack-Move" aria-pressed="false" title="Arm Attack-Move for the next battlefield order"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 3l3 0 0 3-10 10-3-3zM6 12l6 6M3 21l5-5"/></svg><span class="tacticalShortcut" aria-hidden="true">Z</span><span id="tactical-count-attackMove" class="tacticalCount">0</span></button>
+@@ -26,11 +26,6 @@
+  <label class="trainingToggle"><input id="trainingFastActives" type="checkbox"> Active skills: 1s cooldown (Training only)</label>
+  <label class="trainingToggle"><input id="trainingInvincible" type="checkbox" checked> Invincible dummies (log full damage)</label>
+  <div class="trainingActions"><button type="button" id="trainingHeal">Heal all units</button><button type="button" id="trainingResetCombat">Reset Combat Test</button><button type="button" id="trainingClearEnemies">Clear enemies</button><button type="button" id="trainingClearAll">Clear all</button></div>
+- <section class="combatRecorder trainingDamage" aria-label="Combat Recorder">
+- <strong>Combat Recorder</strong><output id="combatRecorderStatus" role="status" aria-live="polite">Idle · 0 events</output>
+- <div class="trainingDamageGrid"><button type="button" id="combatRecorderStart">Start Recording</button><button type="button" id="combatRecorderStop" disabled>Stop Recording</button><button type="button" id="combatRecorderExport" disabled>Export Report</button><button type="button" id="combatRecorderClear" disabled>Clear Recording</button></div>
+- <small>Solo Training only. Clear explicitly discards the recording, never the battlefield. Export downloads JSON locally. Up to 5,000 events; limits stop and mark the report incomplete.</small>
+- </section>
+  <section class="trainingDamage" aria-label="Damage Tools">
+  <strong>Damage Tools</strong>
+  <label for="trainingDamageTarget">Test target · one only</label><select id="trainingDamageTarget"><option value="">Choose one target</option></select>
+--- parent/src/styles.css
++++ candidate/src/styles.css
+@@ -276,3 +276,31 @@
+ .trainingDamage select{min-height:36px;max-width:100%}
+ .trainingEvents p{white-space:pre-line;overflow-wrap:anywhere}
+ @media(pointer:coarse){.trainingDamage button{min-height:42px}}
++
++/* Batch1 consolidation: reuse the unused objective slot only in solo Training. */
++.combatRecorderHud[hidden]{display:none!important}
++.combatRecorderHud{flex:1;min-width:0;max-width:460px;margin:0 auto;padding:4px 6px;display:flex;flex-direction:column;gap:3px;background:var(--glass);border:1px solid var(--rim);border-radius:10px;pointer-events:auto}
++.recorderHudButtons{display:flex;flex-wrap:nowrap;gap:4px;min-width:0}
++.recorderHudButtons button{flex:1;min-width:44px;min-height:32px;padding:4px 5px;background:#244255;color:#e8f3f3;border:1px solid #658392;border-radius:7px;font-size:10px;font-weight:750;white-space:nowrap;touch-action:manipulation}
++.recorderHudButtons button:disabled{opacity:.45;cursor:default}
++.recorderShort{display:none}
++#combatRecorderStatus{font-size:10px;line-height:13px;color:#b9d7d9;overflow-wrap:anywhere}
++.stage.training-active .topHud{top:max(7px,env(safe-area-inset-top));left:max(6px,env(safe-area-inset-left));right:max(6px,env(safe-area-inset-right))}
++@media(pointer:coarse){.recorderHudButtons button{min-height:44px}.stage.training-active .controls{top:calc(88px + env(safe-area-inset-top));right:calc(62px + env(safe-area-inset-right));max-width:calc(100% - 74px - env(safe-area-inset-left) - env(safe-area-inset-right))}.stage.training-active .trainingPanel{top:calc(130px + env(safe-area-inset-top))}}
++@media(max-width:760px){
++ .stage.training-active .topHud{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px}
++ .stage.training-active .topHud .brand{grid-column:1;grid-row:1;width:fit-content}
++ .stage.training-active .topHud .wavebox{grid-column:2;grid-row:1}
++ .combatRecorderHud{grid-column:1/-1;grid-row:2;justify-self:center;width:100%;max-width:460px;margin:0}
++ .recorderFull{display:none}.recorderShort{display:inline}
++ .stage.training-active .controls{top:calc(152px + env(safe-area-inset-top));right:calc(62px + env(safe-area-inset-right));max-width:calc(100% - 74px - env(safe-area-inset-left) - env(safe-area-inset-right))}
++ .stage.training-active .trainingPanel{top:calc(230px + env(safe-area-inset-top));max-height:min(34dvh,calc(100dvh - 252px - env(safe-area-inset-top)))}
++}
++@media(max-width:760px) and (orientation:landscape){
++ .stage.training-active .topHud{display:flex}
++ .combatRecorderHud{width:auto;flex:1;margin:0 auto}
++ .stage.training-active .controls{top:calc(88px + env(safe-area-inset-top))}
++ .stage.training-active .trainingPanel{top:calc(130px + env(safe-area-inset-top));max-height:min(34dvh,calc(100dvh - 160px - env(safe-area-inset-top)))}
++}
++@media(pointer:coarse) and (orientation:landscape){.stage.training-active .trainingPanel{max-height:min(34dvh,calc(100dvh - 160px - env(safe-area-inset-top)))}}
++@media(max-width:760px) and (orientation:portrait){.stage.training-active .tacticalDock{top:max(calc(216px + env(safe-area-inset-top)),30%)}}
+--- parent/tools/regression.test.mjs
++++ candidate/tools/regression.test.mjs
+@@ -5240,3 +5240,38 @@
+ test('Recorder: fractional HP addition residue is not falsely labeled overheal',()=>{
+  const h=recorderHarness();h.u.hp=100.1;h.start();h.api.recordCombatHeal(h.api.beginCombatAction(h.u,'skill'),h.u,16.8);h.stop();const e=h.report().events.find(e=>e.type==='healing');assert.equal(e.calculatedHealing,16.8);assert.equal(e.effectiveHealing,(100.1+16.8)-100.1);assert.notEqual(e.effectiveHealing,e.calculatedHealing);assert.equal(e.overheal,0);
+ });
++
++// Batch1 final consolidation: UI-only recorder relocation, existing core retained.
++test('Recorder HUD: visibility is restricted to supported solo Training combat',()=>{
++ const h=recorderHarness();runInContext('renderCombatRecorderControls()',h.ctx);assert.equal(h.el('combatRecorderHud').hidden,false);
++ for(const mode of ['host','guest','connecting']){h.api.setMode(mode);runInContext('renderCombatRecorderControls()',h.ctx);assert.equal(h.el('combatRecorderHud').hidden,true);}
++ h.api.setMode('solo');h.api.getState().training=false;runInContext('renderCombatRecorderControls()',h.ctx);assert.equal(h.el('combatRecorderHud').hidden,true);
++ h.api.getState().training=true;h.api.setPhase('menu');runInContext('renderCombatRecorderControls()',h.ctx);assert.equal(h.el('combatRecorderHud').hidden,true);
++});
++test('Recorder HUD: collapsing and opening the Training menu retains the same recording and counter',()=>{
++ const h=recorderHarness();h.start();const session=runInContext('combatRecording',h.ctx);h.hit('25');const before=session.events.length;
++ h.el('trainingCollapse').onclick();assert.equal(h.el('trainingControls').hidden,false); // Tiny harness begins hidden, unlike the real DOM.
++ h.el('trainingCollapse').onclick();assert.equal(h.el('trainingControls').hidden,true);
++ assert.equal(runInContext('combatRecording',h.ctx),session);assert.equal(session.status,'recording');assert.equal(session.events.length,before);assert.equal(h.el('combatRecorderHud').hidden,false);
++ h.hit('25');assert.equal(session.events.filter(e=>e.type==='damage').length,2);h.stop();assert.equal(h.report().summary.damageEvents,2);
++});
++test('Recorder HUD: start guard, stop, explicit clear, status and enabled states stay accurate',()=>{
++ const h=recorderHarness();runInContext('renderCombatRecorderControls()',h.ctx);assert.equal(h.el('combatRecorderStart').disabled,false);assert.equal(h.el('combatRecorderExport').disabled,true);
++ h.start();h.hit('25');assert.equal(h.el('combatRecorderStart').disabled,true);assert.equal(h.el('combatRecorderStop').disabled,false);h.stop();
++ assert.equal(h.start(),false);assert.equal(h.el('combatRecorderExport').disabled,false);assert.match(h.el('combatRecorderStatus').textContent,new RegExp(h.report().events.length+' events'));
++ const hp=h.u.hp;h.clear();assert.equal(h.u.hp,hp);assert.equal(h.el('combatRecorderStart').disabled,false);assert.equal(h.el('combatRecorderClear').disabled,true);
++});
++test('Recorder HUD: input containment stops propagation without canceling native button activation',()=>{
++ const h=recorderHarness();let stopped=0;h.ctx.testHudEvent={stopPropagation(){stopped++},preventDefault(){throw Error('Native activation must remain available')}};
++ const before=JSON.stringify(h.api.getState());runInContext('containRecorderHudInput(testHudEvent)',h.ctx);assert.equal(stopped,1);assert.equal(JSON.stringify(h.api.getState()),before);
++});
++test('Recorder HUD: toolbar markup is outside the menu and exposes the exact required button order once',()=>{
++ const html=readFileSync(join(root,'src/index.template.html'),'utf8');const start=html.indexOf('<section id="combatRecorderHud"'),end=html.indexOf('</section>',start);assert.ok(start>0&&end>start);
++ const toolbar=html.slice(start,end);assert.deepEqual(Array.from(toolbar.matchAll(/id="combatRecorder(Start|Stop|Clear|Export)"/g),m=>m[1]),['Start','Stop','Clear','Export']);
++ assert.ok(end<html.indexOf('id="trainingPanel"'));for(const id of ['Start','Stop','Clear','Export'])assert.equal(html.split('id="combatRecorder'+id+'"').length-1,1);
++ assert.ok(html.includes('START RECORD')&&html.includes('STOP RECORD')&&html.includes('CLEAR RECORD')&&html.includes('EXPORT RECORD'));
++});
++test('Recorder HUD: relocation retains ordinary objective bar and original event-log markup',()=>{
++ const html=readFileSync(join(root,'src/index.template.html'),'utf8');assert.ok(html.includes('<div class="boss"><div class="bosshead"><b>BEACON</b><span id="beaconText">220 / 220</span>'));
++ assert.ok(html.indexOf('id="trainingLog"')>html.indexOf('id="trainingPanel"'));assert.equal(html.split('id="trainingEvents"').length-1,1);assert.ok(html.includes('id="trainingClearLog"'));
++});

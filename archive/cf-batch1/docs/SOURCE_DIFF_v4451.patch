@@ -1,0 +1,273 @@
+--- v445/src/engine/02_terrain_state_draft_and_shop.part
++++ v4451/src/engine/02_terrain_state_draft_and_shop.part
+@@ -94,13 +94,15 @@
+ // v4.45 viewer-local organization. Stable squad IDs, never card/array sort slots.
+ // Objects may be reconstructed at an encounter boundary or every guest snapshot.
+ const selectedSquadIds=new Set();
+-const controlGroups=Array.from({length:4},()=>new Set());
++const MAX_CONTROL_GROUPS=8; // Independent of MAX_SLOTS deployment capacity.
++const controlGroups=Array.from({length:MAX_CONTROL_GROUPS},()=>new Set());
++const rosterOrder=[];
+ const knownControlSquads=new Set();
+ let controlRunId=null,controlOwner=0,initialSelectionPending=true;
+ const GROUP_DESTINATION_GAP=1.25; // Center spacing at command time; no formation/stat change.
+ function commandableSquad(s){return !!s?.alive&&!s.retired&&s.owner===net.slot;}
+ function clearViewerControls(){
+- selectedSquadIds.clear();for(const group of controlGroups)group.clear();knownControlSquads.clear();
++ selectedSquadIds.clear();for(const group of controlGroups)group.clear();knownControlSquads.clear();rosterOrder.length=0;
+  controlRunId=state?.run?.id??null;controlOwner=net.slot;initialSelectionPending=true;selected=-1;disarmTacticalCommand();
+ }
+ function squadControlGroup(id){const index=controlGroups.findIndex(group=>group.has(id));return index<0?null:index+1;}
+@@ -122,29 +124,25 @@
+  const previousFocus=selected,previousCount=selectedSquadIds.size;
+  const own=(state?.squads||[]).filter(s=>s.owner===net.slot&&!s.retired);
+  const present=new Set(own.map(s=>s.id));
+- // Dead membership can return with an explicit revive, until its empty active
+- // group is reused. Retirement/removal is permanent and removes just that ID.
++ // Assigned identities occupy their group even while dead. Only explicit Set
++ // replacement, retirement or permanent removal releases that membership.
+  for(const group of controlGroups)for(const id of group)if(!present.has(id))group.delete(id);
+  for(const id of selectedSquadIds)if(!commandableSquad(state.squads[id]))selectedSquadIds.delete(id);
+  if(!selectedSquadIds.has(selected))selected=[...selectedSquadIds][0]??-1;
+  const additions=own.filter(s=>!knownControlSquads.has(s.id)).sort((a,b)=>a.id-b.id);
+  for(const s of additions)knownControlSquads.add(s.id);
+- const deployments=new Map();
+  for(const s of additions){
+-  const key=s.archetype==='regiment'?s.groupId:s.id;
+-  if(!deployments.has(key))deployments.set(key,[]);
+-  if(s.alive)deployments.get(key).push(s.id);
+- }
+- for(const ids of deployments.values()){
+-  if(!ids.length)continue;
+-  const index=controlGroups.findIndex((_,i)=>controlGroupMembers(i+1).length===0);
+-  if(index>=0){controlGroups[index].clear();for(const id of ids)controlGroups[index].add(id);}
+- }
++  const index=controlGroups.findIndex(group=>group.size===0);
++  if(index>=0)controlGroups[index].add(s.id); // Alpha/Bravo each consume one number.
++ }
++ const deployments=own.filter(s=>s.cost>0),deploymentIds=new Set(deployments.map(s=>s.id));
++ for(let i=rosterOrder.length-1;i>=0;i--)if(!deploymentIds.has(rosterOrder[i]))rosterOrder.splice(i,1);
++ for(const s of deployments)if(!rosterOrder.includes(s.id))insertRosterDeployment(s);
+  if(initialSelectionPending&&own.some(s=>s.alive)){replaceViewerSelection([own.find(s=>s.alive).id]);}
+  if(previousFocus!==selected||previousCount!==selectedSquadIds.size)disarmTacticalCommand();
+ }
+ function assignControlGroup(number,add=false){
+- if(!Number.isInteger(number)||number<1||number>4)return false;
++ if(!Number.isInteger(number)||number<1||number>MAX_CONTROL_GROUPS)return false;
+  reconcileViewerControls();const ids=selectedCommandableSquads().map(s=>s.id),target=controlGroups[number-1];
+  if(!add)target.clear();
+  for(const id of ids){for(const group of controlGroups)group.delete(id);target.add(id);}
+@@ -162,17 +160,35 @@
+ function owns(id){const s=state.squads[id];return !!s&&!s.retired&&s.owner===net.slot}
+ function usedSlots(owner){return ownSquads(owner).reduce((n,s)=>n+s.cost,0)}
+ function freeSlots(owner){return isTrainingGround()?Infinity:Math.max(0,MAX_SLOTS-usedSlots(owner))}
+-// Roster numbers and deployment capacity are DIFFERENT resources.
+-// Hero-led squads (including multi-capacity Lone Heroes) are displayed first,
+-// newest recruited hero first; regiments follow in their recruitment order.
+-// This is purely a display/selection projection: IDs, combat state and P2P
+-// owner authorization remain untouched. Future manual roster reordering should
+-// extend this one function rather than shuffle the state.squads ID array.
+-function deploymentRoster(owner=net.slot){return ownDeployments(owner).slice().sort((a,b)=>{
+- const aReg=a.archetype==='regiment',bReg=b.archetype==='regiment';
+- if(aReg!==bReg)return aReg?1:-1;
+- return aReg?a.id-b.id:b.id-a.id;
+-});}
++// Explicit viewer-local card order. Only newly discovered deployments insert;
++// group reassignment never sorts this array. Future manual card switching can
++// edit this list without touching simulation IDs or group membership.
++function rosterGroupReference(s){
++ const family=s.archetype==='regiment'?[s,partnerOf(s)].filter(Boolean):[s];
++ const numbers=family.map(t=>squadControlGroup(t.id)).filter(Number.isInteger);
++ return numbers.length?Math.min(...numbers):Infinity;
++}
++function insertRosterDeployment(s){
++ if(rosterOrder.includes(s.id))return;
++ const reference=rosterGroupReference(s);
++ if(!Number.isFinite(reference)){rosterOrder.push(s.id);return;}
++ const references=rosterOrder.map(id=>rosterGroupReference(state.squads[id]));
++ // Minimize numeric inversions without moving ANY existing card. Earliest
++ // position wins ties. A numerically ordered roster gets its exact gap slot.
++ let lowerRight=references.filter(n=>n<reference).length,higherLeft=0;
++ let best=lowerRight,at=0;
++ for(let i=0;i<references.length;i++){
++  if(references[i]<reference)lowerRight--;
++  if(references[i]>reference)higherLeft++;
++  const cost=higherLeft+lowerRight;
++  if(cost<best){best=cost;at=i+1;}
++ }
++ rosterOrder.splice(at,0,s.id);
++}
++function deploymentRoster(owner=net.slot){
++ if(owner!==net.slot)return ownDeployments(owner); // Other viewers' private layout is not shared.
++ return rosterOrder.map(id=>state.squads[id]).filter(s=>s&&!s.retired&&s.owner===owner&&s.cost>0);
++}
+ // A 'slot' in the UI/hotkey sense is one selectable deployment, irrespective
+ // of cost. Empty cards show only genuinely UNUSED capacity (not reserved cells).
+ function slotAssignments(owner=net.slot){
+--- v445/src/engine/05_ui_input_and_screen_flow.part
++++ v4451/src/engine/05_ui_input_and_screen_flow.part
+@@ -76,9 +76,10 @@
+   const face=card.querySelector('.face');if(face)face.style.background=`linear-gradient(160deg, ${blendHex('#435867',colors[s.type]||'#80a8ad',.50)}, #203249)`;
+   root.appendChild(card);
+  }
+- cardsStamp=JSON.stringify(ownSquads().map(s=>[s.id,s.name,s.cost,s.retired,s.groupId]));updateCards();positionSelectionTools();
+-}
+-function ensureCards(){const mark=JSON.stringify(ownSquads().map(s=>[s.id,s.name,s.cost,s.retired,s.groupId]));if(mark!==cardsStamp)makeCards()}
++ cardsStamp=rosterCardsStamp();updateCards();positionSelectionTools();
++}
++function rosterCardsStamp(){return JSON.stringify([rosterOrder,ownSquads().map(s=>[s.id,s.name,s.cost,s.retired,s.groupId])]);}
++function ensureCards(){const mark=rosterCardsStamp();if(mark!==cardsStamp)makeCards()}
+ function refreshSelectionUI(){dirty=true;updateCards();updateTacticalDock();}
+ function setSelected(id,toggle=false){
+  if(!commandableSquad(state?.squads?.[id])){disarmTacticalCommand();return false;}
+@@ -117,6 +118,7 @@
+ }
+ function useControlGroupButton(number){
+  const mode=$('controlGroupAction').value;
++ if(!Number.isInteger(number)||number<1||number>MAX_CONTROL_GROUPS)return;
+  if(mode==='replace'||mode==='add'){
+   assignControlGroup(number,mode==='add');$('controlGroupAction').value='select';refreshSelectionUI();
+   notify(`Group ${number}: ${controlGroupMembers(number).length} squads`,1.4);
+@@ -128,12 +130,17 @@
+  const text=`${squads.length} selected${focus?' · '+focus.name:''}`;
+  $('selectionSummary').textContent=text;
+  $('selectionSummary').title=text+'. Skills and formations use the focused squad only.';
+- for(let number=1;number<=4;number++){
+-  const button=$('controlGroup-'+number),ids=controlGroupMembers(number);
++ const editing=['replace','add'].includes($('controlGroupAction').value);
++ $('controlGroupNumber').hidden=!editing;$('controlGroupApply').hidden=!editing;
++ for(let number=1;number<=MAX_CONTROL_GROUPS;number++){
++  const button=$('controlGroup-'+number),ids=controlGroupMembers(number),assigned=controlGroups[number-1].size;
+   if(!button)continue;
+-  button.querySelector('small').textContent=String(ids.length);
++  button.hidden=assigned===0;
++  button.classList.toggle('unavailable',assigned>0&&ids.length===0);
++  button.querySelector('small').textContent=ids.length===assigned?String(ids.length):`${ids.length}/${assigned}`;
++  button.setAttribute('aria-label',`Group ${number}, ${ids.length} commandable of ${assigned} assigned`);
+   button.classList.toggle('active',ids.length>0&&ids.length===squads.length&&ids.every(id=>isSquadSelected(id)));
+-  button.title=`Group ${number}: ${ids.length} squads. Select, Set (replace), or Add using the adjacent menu.`;
++  button.title=`Group ${number}: ${ids.length}/${assigned} commandable. Select, Set (replace), or Add. Ctrl+Shift+${number} is the Set alternative when browser tab shortcuts intercept Ctrl+${number}.`;
+  }
+ }
+ function positionSelectionTools(){
+@@ -143,9 +150,14 @@
+  tools.style.width=rect.width+'px';
+ }
+ $('selectAllSquads').onclick=selectAllSquads;
+-for(let number=1;number<=4;number++)$('controlGroup-'+number).onclick=()=>useControlGroupButton(number);
++// Create once, in numeric order. Hidden numbers remain reachable in the picker.
++$('controlGroupButtons').innerHTML=Array.from({length:MAX_CONTROL_GROUPS},(_,i)=>`<button type="button" class="groupButton" id="controlGroup-${i+1}" hidden aria-label="Control group ${i+1}">${i+1}<small>0</small></button>`).join('');
++$('controlGroupNumber').innerHTML=Array.from({length:MAX_CONTROL_GROUPS},(_,i)=>`<option value="${i+1}">${i+1}</option>`).join('');
++for(let number=1;number<=MAX_CONTROL_GROUPS;number++)$('controlGroup-'+number).onclick=()=>useControlGroupButton(number);
++$('controlGroupAction').onchange=()=>{updateSelectionTools();positionSelectionTools();};
++$('controlGroupApply').onclick=()=>{if(['replace','add'].includes($('controlGroupAction').value))useControlGroupButton(Number($('controlGroupNumber').value));};
+ if(typeof ResizeObserver!=='undefined'){
+- const observer=new ResizeObserver(positionSelectionTools);observer.observe($('bar'));observer.observe(stage);
++ const observer=new ResizeObserver(positionSelectionTools);observer.observe($('bar'));observer.observe(stage);observer.observe($('selectionTools'));
+ }
+ function syncHUD(){if(!state)return;if(state.training){
+  $('stageTitle').textContent='TRAINING GROUND';$('beaconText').textContent='FREE PLAY';$('beaconFill').style.width='100%';$('waveText').textContent='∞';$('enemyText').textContent=`${state.enemies.length} dummies`;$('scaleText').textContent=`${ownDeployments().length} squads`;$('pauseBtn').textContent=state.paused?'▶ Resume':'Ⅱ Pause';$('speedBtn').textContent=`${state.speed}× Speed`;$('endOverlay').hidden=true;ensureCards();updateCards();renderFlow();return;}$('beaconText').textContent=`${Math.ceil(state.beacon)} / ${state.maxBeacon}`;$('stageTitle').textContent=currentEncounter()?.name?.toUpperCase()||'OUTPOST 07';$('beaconFill').style.width=`${clamp(state.beacon/state.maxBeacon*100,0,100)}%`;
+@@ -502,10 +514,13 @@
+  const active=document.activeElement,choiceInput=active?.tagName==='INPUT'&&['checkbox','radio','button'].includes(active.type);
+  if((['INPUT','TEXTAREA','SELECT'].includes(active?.tagName)&&!choiceInput)||active?.isContentEditable||e.isComposing||!$('lobby').hidden||state.phase!=='combat'||state.ended)return;
+  if(choiceInput&&e.key===' ')return;
+- // Use physical digit codes so Shift+1 (usually reported as '!') still selects Bravo.
+- const k=/^Digit[1-4]$/.test(e.code||'')?e.code.slice(-1):e.key.toLowerCase();
++ // Physical digits survive Shift punctuation. Ctrl+Shift+digit is a Set
++ // alternative; native Ctrl+digit may be reserved by the browser tab strip.
++ const digit=/^Digit[0-9]$/.test(e.code||'')?Number(e.code.slice(-1)):Number(e.key);
++ const groupDigit=Number.isInteger(digit)&&digit>=1&&digit<=MAX_CONTROL_GROUPS;
++ const k=groupDigit?String(digit):e.key.toLowerCase();
+  if(k==='a'&&e.ctrlKey&&!e.metaKey&&!e.altKey){e.preventDefault();if(!e.repeat)selectAllSquads();return;}
+- if((e.ctrlKey||e.metaKey||e.altKey)&&!(/^[1-4]$/.test(k)))return;
++ if((e.ctrlKey||e.metaKey||e.altKey)&&!groupDigit)return;
+  if(TACTICAL_KEYBINDS[k]){
+   if(e.repeat||e.ctrlKey||e.metaKey||e.altKey)return;
+   e.preventDefault();
+@@ -533,8 +548,8 @@
+   }
+   return;
+  }
+- if([' ','1','2','3','4','q','e','r','f','z','x','c','h','escape'].includes(k))e.preventDefault();
+- if(k>='1'&&k<='4'){
++ if(groupDigit||[' ','q','e','r','f','z','x','c','h','escape'].includes(k))e.preventDefault();
++ if(groupDigit){
+   if(e.repeat||e.altKey||e.metaKey)return;
+   const number=Number(k);
+   if(e.ctrlKey||e.shiftKey){assignControlGroup(number,!e.ctrlKey&&e.shiftKey);refreshSelectionUI();}
+--- v445/src/engine/08_game_loop_and_boot.part
++++ v4451/src/engine/08_game_loop_and_boot.part
+@@ -56,7 +56,7 @@
+   }
+  }
+  if(toastEl.classList.contains('show')&&t>toastTimeout)toastEl.classList.remove('show');requestAnimationFrame(frame)}
+-window.__VEILWARDS_DEV__={read:()=>state,selection:()=>({ids:selectedCommandableSquads().map(s=>s.id),focus:selected,groups:controlGroups.map(g=>[...g]),armed:armedTacticalMode}),project,select:id=>setSelected(id),draft:(choice)=>draftPick(net.slot,choice),purchase:(purchase)=>processShop(net.slot,purchase),command:(id,a)=>action(id,a),
++window.__VEILWARDS_DEV__={read:()=>state,selection:()=>({ids:selectedCommandableSquads().map(s=>s.id),focus:selected,groups:controlGroups.map(g=>[...g]),roster:[...rosterOrder],armed:armedTacticalMode}),project,select:id=>setSelected(id),draft:(choice)=>draftPick(net.slot,choice),purchase:(purchase)=>processShop(net.slot,purchase),command:(id,a)=>action(id,a),
+  difficulty:(wave,playerCount)=>waveDifficulty(wave,playerCount),
+  upgradeFramework:()=>({catalog:[...upgradeRegistry.values()],levels:state.upgradeLevels,offers:state.upgradeOffers,events:combatLedger().events}),
+  p2p:()=>({mode:net.mode,room:net.room,slot:net.slot,members:net.members,hostPeer:net.hostPeer,intent:net.intent,lastNetError:net.lastNetError,recvCount:net.recvCount,packetBytes:net.mode==='host'?net.txBytes:net.rxBytes,lastReceiveAge:net.lastReceive?performance.now()-net.lastReceive:null,rttMs:net.rttMs,moveAckMs:net.moveAckMs,pendingMoves:net.pendingMoves.size}),
+@@ -72,7 +72,7 @@
+ }
+ if(BUILD_MODE==='solo'){
+  $('startMultiplayer').hidden=true;$('lobbyBtn').hidden=true;$('lobby').hidden=true;
+- const brand=document.querySelector('.brand small');if(brand)brand.textContent='ROGUELITE · SOLO 4.45';
++ const brand=document.querySelector('.brand small');if(brand)brand.textContent='ROGUELITE · SOLO 4.45.1';
+  // No menu marketing copy or dynamic replacement. Intermission copy remains untouched.
+ }
+ requestAnimationFrame(frame);
+--- v445/src/index.template.html
++++ v4451/src/index.template.html
+@@ -1,5 +1,5 @@
+-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no"><title>Veilwards — Multi-Selection &amp; Persistent Control Groups v4.45</title><meta name="theme-color" content="#0d1723"><style>{{INLINE_CSS}}</style></head><body><div class="outer"><main class="stage" id="stage"><canvas id="scene" aria-label="3D tactical battlefield"></canvas><canvas id="fxLayer" aria-hidden="true"></canvas>
+-<div id="netPerf" class="netPerf" hidden></div><div class="topHud"><div class="brand"><b>◇ VEILWARDS</b><small>ROGUELITE · BUILD 4.45</small></div><div class="boss"><div class="bosshead"><b>BEACON</b><span id="beaconText">220 / 220</span></div><div class="hpbar"><div id="beaconFill" class="hpfill"></div></div></div><div class="wavebox"><div class="stat"><small>Wave</small><b id="waveText">0 / 3</b><small id="scaleText" class="scaleText">1P · 100%</small></div><div class="stat"><small>Enemies</small><b id="enemyText">0 left</b></div></div></div>
++<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no"><title>Veilwards — Eight Groups &amp; Smart Roster Insertion v4.45.1</title><meta name="theme-color" content="#0d1723"><style>{{INLINE_CSS}}</style></head><body><div class="outer"><main class="stage" id="stage"><canvas id="scene" aria-label="3D tactical battlefield"></canvas><canvas id="fxLayer" aria-hidden="true"></canvas>
++<div id="netPerf" class="netPerf" hidden></div><div class="topHud"><div class="brand"><b>◇ VEILWARDS</b><small>ROGUELITE · BUILD 4.45.1</small></div><div class="boss"><div class="bosshead"><b>BEACON</b><span id="beaconText">220 / 220</span></div><div class="hpbar"><div id="beaconFill" class="hpfill"></div></div></div><div class="wavebox"><div class="stat"><small>Wave</small><b id="waveText">0 / 3</b><small id="scaleText" class="scaleText">1P · 100%</small></div><div class="stat"><small>Enemies</small><b id="enemyText">0 left</b></div></div></div>
+ <div class="controls"><button class="controlBtn" id="shadowBtn" aria-pressed="true" title="Toggle hard cast shadows">◩ Shadows ON</button><button class="controlBtn" id="pauseBtn">Ⅱ Pause</button><button class="controlBtn" id="speedBtn">1× Speed</button><button class="controlBtn" id="resetBtn">↻ Menu</button><button class="controlBtn" id="lobbyBtn">Room</button><button class="controlBtn" type="button" id="upgradeBagToggle" hidden>◇ Upgrades</button></div>
+ <div class="tacticalDock" id="tacticalDock" role="group" aria-label="Tactical command mode" hidden>
+  <button type="button" id="tactical-attackMove" aria-keyshortcuts="Z" class="tacticalMode" data-mode="attackMove" aria-label="Attack-Move" aria-pressed="false" title="Arm Attack-Move for the next battlefield order"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 3l3 0 0 3-10 10-3-3zM6 12l6 6M3 21l5-5"/></svg><span class="tacticalShortcut" aria-hidden="true">Z</span><span id="tactical-count-attackMove" class="tacticalCount">0</span></button>
+@@ -9,7 +9,8 @@
+ <div class="selectionTools" id="selectionTools" hidden aria-label="Selection and control groups">
+  <button type="button" id="selectAllSquads" aria-keyshortcuts="Control+A" title="Select all your living squads (Ctrl+A)">Select all</button>
+  <select id="controlGroupAction" aria-label="Control group action" title="Select a group, Set to replace it, or Add selected squads"><option value="select">Select</option><option value="replace">Set</option><option value="add">Add</option></select>
+- <div class="groupButtons" role="group" aria-label="Control groups"><button type="button" class="groupButton" id="controlGroup-1" aria-label="Control group 1">1<small>0</small></button><button type="button" class="groupButton" id="controlGroup-2" aria-label="Control group 2">2<small>0</small></button><button type="button" class="groupButton" id="controlGroup-3" aria-label="Control group 3">3<small>0</small></button><button type="button" class="groupButton" id="controlGroup-4" aria-label="Control group 4">4<small>0</small></button></div>
++ <select id="controlGroupNumber" aria-label="Target control group" title="Choose any group number, including a hidden empty group" hidden></select><button type="button" id="controlGroupApply" aria-label="Apply group assignment" title="Apply Set/Add to the chosen number" hidden>✓</button>
++ <div class="groupButtons" id="controlGroupButtons" role="group" aria-label="Assigned control groups"></div>
+  <span id="selectionSummary" class="selectionSummary">0 selected</span>
+ </div>
+ <div class="trainingPanel" id="trainingPanel" hidden aria-label="Training Ground unit spawner">
+@@ -41,7 +42,7 @@
+  <small id="trainingHint">Place units and dummies, then test upgrades. Q/E are manual Lone Hero skills. The Training Ground has no stage rewards.</small>
+  </div>
+  </div>
+- <div class="cameraDock" aria-label="Battlefield camera controls"><button id="cameraIn" type="button" title="Zoom in">+</button><button id="cameraOut" type="button" title="Zoom out">−</button><button id="cameraRotate" type="button" title="Rotate camera 45 degrees">⟳</button><button id="cameraHome" type="button" title="Reset camera">⌂</button><button id="cameraFollow" type="button" title="Follow selected unit (F)" aria-label="Toggle follow selected unit" aria-pressed="false">◎</button></div><div class="skillDock" id="skillDock" hidden></div><div class="notice" id="notice"><strong id="stageTitle">OUTPOST 07</strong> · Tap to command, drag to pan, pinch to zoom. Select a squad, then tap ground to move. The Crystal heals allies within 2 tiles; Mira can join after wave 1.</div><div class="toast" id="toast"></div><div class="bar" id="bar"></div><div class="formationPopup" id="formationPopup" hidden></div><div class="footer">DRAG PAN · WHEEL/PINCH ZOOM · ALT+DRAG OR TWO-FINGER TWIST ROTATE · HOME RESET · F FOLLOW · DOUBLE-TAP CARD / DOUBLE-PRESS GROUP CENTER · SHIFT+F FOURTH LONE SKILL · 1–4 GROUP · CTRL+1–4 SET · SHIFT+1–4 ADD · CTRL+A ALL · SHIFT+CLICK TOGGLE · REGIMENT Q/E = ALPHA/BRAVO · Z/X/C TACTICAL · SHIFT+Z/X/C FORMATION · HERO Q/E/R + SHIFT+F SKILLS · H HOLD · SPACE PAUSE</div>
++ <div class="cameraDock" aria-label="Battlefield camera controls"><button id="cameraIn" type="button" title="Zoom in">+</button><button id="cameraOut" type="button" title="Zoom out">−</button><button id="cameraRotate" type="button" title="Rotate camera 45 degrees">⟳</button><button id="cameraHome" type="button" title="Reset camera">⌂</button><button id="cameraFollow" type="button" title="Follow selected unit (F)" aria-label="Toggle follow selected unit" aria-pressed="false">◎</button></div><div class="skillDock" id="skillDock" hidden></div><div class="notice" id="notice"><strong id="stageTitle">OUTPOST 07</strong> · Tap to command, drag to pan, pinch to zoom. Select a squad, then tap ground to move. The Crystal heals allies within 2 tiles; Mira can join after wave 1.</div><div class="toast" id="toast"></div><div class="bar" id="bar"></div><div class="formationPopup" id="formationPopup" hidden></div><div class="footer">DRAG PAN · WHEEL/PINCH ZOOM · ALT+DRAG OR TWO-FINGER TWIST ROTATE · HOME RESET · F FOLLOW · DOUBLE-TAP CARD / DOUBLE-PRESS GROUP CENTER · SHIFT+F FOURTH LONE SKILL · 1–8 GROUP · CTRL+1–8 SET (CTRL+SHIFT+1–8 ALTERNATIVE) · SHIFT+1–8 ADD · CTRL+A ALL · SHIFT+CLICK TOGGLE · REGIMENT Q/E = ALPHA/BRAVO · Z/X/C TACTICAL · SHIFT+Z/X/C FORMATION · HERO Q/E/R + SHIFT+F SKILLS · H HOLD · SPACE PAUSE</div>
+ <div class="lobby" id="lobby" hidden><button class="close" id="lobbyClose">✕</button><h3>WebRTC co-op · Player-hosted</h3><p>Create a room to host the battle in your browser. Share the link or six-character code with up to three friends. No dedicated game server; the host must keep this tab open.</p><div class="row"><input id="playerName" maxlength="16" value="Commander" placeholder="Name"><input id="roomCode" maxlength="6" placeholder="CODE"><button id="hostRoom">Create</button><button id="joinRoom">Join</button><button id="retryRoom" type="button" hidden>↻ Retry Join</button><button id="leaveRoom" hidden>Leave</button><button type="button" id="shareRoom" hidden>Share invite link</button></div><div class="small" id="netStatus">Browser-to-browser WebRTC. No server install. Some restrictive networks may block direct connections.</div><div class="small" id="netPlayers"></div><div class="small" id="connectionHelp">Joining can take a few seconds. If it fails, retry once. If the same two devices repeatedly cannot connect, try a different Wi-Fi or mobile-data network. A TURN relay may be needed for reliable P2P across restrictive networks.</div><div class="small" style="color:#e3c997">If an itch.io invitation opens as a standalone game, that is normal. You can also share the itch.io game page and enter the room code manually.</div><button id="beginOnline" class="beginOnline" hidden>Start opening draft</button><button id="backFromLobby" class="returnMenu">Back to main menu</button></div>
+ <div class="flowScreen" id="mainMenu">
+  <div class="flowPanel introPanel menuMinimal">
+--- v445/src/styles.css
++++ v4451/src/styles.css
+@@ -262,3 +262,7 @@
+ @media(max-width:450px){.selectionTools{gap:3px}.selectionTools button,.selectionTools select{padding:3px 4px}.selectionSummary{font-size:8px;max-width:86px}.groupButton small{margin-left:3px}}
+ 
+ @media(pointer:coarse) and (orientation:landscape){.selectionTools{padding-left:76px}.selectionSummary{flex:1;min-width:0}}
++
++/* v4.45.1: occupied-only groups; a temporary picker creates hidden numbers. */
++.selectionTools{flex-wrap:wrap;row-gap:3px}.groupButtons{flex-wrap:wrap;max-width:100%;min-width:0}
++.selectionTools [hidden]{display:none!important}.groupButton.unavailable{opacity:.45}.selectionSummary{flex:1;min-width:40px}
+--- v445/build.py
++++ v4451/build.py
+@@ -33,11 +33,11 @@
+ (DIST / 'game3d.mjs').write_text(js, encoding='utf-8')
+ (DIST / 'p2p_transport.mjs').write_text(bridge, encoding='utf-8')
+ solo = html.replace(tag, "<script>window.VEILWARDS_BUILD_MODE='solo';</script>\n<script type=\"module\">\n" + js + "\n</script>")
+-(DIST / 'Veilwards_v445_Solo.html').write_text(solo, encoding='utf-8')
++(DIST / 'Veilwards_v4451_Solo.html').write_text(solo, encoding='utf-8')
+ # Use a fixed ZIP timestamp so the output hash is reproducible across builds/chats.
+-with zipfile.ZipFile(DIST / 'Veilwards_v445_Itch_Multiplayer.zip', 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as z:
++with zipfile.ZipFile(DIST / 'Veilwards_v4451_Itch_Multiplayer.zip', 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+     for name, content in [('index.html',html), ('game3d.mjs',js), ('p2p_transport.mjs',bridge)]:
+-        info=zipfile.ZipInfo(name, date_time=(2026,11,10,0,0,0))
++        info=zipfile.ZipInfo(name, date_time=(2026,11,11,0,0,0))
+         info.compress_type=zipfile.ZIP_DEFLATED
+         info.external_attr=0o644<<16
+         z.writestr(info, content, compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)

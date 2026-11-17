@@ -1,0 +1,40 @@
+TAP version 13
+# Subtest: v4.43 Training: defeated retained dummies do not draw a model or health bar
+not ok 1 - v4.43 Training: defeated retained dummies do not draw a model or health bar
+  ---
+  duration_ms: 18.457275
+  type: 'test'
+  location: '/workspace/work/v443/Veilwards_Recovery_Kit_v443/tools/regression.test.mjs:3736:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    dead record is hidden by the real renderer
+    
+    2 !== 0
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 0
+  actual: 2
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///workspace/work/v443/Veilwards_Recovery_Kit_v443/tools/regression.test.mjs:3740:9)
+    Test.runInAsyncScope (node:async_hooks:227:14)
+    Test.run (node:internal/test_runner/test:1402:25)
+    Test.start (node:internal/test_runner/test:1262:17)
+    startSubtestAfterBootstrap (node:internal/test_runner/harness:387:17)
+  ...
+# Subtest: v4.43 Training: Reset Combat revives the same dummy record and makes it visible again
+ok 2 - v4.43 Training: Reset Combat revives the same dummy record and makes it visible again
+  ---
+  duration_ms: 5.406225
+  type: 'test'
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 1
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 166.394575

@@ -1,0 +1,469 @@
+--- parent/src/engine/02_terrain_state_draft_and_shop.part
++++ candidate/src/engine/02_terrain_state_draft_and_shop.part
+@@ -54,7 +54,9 @@
+  // Invulnerable to overhealing, not a resurrection or a beacon repair.
+  // The host runs this during the authoritative combat update; guests see synced HP.
+  if(!s?.alive||s.retired||s.hp>=s.maxHp||!inCrystalHealZone(s)||dt<=0)return 0;
+- const old=s.hp;s.hp=Math.min(s.maxHp,s.hp+CRYSTAL_HEAL_PER_SECOND*dt);return s.hp-old;
++ const diagnosticBefore=combatRecorderBefore(s,'ally');
++ const old=s.hp;s.hp=Math.min(s.maxHp,s.hp+CRYSTAL_HEAL_PER_SECOND*dt);
++ combatRecorderHealing(null,s,diagnosticBefore,CRYSTAL_HEAL_PER_SECOND*dt,'recovery-zone');return s.hp-old;
+ }
+ const REGIMENTS=['vanguard','lancer','archer','knight'];
+ const MAX_SLOTS=4,MAX_WAVES=3;
+@@ -226,7 +228,7 @@
+ function roll(arr){return arr[Math.floor(Math.random()*arr.length)]}
+ function randomDraft(){return{hero:roll(OFFENSIVE),regiment:roll(REGIMENTS)}}
+ function makeState(){return{training:false,trainingEnemyAttacks:false,trainingDummyInvincible:true,trainingFastActives:false,pendingSecondaryArrows:[],run:null,phase:'menu',time:0,wave:0,beacon:220,maxBeacon:220,paused:false,speed:1,ended:false,win:false,squads:[],enemies:[],nextId:0,queue:[],defeated:0,effects:[],strikes:[],terrainImpacts:[],skillAreas:[],players:[0],drafts:{},ready:{},wallet:{},upgradeLevels:{},upgradeOffers:{},rewardDone:{},rewardStage:0,offers:{},shopUsed:{},shopRolls:{},shopConsolationClaimed:{},shopVersion:0,roundDoneAt:0,wavePlan:null,aiOwners:[],aiNextThink:0,controlNextThink:0}}
+-function reset(){clearViewerControls();clearWalkingVisuals();disarmTacticalCommand();resetCameraView();localMoveTargets.clear();net.pendingTargets.clear();state=makeState();selected=-1;uiStamp='';cardsStamp='';lastTime=performance.now();$('endOverlay').hidden=true;dirty=true;makeCards();syncHUD();renderFlow()}
++function reset(){if(typeof stopCombatRecording==='function')stopCombatRecording('battlefield-replaced');clearViewerControls();clearWalkingVisuals();disarmTacticalCommand();resetCameraView();localMoveTargets.clear();net.pendingTargets.clear();state=makeState();selected=-1;uiStamp='';cardsStamp='';lastTime=performance.now();$('endOverlay').hidden=true;dirty=true;makeCards();syncHUD();renderFlow()}
+ function notify(str,sec=2){toastEl.textContent=str;toastEl.classList.add('show');toastTimeout=performance.now()+sec*1000}
+ function spawnPoint(owner,idx){const starts=[{x:CRYSTAL_TILE.x-2,z:CRYSTAL_TILE.z},{x:CRYSTAL_TILE.x+1,z:CRYSTAL_TILE.z-1},{x:CRYSTAL_TILE.x-2,z:CRYSTAL_TILE.z+1},{x:CRYSTAL_TILE.x-1,z:CRYSTAL_TILE.z}];const p=starts[owner]||starts[0];const near=[[0,0],[1,0],[0,1],[-1,0],[0,-1],[1,1],[-1,-1]];for(let j=idx;j<near.length;j++){const x=p.x+near[j][0],z=p.z+near[j][1];if(!blocked(x,z)&&!state.squads.some(s=>!s.retired&&Math.hypot(s.x-x,s.z-z)<.55))return{x,z}}return p}
+ function recruit(owner,archetype,type,options=null){const cost=archetype==='lone'?2:1;if(freeSlots(owner)<cost)return false;
+@@ -380,4 +382,4 @@
+  }else return false; // No direct promotion or legacy purchasable stat upgrades.
+  state.ready[owner]=false;
+  reconcileViewerControls();cardsStamp='';uiStamp='';dirty=true;return true;
+-}+}
+--- parent/src/engine/03_pathfinding_ai_and_combat.part
++++ candidate/src/engine/03_pathfinding_ai_and_combat.part
+@@ -177,6 +177,7 @@
+  if(!s?.alive||s.archetype!=='hero'||!['shield','balanced','spear'].includes(key)||s.formation===key)return;
+  s.stanceStart=Array.from({length:5},(_,i)=>stanceLocalOffset(s,i,i===4));
+  s.stanceFrom=s.formation;s.formation=key;s.stanceProgress=0;s.stanceDuration=.56;
++ combatRecorderMarker('formation-change');
+  dirty=true;
+ }
+ function stepStanceTransition(s,dt){
+@@ -203,7 +204,7 @@
+  const defense=incomingAllyDefense(t);
+  const resolved=raw*defense.formation*defense.support;
+  if(action.source==='training-damage')action.incoming={raw,resolved};
+- return resolveCombatAllyHit(action,t,resolved,attacker);
++ return resolveCombatAllyHit(action,t,resolved,attacker,combatRecorderActive()?{raw,resolved,defense}:null);
+ }
+ function healTarget(s){return state.squads.filter(t=>t.alive&&t.hp<t.maxHp-1&&dist(s,t)<=3).sort((a,b)=>a.hp/a.maxHp-b.hp/b.maxHp)[0]}
+ // Purely visual attack feedback. Combat stays resolved by the original squad simulation.
+--- parent/src/engine/03a_combat_effects_and_upgrade_registry.part
++++ candidate/src/engine/03a_combat_effects_and_upgrade_registry.part
+@@ -20,6 +20,7 @@
+  const log=combatLedger(s).events;
+  log.push({time:s.time||0,...event});
+  if(log.length>COMBAT_EVENT_LOG_LIMIT)log.splice(0,log.length-COMBAT_EVENT_LOG_LIMIT);
++ if(s===state)combatRecorderLedger(event);
+  return event;
+ }
+ function registeredCombatEffect(id,config){
+@@ -58,6 +59,7 @@
+  const ledger=combatLedger();const id=++ledger.nextId;
+  const action={id,rootId:parent?parent.rootId:id,parentId:parent?parent.id:null,depth,
+   actorId:attacker.id,owner:attacker.owner??null,kind,source:options.source||'basic',hits:0,offense};
++ combatRecorderAction(action,attacker);
+  if(kind==='main')attacker.mainActionCount=(attacker.mainActionCount||0)+1;
+  // A Lone Hero has fought whenever it performs a combat action, even if a
+  // secondary attack has no target. Regeneration starts counting anew.
+@@ -78,6 +80,7 @@
+  // lookups or rounding. Target validity/defeat and hit/damage order stay intact.
+  amount*=action.offense?.damageMultiplier??1;
+  if(!Number.isFinite(amount)||amount<0)return 0;
++ const diagnosticBefore=combatRecorderBefore(target,'enemy');
+  action.hits++;
+  pushCombatEvent({event:'hit',kind:action.kind,actionId:action.id,actorId:action.actorId,targetId:target.id,hitIndex:action.hits,source:action.source});
+  dispatchCombatEffects('hit',action,{target,amount});
+@@ -85,12 +88,14 @@
+  hurt(target,amount); // Unchanged legacy enemy damage / effects / defeat rules.
+  // Invincible training dummies preserve HP but expose the FULL calculated hit.
+  const actual=target.invulnerable&&target.trainingDummy?Math.max(0,amount):Math.max(0,old-target.hp);
++ combatRecorderDamage(action,target,diagnosticBefore,amount,target.invulnerable?0:amount,{invulnerable:!!target.invulnerable},actual);
+  pushCombatEvent({event:'damage',kind:action.kind,actionId:action.id,actorId:action.actorId,targetId:target.id,amount:actual,source:action.source});
+  dispatchCombatEffects('damage',action,{target,amount:actual});
+  return actual;
+ }
+-function resolveCombatAllyHit(action,target,amount,attacker=null){
++function resolveCombatAllyHit(action,target,amount,attacker=null,incoming=null){
+  if(!action||!target?.alive)return 0;
++ const diagnosticBefore=combatRecorderBefore(target,'ally');
+  action.hits++;
+  pushCombatEvent({event:'hit',kind:action.kind,actionId:action.id,actorId:action.actorId,targetId:target.id,hitIndex:action.hits,source:action.source});
+  dispatchCombatEffects('hit',action,{target,amount});
+@@ -111,13 +116,16 @@
+  if(attacker)reactToHit(target,attacker);
+  const defeated=applyAllyDefeatIfNeeded(target);
+  if(defeated&&attacker)notify(`${target.name} was routed!`,2);
++ combatRecorderDamage(action,target,diagnosticBefore,incoming?.raw??null,amount,incoming?.defense??null,actual);
+  return actual;
+ }
+ function recordCombatHeal(action,target,amount){
+  if(!action||!target||amount<=0)return 0;
++ const diagnosticBefore=combatRecorderBefore(target,'ally');
+  const before=target.hp;
+  target.hp=Math.min(target.maxHp,target.hp+amount);
+  const actual=Math.max(0,target.hp-before);
++ combatRecorderHealing(action,target,diagnosticBefore,amount,'combat-heal');
+  pushCombatEvent({event:'heal',kind:action.kind,actionId:action.id,actorId:action.actorId,targetId:target.id,amount:actual,source:action.source});
+  dispatchCombatEffects('heal',action,{target,amount:actual});
+  return actual;
+@@ -291,7 +299,9 @@
+  if(!pending)return 0;
+  s.regenTicksPaid=payable;
+  const before=s.hp;
++ const diagnosticBefore=combatRecorderBefore(s,'ally');
+  s.hp=Math.min(s.maxHp,s.hp+pending*s.maxHp*.01);
++ if(s.hp>before)combatRecorderHealing(null,s,diagnosticBefore,pending*s.maxHp*.01,'lone-out-of-combat-regeneration');
+  if(s.hp>before)pushCombatEvent({event:'heal',kind:'passive',actorId:s.id,targetId:s.id,owner:s.owner,
+   amount:s.hp-before,source:'lone-out-of-combat-regeneration'});
+  return s.hp-before;
+@@ -386,3 +396,126 @@
+    owner:unit.owner,source:'regiment-veterancy-training',targets:candidates.map(e=>e.id),power});
+  }
+ });
++
++// Viewer-local, bounded diagnostic observer. No network or gameplay writes.
++const COMBAT_RECORDER_EVENT_LIMIT=5000,COMBAT_RECORDER_BYTE_LIMIT=4*1024*1024;
++let combatRecording=null;
++function combatRecorderAllowed(){return !!state?.training&&net.mode==='solo'&&net.slot===0&&state.phase==='combat'&&!state.ended;}
++function combatRecorderActive(){
++ if(combatRecording?.status!=='recording')return false;
++ if(!combatRecorderAllowed()){stopCombatRecording('left-solo-training',true);return false;}
++ return true;
++}
++function combatRecorderNumber(n){return Number.isFinite(n)?n:null;}
++function combatRecorderKey(unit,side){
++ const r=combatRecording;if(!r.keys.has(unit))r.keys.set(unit,`${side}:${unit.id}:${++r.entitySerial}`);
++ return r.keys.get(unit);
++}
++function combatRecorderUnit(unit,side){
++ side=side||(state.squads.includes(unit)?'ally':'enemy');
++ const alive=side==='ally'?!!unit.alive:unit.hp>0;
++ const models=alive?(side==='enemy'||unit.archetype==='lone'?1:(unit.soldiers||0)+(unit.archetype==='hero'?1:0)):0;
++ return {unitKey:combatRecorderKey(unit,side),id:unit.id,side,owner:unit.owner??null,name:unit.name||unit.kind||null,
++  archetype:unit.archetype||unit.kind||null,hp:combatRecorderNumber(unit.hp),maxHP:combatRecorderNumber(unit.maxHp),alive,retired:!!unit.retired,
++  livingModels:models,maxModels:side==='enemy'||unit.archetype==='lone'?1:(unit.soldiersMax||0)+(unit.archetype==='hero'?1:0),
++  soldiers:unit.soldiers??null,soldiersMax:unit.soldiersMax??null,formation:unit.formation??null};
++}
++function combatRecorderSnapshot(){
++ const units=[...state.squads.map(u=>[u,'ally']),...state.enemies.map(u=>[u,'enemy'])].map(([u,side])=>({
++  ...combatRecorderUnit(u,side),currentOffensivePower:combatRecorderNumber(currentCombinedATK(u)),
++  effectiveIncomingModifiers:side==='ally'?incomingAllyDefense(u):{invulnerable:!!u.invulnerable},
++  activeEffects:{branSlowed:!!u.branSlowed,intimidated:!!u.intimidated,mutation:u.mutation??null,lastCombatAt:u.lastCombatAt??null,regenTicksPaid:u.regenTicksPaid??null}}));
++ return {gameTime:state.time,units,upgradeRanks:JSON.parse(JSON.stringify(state.upgradeLevels||{})),
++  trainingOptions:{enemyAttacks:!!state.trainingEnemyAttacks,invincibleDummies:!!state.trainingDummyInvincible,fastActives:!!state.trainingFastActives}};
++}
++function combatRecorderBefore(unit,side){return combatRecorderActive()?combatRecorderUnit(unit,side):null;}
++function combatRecorderActionData(action){
++ if(!action)return null;
++ const sourceUnitKey=combatRecording.actions.get(`${combatRecording.epoch}:${action.id}`)?.sourceUnit?.unitKey??null;
++ return {id:action.id??null,actionKey:action.id===undefined?null:`${combatRecording.epoch}:${action.id}`,
++  sourceUnitKey,
++  rootId:action.rootId??null,parentId:action.parentId??null,epoch:combatRecording.epoch,actorId:action.actorId??null,owner:action.owner??null,
++  classification:action.kind,source:action.source||null,hitId:action.hits??null,offense:action.offense?{...action.offense}:null};
++}
++function combatRecorderAction(action,attacker){
++ if(!combatRecorderActive())return;
++ combatRecording.actions.set(`${combatRecording.epoch}:${action.id}`,{...combatRecorderActionData(action),sourceUnit:combatRecorderUnit(attacker,action.kind==='enemy'?'enemy':'ally')});
++}
++function combatRecorderAppend(type,data={}){
++ if(!combatRecorderActive())return false;
++ const r=combatRecording;
++ if(r.events.length>=COMBAT_RECORDER_EVENT_LIMIT-1){stopCombatRecording('event-limit',true);return false;}
++ const event={eventId:r.events.length+1,type,elapsedMs:Math.max(0,performance.now()-r.startedClock),gameTime:state.time,epoch:r.epoch,...data};
++ // Serialize only an observed event, never idle frames. Detach mutable engine references.
++ const text=JSON.stringify(event),estimate=text.length*3;
++ if(r.bytes+estimate>COMBAT_RECORDER_BYTE_LIMIT){stopCombatRecording('byte-limit',true);return false;}
++ r.events.push(JSON.parse(text));r.bytes+=estimate;renderCombatRecorderControls();return true;
++}
++function combatRecorderLedger(event){
++ if(!combatRecorderActive()||['damage','heal'].includes(event.event))return;
++ const action=combatRecording.actions.get(`${combatRecording.epoch}:${event.actionId}`)||null;
++ combatRecorderAppend(event.event,{ledger:{...event},action:action?{...action,hitId:event.hitIndex??action.hitId}:null});
++}
++function combatRecorderDamage(action,target,before,raw,resolved,defense,legacyAmount){
++ if(!before||!combatRecorderActive())return;
++ const after=combatRecorderUnit(target,before.side),actual=Math.max(0,before.hp-after.hp);
++ const detail={action:combatRecorderActionData(action),target:after.unitKey,sourceId:action.actorId??null,
++  classification:action.source==='training-damage'?'training':action.kind,ability:action.source||null,
++  rawIncomingDamage:raw,resolvedDamage:resolved,defensiveModifiers:defense,
++  damagePrevented:raw===null?null:Math.max(0,raw-resolved),amplification:raw===null?null:Math.max(0,resolved-raw),
++  actualHPLost:actual,overkill:Math.max(0,resolved-before.hp),legacyLoggedDamage:legacyAmount,before,after};
++ if(combatRecorderAppend('damage',detail)&&before.alive&&!after.alive)combatRecorderAppend('defeat',{target:after.unitKey,action:combatRecorderActionData(action),before,after});
++}
++function combatRecorderHealing(action,target,before,calculated,source){
++ if(!before||!combatRecorderActive())return;
++ const after=combatRecorderUnit(target,before.side),actual=Math.max(0,after.hp-before.hp);
++ combatRecorderAppend('healing',{action:combatRecorderActionData(action),sourceId:action?.actorId??null,ability:action?.source||source,
++  target:after.unitKey,calculatedHealing:calculated,effectiveHealing:actual,overheal:Math.max(0,calculated-Math.max(0,before.maxHP-before.hp)),healingModifiers:null,before,after});
++}
++function combatRecorderMarker(reason,before=null){
++ if(!combatRecorderActive())return;
++ if(reason==='combat-reset')combatRecording.epoch++;
++ const after=combatRecorderSnapshot();
++ combatRecorderAppend(reason,{before,after});
++ if(reason==='training-heal-all'&&before)for(const unit of after.units){
++  const old=before.units.find(u=>u.unitKey===unit.unitKey);
++  if(old&&unit.hp>old.hp)combatRecorderAppend('healing',{action:null,sourceId:null,ability:'training-heal-all',target:unit.unitKey,
++   calculatedHealing:unit.maxHP-old.hp,effectiveHealing:unit.hp-old.hp,overheal:0,healingModifiers:null,before:old,after:unit});
++ }
++}
++function startCombatRecording(){
++ if(!combatRecorderAllowed()||combatRecording&&!combatRecording.exported)return false;
++ combatRecording={status:'recording',exported:false,startedAt:new Date().toISOString(),startedClock:performance.now(),stoppedAt:null,durationMs:null,
++  initialState:null,finalState:null,events:[],epoch:0,entitySerial:0,keys:new WeakMap(),actions:new Map(),bytes:0,truncated:false,stopReason:null};
++ combatRecording.initialState=combatRecorderSnapshot();combatRecorderAppend('session-start');renderCombatRecorderControls();return true;
++}
++function stopCombatRecording(reason='user',truncated=false){
++ const r=combatRecording;if(!r||r.status!=='recording')return false;
++ if(!combatRecorderAllowed()){truncated=true;reason='left-solo-training';}
++ r.finalState=combatRecorderAllowed()?combatRecorderSnapshot():null;r.stoppedAt=new Date().toISOString();r.durationMs=Math.max(0,performance.now()-r.startedClock);
++ r.truncated=truncated;r.stopReason=reason;r.status=truncated?'limit':'stopped';
++ r.events.push({eventId:r.events.length+1,type:'session-stop',elapsedMs:r.durationMs,gameTime:state.time,epoch:r.epoch,reason,truncated});
++ renderCombatRecorderControls();return true;
++}
++function clearCombatRecording(){combatRecording=null;renderCombatRecorderControls();return true;}
++function combatRecorderReport(){
++ const r=combatRecording;if(!r||r.status==='recording')return null;
++ const summary={damageEvents:0,healingEvents:0,defeatEvents:0,effectiveDamageBySource:{},effectiveDamageByTarget:{},effectiveHealing:0};
++ for(const e of r.events){
++  if(e.type==='damage'){
++   summary.damageEvents++;const source=e.action?.sourceUnitKey||(e.sourceId===null?`effect:${e.ability}`:`${e.action?.epoch}:${e.action?.classification}:${e.sourceId}`);
++   summary.effectiveDamageBySource[source]=(summary.effectiveDamageBySource[source]||0)+e.actualHPLost;
++   summary.effectiveDamageByTarget[e.target]=(summary.effectiveDamageByTarget[e.target]||0)+e.actualHPLost;
++  }else if(e.type==='healing'){summary.healingEvents++;summary.effectiveHealing+=e.effectiveHealing;}
++  else if(e.type==='defeat')summary.defeatEvents++;
++ }
++ return {schema:'veilwards-combat-report/1.0',metadata:{buildId:'combat-diagnostic-recorder-01',parentCandidateId:'training-damage-tools-02',
++  parentSourceId:'6bd0133bcc14d60dc78e0ecc69d1d1e24eb1d87900007c7a353b77bdadfab3ff',mode:'solo',trainingGround:'local-training-ground',
++  startedAt:r.startedAt,stoppedAt:r.stoppedAt,durationMs:r.durationMs,eventCount:r.events.length,complete:!r.truncated,truncated:r.truncated,stopReason:r.stopReason,
++  limits:{events:COMBAT_RECORDER_EVENT_LIMIT,estimatedEventBytes:COMBAT_RECORDER_BYTE_LIMIT}},
++  limitations:['Null means unavailable; no inferred modifier breakdown.','Offense snapshots are authoritative committed values; live aura/item decomposition is unavailable.',
++   'Direct ally-resolver callers without the incoming wrapper have unavailable raw damage/defense breakdown.',
++   'Healing modifiers not separately exposed by this engine are null.','HP/model behavior is current engine behavior, not future casualty rules.',
++   'Event-limit/byte-limit stops are incomplete; final snapshot is at that observation boundary.','Reports contain no network credentials, player names or device identifiers.'],
++  initialState:r.initialState,events:r.events,finalState:r.finalState,summary};
++}
+--- parent/src/engine/07b_training_ground.part
++++ candidate/src/engine/07b_training_ground.part
+@@ -148,6 +148,7 @@
+  return true;
+ }
+ function trainingSpawnAt(x,z){
++ const diagnosticBefore=combatRecorderActive()?combatRecorderSnapshot():null;
+  if(!state.training||state.phase!=='combat'||net.mode!=='solo'||!trainingPlacementArmed)return false;
+  if(!Number.isInteger(x)||!Number.isInteger(z)||blocked(x,z))return false;
+  const position={x,z};
+@@ -182,6 +183,7 @@
+   selectTrainingDamageTarget('ally',unit.id);
+   cardsStamp='';makeCards();notify(`${unit.name} deployed.`,1.3);
+  }
++ combatRecorderMarker('unit-spawn',diagnosticBefore);
+  renderTrainingDamageControls();dirty=true;return true;
+ }
+ function updateTrainingControls(){
+@@ -260,10 +262,12 @@
+  }
+  if(id==='kael-coordinated-attack')for(const s of state.squads)if(s.owner===0&&s.type==='lancer'&&s.archetype==='hero')s.coordinationDue=state.time+5;
+  if(id==='regiment-archer-backup')for(const s of state.squads)if(s.owner===0&&s.archetype==='regiment')s.backupAttack=0;
++ combatRecorderMarker('upgrade-change');
+  renderTrainingUpgradeRows();cardsStamp='';dirty=true;makeCards();syncHUD();return true;
+ }
+ function resetTrainingCombatTest(){
+  if(!state.training||net.mode!=='solo')return false;
++ const diagnosticBefore=combatRecorderActive()?combatRecorderSnapshot():null;
+  disarmTacticalCommand();
+  // Preserve identities, current coordinates, each army's selected upgrades.
+  state.time=0;state.controlNextThink=0;state.pendingSecondaryArrows=[];state.effects=[];state.strikes=[];
+@@ -280,6 +284,7 @@
+   if(e.trainingPatrol){e.x=e.trainingPatrol.start.x;e.z=e.trainingPatrol.start.z;e.trainingPatrol.toEnd=true;e.turnProgress=1;}
+  }
+  trainingLogPrevious='';trainingLogCleared=false;trainingDamageLastHit=null;trainingDamageReason='';cardsStamp='';makeCards();syncHUD();renderTrainingEventLog(true);dirty=true;
++ combatRecorderMarker('combat-reset',diagnosticBefore);
+  notify('Combat test reset; positions and upgrades preserved.',1.7);return true;
+ }
+ // Only discard presentation history. Clearing the log must NOT rewind action IDs,
+@@ -296,7 +301,7 @@
+  return true;
+ }
+ function renderTrainingEventLog(force=false){
+- if(state?.training)renderTrainingDamageControls();
++ if(state?.training){renderTrainingDamageControls();renderCombatRecorderControls();}
+  if(!state?.training||!$('trainingLog')?.open)return;
+  // Do not rebuild events while the user is scrolling through a long list.
+  // Explicit buttons, filter changes and test reset must ALWAYS bypass this.
+@@ -380,3 +385,37 @@
+ // Existing reset coordinates a shared clock, casts, delayed arrows and ledger.
+ // Reuse it explicitly rather than introducing a fragile partial resurrection.
+ $('trainingDamageReset').onclick=()=>trainingDamageAllowed()?resetTrainingCombatTest():false;
++
++// Recorder controls are local diagnostics and never dispatch game/network commands.
++function renderCombatRecorderControls(){
++ if(combatRecording?.status==='recording'&&!combatRecorderAllowed()){stopCombatRecording('left-solo-training',true);return;}
++ const r=combatRecording,allowed=combatRecorderAllowed(),active=r?.status==='recording';
++ const status=!r?'Idle':active?'● Recording':r.status==='limit'?'Recording Limit Reached':'Stopped / Ready to Export';
++ const label=$('combatRecorderStatus');if(label)label.textContent=`${status} · ${r?.events.length||0} events`;
++ $('combatRecorderStart').disabled=!allowed||!!r&&!r.exported;
++ $('combatRecorderStop').disabled=!active;
++ $('combatRecorderExport').disabled=!allowed||!r||active;
++ $('combatRecorderClear').disabled=!r;
++}
++function exportCombatRecording(){
++ if(!combatRecorderAllowed())return false;
++ const report=combatRecorderReport();if(!report)return false;
++ const blob=new Blob([JSON.stringify(report)],{type:'application/json'}),url=URL.createObjectURL(blob),link=document.createElement('a');
++ const date=new Date().toISOString().replace(/[-:]/g,'').replace('T','_').slice(0,15);
++ link.href=url;link.download=`Veilwards_Combat_Report_${date}.json`;document.body.appendChild(link);link.click();link.remove();
++ setTimeout(()=>URL.revokeObjectURL(url),1000);combatRecording.exported=true;renderCombatRecorderControls();return true;
++}
++$('combatRecorderStart').onclick=()=>startCombatRecording();
++$('combatRecorderStop').onclick=()=>stopCombatRecording();
++$('combatRecorderExport').onclick=()=>exportCombatRecording();
++$('combatRecorderClear').onclick=()=>clearCombatRecording();
++// Existing sandbox utilities stay separate. Observations occur only on actual
++// explicit mutations; no continuous state polling or per-frame snapshots.
++for(const [id,reason] of [['trainingHeal','training-heal-all'],['trainingClearEnemies','clear-enemies'],['trainingClearAll','clear-all'],['trainingResetUpgrades','upgrade-reset']]){
++ const original=$(id).onclick;
++ $(id).onclick=()=>{const before=combatRecorderActive()?combatRecorderSnapshot():null;const result=original();if(before)combatRecorderMarker(reason,before);return result;};
++}
++for(const id of ['trainingInvincible','trainingEnemyAttacks','trainingFastActives']){
++ const original=$(id).onchange;
++ $(id).onchange=()=>{const before=combatRecorderActive()?combatRecorderSnapshot():null;const result=original();if(before)combatRecorderMarker(id,before);return result;};
++}
+--- parent/src/engine/08_game_loop_and_boot.part
++++ candidate/src/engine/08_game_loop_and_boot.part
+@@ -72,7 +72,7 @@
+ }
+ if(BUILD_MODE==='solo'){
+  $('startMultiplayer').hidden=true;$('lobbyBtn').hidden=true;$('lobby').hidden=true;
+- const brand=document.querySelector('.brand small');if(brand)brand.textContent='SOLO · DEV CANDIDATE · training-damage-tools-02';
++ const brand=document.querySelector('.brand small');if(brand)brand.textContent='SOLO · DEV CANDIDATE · combat-diagnostic-recorder-01';
+  // No menu marketing copy or dynamic replacement. Intermission copy remains untouched.
+ }
+ requestAnimationFrame(frame);
+--- parent/src/index.template.html
++++ candidate/src/index.template.html
+@@ -1,5 +1,5 @@
+-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no"><title>Veilwards — Training Ground Damage Tools 02 — Development Candidate [training-damage-tools-02]</title><meta name="theme-color" content="#0d1723"><style>{{INLINE_CSS}}</style></head><body><div class="outer"><main class="stage" id="stage"><canvas id="scene" aria-label="3D tactical battlefield"></canvas><canvas id="fxLayer" aria-hidden="true"></canvas>
+-<div id="netPerf" class="netPerf" hidden></div><div class="topHud"><div class="brand"><b>◇ VEILWARDS</b><small>DEV CANDIDATE · training-damage-tools-02</small></div><div class="boss"><div class="bosshead"><b>BEACON</b><span id="beaconText">220 / 220</span></div><div class="hpbar"><div id="beaconFill" class="hpfill"></div></div></div><div class="wavebox"><div class="stat"><small>Wave</small><b id="waveText">0 / 3</b><small id="scaleText" class="scaleText">1P · 100%</small></div><div class="stat"><small>Enemies</small><b id="enemyText">0 left</b></div></div></div>
++<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no"><title>Veilwards — Combat Diagnostic Recorder 01 — Development Candidate [combat-diagnostic-recorder-01]</title><meta name="theme-color" content="#0d1723"><style>{{INLINE_CSS}}</style></head><body><div class="outer"><main class="stage" id="stage"><canvas id="scene" aria-label="3D tactical battlefield"></canvas><canvas id="fxLayer" aria-hidden="true"></canvas>
++<div id="netPerf" class="netPerf" hidden></div><div class="topHud"><div class="brand"><b>◇ VEILWARDS</b><small>DEV CANDIDATE · combat-diagnostic-recorder-01</small></div><div class="boss"><div class="bosshead"><b>BEACON</b><span id="beaconText">220 / 220</span></div><div class="hpbar"><div id="beaconFill" class="hpfill"></div></div></div><div class="wavebox"><div class="stat"><small>Wave</small><b id="waveText">0 / 3</b><small id="scaleText" class="scaleText">1P · 100%</small></div><div class="stat"><small>Enemies</small><b id="enemyText">0 left</b></div></div></div>
+ <div class="controls"><button class="controlBtn" id="shadowBtn" aria-pressed="true" title="Toggle hard cast shadows">◩ Shadows ON</button><button class="controlBtn" id="pauseBtn">Ⅱ Pause</button><button class="controlBtn" id="speedBtn">1× Speed</button><button class="controlBtn" id="resetBtn">↻ Menu</button><button class="controlBtn" id="lobbyBtn">Room</button><button class="controlBtn" type="button" id="upgradeBagToggle" hidden>◇ Upgrades</button></div>
+ <div class="tacticalDock" id="tacticalDock" role="group" aria-label="Tactical command mode" hidden>
+  <button type="button" id="tactical-attackMove" aria-keyshortcuts="Z" class="tacticalMode" data-mode="attackMove" aria-label="Attack-Move" aria-pressed="false" title="Arm Attack-Move for the next battlefield order"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 3l3 0 0 3-10 10-3-3zM6 12l6 6M3 21l5-5"/></svg><span class="tacticalShortcut" aria-hidden="true">Z</span><span id="tactical-count-attackMove" class="tacticalCount">0</span></button>
+@@ -26,6 +26,11 @@
+  <label class="trainingToggle"><input id="trainingFastActives" type="checkbox"> Active skills: 1s cooldown (Training only)</label>
+  <label class="trainingToggle"><input id="trainingInvincible" type="checkbox" checked> Invincible dummies (log full damage)</label>
+  <div class="trainingActions"><button type="button" id="trainingHeal">Heal all units</button><button type="button" id="trainingResetCombat">Reset Combat Test</button><button type="button" id="trainingClearEnemies">Clear enemies</button><button type="button" id="trainingClearAll">Clear all</button></div>
++ <section class="combatRecorder trainingDamage" aria-label="Combat Recorder">
++ <strong>Combat Recorder</strong><output id="combatRecorderStatus" role="status" aria-live="polite">Idle · 0 events</output>
++ <div class="trainingDamageGrid"><button type="button" id="combatRecorderStart">Start Recording</button><button type="button" id="combatRecorderStop" disabled>Stop Recording</button><button type="button" id="combatRecorderExport" disabled>Export Report</button><button type="button" id="combatRecorderClear" disabled>Clear Recording</button></div>
++ <small>Solo Training only. Clear explicitly discards the recording, never the battlefield. Export downloads JSON locally. Up to 5,000 events; limits stop and mark the report incomplete.</small>
++ </section>
+  <section class="trainingDamage" aria-label="Damage Tools">
+  <strong>Damage Tools</strong>
+  <label for="trainingDamageTarget">Test target · one only</label><select id="trainingDamageTarget"><option value="">Choose one target</option></select>
+--- parent/tools/regression.test.mjs
++++ candidate/tools/regression.test.mjs
+@@ -5138,3 +5138,105 @@
+   h.el('trainingDamageReset').onclick();assert.equal(h.u.soldiers,h.u.soldiersMax,'explicit all-target testing reset still restores the fixture');
+  }
+ });
++
++// Combat recorder: real Training UI controls and authoritative game functions.
++function recorderHarness(archetype='hero',type='vanguard'){
++ const h=damageToolsHarness(archetype,type);
++ h.start=()=>h.el('combatRecorderStart').onclick();h.stop=()=>h.el('combatRecorderStop').onclick();h.clear=()=>h.el('combatRecorderClear').onclick();
++ h.report=()=>runInContext('combatRecorderReport()',h.ctx);
++ return h;
++}
++test('Recorder: start/stop boundaries, explicit clear and unexported-session protection',()=>{
++ const h=recorderHarness();h.hit('25');assert.equal(h.start(),true);const initial=h.u.hp;
++ assert.equal(h.start(),false);h.hit('25');h.stop();const report=h.report();assert.equal(report.initialState.units[0].hp,initial);assert.equal(report.summary.damageEvents,1);
++ const count=report.events.length;h.hit('25');assert.equal(h.report().events.length,count);assert.equal(h.start(),false);
++ const state=JSON.stringify(h.api.getState());assert.equal(h.clear(),true);assert.equal(JSON.stringify(h.api.getState()),state);assert.equal(h.report(),null);assert.equal(h.start(),true);
++});
++test('Recorder: disabled observer leaves no session or per-event record allocation',()=>{
++ const h=recorderHarness();for(let i=0;i<3;i++)h.hit('25');assert.equal(runInContext('combatRecording',h.ctx),null);
++});
++test('Recorder: raw/mitigated/effective fractional damage and JSON precision are authoritative',()=>{
++ const h=recorderHarness();h.u.maxHp=h.u.hp=1000.125;h.u.formation='shield';h.start();const r=h.hit('25');h.stop();
++ const report=JSON.parse(JSON.stringify(h.report())),e=report.events.find(e=>e.type==='damage');assert.equal(e.rawIncomingDamage,r.raw);assert.equal(e.resolvedDamage,r.afterDefenses);assert.equal(e.actualHPLost,r.finalDamage);assert.equal(e.damagePrevented,r.prevented);
++ assert.equal(e.before.hp,1000.125);assert.equal(e.after.hp,h.u.hp);assert.equal(e.classification,'training');assert.equal(e.action.classification,'enemy');assert.equal(e.defensiveModifiers.formation,.7);
++});
++test('Recorder: invulnerable enemy logging separates calculated hit from actual HP loss',()=>{
++ const h=recorderHarness();const target={id:90,kind:'brute',hp:100,maxHp:100,x:8,z:8,invulnerable:true,trainingDummy:true};h.api.getState().enemies=[target];h.start();
++ const a=h.api.beginCombatAction(h.u,'main');const logged=h.api.resolveCombatEnemyHit(a,target,250);h.stop();const e=h.report().events.find(e=>e.type==='damage');
++ assert.equal(logged,250);assert.equal(e.rawIncomingDamage,250);assert.equal(e.resolvedDamage,0);assert.equal(e.damagePrevented,250);assert.equal(e.actualHPLost,0);assert.equal(target.hp,100);
++});
++test('Recorder: repeated damage tools, lethal transition, models and summary agree',()=>{
++ const h=recorderHarness();h.start();h.hit('25');h.hit('25');h.hit('lethal');h.stop();const r=h.report();
++ assert.equal(r.summary.damageEvents,3);assert.equal(r.summary.defeatEvents,1);assert.equal(r.events.filter(e=>e.type==='defeat').length,1);assert.equal(r.finalState.units[0].alive,false);
++ const last=r.events.filter(e=>e.type==='damage').at(-1);assert.equal(last.after.livingModels,0);assert.equal(last.after.hp,0);assert.equal(last.after.alive,false);
++ assert.equal(Object.values(r.summary.effectiveDamageByTarget).reduce((a,b)=>a+b,0),1000);
++});
++test('Recorder: real Main/Secondary multi-hit action retains hit, parent and committed offense relationships',()=>{
++ const h=recorderHarness();const target={id:90,kind:'brute',hp:10000,maxHp:10000,x:8,z:8};h.api.getState().enemies=[target];h.start();
++ const main=h.api.beginCombatAction(h.u,'main'),snap=main.offense;h.api.resolveCombatEnemyHit(main,target,16.8);h.api.resolveCombatEnemyHit(main,target,16.8);
++ const child=h.api.beginCombatAction(h.u,'secondary',{parent:main,source:'test-delayed',offense:snap});h.u.damage=999;h.api.resolveCombatEnemyHit(child,target,16.8);h.stop();
++ const events=h.report().events.filter(e=>e.type==='damage');assert.deepEqual(Array.from(events,e=>e.action.hitId),[1,2,1]);assert.equal(events[2].action.parentId,main.id);assert.equal(events[2].action.rootId,main.id);assert.equal(events[2].action.offense.combinedATK,snap.combinedATK);
++ assert.equal(events[0].action.actionKey,events[1].action.actionKey);assert.notEqual(events[0].action.actionKey,events[2].action.actionKey);assert.equal(events[2].classification,'secondary');
++});
++test('Recorder: ordinary healing exposes HP restoration without restoring lost soldiers',()=>{
++ const h=recorderHarness();h.start();h.hit('50');const count=h.u.soldiers;const action=h.api.beginCombatAction(h.u,'skill',{source:'healer-basic'});
++ h.api.recordCombatHeal(action,h.u,800);h.stop();const r=h.report(),e=r.events.find(e=>e.type==='healing');assert.equal(e.calculatedHealing,800);assert.equal(e.effectiveHealing,500);assert.equal(e.overheal,300);assert.equal(e.before.soldiers,count);assert.equal(e.after.soldiers,count);assert.equal(e.after.hp,1000);assert.equal(r.summary.effectiveHealing,500);
++});
++test('Recorder: regeneration and recovery-zone healing use actual before/after states',()=>{
++ const h=recorderHarness('lone','vanguard');h.api.gainGeneralUpgrade(0,'lone-out-of-combat-regeneration');h.u.hp=500;h.u.lastCombatAt=0;h.u.regenTicksPaid=0;h.start();h.api.getState().time=6;h.api.phase2UpdateLoneRegeneration(h.u);
++ h.u.x=9;h.u.z=7;runInContext('state.squads[0].x=CRYSTAL_TILE.x;state.squads[0].z=CRYSTAL_TILE.z',h.ctx);const healed=h.api.healFromCrystal(h.u,.06);assert.ok(healed>0);h.stop();
++ const events=h.report().events.filter(e=>e.type==='healing');assert.equal(events.length,2);for(const e of events)assert.equal(e.after.hp-e.before.hp,e.effectiveHealing);
++ assert.equal(events[0].ability,'lone-out-of-combat-regeneration');assert.equal(events[1].ability,'recovery-zone');
++});
++test('Recorder: reset marker preserves pre/post state, action epochs and recording across ledger clearing',()=>{
++ const h=recorderHarness();h.start();h.hit('25');h.el('trainingDamageReset').onclick();h.hit('25');h.train.clearTrainingEventLog();h.hit('25');h.stop();const r=h.report();
++ const reset=r.events.find(e=>e.type==='combat-reset');assert.equal(reset.before.units[0].hp,750);assert.equal(reset.after.units[0].hp,1000);assert.equal(reset.after.gameTime,0);
++ const damage=r.events.filter(e=>e.type==='damage');assert.equal(damage.length,3);assert.notEqual(damage[0].action.actionKey,damage[1].action.actionKey);assert.equal(r.finalState.units[0].hp,500);
++});
++test('Recorder: reused squad IDs have distinct diagnostic unit identities',()=>{
++ const h=recorderHarness();h.start();h.hit('25');h.el('trainingClearAll').onclick();h.api.recruit(0,'hero','vanguard');h.pick('ally',0);h.hit('25');h.stop();const d=h.report().events.filter(e=>e.type==='damage');assert.equal(d[0].before.id,d[1].before.id);assert.notEqual(d[0].target,d[1].target);
++});
++test('Recorder: event limit stops at a bounded buffer with an explicit incomplete report',()=>{
++ const h=recorderHarness();h.start();const target={id:90,kind:'brute',hp:100000,maxHp:100000,x:8,z:8};h.api.getState().enemies=[target];const action=h.api.beginCombatAction(h.u,'main');
++ for(let i=0;i<5100;i++)h.api.resolveCombatEnemyHit(action,target,0);const r=h.report();assert.ok(r);assert.equal(r.metadata.truncated,true);assert.equal(r.metadata.complete,false);assert.ok(r.events.length<=5000);assert.equal(r.events.at(-1).type,'session-stop');assert.match(h.el('combatRecorderStatus').textContent,/Limit Reached/);
++});
++test('Recorder: byte budget stops without replacing captured events',()=>{
++ const h=recorderHarness();h.start();const payload='x'.repeat(1600000);runInContext(`combatRecorderAppend('test-payload',{text:${JSON.stringify(payload)}})`,h.ctx);const r=h.report();assert.equal(r.metadata.truncated,true);assert.equal(r.metadata.stopReason,'byte-limit');assert.equal(r.events[0].type,'session-start');assert.equal(r.events.length,2);
++});
++test('Recorder: solo Training guards and mode exit do not capture multiplayer state',()=>{
++ for(const mode of ['host','guest','connecting']){const h=recorderHarness();h.api.setMode(mode);assert.equal(h.start(),false);}
++ const h=recorderHarness();h.api.getState().training=false;assert.equal(h.start(),false);h.api.getState().training=true;h.start();h.api.setMode('guest');runInContext('renderCombatRecorderControls()',h.ctx);const r=h.report();assert.equal(r.metadata.truncated,true);assert.equal(r.finalState,null);assert.equal(r.metadata.stopReason,'left-solo-training');
++});
++test('Recorder: observing does not alter combat outcomes, counters, cooldowns or passive chains',()=>{
++ const a=recorderHarness('hero','lancer'),b=recorderHarness('hero','lancer');b.start();
++ for(const h of [a,b]){h.api.gainGeneralUpgrade(0,'kael-coordinated-attack');h.hit('25');h.hit('25');h.hit('lethal');}
++ const snapshot=h=>JSON.stringify(h.api.getState());assert.equal(snapshot(a),snapshot(b));b.stop();assert.equal(snapshot(a),snapshot(b));
++});
++test('Recorder: export callback emits JSON via Blob and local download without mutating the battlefield',()=>{
++ const h=recorderHarness();h.start();h.hit('25');h.stop();const before=JSON.stringify(h.api.getState());
++ h.ctx.Blob=class{constructor(parts,options){h.exported=parts.join('');assert.equal(options.type,'application/json')}};
++ h.ctx.URL={createObjectURL(){return 'blob:test'},revokeObjectURL(){}};h.ctx.setTimeout=fn=>fn();
++ let clicked=false;h.ctx.document.body={appendChild(){}};h.ctx.document.createElement=()=>({click(){clicked=true},remove(){}});
++ assert.equal(h.el('combatRecorderExport').onclick(),true);assert.equal(clicked,true);const report=JSON.parse(h.exported);assert.equal(report.schema,'veilwards-combat-report/1.0');assert.equal(report.summary.damageEvents,1);assert.equal(JSON.stringify(h.api.getState()),before);assert.equal(h.start(),true);
++});
++test('Recorder: existing Training heal utility reports model restoration as a utility, without resetting the session',()=>{
++ const h=recorderHarness();h.start();h.hit('75');const soldiers=h.u.soldiers;h.el('trainingHeal').onclick();h.stop();const r=h.report();const e=r.events.find(e=>e.type==='healing'&&e.ability==='training-heal-all');assert.ok(e);assert.equal(e.before.soldiers,soldiers);assert.equal(e.after.soldiers,h.u.soldiersMax);assert.equal(e.effectiveHealing,750);assert.ok(r.events.some(e=>e.type==='training-heal-all'));
++});
++test('Recorder: actual manual skill damage retains skill classification and multiple targets',()=>{
++ const h=recorderHarness('lone','vanguard');const a=h.api;Object.assign(h.u,{x:8,z:7,cooldown:0,heading:0,attack:99});a.getState().enemies=[{...phase2Enemy(90,8,8),trainingDummy:true},{...phase2Enemy(91,9,8),trainingDummy:true}];
++ h.start();a.skill(h.u.id,1);phase2Steps(a,.65);h.stop();const damage=h.report().events.filter(e=>e.type==='damage');assert.ok(damage.length>=2);assert.ok(damage.every(e=>e.classification==='skill'));assert.equal(new Set(damage.map(e=>e.target)).size,2);
++});
++test('Recorder: ordinary incoming enemy update reports the real defensive result',()=>{
++ const h=recorderHarness();Object.assign(h.u,{x:8,z:7,formation:'shield',attack:99});h.el('trainingFaction').value='enemy';h.el('trainingEnemyType').value='wisp';h.el('trainingPlace').onclick();h.train.trainingSpawnAt(8,8);const e=h.api.enemies()[0];e.damage=50;e.attack=0;h.api.getState().trainingEnemyAttacks=true;
++ h.start();h.api.update(.01);h.stop();const damage=h.report().events.find(e=>e.type==='damage'&&e.classification==='enemy');assert.ok(damage);assert.equal(damage.rawIncomingDamage,50);assert.equal(damage.resolvedDamage,35);assert.equal(damage.actualHPLost,35);
++});
++test('Recorder: Mira additional healing callbacks remain visible as distinct linked heal events',()=>{
++ const h=recorderHarness('hero','healer'),a=h.api;a.recruit(0,'hero','vanguard');a.recruit(0,'hero','archer');for(const s of a.squads()){s.x=8;s.z=7;s.hp=s.maxHp-20;}
++ a.gainGeneralUpgrade(0,'mira-additional-healing');h.start();const act=a.beginCombatAction(h.u,'skill',{source:'healer-basic'});act.primaryHealPower=17;a.recordCombatHeal(act,a.getUnit(1),17);h.stop();const healing=h.report().events.filter(e=>e.type==='healing');assert.ok(healing.length>=2);assert.ok(healing.some(e=>e.ability==='mira-additional-healing'&&e.action.parentId===act.id));
++});
++test('Recorder: binary64 HP subtraction residue is not falsely labeled overkill',()=>{
++ const h=recorderHarness();const t={id:90,kind:'brute',hp:101,maxHp:101,x:8,z:8};h.api.getState().enemies=[t];h.start();h.api.resolveCombatEnemyHit(h.api.beginCombatAction(h.u,'main'),t,12.996);h.stop();const e=h.report().events.find(e=>e.type==='damage');assert.equal(e.resolvedDamage,12.996);assert.equal(e.actualHPLost,101-(101-12.996));assert.notEqual(e.actualHPLost,e.resolvedDamage);assert.equal(e.overkill,0);
++});
++test('Recorder: fractional HP addition residue is not falsely labeled overheal',()=>{
++ const h=recorderHarness();h.u.hp=100.1;h.start();h.api.recordCombatHeal(h.api.beginCombatAction(h.u,'skill'),h.u,16.8);h.stop();const e=h.report().events.find(e=>e.type==='healing');assert.equal(e.calculatedHealing,16.8);assert.equal(e.effectiveHealing,(100.1+16.8)-100.1);assert.notEqual(e.effectiveHealing,e.calculatedHealing);assert.equal(e.overheal,0);
++});
