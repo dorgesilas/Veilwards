@@ -1,0 +1,136 @@
+--- parent/src/engine/03a_combat_effects_and_upgrade_registry.part
++++ candidate/src/engine/03a_combat_effects_and_upgrade_registry.part
+@@ -468,7 +468,7 @@
+  const models=alive?(side==='enemy'||unit.archetype==='lone'?1:(unit.soldiers||0)+(unit.archetype==='hero'?1:0)):0;
+  return {unitKey:combatRecorderKey(unit,side),id:unit.id,side,owner:unit.owner??null,name:unit.name||unit.kind||null,
+   archetype:unit.archetype||unit.kind||null,hp:combatRecorderNumber(unit.hp),maxHP:combatRecorderNumber(unit.maxHp),alive,retired:!!unit.retired,
+-  livingModels:models,maxModels:side==='enemy'||unit.archetype==='lone'?1:(unit.soldiersMax||0)+(unit.archetype==='hero'?1:0),
++  lifecycleState:unit.retired?'retired':alive?'active':'defeated',livingModels:models,maxModels:side==='enemy'||unit.archetype==='lone'?1:(unit.soldiersMax||0)+(unit.archetype==='hero'?1:0),
+   soldiers:unit.soldiers??null,soldiersMax:unit.soldiersMax??null,formation:unit.formation??null};
+ }
+ function combatRecorderSnapshot(){
+@@ -514,14 +514,14 @@
+   classification:action.source==='training-damage'?'training':action.kind,ability:action.source||null,
+   rawIncomingDamage:raw,resolvedDamage:resolved,defensiveModifiers:defense,
+   damagePrevented:raw===null?null:Math.max(0,raw-resolved),amplification:raw===null?null:Math.max(0,resolved-raw),
+-  actualHPLost:actual,overkill:Math.max(0,resolved-before.hp),legacyLoggedDamage:legacyAmount,before,after};
+- if(combatRecorderAppend('damage',detail)&&before.alive&&!after.alive)combatRecorderAppend('defeat',{target:after.unitKey,action:combatRecorderActionData(action),before,after});
++  actualHPLost:actual,lostModels:Math.max(0,before.livingModels-after.livingModels),overkill:Math.max(0,resolved-before.hp),legacyLoggedDamage:legacyAmount,before,after};
++ if(combatRecorderAppend('damage',detail)&&before.alive&&!after.alive)combatRecorderAppend('defeat',{target:after.unitKey,action:combatRecorderActionData(action),reason:'hp-depleted',damageEventId:combatRecording.events.at(-1).eventId,before,after});
+ }
+ function combatRecorderHealing(action,target,before,calculated,source,recovery=null){
+  if(!before||!combatRecorderActive())return;
+  const after=combatRecorderUnit(target,before.side),actual=Math.max(0,after.hp-before.hp);
+  combatRecorderAppend('healing',{action:combatRecorderActionData(action),sourceId:action?.actorId??null,ability:action?.source||source,
+-  target:after.unitKey,calculatedHealing:calculated,effectiveHealing:actual,overheal:Math.max(0,calculated-Math.max(0,before.maxHP-before.hp)),healingModifiers:null,recovery,before,after});
++  target:after.unitKey,calculatedHealing:calculated,effectiveHealing:actual,restoredModels:Math.max(0,after.livingModels-before.livingModels),overheal:Math.max(0,calculated-Math.max(0,before.maxHP-before.hp)),healingModifiers:null,recovery,before,after});
+ }
+ function combatRecorderMarker(reason,before=null){
+  if(!combatRecorderActive())return;
+@@ -531,7 +531,13 @@
+  if(reason==='training-heal-all'&&before)for(const unit of after.units){
+   const old=before.units.find(u=>u.unitKey===unit.unitKey);
+   if(old&&unit.hp>old.hp)combatRecorderAppend('healing',{action:null,sourceId:null,ability:'training-heal-all',target:unit.unitKey,
+-   calculatedHealing:unit.maxHP-old.hp,effectiveHealing:unit.hp-old.hp,overheal:0,healingModifiers:null,before:old,after:unit});
++   calculatedHealing:unit.maxHP-old.hp,effectiveHealing:unit.hp-old.hp,restoredModels:Math.max(0,unit.livingModels-old.livingModels),overheal:0,healingModifiers:null,recovery:{classification:'fixture'},before:old,after:unit});
++ }
++ // Only these explicit Training utilities can revive defeated fixtures today.
++ // Observe a real before/after transition; do not call it battlefield resurrection.
++ if(before&&['training-heal-all','combat-reset'].includes(reason))for(const unit of after.units){
++  const old=before.units.find(u=>u.unitKey===unit.unitKey);
++  if(old&&!old.alive&&!old.retired&&unit.alive&&!unit.retired)combatRecorderAppend('fixture-revival',{target:unit.unitKey,reason,before:old,after:unit});
+  }
+ }
+ function startCombatRecording(){
+@@ -551,7 +557,7 @@
+ function clearCombatRecording(){combatRecording=null;renderCombatRecorderControls();return true;}
+ function combatRecorderReport(){
+  const r=combatRecording;if(!r||r.status==='recording')return null;
+- const summary={damageEvents:0,healingEvents:0,defeatEvents:0,effectiveDamageBySource:{},effectiveDamageByTarget:{},effectiveHealing:0};
++ const summary={damageEvents:0,healingEvents:0,defeatEvents:0,fixtureRevivalEvents:0,effectiveDamageBySource:{},effectiveDamageByTarget:{},effectiveHealing:0};
+  for(const e of r.events){
+   if(e.type==='damage'){
+    summary.damageEvents++;const source=e.action?.sourceUnitKey||(e.sourceId===null?`effect:${e.ability}`:`${e.action?.epoch}:${e.action?.classification}:${e.sourceId}`);
+@@ -559,14 +565,17 @@
+    summary.effectiveDamageByTarget[e.target]=(summary.effectiveDamageByTarget[e.target]||0)+e.actualHPLost;
+   }else if(e.type==='healing'){summary.healingEvents++;summary.effectiveHealing+=e.effectiveHealing;}
+   else if(e.type==='defeat')summary.defeatEvents++;
+- }
+- return {schema:'veilwards-combat-report/1.0',metadata:{buildId:'cf2-batch2a-02',parentCandidateId:'v4-46',
+-  parentSourceId:'b7f5a16cdddc7f52b40b41a63d70005bb11cea87997b93dd4fa64b45de42b4f5',mode:'solo',trainingGround:'local-training-ground',
++  else if(e.type==='fixture-revival')summary.fixtureRevivalEvents++;
++ }
++ return {schema:'veilwards-combat-report/1.0',metadata:{buildId:'cf2-batch2a-recorder-01',parentCandidateId:'cf2-batch2a-02',
++  parentSourceId:'9abd848dcd340f2a021b6ae3824fc347bcdf87f28f2dbf08e2859c34d0a58fc1',mode:'solo',trainingGround:'local-training-ground',
++  lifecycleCoverage:{defeat:true,trainingFixtureRevival:true,dbno:false,battlefieldResurrection:false,ordinaryRespawn:false,lastStand:false},
+   startedAt:r.startedAt,stoppedAt:r.stoppedAt,durationMs:r.durationMs,eventCount:r.events.length,complete:!r.truncated,truncated:r.truncated,stopReason:r.stopReason,
+   limits:{events:COMBAT_RECORDER_EVENT_LIMIT,estimatedEventBytes:COMBAT_RECORDER_BYTE_LIMIT}},
+   limitations:['Null means unavailable; no inferred modifier breakdown.','Offense snapshots are authoritative committed values; live aura/item decomposition is unavailable.',
+    'Direct ally-resolver callers without the incoming wrapper have unavailable raw damage/defense breakdown.',
+    'Healing modifiers not separately exposed by this engine are null.','Batch 2A HP/casualty/restoration rules; Training heal/reset remain explicit fixture utilities.',
++   'DBNO, battlefield resurrection, ordinary respawn and Last Stand do not exist in this baseline; fixture revival is not any of those mechanics.',
+    'Event-limit/byte-limit stops are incomplete; final snapshot is at that observation boundary.','Reports contain no network credentials, player names or device identifiers.'],
+   initialState:r.initialState,events:r.events,finalState:r.finalState,summary};
+ }
+--- parent/src/engine/08_game_loop_and_boot.part
++++ candidate/src/engine/08_game_loop_and_boot.part
+@@ -72,7 +72,7 @@
+ }
+ if(BUILD_MODE==='solo'){
+  $('startMultiplayer').hidden=true;$('lobbyBtn').hidden=true;$('lobby').hidden=true;
+- const brand=document.querySelector('.brand small');if(brand)brand.textContent='SOLO · DEV CANDIDATE · cf2-batch2a-02';
++ const brand=document.querySelector('.brand small');if(brand)brand.textContent='SOLO · DEV CANDIDATE · cf2-batch2a-recorder-01';
+  // No menu marketing copy or dynamic replacement. Intermission copy remains untouched.
+ }
+ requestAnimationFrame(frame);
+--- parent/src/index.template.html
++++ candidate/src/index.template.html
+@@ -1,5 +1,5 @@
+-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no"><title>Veilwards — Combat Foundations II Batch 2A Candidate 02 — Development Candidate [cf2-batch2a-02]</title><meta name="theme-color" content="#0d1723"><style>{{INLINE_CSS}}</style></head><body><div class="outer"><main class="stage" id="stage"><canvas id="scene" aria-label="3D tactical battlefield"></canvas><canvas id="fxLayer" aria-hidden="true"></canvas>
+-<div id="netPerf" class="netPerf" hidden></div><div class="topHud"><div class="brand"><b>◇ VEILWARDS</b><small>DEV CANDIDATE · cf2-batch2a-02</small></div><div class="boss"><div class="bosshead"><b>BEACON</b><span id="beaconText">220 / 220</span></div><div class="hpbar"><div id="beaconFill" class="hpfill"></div></div></div><section id="combatRecorderHud" class="combatRecorderHud" aria-label="Combat Diagnostic Recorder" hidden><div class="recorderHudButtons"><button type="button" id="combatRecorderStart" aria-label="Start Record" title="Start a new recording; an unexported session must be explicitly cleared first."><span aria-hidden="true">▶</span> <span class="recorderFull">START RECORD</span><span class="recorderShort">Start</span></button><button type="button" id="combatRecorderStop" aria-label="Stop Record" title="Stop recording without pausing gameplay." disabled><span aria-hidden="true">■</span> <span class="recorderFull">STOP RECORD</span><span class="recorderShort">Stop</span></button><button type="button" id="combatRecorderClear" aria-label="Clear Record" title="Discard this recording only; the battlefield is unchanged." disabled><span aria-hidden="true">×</span> <span class="recorderFull">CLEAR RECORD</span><span class="recorderShort">Clear</span></button><button type="button" id="combatRecorderExport" aria-label="Export Record" title="Download the stopped recording as a local JSON report." disabled><span aria-hidden="true">↓</span> <span class="recorderFull">EXPORT RECORD</span><span class="recorderShort">Export</span></button></div><output id="combatRecorderStatus" role="status" aria-live="polite">Idle · 0 events</output></section><div class="wavebox"><div class="stat"><small>Wave</small><b id="waveText">0 / 3</b><small id="scaleText" class="scaleText">1P · 100%</small></div><div class="stat"><small>Enemies</small><b id="enemyText">0 left</b></div></div></div>
++<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no"><title>Veilwards — CF2 Batch 2A Recorder Extension — Development Candidate [cf2-batch2a-recorder-01]</title><meta name="theme-color" content="#0d1723"><style>{{INLINE_CSS}}</style></head><body><div class="outer"><main class="stage" id="stage"><canvas id="scene" aria-label="3D tactical battlefield"></canvas><canvas id="fxLayer" aria-hidden="true"></canvas>
++<div id="netPerf" class="netPerf" hidden></div><div class="topHud"><div class="brand"><b>◇ VEILWARDS</b><small>DEV CANDIDATE · cf2-batch2a-recorder-01</small></div><div class="boss"><div class="bosshead"><b>BEACON</b><span id="beaconText">220 / 220</span></div><div class="hpbar"><div id="beaconFill" class="hpfill"></div></div></div><section id="combatRecorderHud" class="combatRecorderHud" aria-label="Combat Diagnostic Recorder" hidden><div class="recorderHudButtons"><button type="button" id="combatRecorderStart" aria-label="Start Record" title="Start a new recording; an unexported session must be explicitly cleared first."><span aria-hidden="true">▶</span> <span class="recorderFull">START RECORD</span><span class="recorderShort">Start</span></button><button type="button" id="combatRecorderStop" aria-label="Stop Record" title="Stop recording without pausing gameplay." disabled><span aria-hidden="true">■</span> <span class="recorderFull">STOP RECORD</span><span class="recorderShort">Stop</span></button><button type="button" id="combatRecorderClear" aria-label="Clear Record" title="Discard this recording only; the battlefield is unchanged." disabled><span aria-hidden="true">×</span> <span class="recorderFull">CLEAR RECORD</span><span class="recorderShort">Clear</span></button><button type="button" id="combatRecorderExport" aria-label="Export Record" title="Download the stopped recording as a local JSON report." disabled><span aria-hidden="true">↓</span> <span class="recorderFull">EXPORT RECORD</span><span class="recorderShort">Export</span></button></div><output id="combatRecorderStatus" role="status" aria-live="polite">Idle · 0 events</output></section><div class="wavebox"><div class="stat"><small>Wave</small><b id="waveText">0 / 3</b><small id="scaleText" class="scaleText">1P · 100%</small></div><div class="stat"><small>Enemies</small><b id="enemyText">0 left</b></div></div></div>
+ <div class="controls"><button class="controlBtn" id="shadowBtn" aria-pressed="true" title="Toggle hard cast shadows">◩ Shadows ON</button><button class="controlBtn" id="pauseBtn">Ⅱ Pause</button><button class="controlBtn" id="speedBtn">1× Speed</button><button class="controlBtn" id="resetBtn">↻ Menu</button><button class="controlBtn" id="lobbyBtn">Room</button><button class="controlBtn" type="button" id="upgradeBagToggle" hidden>◇ Upgrades</button></div>
+ <div class="tacticalDock" id="tacticalDock" role="group" aria-label="Tactical command mode" hidden>
+  <button type="button" id="tactical-attackMove" aria-keyshortcuts="Z" class="tacticalMode" data-mode="attackMove" aria-label="Attack-Move" aria-pressed="false" title="Arm Attack-Move for the next battlefield order"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 3l3 0 0 3-10 10-3-3zM6 12l6 6M3 21l5-5"/></svg><span class="tacticalShortcut" aria-hidden="true">Z</span><span id="tactical-count-attackMove" class="tacticalCount">0</span></button>
+--- parent/tools/regression.test.mjs
++++ candidate/tools/regression.test.mjs
+@@ -5397,7 +5397,7 @@
+ test('CF2 recorder reports exact HP/model changes, recovery classification, ceiling, discard and candidate provenance',()=>{
+  const h=recorderHarness('regiment');h.start();h.hit('50');h.el('trainingHPPercent').value='10';h.el('trainingRecoverDirect').onclick();
+  h.el('trainingHPPercent').value='5';h.el('trainingRecoverDirect').onclick();h.el('trainingHPPercent').value='100';h.el('trainingRecoverSelf').onclick();h.stop();
+- const r=h.report(),events=r.events.filter(e=>e.type==='healing');assert.equal(r.metadata.buildId,'cf2-batch2a-02');assert.equal(r.metadata.parentCandidateId,'v4-46');
++ const r=h.report(),events=r.events.filter(e=>e.type==='healing');assert.equal(r.metadata.buildId,'cf2-batch2a-recorder-01');assert.equal(r.metadata.parentCandidateId,'cf2-batch2a-02');
+  assert.equal(events[0].before.livingModels,3);assert.equal(events[0].after.livingModels,3);assert.equal(events[0].recovery.classification,'direct');
+  const last=events.at(-1);assert.equal(last.before.hp,650);assert.equal(last.after.hp,800);assert.equal(last.after.livingModels,4);assert.equal(last.effectiveHealing,150);
+  assert.equal(last.recovery.classification,'self-sustain');assert.equal(last.recovery.ceiling,800);assert.equal(last.recovery.discardedRecovery,850);
+@@ -5447,3 +5447,29 @@
+  // A real partial segment at the same maximum remains eligible after scaling.
+  h.recover(.0001);h.maximum(maximum);h.recover(10000,'self-sustain');assert.equal(h.u.soldiers,count+1);
+ });
++
++// Recorder-only extension: observed lifecycle transitions, not new gameplay.
++test('Recorder extension: defeat links damage and records exact model loss',()=>{
++ const h=recorderHarness('regiment');h.start();h.hit('50');h.hit('lethal');h.stop();const r=h.report();
++ const hits=r.events.filter(e=>e.type==='damage'),d=r.events.find(e=>e.type==='defeat');
++ assert.equal(hits[0].lostModels,2);assert.equal(hits[1].lostModels,3);assert.equal(d.damageEventId,hits[1].eventId);assert.equal(d.reason,'hp-depleted');
++ assert.equal(d.before.lifecycleState,'active');assert.equal(d.after.lifecycleState,'defeated');assert.equal(r.summary.defeatEvents,1);
++});
++test('Recorder extension: direct and assisted recovery report model restoration without changing recovery',()=>{
++ const h=recorderHarness('regiment');h.start();h.el('trainingHPPercent').value='85';h.el('trainingDamageCustom').onclick();h.el('trainingHPPercent').value='30';h.el('trainingRecoverDirect').onclick();
++ h.el('trainingHPPercent').value='100';h.el('trainingRecoverSelf').onclick();h.stop();const e=h.report().events.filter(e=>e.type==='healing');
++ assert.equal(e[0].restoredModels,1);assert.equal(e[1].restoredModels,1);assert.equal(e[1].after.hp,600);assert.equal(e[1].after.livingModels,3);
++});
++for(const [button,reason] of [['trainingHeal','training-heal-all'],['trainingDamageReset','combat-reset']])test(`Recorder extension: ${reason} distinguishes fixture revival from real resurrection`,()=>{
++ const h=recorderHarness();h.start();h.hit('lethal');h.el(button).onclick();h.el(button).onclick();h.stop();const r=h.report(),events=r.events.filter(e=>e.type==='fixture-revival');
++ assert.equal(events.length,1);assert.equal(r.summary.fixtureRevivalEvents,1);const e=events[0];assert.equal(e.reason,reason);assert.equal(e.before.alive,false);assert.equal(e.before.hp,0);assert.equal(e.before.livingModels,0);assert.equal(e.after.hp,1000);assert.equal(e.after.livingModels,5);assert.equal(e.after.alive,true);assert.equal(e.before.unitKey,e.after.unitKey);
++ for(const k of ['dbno','battlefieldResurrection','ordinaryRespawn','lastStand'])assert.equal(r.metadata.lifecycleCoverage[k],false);
++ assert.equal(r.events.some(e=>['dbno','resurrection','respawn'].includes(e.type)),false);
++});
++test('Recorder extension: observed defeat and fixture recovery leave engine state identical',()=>{
++ const a=recorderHarness('regiment'),b=recorderHarness('regiment');b.start();for(const h of [a,b]){h.hit('75');h.el('trainingHPPercent').value='100';h.el('trainingRecoverDirect').onclick();h.hit('lethal');h.el('trainingHeal').onclick();h.hit('lethal');h.el('trainingDamageReset').onclick();}
++ b.stop();assert.equal(JSON.stringify(a.api.getState()),JSON.stringify(b.api.getState()));
++});
++test('Recorder extension: fixture healing is explicitly classified and does not fabricate a revival for living units',()=>{
++ const h=recorderHarness();h.start();h.hit('50');h.el('trainingHeal').onclick();h.stop();const r=h.report(),e=r.events.find(e=>e.type==='healing');assert.equal(e.recovery.classification,'fixture');assert.equal(e.restoredModels,e.after.livingModels-e.before.livingModels);assert.equal(r.summary.fixtureRevivalEvents,0);
++});

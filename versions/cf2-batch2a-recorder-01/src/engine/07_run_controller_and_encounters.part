@@ -1,0 +1,150 @@
+// Veilwards v4.14 — Run Controller v1.
+// This is a deliberate seam between persistent roguelite progression and the
+// per-encounter combat simulation. The registry is DATA, not a duplicated scene.
+// Future route votes may replace run.itinerary without changing the combat loop.
+const RUN_SCHEMA_VERSION=2;
+const ENCOUNTER_REGISTRY=Object.freeze({
+ 'outpost-07':Object.freeze({id:'outpost-07',name:'Outpost 07',mapId:'outpost-07',objective:'defend-beacon',waves:MAX_WAVES,threat:1,beaconHp:220}),
+ 'outpost-07-return':Object.freeze({id:'outpost-07-return',name:'Outpost 07 · Second Stand',mapId:'outpost-07',objective:'defend-beacon',waves:MAX_WAVES,threat:1.15,beaconHp:220})
+});
+// Encounter objective rules live behind this dispatch point. Future escort/siege
+// handlers implement the same failed()/waveClear() interface; rendering and
+// input are not part of the objective decision.
+const ENCOUNTER_OBJECTIVES=Object.freeze({
+ 'defend-beacon':Object.freeze({
+  failed:s=>s.beacon<=0||s.squads.every(u=>!u.alive||u.retired),
+  waveClear:s=>!s.queue.length&&!s.enemies.length&&s.time>2
+ })
+});
+function activeObjective(s=state){
+ const id=currentEncounter(s.run)?.objective||'defend-beacon';
+ const rules=ENCOUNTER_OBJECTIVES[id];
+ if(!rules)throw Error('Unknown encounter objective: '+id);
+ return rules;
+}
+function encounterFailed(s=state){return activeObjective(s).failed(s);}
+function encounterWaveCleared(s=state){return activeObjective(s).waveClear(s);}
+// The only fixed part of this prototype is its DEFAULT itinerary. A future
+// node-map/vote system chooses IDs from the registry and writes an itinerary.
+const DEFAULT_RUN_ITINERARY=['outpost-07','outpost-07-return'];
+// Batch 2A persists stateful living models and fractional partial restoration
+// through the existing hp/maxHp/soldiers fields; no checkpoint migration.
+const PERSISTENT_SQUAD_FIELDS='id owner archetype cost type name role hp maxHp damage range rate speed cd ability formation soldiers soldiersMax alive retired level mutation groupId regimentHalf hitCount mainActionCount'.split(' ');
+function persistentSquad(s){const o={};for(const k of PERSISTENT_SQUAD_FIELDS)if(s[k]!==undefined)o[k]=s[k];return o;}
+function createRun(owners,itinerary=DEFAULT_RUN_ITINERARY){
+ if(!Array.isArray(owners)||!owners.length||!Array.isArray(itinerary)||!itinerary.length||itinerary.some(id=>!ENCOUNTER_REGISTRY[id]))throw Error('Invalid run definition');
+ return {schema:RUN_SCHEMA_VERSION,id:`R${Date.now().toString(36)}-${Math.floor(Math.random()*65536).toString(36)}`,seed:Math.floor(Math.random()*0xffffffff),
+  itinerary:[...itinerary],encounterIndex:0,status:'active',completed:[],checkpoint:null,owners:[...owners],flags:{}};
+}
+function currentEncounter(run=state.run){return run?ENCOUNTER_REGISTRY[run.itinerary[run.encounterIndex]]||null:null;}
+function nextEncounter(run=state.run){return run?ENCOUNTER_REGISTRY[run.itinerary[run.encounterIndex+1]]||null:null;}
+function encounterWaveLimit(run=state.run){return currentEncounter(run)?.waves||MAX_WAVES;}
+function captureRunCheckpoint(s=state){
+ // The encounter's live squads remain authoritative until this explicit
+ // boundary. Store only stable progression; don't persist path/attack FX.
+ return {schema:RUN_SCHEMA_VERSION,squads:s.squads.map(persistentSquad),wallet:{...s.wallet},upgradeLevels:JSON.parse(JSON.stringify(s.upgradeLevels||{})),upgradeOffers:JSON.parse(JSON.stringify(s.upgradeOffers||{})),rewardDone:{...(s.rewardDone||{})},nextId:s.nextId};
+}
+function checkpointRun(s=state){if(s.run)s.run.checkpoint=captureRunCheckpoint(s);return s.run?.checkpoint||null;}
+function respawnTile(owner,ordinal,used){
+ // Find unblocked distinct tiles around the owner's deployment corner. Avoid
+ // the original short spawn-offset list's overlap on large persistent rosters.
+ const anchors=[{x:CRYSTAL_TILE.x-2,z:CRYSTAL_TILE.z},{x:CRYSTAL_TILE.x+1,z:CRYSTAL_TILE.z-1},{x:CRYSTAL_TILE.x-2,z:CRYSTAL_TILE.z+1},{x:CRYSTAL_TILE.x-1,z:CRYSTAL_TILE.z}];
+ const p=anchors[owner]||anchors[0],options=[];
+ for(let z=0;z<H;z++)for(let x=0;x<W;x++)if(!blocked(x,z)&&!used.has(`${x},${z}`))options.push({x,z,score:Math.hypot(x-p.x,z-p.z)+Math.abs(x-p.x)*.001});
+ options.sort((a,b)=>a.score-b.score||a.z-b.z||a.x-b.x);
+ const tile=options[0];if(!tile)throw Error('Encounter map has no deployment space');
+ used.add(`${tile.x},${tile.z}`);return {x:tile.x,z:tile.z};
+}
+function restoreRosterForEncounter(checkpoint,activeOwners){
+ if(!checkpoint||![1,RUN_SCHEMA_VERSION].includes(checkpoint.schema))throw Error('Unsupported run checkpoint');
+ const occupied=new Set(),ordinal={};
+ return checkpoint.squads.map(raw=>{
+  const owner=raw.owner;ordinal[owner]=(ordinal[owner]||0)+1;
+  const tile=respawnTile(owner,ordinal[owner],occupied);
+  // Keep IDs and regiment groupId stable. Retired/routed units retain records
+  // and progression but do not magically revive at the next encounter.
+  return {...raw,...tile,route:[],stanceFrom:null,stanceStart:null,stanceProgress:1,stanceDuration:.56,
+   cooldown:0,cooldown2:0,cooldown3:0,cooldown4:0,attack:.15,heal:1,
+   heading:0,bodyHeading:0,turnFrom:0,turnTo:0,turnProgress:1,turnDuration:.3,
+   moveVelocity:0,combatFaceTime:0,aimHeading:0,motion:0,flash:0,attackPulse:0,
+   strikeDir:{x:0,z:1},lastMoveSeq:0};
+ });
+}
+
+// Phase 2B — a stage is an encounter, NOT one of its three waves.
+// Three choices are rolled once after the last wave of odd-numbered encounters.
+function openEncounterUpgradeRewards(s=state){
+ if(!s.run||s.wave<encounterWaveLimit(s.run)||(s.run.encounterIndex+1)%2!==1)return false;
+ s.rewardStage=s.run.encounterIndex+1;s.rewardDone={};
+ for(const owner of players()){
+  if(!s.upgradeOffers?.[owner]?.length)prepareGeneralUpgradeOffer(owner,UPGRADE_DEFAULT_OFFER_COUNT,Math.random,s);
+ }
+ s.phase='reward';
+ // Companion AI chooses from the host-authored offer, never from a separate pool.
+ if(net.mode==='solo')for(const owner of s.aiOwners||[]){
+  const offer=s.upgradeOffers[owner]?.[0];
+  if(offer)claimEncounterReward(owner,offer.id,s);
+ }
+ if(s.phase==='reward'&&!players().some(p=>s.upgradeOffers?.[p]?.length))finishEncounterRewards(s);
+ uiStamp='';dirty=true;return true;
+}
+function finishEncounterRewards(s=state){
+ if(s.phase!=='reward'||players().some(owner=>s.upgradeOffers?.[owner]?.length))return false;
+ s.phase='shop';s.rewardStage=0;
+ uiStamp='';dirty=true;
+ if(s===state)aiShop();
+ return true;
+}
+function claimEncounterReward(owner,id,s=state){
+ if(s.phase!=='reward'||!players().includes(owner)||!s.upgradeOffers?.[owner]?.some(o=>o.id===id))return false;
+ if(!chooseGeneralUpgradeOffer(owner,id,s))return false;
+ s.rewardDone[owner]=true;
+ finishEncounterRewards(s);
+ uiStamp='';dirty=true;return true;
+}
+function finishRunEncounter(){
+ if(!state.run||state.phase!=='shop'||state.wave<encounterWaveLimit())return false;
+ const run=state.run,enc=currentEncounter(run);
+ if(!enc)return false;
+ run.completed.push({encounterId:enc.id,outcome:'victory',defeated:state.defeated,beaconHp:state.beacon,duration:Math.round(state.time*100)/100});
+ checkpointRun(state);
+ state.queue=[];state.enemies=[];state.effects=[];state.strikes=[];state.terrainImpacts=[];state.skillAreas=[];state.wavePlan=null;state.paused=false;
+ localMoveTargets.clear();
+ if(!nextEncounter(run)){
+  run.status='won';end(true);return true;
+ }
+ run.status='between';state.phase='intermission';state.ready={};
+ for(const owner of players())state.ready[owner]=false;
+ uiStamp='';cardsStamp='';dirty=true;
+ notify('Encounter secured. Your army and supplies carry forward.',2.5);
+ renderFlow();return true;
+}
+function beginNextRunEncounter(){
+ if(!state.run||state.phase!=='intermission'||!state.run.checkpoint||!nextEncounter())return false;
+ const run=state.run,checkpoint=run.checkpoint;
+ run.encounterIndex++;run.status='active';run.checkpoint=null;
+ state.squads=restoreRosterForEncounter(checkpoint,players());
+ state.wallet={...checkpoint.wallet};state.upgradeLevels=JSON.parse(JSON.stringify(checkpoint.upgradeLevels||{}));state.upgradeOffers=JSON.parse(JSON.stringify(checkpoint.upgradeOffers||{}));state.rewardDone={...(checkpoint.rewardDone||{})};state.rewardStage=0;state.combatLedger=null;state.nextId=checkpoint.nextId;
+ state.enemies=[];state.queue=[];state.effects=[];state.strikes=[];state.terrainImpacts=[];state.skillAreas=[];state.defeated=0;
+ state.time=0;state.wave=0;state.wavePlan=null;state.roundDoneAt=0;state.aiNextThink=0;
+ state.shopVersion++;state.offers={};state.paused=false;state.speed=1;state.ended=false;state.win=false;
+ const spec=currentEncounter(run);state.maxBeacon=spec.beaconHp;state.beacon=spec.beaconHp;
+ for(const owner of players())state.ready[owner]=false;
+ localMoveTargets.clear();net.pendingMoves.clear();net.remoteTargets.clear();
+ reconcileViewerControls();disarmTacticalCommand();
+ uiStamp='';cardsStamp='';dirty=true;$('endOverlay').hidden=true;
+ beginWave();makeCards();syncHUD();renderFlow();
+ return true;
+}
+function readyNextRunEncounter(owner){
+ if(state.phase!=='intermission'||!state.run||!players().includes(owner)||state.ready[owner])return false;
+ state.ready[owner]=true;
+ if(players().every(p=>state.ready[p]))beginNextRunEncounter();
+ uiStamp='';dirty=true;renderFlow();return true;
+}
+function publicRunState(run){
+ if(!run)return null;
+ // Guests can display current run and route; the full checkpoint is host-only.
+ const {checkpoint,...visible}=run;
+ return {...visible,checkpoint:null};
+}

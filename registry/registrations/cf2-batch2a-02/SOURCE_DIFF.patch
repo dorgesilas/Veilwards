@@ -1,0 +1,496 @@
+--- parent/src/engine/02_terrain_state_draft_and_shop.part
++++ candidate/src/engine/02_terrain_state_draft_and_shop.part
+@@ -39,7 +39,7 @@
+  return Math.max(.2,(s.speed||1)*p.pace*horse*(form[s.formation]?.speed||1)*training);
+ }
+ 
+-// ATK shares only; HP reserves/recovery remain a separate later batch.
++// Offense shares are distinct from the Batch 2A HP allocation.
+ const COMBAT_ATK_PROFILE=Object.freeze({warbandHero:.60,warbandSoldier:.10,warbandMaxSoldiers:4,regimentMaxModels:5});
+ const specs=[
+ {id:0,name:'Bran',type:'vanguard',role:'AoE melee',hp:185,damage:19,range:1.5,rate:1.12,speed:2.0,cd:13,ability:'Roundhouse'},
+@@ -54,9 +54,7 @@
+  // Invulnerable to overhealing, not a resurrection or a beacon repair.
+  // The host runs this during the authoritative combat update; guests see synced HP.
+  if(!s?.alive||s.retired||s.hp>=s.maxHp||!inCrystalHealZone(s)||dt<=0)return 0;
+- const diagnosticBefore=combatRecorderBefore(s,'ally');
+- const old=s.hp;s.hp=Math.min(s.maxHp,s.hp+CRYSTAL_HEAL_PER_SECOND*dt);
+- combatRecorderHealing(null,s,diagnosticBefore,CRYSTAL_HEAL_PER_SECOND*dt,'recovery-zone');return s.hp-old;
++ return recoverAllyHP(s,CRYSTAL_HEAL_PER_SECOND*dt,ALLY_RECOVERY.DIRECT,{source:'recovery-zone'});
+ }
+ const REGIMENTS=['vanguard','lancer','archer','knight'];
+ const MAX_SLOTS=4,MAX_WAVES=3;
+@@ -308,7 +306,7 @@
+ }
+ function shopRerollPrice(owner){return invalidShopOffers(owner)?Math.ceil(SHOP_REROLL_BASE_COST/2):SHOP_REROLL_BASE_COST;}
+ function shopOfferPrice(offer){return offer?.kind==='supply'?0:SHOP_BUY_COST;}
+-function enterShop(){suspendTacticalOrders();state.phase='shop';state.shopVersion++;for(const owner of players()){state.wallet[owner]=(state.wallet[owner]||0)+3;state.ready[owner]=false;state.shopConsolationClaimed[owner]=false;rollShopOffers(owner);for(const s of ownSquads(owner)){s.hp=Math.min(s.maxHp,s.hp+Math.round(s.maxHp*.22));if(s.alive&&s.archetype!=='lone')s.soldiers=Math.min(s.soldiersMax,s.soldiers+2)}}
++function enterShop(){suspendTacticalOrders();state.phase='shop';state.shopVersion++;for(const owner of players()){state.wallet[owner]=(state.wallet[owner]||0)+3;state.ready[owner]=false;state.shopConsolationClaimed[owner]=false;rollShopOffers(owner);for(const s of ownSquads(owner)){recoverAllyHP(s,Math.round(s.maxHp*.22),ALLY_RECOVERY.DIRECT,{source:'shop-recovery'})}}
+  // The final wave shop is also the encounter reward boundary. Ordinary
+  // +3 supply income remains exactly as before; it is NOT a second coin grant.
+  if(state.run&&state.wave>=encounterWaveLimit()&&(state.run.encounterIndex+1)%2===1){
+@@ -364,7 +362,7 @@
+   }else if(offer.kind==='promote'){
+    const unit=state.squads[offer.unitId];
+    if(!unit)return false;
+-   unit.cost++;unit.maxHp=Math.round(unit.maxHp*1.2);unit.hp=Math.round(unit.hp*1.2);
++   unit.cost++;changeAllyMaxHP(unit,Math.round(unit.maxHp*1.2));
+    unit.damage*=1.16;
+    unit.role=unit.cost===3?'Champion • 3 skills':'Legend • 4 skills';
+    unit.name=unit.cost===3?'Champion Swordsman':'Legendary Swordsman';
+--- parent/src/engine/03a_combat_effects_and_upgrade_registry.part
++++ candidate/src/engine/03a_combat_effects_and_upgrade_registry.part
+@@ -93,17 +93,74 @@
+  dispatchCombatEffects('damage',action,{target,amount:actual});
+  return actual;
+ }
++// CF2 Batch 2A: one shared HP pool; soldiers is persistent living-model state.
++// A Warband's hero owns 40% HP (60% offense); its four soldiers own 15% each.
++// Damage and restoration deliberately have different equality boundaries.
++const ALLY_RECOVERY=Object.freeze({DIRECT:'direct',SELF_SUSTAIN:'self-sustain'});
++function allySoldierLimit(unit){return unit.archetype==='hero'?4:unit.archetype==='regiment'?5:0;}
++function allySurvivorCapacity(unit,count=unit.soldiers){
++ if(unit.archetype==='lone'||count>=allySoldierLimit(unit))return unit.maxHp;
++ return unit.maxHp*(unit.archetype==='hero'?40+15*count:20*count)/100;
++}
++function applyAllyCasualties(unit){
++ const limit=allySoldierLimit(unit);
++ if(!limit)return;
++ let remaining=0;
++ for(let n=1;n<=limit;n++){
++  const threshold=unit.archetype==='hero'?40+15*(n-1):20*(n-1);
++  if(unit.hp>unit.maxHp*threshold/100)remaining=n;
++ }
++ unit.soldiers=Math.min(unit.soldiers,remaining); // Damage can never restore.
++}
++function restoreAllyModels(unit){
++ const limit=allySoldierLimit(unit);
++ while(unit.soldiers<limit&&unit.hp>=allySurvivorCapacity(unit,unit.soldiers+1))unit.soldiers++;
++}
++function recoverAllyHP(unit,amount,classification=ALLY_RECOVERY.DIRECT,options={}){
++ // Ordinary recovery cannot resurrect or repair a retired/dead unit.
++ if(!unit?.alive||unit.retired||!Number.isFinite(unit.hp)||unit.hp<=0||
++    !Number.isFinite(unit.maxHp)||unit.maxHp<=0||!Number.isFinite(amount)||amount<=0||
++    !Object.values(ALLY_RECOVERY).includes(classification))return 0;
++ const before=combatRecorderBefore(unit,'ally'),old=unit.hp;
++ let ceiling=unit.maxHp;
++ if(classification===ALLY_RECOVERY.SELF_SUSTAIN){
++  ceiling=allySurvivorCapacity(unit);
++  // HP above living capacity is the entire restoration permission. Damage
++  // that removes this partial segment automatically removes that permission.
++  if(old>ceiling&&unit.soldiers<allySoldierLimit(unit))ceiling=allySurvivorCapacity(unit,unit.soldiers+1);
++ }
++ // A ceiling limits added recovery only; never clamp existing HP downward.
++ unit.hp=old+Math.min(amount,Math.max(0,ceiling-old));
++ const actual=unit.hp-old;
++ if(actual>0)restoreAllyModels(unit);
++ combatRecorderHealing(options.action||null,unit,before,amount,options.source||'direct-recovery',
++  {classification,ceiling,discardedRecovery:Math.max(0,amount-actual)});
++ return actual;
++}
++function changeAllyMaxHP(unit,newMaximum){
++ if(!unit||!Number.isFinite(unit.maxHp)||unit.maxHp<=0||!Number.isFinite(unit.hp)||
++    !Number.isFinite(newMaximum)||newMaximum<=0)return false;
++ const before=combatRecorderBefore(unit,'ally'),atCapacity=unit.hp===allySurvivorCapacity(unit);
++ const scaledHP=unit.hp*(newMaximum/unit.maxHp);if(!Number.isFinite(scaledHP))return false;
++ unit.hp=scaledHP;unit.maxHp=newMaximum;
++ // Re-express an exact segment boundary using the new maximum. This is the
++ // same percentage-preserving value, without ratio-product binary residue
++ // falsely opening a missing segment. No fractional progress is rounded.
++ if(atCapacity)unit.hp=allySurvivorCapacity(unit);
++ if(before)combatRecorderAppend('maximum-hp-change',{before,after:combatRecorderUnit(unit,'ally')});
++ return true; // No casualty/restoration transition, even on a boundary.
++}
++
+ function resolveCombatAllyHit(action,target,amount,attacker=null,incoming=null){
+- if(!action||!target?.alive)return 0;
++ if(!action||!target?.alive||target.retired||!Number.isFinite(amount)||amount<0)return 0;
+  const diagnosticBefore=combatRecorderBefore(target,'ally');
+  action.hits++;
+  pushCombatEvent({event:'hit',kind:action.kind,actionId:action.id,actorId:action.actorId,targetId:target.id,hitIndex:action.hits,source:action.source});
+  dispatchCombatEffects('hit',action,{target,amount});
+  const old=target.hp;
+- // Preserve the existing enemy attack's precise damage, member-loss and
+- // reaction semantics. No new armour, hit chance or knockback is introduced.
++ // Preserve precise damage and reaction order; use approved HP segments for casualties.
+  target.hp=Math.max(0,target.hp-amount);
+- target.soldiers=target.soldiersMax?Math.min(target.soldiers,Math.max(0,Math.ceil(target.hp/target.maxHp*target.soldiersMax))):0;
++ if(target.hp<old)applyAllyCasualties(target);
+  target.flash=.16;
+  const actual=Math.max(0,old-target.hp);
+  if(actual>0&&target.archetype==='lone'){
+@@ -120,12 +177,8 @@
+  return actual;
+ }
+ function recordCombatHeal(action,target,amount){
+- if(!action||!target||amount<=0)return 0;
+- const diagnosticBefore=combatRecorderBefore(target,'ally');
+- const before=target.hp;
+- target.hp=Math.min(target.maxHp,target.hp+amount);
+- const actual=Math.max(0,target.hp-before);
+- combatRecorderHealing(action,target,diagnosticBefore,amount,'combat-heal');
++ if(!action||!target?.alive||target.retired||target.hp<=0||!Number.isFinite(amount)||amount<=0)return 0;
++ const actual=recoverAllyHP(target,amount,ALLY_RECOVERY.DIRECT,{action,source:'combat-heal'});
+  pushCombatEvent({event:'heal',kind:action.kind,actionId:action.id,actorId:action.actorId,targetId:target.id,amount:actual,source:action.source});
+  dispatchCombatEffects('heal',action,{target,amount:actual});
+  return actual;
+@@ -299,9 +352,7 @@
+  if(!pending)return 0;
+  s.regenTicksPaid=payable;
+  const before=s.hp;
+- const diagnosticBefore=combatRecorderBefore(s,'ally');
+- s.hp=Math.min(s.maxHp,s.hp+pending*s.maxHp*.01);
+- if(s.hp>before)combatRecorderHealing(null,s,diagnosticBefore,pending*s.maxHp*.01,'lone-out-of-combat-regeneration');
++ recoverAllyHP(s,pending*s.maxHp*.01,ALLY_RECOVERY.SELF_SUSTAIN,{source:'lone-out-of-combat-regeneration'});
+  if(s.hp>before)pushCombatEvent({event:'heal',kind:'passive',actorId:s.id,targetId:s.id,owner:s.owner,
+   amount:s.hp-before,source:'lone-out-of-combat-regeneration'});
+  return s.hp-before;
+@@ -466,11 +517,11 @@
+   actualHPLost:actual,overkill:Math.max(0,resolved-before.hp),legacyLoggedDamage:legacyAmount,before,after};
+  if(combatRecorderAppend('damage',detail)&&before.alive&&!after.alive)combatRecorderAppend('defeat',{target:after.unitKey,action:combatRecorderActionData(action),before,after});
+ }
+-function combatRecorderHealing(action,target,before,calculated,source){
++function combatRecorderHealing(action,target,before,calculated,source,recovery=null){
+  if(!before||!combatRecorderActive())return;
+  const after=combatRecorderUnit(target,before.side),actual=Math.max(0,after.hp-before.hp);
+  combatRecorderAppend('healing',{action:combatRecorderActionData(action),sourceId:action?.actorId??null,ability:action?.source||source,
+-  target:after.unitKey,calculatedHealing:calculated,effectiveHealing:actual,overheal:Math.max(0,calculated-Math.max(0,before.maxHP-before.hp)),healingModifiers:null,before,after});
++  target:after.unitKey,calculatedHealing:calculated,effectiveHealing:actual,overheal:Math.max(0,calculated-Math.max(0,before.maxHP-before.hp)),healingModifiers:null,recovery,before,after});
+ }
+ function combatRecorderMarker(reason,before=null){
+  if(!combatRecorderActive())return;
+@@ -509,13 +560,13 @@
+   }else if(e.type==='healing'){summary.healingEvents++;summary.effectiveHealing+=e.effectiveHealing;}
+   else if(e.type==='defeat')summary.defeatEvents++;
+  }
+- return {schema:'veilwards-combat-report/1.0',metadata:{buildId:'v4.46',parentCandidateId:'cf-batch1-final-01',
+-  parentSourceId:'42b62cc6a45935bb8848aca3a2b26628a5b9f6dd69eb07934dba594eb0132029',mode:'solo',trainingGround:'local-training-ground',
++ return {schema:'veilwards-combat-report/1.0',metadata:{buildId:'cf2-batch2a-02',parentCandidateId:'v4-46',
++  parentSourceId:'b7f5a16cdddc7f52b40b41a63d70005bb11cea87997b93dd4fa64b45de42b4f5',mode:'solo',trainingGround:'local-training-ground',
+   startedAt:r.startedAt,stoppedAt:r.stoppedAt,durationMs:r.durationMs,eventCount:r.events.length,complete:!r.truncated,truncated:r.truncated,stopReason:r.stopReason,
+   limits:{events:COMBAT_RECORDER_EVENT_LIMIT,estimatedEventBytes:COMBAT_RECORDER_BYTE_LIMIT}},
+   limitations:['Null means unavailable; no inferred modifier breakdown.','Offense snapshots are authoritative committed values; live aura/item decomposition is unavailable.',
+    'Direct ally-resolver callers without the incoming wrapper have unavailable raw damage/defense breakdown.',
+-   'Healing modifiers not separately exposed by this engine are null.','HP/model behavior is current engine behavior, not future casualty rules.',
++   'Healing modifiers not separately exposed by this engine are null.','Batch 2A HP/casualty/restoration rules; Training heal/reset remain explicit fixture utilities.',
+    'Event-limit/byte-limit stops are incomplete; final snapshot is at that observation boundary.','Reports contain no network credentials, player names or device identifiers.'],
+   initialState:r.initialState,events:r.events,finalState:r.finalState,summary};
+ }
+--- parent/src/engine/06_multiplayer_transport_and_sync.part
++++ candidate/src/engine/06_multiplayer_transport_and_sync.part
+@@ -28,13 +28,15 @@
+ }
+ // v4.3.2: Compact snapshots omit host-only simulation internals and long path arrays.
+ // This is still a complete state for guest UI + rendering, NOT a client-side combat simulation.
++// Batch 2A restoration progress is fully represented by hp/maxHp/soldiers.
++// Preserve all three independently; guests must never derive soldiers from HP.
+ const SQUAD_WIRE_KEYS='id owner archetype cost type name role x z hp maxHp damage rate speed ability formation soldiers soldiersMax alive retired level mutation cooldown cooldown2 cooldown3 cooldown4 heading bodyHeading turnFrom turnTo turnProgress turnDuration stanceFrom stanceStart stanceProgress stanceDuration moveVelocity motion flash attackPulse strikeDir groupId regimentHalf lastMoveSeq'.split(' ');
+ const ENEMY_WIRE_KEYS='id kind x z hp maxHp speed heading turnProgress moveVelocity motion flash attackPulse strikeDir branSlowed intimidated'.split(' ');
+ function pickWireFields(src,keys){const dest={};for(const key of keys)if(src[key]!==undefined)dest[key]=src[key];return dest}
+ // Compact column-oriented records: repeated field names are expensive for large armies.
+ const compactNumber=(v,key)=>typeof v==='number'&&Number.isFinite(v)&&
+  ['x','z','heading','bodyHeading','turnFrom','turnTo','turnProgress','turnDuration','stanceProgress','stanceDuration','moveVelocity','motion','flash','attackPulse','cooldown','cooldown2','cooldown3','cooldown4','hp','beacon'].includes(key)?Math.round(v*100)/100:v;
+-function packRecord(s,keys){return [...keys.map(key=>compactNumber(s[key]??null,key)),(s.route||[]).slice(0,2).map(p=>[Math.round(p.x*100)/100,Math.round(p.z*100)/100])];}
++function packRecord(s,keys){return [...keys.map(key=>key==='hp'&&keys===SQUAD_WIRE_KEYS?(s[key]??null):compactNumber(s[key]??null,key)),(s.route||[]).slice(0,2).map(p=>[Math.round(p.x*100)/100,Math.round(p.z*100)/100])];}
+ function unpackRecord(raw,keys){
+  if(!Array.isArray(raw))return raw;
+  const obj={};for(let i=0;i<keys.length;i++)if(raw[i]!==null&&raw[i]!==undefined)obj[keys[i]]=raw[i];
+--- parent/src/engine/07_run_controller_and_encounters.part
++++ candidate/src/engine/07_run_controller_and_encounters.part
+@@ -27,6 +27,8 @@
+ // The only fixed part of this prototype is its DEFAULT itinerary. A future
+ // node-map/vote system chooses IDs from the registry and writes an itinerary.
+ const DEFAULT_RUN_ITINERARY=['outpost-07','outpost-07-return'];
++// Batch 2A persists stateful living models and fractional partial restoration
++// through the existing hp/maxHp/soldiers fields; no checkpoint migration.
+ const PERSISTENT_SQUAD_FIELDS='id owner archetype cost type name role hp maxHp damage range rate speed cd ability formation soldiers soldiersMax alive retired level mutation groupId regimentHalf hitCount mainActionCount'.split(' ');
+ function persistentSquad(s){const o={};for(const k of PERSISTENT_SQUAD_FIELDS)if(s[k]!==undefined)o[k]=s[k];return o;}
+ function createRun(owners,itinerary=DEFAULT_RUN_ITINERARY){
+--- parent/src/engine/07b_training_ground.part
++++ candidate/src/engine/07b_training_ground.part
+@@ -51,6 +51,7 @@
+   renderTrainingDamageControls();return false;
+  }
+  const percentages={'25':.25,'50':.5,'75':.75,'99':.99};
++ if(command==='custom'){const percent=Number($('trainingHPPercent').value);if(!Number.isFinite(percent)||percent<=0||percent>10000)return false;percentages.custom=percent/100;}
+  if(command!=='lethal'&&!Object.hasOwn(percentages,command))return false;
+  const kind=trainingDamageTarget.kind,defense=incomingAllyDefense(target);
+  const factor=defense.formation*defense.support;
+@@ -70,7 +71,7 @@
+   offense:Object.freeze({combinedATK:raw,damageMultiplier:1,formationMultiplier:1})};
+  const actual=resolveIncomingAllyDamage(action,target,raw);
+  const afterDefenses=action.incoming.resolved,protectedHit=actual===0;
+- const inspection={target:trainingDamageTarget.label,command:command==='lethal'?'LETHAL HIT':command+'% DMG',
++ const inspection={target:trainingDamageTarget.label,command:command==='lethal'?'LETHAL HIT':command==='custom'?trainingDamageNumber(percentages.custom*100)+'% DMG':command+'% DMG',
+   maxHp,hpBefore:before,raw,effectiveReduction:raw>0?1-afterDefenses/raw:0,
+   prevented:Math.max(0,raw-afterDefenses),amplified:Math.max(0,afterDefenses-raw),
+   afterDefenses,finalDamage:actual,overkill:Math.max(0,afterDefenses-actual),hpAfter:target.hp,
+@@ -96,6 +97,7 @@
+   trainingDamageTarget?'Target removed · choose a target':'Selected: none · choose one friendly target'));
+  for(const id of ['25','50','75','99','Lethal'])$('trainingDamage'+id).disabled=!trainingDamageCanHit(target);
+  $('trainingDamageReset').disabled=!trainingDamageAllowed();
++ for(const id of ['trainingDamageCustom','trainingRecoverDirect','trainingRecoverSelf','trainingChangeMaxHP'])$(id).disabled=!trainingDamageCanHit(target);
+  const hit=trainingDamageLastHit;
+  trainingDamageText('trainingDamageSummary',hit?`${hit.target} · ${hit.command}\nRaw ${trainingDamageNumber(hit.raw)} · Prevented ${trainingDamageNumber(hit.prevented)}\nResolved ${trainingDamageNumber(hit.afterDefenses)} · HP removed ${trainingDamageNumber(hit.finalDamage)}\nHP ${trainingDamageNumber(hit.hpBefore)} → ${trainingDamageNumber(hit.hpAfter)} / ${trainingDamageNumber(hit.maxHp)}\nModels ${hit.modelsBefore} → ${hit.models} · Soldiers ${hit.soldiersBefore} → ${hit.soldiersAfter}\n${hit.result}`:
+   'Last hit: none. Damage uses max HP and current defenses.');
+@@ -385,6 +387,23 @@
+ // Existing reset coordinates a shared clock, casts, delayed arrows and ledger.
+ // Reuse it explicitly rather than introducing a fragile partial resurrection.
+ $('trainingDamageReset').onclick=()=>trainingDamageAllowed()?resetTrainingCombatTest():false;
++$('trainingDamageCustom').onclick=()=>applyTrainingDamage('custom');
++function applyTrainingRecovery(classification){
++ const target=trainingDamageEntity(),percent=Number($('trainingHPPercent').value);
++ if(!trainingDamageCanHit(target)||!Number.isFinite(percent)||percent<=0||percent>10000)return false;
++ const before=target.hp,models=trainingDamageModels(target,'ally');
++ const actual=recoverAllyHP(target,target.maxHp*percent/100,classification,{source:'training-'+classification});
++ trainingDamageText('trainingRecoverySummary',`${classification}: HP ${trainingDamageNumber(before)} → ${trainingDamageNumber(target.hp)} / ${trainingDamageNumber(target.maxHp)} · Models ${models} → ${trainingDamageModels(target,'ally')} · Recovered ${trainingDamageNumber(actual)}`);
++ dirty=true;cardsStamp='';syncHUD();renderTrainingDamageControls();return actual;
++}
++$('trainingRecoverDirect').onclick=()=>applyTrainingRecovery(ALLY_RECOVERY.DIRECT);
++$('trainingRecoverSelf').onclick=()=>applyTrainingRecovery(ALLY_RECOVERY.SELF_SUSTAIN);
++$('trainingChangeMaxHP').onclick=()=>{
++ const target=trainingDamageEntity();if(!trainingDamageCanHit(target))return false;
++ const old=target.maxHp,result=changeAllyMaxHP(target,Number($('trainingMaxHP').value));
++ if(result){trainingDamageText('trainingRecoverySummary',`Maximum HP ${trainingDamageNumber(old)} → ${trainingDamageNumber(target.maxHp)} · HP ${trainingDamageNumber(target.hp)} · Models ${trainingDamageModels(target,'ally')}`);dirty=true;cardsStamp='';syncHUD();}
++ return result;
++};
+ 
+ // Recorder controls are local diagnostics and never dispatch game/network commands.
+ function renderCombatRecorderControls(){
+--- parent/src/engine/08_game_loop_and_boot.part
++++ candidate/src/engine/08_game_loop_and_boot.part
+@@ -72,7 +72,7 @@
+ }
+ if(BUILD_MODE==='solo'){
+  $('startMultiplayer').hidden=true;$('lobbyBtn').hidden=true;$('lobby').hidden=true;
+- const brand=document.querySelector('.brand small');if(brand)brand.textContent='SOLO · OFFICIAL · v4.46';
++ const brand=document.querySelector('.brand small');if(brand)brand.textContent='SOLO · DEV CANDIDATE · cf2-batch2a-02';
+  // No menu marketing copy or dynamic replacement. Intermission copy remains untouched.
+ }
+ requestAnimationFrame(frame);
+--- parent/src/index.template.html
++++ candidate/src/index.template.html
+@@ -1,5 +1,5 @@
+-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no"><title>Veilwards — v4.46 — Official Development Release</title><meta name="theme-color" content="#0d1723"><style>{{INLINE_CSS}}</style></head><body><div class="outer"><main class="stage" id="stage"><canvas id="scene" aria-label="3D tactical battlefield"></canvas><canvas id="fxLayer" aria-hidden="true"></canvas>
+-<div id="netPerf" class="netPerf" hidden></div><div class="topHud"><div class="brand"><b>◇ VEILWARDS</b><small>OFFICIAL · v4.46</small></div><div class="boss"><div class="bosshead"><b>BEACON</b><span id="beaconText">220 / 220</span></div><div class="hpbar"><div id="beaconFill" class="hpfill"></div></div></div><section id="combatRecorderHud" class="combatRecorderHud" aria-label="Combat Diagnostic Recorder" hidden><div class="recorderHudButtons"><button type="button" id="combatRecorderStart" aria-label="Start Record" title="Start a new recording; an unexported session must be explicitly cleared first."><span aria-hidden="true">▶</span> <span class="recorderFull">START RECORD</span><span class="recorderShort">Start</span></button><button type="button" id="combatRecorderStop" aria-label="Stop Record" title="Stop recording without pausing gameplay." disabled><span aria-hidden="true">■</span> <span class="recorderFull">STOP RECORD</span><span class="recorderShort">Stop</span></button><button type="button" id="combatRecorderClear" aria-label="Clear Record" title="Discard this recording only; the battlefield is unchanged." disabled><span aria-hidden="true">×</span> <span class="recorderFull">CLEAR RECORD</span><span class="recorderShort">Clear</span></button><button type="button" id="combatRecorderExport" aria-label="Export Record" title="Download the stopped recording as a local JSON report." disabled><span aria-hidden="true">↓</span> <span class="recorderFull">EXPORT RECORD</span><span class="recorderShort">Export</span></button></div><output id="combatRecorderStatus" role="status" aria-live="polite">Idle · 0 events</output></section><div class="wavebox"><div class="stat"><small>Wave</small><b id="waveText">0 / 3</b><small id="scaleText" class="scaleText">1P · 100%</small></div><div class="stat"><small>Enemies</small><b id="enemyText">0 left</b></div></div></div>
++<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no"><title>Veilwards — Combat Foundations II Batch 2A Candidate 02 — Development Candidate [cf2-batch2a-02]</title><meta name="theme-color" content="#0d1723"><style>{{INLINE_CSS}}</style></head><body><div class="outer"><main class="stage" id="stage"><canvas id="scene" aria-label="3D tactical battlefield"></canvas><canvas id="fxLayer" aria-hidden="true"></canvas>
++<div id="netPerf" class="netPerf" hidden></div><div class="topHud"><div class="brand"><b>◇ VEILWARDS</b><small>DEV CANDIDATE · cf2-batch2a-02</small></div><div class="boss"><div class="bosshead"><b>BEACON</b><span id="beaconText">220 / 220</span></div><div class="hpbar"><div id="beaconFill" class="hpfill"></div></div></div><section id="combatRecorderHud" class="combatRecorderHud" aria-label="Combat Diagnostic Recorder" hidden><div class="recorderHudButtons"><button type="button" id="combatRecorderStart" aria-label="Start Record" title="Start a new recording; an unexported session must be explicitly cleared first."><span aria-hidden="true">▶</span> <span class="recorderFull">START RECORD</span><span class="recorderShort">Start</span></button><button type="button" id="combatRecorderStop" aria-label="Stop Record" title="Stop recording without pausing gameplay." disabled><span aria-hidden="true">■</span> <span class="recorderFull">STOP RECORD</span><span class="recorderShort">Stop</span></button><button type="button" id="combatRecorderClear" aria-label="Clear Record" title="Discard this recording only; the battlefield is unchanged." disabled><span aria-hidden="true">×</span> <span class="recorderFull">CLEAR RECORD</span><span class="recorderShort">Clear</span></button><button type="button" id="combatRecorderExport" aria-label="Export Record" title="Download the stopped recording as a local JSON report." disabled><span aria-hidden="true">↓</span> <span class="recorderFull">EXPORT RECORD</span><span class="recorderShort">Export</span></button></div><output id="combatRecorderStatus" role="status" aria-live="polite">Idle · 0 events</output></section><div class="wavebox"><div class="stat"><small>Wave</small><b id="waveText">0 / 3</b><small id="scaleText" class="scaleText">1P · 100%</small></div><div class="stat"><small>Enemies</small><b id="enemyText">0 left</b></div></div></div>
+ <div class="controls"><button class="controlBtn" id="shadowBtn" aria-pressed="true" title="Toggle hard cast shadows">◩ Shadows ON</button><button class="controlBtn" id="pauseBtn">Ⅱ Pause</button><button class="controlBtn" id="speedBtn">1× Speed</button><button class="controlBtn" id="resetBtn">↻ Menu</button><button class="controlBtn" id="lobbyBtn">Room</button><button class="controlBtn" type="button" id="upgradeBagToggle" hidden>◇ Upgrades</button></div>
+ <div class="tacticalDock" id="tacticalDock" role="group" aria-label="Tactical command mode" hidden>
+  <button type="button" id="tactical-attackMove" aria-keyshortcuts="Z" class="tacticalMode" data-mode="attackMove" aria-label="Attack-Move" aria-pressed="false" title="Arm Attack-Move for the next battlefield order"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 3l3 0 0 3-10 10-3-3zM6 12l6 6M3 21l5-5"/></svg><span class="tacticalShortcut" aria-hidden="true">Z</span><span id="tactical-count-attackMove" class="tacticalCount">0</span></button>
+@@ -31,6 +31,10 @@
+  <label for="trainingDamageTarget">Test target · one only</label><select id="trainingDamageTarget"><option value="">Choose one target</option></select>
+  <small id="trainingDamageFocus">Selected: none · choose one target</small>
+  <div class="trainingDamageGrid"><button type="button" id="trainingDamage25" disabled>25% DMG</button><button type="button" id="trainingDamage50" disabled>50% DMG</button><button type="button" id="trainingDamage75" disabled>75% DMG</button><button type="button" id="trainingDamage99" disabled>99% DMG</button></div>
++ <label for="trainingHPPercent">HP amount (% of maximum)</label><input id="trainingHPPercent" type="number" min="0.000001" max="10000" step="any" value="5">
++ <div class="trainingDamageGrid"><button type="button" id="trainingDamageCustom">Apply raw damage</button><button type="button" id="trainingRecoverDirect">Direct heal</button><button type="button" id="trainingRecoverSelf">Self-sustain</button></div>
++ <label for="trainingMaxHP">New maximum HP</label><input id="trainingMaxHP" type="number" min="0.000001" step="any" value="1000"><button type="button" id="trainingChangeMaxHP">Apply maximum HP</button>
++ <output id="trainingRecoverySummary" aria-live="polite">Recovery: select a target. Self-sustain is a test input.</output>
+  <button type="button" id="trainingDamageLethal" disabled>LETHAL HIT</button>
+  <button type="button" id="trainingDamageReset" title="Existing Reset Combat: restores all units and dummies; preserves positions and upgrades">Reset Combat (all)</button>
+  <small>One focused friendly only. Raw damage uses maximum HP and respects defenses. Reset restores all units and dummies, clears combat state and keeps upgrades.</small>
+--- parent/tools/regression.test.mjs
++++ candidate/tools/regression.test.mjs
+@@ -5052,7 +5052,8 @@
+  const h=damageToolsHarness(archetype,'vanguard',185.25),before=h.u.soldiers;
+  const partner=h.api.getUnit(1),partnerHp=partner?.hp;
+  const r=h.hit(command);assertNear(r.raw,185.25*fraction);assertNear(h.u.hp,185.25*(1-fraction));
+- assert.equal(h.u.soldiers,Math.min(before,Math.ceil(h.u.hp/h.u.maxHp*h.u.soldiersMax)));
++ const expected=archetype==='hero'?({'25':3,'50':1,'75':0,'99':0})[command]:({'25':4,'50':3,'75':2,'99':1})[command];
++ assert.equal(h.u.soldiers,expected);
+  assert.equal(r.soldiersBefore,before);assert.equal(r.soldiersAfter,h.u.soldiers);
+  if(partner)assert.equal(partner.hp,partnerHp,'only the focused detachment receives damage');
+ });
+@@ -5134,7 +5135,7 @@
+  for(const archetype of ['hero','regiment']){
+   const h=damageToolsHarness(archetype,'vanguard',185);h.hit('50');const soldiers=h.u.soldiers;assert.ok(soldiers<h.u.soldiersMax);
+   const heal={id:2,rootId:2,actorId:0,owner:0,kind:'skill',source:'healer-basic'};h.api.recordCombatHeal(heal,h.u,1000);
+-  assert.equal(h.u.hp,185);assert.equal(h.u.soldiers,soldiers,'ordinary healing restoration rules deliberately unchanged');
++  assert.equal(h.u.hp,185);assert.equal(h.u.soldiers,h.u.soldiersMax,'Batch 2A direct healing restores every fully recovered segment');
+   h.el('trainingDamageReset').onclick();assert.equal(h.u.soldiers,h.u.soldiersMax,'explicit all-target testing reset still restores the fixture');
+  }
+ });
+@@ -5180,7 +5181,7 @@
+ });
+ test('Recorder: ordinary healing exposes HP restoration without restoring lost soldiers',()=>{
+  const h=recorderHarness();h.start();h.hit('50');const count=h.u.soldiers;const action=h.api.beginCombatAction(h.u,'skill',{source:'healer-basic'});
+- h.api.recordCombatHeal(action,h.u,800);h.stop();const r=h.report(),e=r.events.find(e=>e.type==='healing');assert.equal(e.calculatedHealing,800);assert.equal(e.effectiveHealing,500);assert.equal(e.overheal,300);assert.equal(e.before.soldiers,count);assert.equal(e.after.soldiers,count);assert.equal(e.after.hp,1000);assert.equal(r.summary.effectiveHealing,500);
++ h.api.recordCombatHeal(action,h.u,800);h.stop();const r=h.report(),e=r.events.find(e=>e.type==='healing');assert.equal(e.calculatedHealing,800);assert.equal(e.effectiveHealing,500);assert.equal(e.overheal,300);assert.equal(e.before.soldiers,count);assert.equal(e.after.soldiers,h.u.soldiersMax);assert.ok(e.after.soldiers>count);assert.equal(e.after.hp,1000);assert.equal(r.summary.effectiveHealing,500);
+ });
+ test('Recorder: regeneration and recovery-zone healing use actual before/after states',()=>{
+  const h=recorderHarness('lone','vanguard');h.api.gainGeneralUpgrade(0,'lone-out-of-combat-regeneration');h.u.hp=500;h.u.lastCombatAt=0;h.u.regenTicksPaid=0;h.start();h.api.getState().time=6;h.api.phase2UpdateLoneRegeneration(h.u);
+@@ -5275,3 +5276,174 @@
+  const html=readFileSync(join(root,'src/index.template.html'),'utf8');assert.ok(html.includes('<div class="boss"><div class="bosshead"><b>BEACON</b><span id="beaconText">220 / 220</span>'));
+  assert.ok(html.indexOf('id="trainingLog"')>html.indexOf('id="trainingPanel"'));assert.equal(html.split('id="trainingEvents"').length-1,1);assert.ok(html.includes('id="trainingClearLog"'));
+ });
++
++// CF2 Batch 2A: contract examples exercise the production transitions. Test
++// names above are retained for immutable parent accounting, including the two
++// historical names describing the former no-restoration behavior.
++function cf2Harness(archetype='regiment',maxHp=1000){
++ const h=damageToolsHarness(archetype,'vanguard',maxHp);
++ if(archetype==='regiment')Object.assign(h.api.getUnit(1),{hp:maxHp,maxHp});
++ h.damage=amount=>h.api.resolveCombatAllyHit({id:700,rootId:700,actorId:null,kind:'enemy',source:'cf2-test',hits:0},h.u,amount);
++ h.recover=(amount,classification='direct')=>{h.ctx.cf2Amount=amount;h.ctx.cf2Class=classification;return runInContext('recoverAllyHP(state.squads[0],cf2Amount,cf2Class,{source:"cf2-test"})',h.ctx)};
++ h.maximum=value=>{h.ctx.cf2Max=value;return runInContext('changeAllyMaxHP(state.squads[0],cf2Max)',h.ctx)};
++ return h;
++}
++const CF2_DAMAGE_CASES={hero:[[85,3],[70,2],[55,1],[40,0],[0,0]],regiment:[[80,4],[60,3],[40,2],[20,1],[0,0]]};
++for(const archetype of ['hero','regiment'])for(const [percent,soldiers] of CF2_DAMAGE_CASES[archetype])for(const delta of [-.000001,0,.000001]){
++ test(`CF2 casualty: ${archetype} ${percent}% offset ${delta}`,()=>{
++  const h=cf2Harness(archetype),target=Math.max(0,percent*10+delta);h.damage(1000-target);
++  assertNear(h.u.hp,target);assert.equal(h.u.soldiers,soldiers+(delta>0&&(archetype!=='hero'||percent>0)?1:0));assert.equal(h.u.alive,target>0);
++ });
++}
++const CF2_HEAL_CASES={hero:[[55,1],[70,2],[85,3],[100,4]],regiment:[[40,2],[60,3],[80,4],[100,5]]};
++for(const archetype of ['hero','regiment'])for(const [percent,soldiers] of CF2_HEAL_CASES[archetype])for(const delta of [-.000001,0,.000001]){
++ test(`CF2 restoration: ${archetype} ${percent}% offset ${delta}`,()=>{
++  const h=cf2Harness(archetype);h.damage(archetype==='hero'?650:850);
++  const target=Math.min(1000,percent*10+delta);h.recover(target-h.u.hp);
++  assertNear(h.u.hp,target);assert.equal(h.u.soldiers,soldiers-(delta<0?1:0));
++ });
++}
++for(const archetype of ['hero','regiment'])test(`CF2 large instances: ${archetype} removes and restores multiple models with correct offense`,()=>{
++ const h=cf2Harness(archetype);h.u.damage=100;const full=h.api.currentCombinedATK(h.u);
++ h.damage(750);assert.equal(h.u.soldiers,archetype==='hero'?0:2);
++ assertNear(h.api.evaluateUnitCombinedATK(h.u),archetype==='hero'?60:40);
++ h.recover(10000);assert.equal(h.u.soldiers,h.u.soldiersMax);assertNear(h.api.currentCombinedATK(h.u),full);
++});
++for(const archetype of ['hero','regiment'])test(`CF2 direction: ${archetype} damage cannot restore and healing cannot remove models`,()=>{
++ const h=cf2Harness(archetype);h.u.hp=990;h.u.soldiers=1;h.damage(1);assert.equal(h.u.soldiers,1);
++ h.u.hp=50;h.u.soldiers=3;h.recover(1);assert.equal(h.u.soldiers,3);
++});
++for(const archetype of ['hero','regiment'])test(`CF2 self-sustain: ${archetype} ordinary ceiling, opened segment and discarded excess`,()=>{
++ const h=cf2Harness(archetype),hero=archetype==='hero';h.damage(hero?550:650);
++ const count=h.u.soldiers,capacity=hero?550:400,next=hero?700:600;
++ const expectedRecovery=capacity-h.u.hp;assertNear(h.recover(5000,'self-sustain'),expectedRecovery);
++ assert.equal(h.u.hp,capacity);assert.equal(h.u.soldiers,count);assert.equal(h.recover(5000,'self-sustain'),0);
++ h.recover(50);assert.equal(h.u.hp,capacity+50);assert.equal(h.u.soldiers,count);
++ h.recover(5000,'self-sustain');assert.equal(h.u.hp,next);assert.equal(h.u.soldiers,count+1);
++ assert.equal(h.recover(5000,'self-sustain'),0);assert.equal(h.u.hp,next);
++});
++test('CF2 example: Regiment 35 → 40 → 45 → 60 with exactly one assisted restoration',()=>{
++ const h=cf2Harness();h.damage(650);assert.equal(h.u.soldiers,2);
++ h.recover(1000,'self-sustain');assert.equal(h.u.hp,400);assert.equal(h.u.soldiers,2);
++ h.recover(50);assert.equal(h.u.hp,450);h.recover(1000,'self-sustain');assert.equal(h.u.hp,600);assert.equal(h.u.soldiers,3);
++ h.recover(1000,'self-sustain');assert.equal(h.u.hp,600);
++});
++for(const [loss,expectedHP,expectedSoldiers] of [[50,600,3],[150,400,2],[200,400,2]])test(`CF2 interruption: damage ${loss} to partially restored Regiment`,()=>{
++ const h=cf2Harness();h.damage(650);h.recover(200);assert.equal(h.u.hp,550);assert.equal(h.u.soldiers,2);
++ h.damage(loss);h.recover(10000,'self-sustain');assert.equal(h.u.hp,expectedHP);assert.equal(h.u.soldiers,expectedSoldiers);
++});
++test('CF2 self-sustain ceiling never reduces existing HP or changes actual maximum HP',()=>{
++ const h=cf2Harness();h.u.hp=750;h.u.soldiers=2;
++ assert.equal(h.recover(50,'self-sustain'),0);assert.equal(h.u.hp,750);assert.equal(h.u.maxHp,1000);assert.equal(h.u.soldiers,2);
++});
++for(const archetype of ['hero','regiment','lone'])for(const maximum of [234.125,2137.75])test(`CF2 max HP: ${archetype} changes to ${maximum} preserve fraction and living models`,()=>{
++ const h=cf2Harness(archetype);h.damage(650);h.recover(archetype==='lone'?50:100);
++ const old=h.u.hp,count=h.u.soldiers,contribution=h.api.unitAttackContribution(h.u);
++ assert.equal(h.maximum(maximum),true);assert.equal(h.u.hp,old*(maximum/1000));assert.equal(h.u.soldiers,count);assert.equal(h.api.unitAttackContribution(h.u),contribution);
++ h.recover(10000,'self-sustain');assertNear(h.u.hp,maximum*(archetype==='lone'?1:archetype==='hero'?.55:.6));
++ assert.equal(h.u.soldiers,archetype==='lone'?0:archetype==='hero'?1:3);
++});
++test('CF2 max HP at casualty and restoration boundaries never changes model count',()=>{
++ for(const archetype of ['hero','regiment'])for(const hp of [200,400,550,600,700,800,850,1000]){
++  const h=cf2Harness(archetype);h.u.hp=hp;h.u.soldiers=1;h.maximum(1500);assert.equal(h.u.soldiers,1);assert.equal(h.u.hp,hp*1.5);
++  h.maximum(750);assert.equal(h.u.soldiers,1);assert.equal(h.u.hp,hp*.75);
++ }
++});
++test('CF2 independent Regiment detachments retain separate casualties and restoration progress',()=>{
++ const h=cf2Harness(),bravo=h.api.getUnit(1);h.damage(650);h.recover(100);
++ assert.equal(bravo.hp,1000);assert.equal(bravo.soldiers,5);assert.equal(h.u.hp,450);assert.equal(h.u.soldiers,2);
++ h.api.resolveCombatAllyHit({id:701,kind:'enemy',hits:0},bravo,850);assert.equal(bravo.soldiers,1);assert.equal(h.u.soldiers,2);
++ h.recover(1000,'self-sustain');assert.equal(h.u.soldiers,3);assert.equal(bravo.soldiers,1);
++});
++for(const archetype of ['hero','regiment','lone'])test(`CF2 defeat: ${archetype} cleanup is idempotent and recovery cannot reactivate`,()=>{
++ const h=cf2Harness(archetype);h.u.route=[{x:8,z:8}];h.api.action(0,{type:'hold'});h.u.route=[{x:8,z:8}];
++ h.damage(1500);const snapshot=JSON.stringify(h.u);assert.equal(h.u.hp,0);assert.equal(h.u.alive,false);assert.equal(h.u.route.length,0);assert.equal(h.u.soldiers,0);
++ assert.equal(h.damage(10),0);assert.equal(h.recover(10000),0);assert.equal(h.recover(10000,'self-sustain'),0);
++ assert.equal(h.api.recordCombatHeal({id:702,kind:'skill'},h.u,10000),0);assert.equal(JSON.stringify(h.u),snapshot);assert.equal(h.api.unitAttackContribution(h.u),0);
++});
++test('CF2 recovery rejects invalid amounts, classifications and retired targets',()=>{
++ const h=cf2Harness();h.damage(650);const snapshot=JSON.stringify(h.u);
++ for(const amount of [NaN,Infinity,-10,0])assert.equal(h.recover(amount),0);
++ assert.equal(h.recover(10,'unknown'),0);assert.equal(JSON.stringify(h.u),snapshot);
++ h.u.retired=true;assert.equal(h.recover(10000),0);assert.equal(h.u.hp,350);
++});
++test('CF2 crystal healing restores models using unchanged five HP per second',()=>{
++ const h=cf2Harness();h.damage(650);runInContext('state.squads[0].x=CRYSTAL_TILE.x;state.squads[0].z=CRYSTAL_TILE.z',h.ctx);
++ assert.equal(h.api.healFromCrystal(h.u,10),50);assert.equal(h.u.hp,400);assert.equal(h.u.soldiers,2);
++ h.api.healFromCrystal(h.u,40);assert.equal(h.u.hp,600);assert.equal(h.u.soldiers,3);
++});
++test('CF2 shop recovery retains 22 percent balance and restores only complete segments without reviving',()=>{
++ const h=cf2Harness('hero');h.damage(750);h.api.enterShop();assert.equal(h.u.hp,470);assert.equal(h.u.soldiers,0);
++ h.api.setPhase('combat');h.damage(1000);h.api.enterShop();assert.equal(h.u.hp,0);assert.equal(h.u.alive,false);
++});
++test('CF2 shop promotion preserves fractional current HP through actual maximum HP increase',()=>{
++ const h=cf2Harness('lone');h.u.hp=333.125;const s=h.api.getState();s.phase='shop';s.wallet[0]=10;s.offers[0]=[{kind:'promote',unitId:0}];s.shopUsed[0]=[];
++ assert.equal(h.api.processShop(0,{kind:'buy',index:0}),true);assert.equal(h.u.maxHp,1200);assert.equal(h.u.hp,333.125*1.2);assert.equal(h.u.soldiers,0);
++});
++test('CF2 checkpoint JSON round trip preserves fractional partial restoration and surviving count independently',()=>{
++ const h=cf2Harness();h.damage(650);h.recover(101.125);const checkpoint=JSON.parse(JSON.stringify(h.api.captureRunCheckpoint()));
++ const units=h.api.restoreRosterForEncounter(checkpoint,[0]);assert.equal(units[0].hp,451.125);assert.equal(units[0].soldiers,2);assert.equal(units[1].hp,1000);
++ h.api.getState().squads=units;h.u=units[0];h.recover(5000,'self-sustain');assert.equal(h.u.hp,600);assert.equal(h.u.soldiers,3);
++});
++test('CF2 host/guest snapshots preserve partial progress, restoration and defeat with unchanged wire fields',()=>{
++ const h=groupNetwork(),u=h.ha.getUnit(0);Object.assign(u,{archetype:'regiment',soldiers:5,soldiersMax:5,hp:1000,maxHp:1000});
++ const hit=amount=>h.ha.resolveCombatAllyHit({id:900,kind:'enemy',hits:0},u,amount);
++ const recover=(amount,classification)=>{h.host.ctx.cf2Amount=amount;h.host.ctx.cf2Class=classification;runInContext('recoverAllyHP(state.squads[0],cf2Amount,cf2Class)',h.host.ctx)};
++ hit(650);recover(101.125,'direct');h.echo();const g=()=>h.guest.api.getUnit(0);assert.equal(g().hp,451.125);assert.equal(g().soldiers,2);
++ h.guest.api.update(.05);assert.equal(g().soldiers,2);assert.equal(g().hp,451.125);
++ recover(5000,'self-sustain');h.echo();assert.equal(g().hp,600);assert.equal(g().soldiers,3);assertNear(h.guest.api.unitAttackContribution(g()),.6);
++ hit(1000);h.echo();assert.equal(g().alive,false);assert.equal(g().soldiers,0);assert.equal(g().hp,0);
++});
++test('CF2 recorder reports exact HP/model changes, recovery classification, ceiling, discard and candidate provenance',()=>{
++ const h=recorderHarness('regiment');h.start();h.hit('50');h.el('trainingHPPercent').value='10';h.el('trainingRecoverDirect').onclick();
++ h.el('trainingHPPercent').value='5';h.el('trainingRecoverDirect').onclick();h.el('trainingHPPercent').value='100';h.el('trainingRecoverSelf').onclick();h.stop();
++ const r=h.report(),events=r.events.filter(e=>e.type==='healing');assert.equal(r.metadata.buildId,'cf2-batch2a-02');assert.equal(r.metadata.parentCandidateId,'v4-46');
++ assert.equal(events[0].before.livingModels,3);assert.equal(events[0].after.livingModels,3);assert.equal(events[0].recovery.classification,'direct');
++ const last=events.at(-1);assert.equal(last.before.hp,650);assert.equal(last.after.hp,800);assert.equal(last.after.livingModels,4);assert.equal(last.effectiveHealing,150);
++ assert.equal(last.recovery.classification,'self-sustain');assert.equal(last.recovery.ceiling,800);assert.equal(last.recovery.discardedRecovery,850);
++ assert.equal(last.overheal,650);assert.equal(r.summary.effectiveHealing,300);
++});
++test('CF2 Training controls use focused production paths, reject invalid input and stay unavailable to guests',()=>{
++ const h=cf2Harness();h.el('trainingHPPercent').value='65';h.el('trainingDamageCustom').onclick();assert.equal(h.u.hp,350);assert.equal(h.u.soldiers,2);
++ h.el('trainingHPPercent').value='5';h.el('trainingRecoverDirect').onclick();assert.equal(h.u.hp,400);h.el('trainingRecoverDirect').onclick();assert.equal(h.u.hp,450);
++ h.el('trainingHPPercent').value='1000';h.el('trainingRecoverSelf').onclick();assert.equal(h.u.hp,600);assert.equal(h.u.soldiers,3);
++ h.el('trainingMaxHP').value='2000.25';h.el('trainingChangeMaxHP').onclick();assertNear(h.u.hp,1200.15);assert.equal(h.u.soldiers,3);
++ h.el('trainingHPPercent').value='bad';assert.equal(h.el('trainingRecoverDirect').onclick(),false);const before=h.u.hp;
++ h.api.setMode('guest');h.render();assert.equal(h.el('trainingRecoverDirect').disabled,true);assert.equal(h.el('trainingRecoverSelf').onclick(),false);assert.equal(h.u.hp,before);
++});
++for(const archetype of ['hero','regiment'])for(const [percent,count] of CF2_DAMAGE_CASES[archetype])test(`CF2 fractional maximum: ${archetype} exact ${percent}% damage threshold`,()=>{
++ const h=cf2Harness(archetype,185.25),boundary=185.25*percent/100;
++ // Start just above the boundary to ensure one representable damage transition
++ // lands exactly on it without a long subtract-from-max cancellation.
++ h.u.hp=boundary+.125;h.damage(.125);assert.equal(h.u.hp,boundary);assert.equal(h.u.soldiers,count);
++});
++for(const archetype of ['hero','regiment'])for(const [percent,count] of CF2_HEAL_CASES[archetype])test(`CF2 fractional maximum: ${archetype} exact ${percent}% restoration threshold`,()=>{
++ const h=cf2Harness(archetype,185.25),boundary=185.25*percent/100;
++ h.u.hp=boundary-.125;h.u.soldiers=count-1;h.recover(.125);assert.equal(h.u.hp,boundary);assert.equal(h.u.soldiers,count);
++});
++test('CF2 Mira basic and Focused Mend keep 17/72 HP values and restore fully recovered segments',()=>{
++ const h=makeHarness(),a=h.api;a.reset();a.recruit(0,'hero','vanguard');a.recruit(0,'hero','healer');
++ const u=a.getUnit(0),mira=a.getUnit(1);Object.assign(u,{hp:95,maxHp:200,soldiers:0,x:1,z:4,attack:100});Object.assign(mira,{x:2,z:4,heal:0});
++ a.update(.05);assert.equal(u.hp,112);assert.equal(u.soldiers,1);
++ mira.cooldown=0;a.skill(mira.id,0);assert.equal(u.hp,184);assert.equal(u.soldiers,3);
++});
++test('CF2 recorder maximum HP event preserves partial progress and model count',()=>{
++ const h=recorderHarness('regiment');h.start();h.hit('75');h.el('trainingHPPercent').value='20';h.el('trainingRecoverDirect').onclick();
++ h.el('trainingMaxHP').value='2000.25';h.el('trainingChangeMaxHP').onclick();h.stop();
++ const e=h.report().events.find(e=>e.type==='maximum-hp-change');assert.equal(e.before.hp,450);assert.equal(e.after.hp,450*2.00025);assert.equal(e.before.livingModels,e.after.livingModels);
++});
++test('CF2 max HP rejects nonfinite and nonpositive inputs without mutation',()=>{
++ const h=cf2Harness();h.damage(650);const before=JSON.stringify(h.u);for(const value of [NaN,Infinity,0,-1])assert.equal(h.maximum(value),false);assert.equal(JSON.stringify(h.u),before);
++});
++test('CF2 lifesteal uses self-sustain classification without installing any new upgrade or gameplay loop',()=>{
++ const h=cf2Harness();h.damage(650);h.recover(10000,'self-sustain');assert.equal(h.u.hp,400);assert.equal(h.u.soldiers,2);
++ assert.equal([...h.api.upgradeRegistry.keys()].some(id=>/lifesteal/.test(id)),false);
++});
++
++for(const archetype of ['hero','regiment'])for(const maximum of [145,185.25])for(const nextMaximum of [222,234.125,2137.75,2000.25])test(`CF2 max boundary stability: ${archetype} ${maximum} to ${nextMaximum}`,()=>{
++ const h=cf2Harness(archetype,maximum),count=archetype==='hero'?2:3,percent=archetype==='hero'?70:60;
++ h.u.soldiers=count;h.u.hp=maximum*percent/100;h.maximum(nextMaximum);assert.equal(h.u.soldiers,count);
++ assertNear(h.u.hp/nextMaximum,percent/100);assert.equal(h.recover(10000,'self-sustain'),0);assert.equal(h.u.soldiers,count);
++ // A real partial segment at the same maximum remains eligible after scaling.
++ h.recover(.0001);h.maximum(maximum);h.recover(10000,'self-sustain');assert.equal(h.u.soldiers,count+1);
++});
