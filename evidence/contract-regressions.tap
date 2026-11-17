@@ -1,0 +1,299 @@
+{
+  intermission: {
+    finish: true,
+    phase: 'intermission',
+    checkpoint: 1.7,
+    afterWait: 0,
+    begin: true,
+    restored: 1.7
+  },
+  oldLive: {
+    restored: true,
+    damage: 19,
+    rate: 1.12,
+    marker: null,
+    expectedDamage: 33.92857142857142
+  }
+}
+{
+  intermission: {
+    finish: true,
+    phase: 'intermission',
+    checkpoint: 1.7,
+    afterWait: 0,
+    begin: true,
+    restored: 1.7
+  },
+  oldLive: {
+    restored: true,
+    damage: 19,
+    rate: 1.12,
+    marker: null,
+    expectedDamage: 33.92857142857142
+  },
+  actualParentLive: {
+    parentDamage: 19,
+    parentRate: 1.12,
+    phase: 'last-stand',
+    restore: true,
+    damage: 19,
+    rate: 1.12,
+    marker: null,
+    afterRecovery: 19,
+    interval: 2
+  }
+}
+{
+  "stats": [
+    {
+      "arch": "hero",
+      "type": "vanguard",
+      "oldATK": 19,
+      "oldInterval": 1.12,
+      "newATK": 33.92857142857142,
+      "newInterval": 2,
+      "dpsError": 0
+    },
+    {
+      "arch": "hero",
+      "type": "lancer",
+      "oldATK": 31,
+      "oldInterval": 1.05,
+      "newATK": 59.047619047619044,
+      "newInterval": 2,
+      "dpsError": 0
+    },
+    {
+      "arch": "hero",
+      "type": "archer",
+      "oldATK": 28,
+      "oldInterval": 0.86,
+      "newATK": 65.11627906976744,
+      "newInterval": 2,
+      "dpsError": 0
+    },
+    {
+      "arch": "hero",
+      "type": "healer",
+      "oldATK": 17,
+      "oldInterval": 1.9,
+      "newATK": 17.894736842105264,
+      "newInterval": 2,
+      "dpsError": 0
+    },
+    {
+      "arch": "regiment",
+      "type": "vanguard",
+      "oldATK": 17,
+      "oldInterval": 1.08,
+      "newATK": 31.48148148148148,
+      "newInterval": 2,
+      "dpsError": 0
+    },
+    {
+      "arch": "regiment",
+      "type": "lancer",
+      "oldATK": 17,
+      "oldInterval": 1.08,
+      "newATK": 31.48148148148148,
+      "newInterval": 2,
+      "dpsError": 0
+    },
+    {
+      "arch": "regiment",
+      "type": "archer",
+      "oldATK": 17,
+      "oldInterval": 1.08,
+      "newATK": 31.48148148148148,
+      "newInterval": 2,
+      "dpsError": 0
+    },
+    {
+      "arch": "regiment",
+      "type": "knight",
+      "oldATK": 19,
+      "oldInterval": 1.08,
+      "newATK": 35.18518518518518,
+      "newInterval": 2,
+      "dpsError": 0
+    },
+    {
+      "arch": "lone",
+      "type": "vanguard",
+      "oldATK": 49,
+      "oldInterval": 0.83,
+      "newATK": 118.07228915662651,
+      "newInterval": 2,
+      "dpsError": 0
+    }
+  ],
+  "payloads": [
+    {
+      "owners": 1,
+      "parent": {
+        "armies": 4,
+        "bytes": 1943,
+        "cadenceBytes": 2
+      },
+      "candidate": {
+        "armies": 4,
+        "bytes": 3087,
+        "cadenceBytes": 1059
+      }
+    },
+    {
+      "owners": 2,
+      "parent": {
+        "armies": 8,
+        "bytes": 2984,
+        "cadenceBytes": 2
+      },
+      "candidate": {
+        "armies": 8,
+        "bytes": 5237,
+        "cadenceBytes": 2118
+      }
+    },
+    {
+      "owners": 4,
+      "parent": {
+        "armies": 16,
+        "bytes": 5082,
+        "cadenceBytes": 2
+      },
+      "candidate": {
+        "armies": 16,
+        "bytes": 9556,
+        "cadenceBytes": 4239
+      }
+    }
+  ]
+}
+{
+  busyAtStart: 0.34,
+  busyWhileAssisting: 0.29000000000000004,
+  helper: 0,
+  assistTargetId: 1,
+  progress: 0.00625
+}
+{
+  busyWhileAssisting: 0.29000000000000004,
+  assistTargetId: 1,
+  progress: 0.00625
+}
+TAP version 13
+# Subtest: F-01 intermission readiness survives the real stage transition
+not ok 1 - F-01 intermission readiness survives the real stage transition
+  ---
+  duration_ms: 1.84052
+  type: 'test'
+  location: '/workspace/cf2-audit/package/contract-regressions.cjs:4:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    
+    1.7 !== 0
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 0
+  actual: 1.7
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (/workspace/cf2-audit/package/contract-regressions.cjs:4:82)
+    Test.runInAsyncScope (node:async_hooks:227:14)
+    Test.run (node:internal/test_runner/test:1402:25)
+    Test.start (node:internal/test_runner/test:1262:17)
+    startSubtestAfterBootstrap (node:internal/test_runner/harness:387:17)
+    process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+  ...
+# Subtest: F-02 real parent live checkpoint receives one-time base ATK compensation
+not ok 2 - F-02 real parent live checkpoint receives one-time base ATK compensation
+  ---
+  duration_ms: 5.883753
+  type: 'test'
+  location: '/workspace/cf2-audit/package/contract-regressions.cjs:5:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    The expression evaluated to a falsy value:
+    
+      assert.ok(Math.abs(r.actualParentLive.afterRecovery-19*2/1.12)<1e-10)
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: false
+  operator: '=='
+  stack: |-
+    TestContext.<anonymous> (/workspace/cf2-audit/package/contract-regressions.cjs:5:92)
+    Test.runInAsyncScope (node:async_hooks:227:14)
+    Test.run (node:internal/test_runner/test:1402:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:974:18)
+    Test.postRun (node:internal/test_runner/test:1542:19)
+    Test.run (node:internal/test_runner/test:1467:12)
+    process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3)
+  ...
+# Subtest: F-03 ordinary execution excludes automatic rescue contribution
+not ok 3 - F-03 ordinary execution excludes automatic rescue contribution
+  ---
+  duration_ms: 0.244778
+  type: 'test'
+  location: '/workspace/cf2-audit/package/contract-regressions.cjs:6:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    
+    0.00625 !== 0
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 0
+  actual: 0.00625
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (/workspace/cf2-audit/package/contract-regressions.cjs:6:82)
+    Test.runInAsyncScope (node:async_hooks:227:14)
+    Test.run (node:internal/test_runner/test:1402:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:974:18)
+    Test.postRun (node:internal/test_runner/test:1542:19)
+    Test.run (node:internal/test_runner/test:1467:12)
+    process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+    async Test.processPendingSubtests (node:internal/test_runner/test:974:7)
+  ...
+# Subtest: F-03 active skill execution excludes automatic rescue contribution
+not ok 4 - F-03 active skill execution excludes automatic rescue contribution
+  ---
+  duration_ms: 0.402375
+  type: 'test'
+  location: '/workspace/cf2-audit/package/contract-regressions.cjs:7:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    
+    0.00625 !== 0
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 0
+  actual: 0.00625
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (/workspace/cf2-audit/package/contract-regressions.cjs:7:86)
+    Test.runInAsyncScope (node:async_hooks:227:14)
+    Test.run (node:internal/test_runner/test:1402:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:974:18)
+    Test.postRun (node:internal/test_runner/test:1542:19)
+    Test.run (node:internal/test_runner/test:1467:12)
+    process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+    async Test.processPendingSubtests (node:internal/test_runner/test:974:7)
+  ...
+1..4
+# tests 4
+# suites 0
+# pass 0
+# fail 4
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 22.427765

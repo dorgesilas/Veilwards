@@ -1,0 +1,509 @@
+--- versions/cf2-batch2d-02/tools/regression.test.mjs	2026-11-17 21:02:36.088458914 +0700
++++ versions/cf2-batch2e-02/tools/regression.test.mjs	2026-11-17 21:02:36.089951455 +0700
+@@ -410,10 +410,10 @@
+  a.setPhase('combat');fighter.x=1;fighter.z=4;mira.x=2;mira.z=4;
+  fighter.hp=80;mira.heal=0;
+  a.update(.05);
+- assert.equal(fighter.hp,97,'automatic healer restores 17 HP to ally in three tiles');
+- fighter.hp=50;mira.cooldown=0;
++ assertNear(fighter.hp,80+17*2/1.9,'automatic healer restores 17 HP to ally in three tiles');
++ for(let i=0;i<8;i++)a.update(.05);fighter.hp=50;mira.cooldown=0;
+  a.skill(mira.id,0);
+- assert.equal(fighter.hp,122,'Focused Mend restores 72 HP');
++ assertNear(fighter.hp,50+72*2/1.9,'Focused Mend restores 72 HP');
+  assert.ok(mira.cooldown>0,'healing skill enters cooldown');
+ });
+ 
+@@ -2145,7 +2145,7 @@
+  const h=makeHarness(),a=h.api;a.reset();a.recruit(0,'lone','vanguard');
+  const s=a.getUnit(0);s.x=8;s.z=7;s.bodyHeading=0;
+  a.getState().enemies=[phase2Enemy(908,8,8)];
+- s.attackPulse=.3;s.attack=100;
++ s.attackPulse=.3;s.ordinaryBusyRemaining=.3;s.attack=100;
+  a.skill(0,0);a.skill(0,1);
+  assert.equal(s.skillCast,undefined);assert.equal(s.skillRequested,0);
+  phase2Steps(a,.31);assert.ok(s.skillCast&&s.skillCast.which===0);
+@@ -2175,7 +2175,7 @@
+  kael.coordinationDue=1;a.getState().time=2;kael.attack=0;
+  a.getState().enemies=[phase2Enemy(911,8,8,500)];a.update(.05);
+  assert.equal(kael.coordinationDue,1,'no eligible allies keeps ready');
+- kael.attack=0;a.getState().enemies=[phase2Enemy(912,8,8,1)];a.update(.05);
++ for(let i=0;i<8;i++)a.update(.05);kael.attack=0;a.getState().enemies=[phase2Enemy(912,8,8,1)];a.update(.05);
+  assert.ok(kael.coordinationDue>2,'lethal hit consumes timer');
+  assert.equal(a.combatLedger().events.filter(e=>e.event==='trigger'&&e.source==='kael-coordinated-attack').length,0);
+ });
+@@ -2343,7 +2343,7 @@
+  field.enemies=[phase2Enemy(971,kael.x,kael.z+1)];
+  a.skill(kael.id,0);assert.equal(kael.cooldown,1,'warband active skill uses same toggle');
+  assert.equal(kael.coordinationDue,field.time+5,'Kael passive timer is unchanged');
+- assert.equal(lone.rate,.83,'normal basic attack rate is unchanged');
++ assert.equal(lone.rate,2,'normal basic attack rate is unchanged');
+  h.el('trainingFastActives').checked=false;h.el('trainingFastActives').onchange();
+  lone.skillCast=null;lone.cooldown=0;field.enemies=[phase2Enemy(972,lone.x,lone.z+1)];
+  a.skill(lone.id,0);assert.equal(lone.cooldown,8);
+@@ -2836,7 +2836,7 @@
+  assert.equal(a.gainGeneralUpgrade(0,'lone-movement-training'),true);
+  assert.ok(Math.abs(a.marchMaxSpeed(lone)-before*1.1)<1e-9);
+  assert.equal(a.marchMaxSpeed(other),rival,'other player cannot inherit this movement bonus');
+- assert.equal(lone.rate,.83,'attack timing unchanged');
++ assert.equal(lone.rate,2,'attack timing unchanged');
+  assert.equal(a.gainGeneralUpgrade(0,'lone-movement-training'),false);
+  a.recruit(0,'hero','vanguard');
+  const hero=a.getUnit(2);
+@@ -3174,7 +3174,7 @@
+  wren.x=7;wren.z=7;wren.attack=99;kael.x=8;kael.z=6;kael.attack=0;
+  a.gainGeneralUpgrade(0,'kael-coordinated-attack');kael.coordinationDue=0;s.time=6;
+  a.spawn({kind:'wisp',position:{x:8,z:7},side:0,trainingDummy:true});
+- const oldId=s.enemies[0].id;a.update(.01);
++ s.enemies[0].hp=s.enemies[0].maxHp=500;const oldId=s.enemies[0].id;a.update(.01);
+  assert.equal(s.pendingSecondaryArrows.length,1,'real Main hit queued Wren follow-up');
+  const rank=a.upgradeLevel(0,'kael-coordinated-attack');
+  const ledger=a.combatLedger(),nextActionId=ledger.nextId;
+@@ -3347,8 +3347,8 @@
+  const owned=h.model('mira-additional-healing'),offer=h.model('mira-additional-healing','offer',2);
+  assert.equal(rewardMetric(owned.effectMetrics,'Up to').value,2);
+  assert.equal(rewardMetric(offer.effectMetrics,'Up to').value,3);
+- assert.equal(rewardMetric(offer.effectMetrics,'Extra normal heal').value,12);
+- assert.equal(rewardMetric(offer.effectMetrics,'Extra Mend').value,50);
++ assertNear(rewardMetric(offer.effectMetrics,'Extra normal heal').value,12*2/1.9);
++ assertNear(rewardMetric(offer.effectMetrics,'Extra Mend').value,50*2/1.9);
+  assert.equal(rewardMetric(offer.effectMetrics,'Extra Mend').unit,'HP/target');
+  assert.doesNotMatch(h.summary('mira-additional-healing','offer',2).summary,/damage/i);
+ });
+@@ -3356,7 +3356,7 @@
+  const h=rewardDescriptionHarness();h.api.recruit(0,'hero','healer');h.api.recruit(0,'hero','healer');
+  const m=h.model('mira-additional-healing','offer',1);
+  assert.equal(m.entries.length,2);
+- for(const e of m.entries){assert.equal(rewardMetric(e.metrics,'Primary normal heal').value,17);assert.equal(rewardMetric(e.metrics,'Primary Mend').value,72);assert.match(e.note,/capped by missing HP/);}
++ for(const e of m.entries){assert.equal(rewardMetric(e.metrics,'Primary normal heal').value,17*2/1.9);assert.equal(rewardMetric(e.metrics,'Primary Mend').value,72*2/1.9);assert.match(e.note,/capped by missing HP/);}
+  assert.doesNotMatch(h.summary('mira-additional-healing','offer',1).summary,/combined|estimated damage/i);
+ });
+ test('v4.41 F4: Lone Damage Training examples match actual fractional resolution and current aura',()=>{
+@@ -3366,9 +3366,9 @@
+  const owned=h.model('lone-damage-training'),offer=h.model('lone-damage-training','offer',2);
+  assert.equal(rewardMetric(owned.effectMetrics,'Damage multiplier').value,1.1);
+  assert.equal(rewardMetric(offer.effectMetrics,'Damage multiplier').value,1.2);
+- assertNear(rewardMetric(owned.entries[0].metrics,'Wide Slash').value,84.8925);
+- assertNear(rewardMetric(offer.entries[0].metrics,'Wide Slash').value,92.61);
+- assertNear(rewardMetric(offer.entries[0].metrics,'Basic').value,61.74);
++ assertNear(rewardMetric(owned.entries[0].metrics,'Wide Slash').value,84.8925*(2/.83));
++ assertNear(rewardMetric(offer.entries[0].metrics,'Wide Slash').value,92.61*(2/.83));
++ assertNear(rewardMetric(offer.entries[0].metrics,'Basic').value,61.74*(2/.83));
+  const enemy={id:900,hp:1000,maxHp:1000,x:0,z:1};a.getState().enemies=[enemy];
+  const hit=a.resolveCombatEnemyHit(a.beginCombatAction(lone,'skill'),enemy,a.phase2SurvivingPower(lone)*1.5);
+  assertNear(hit,rewardMetric(owned.entries[0].metrics,'Wide Slash').value);
+@@ -3377,14 +3377,14 @@
+ test('v4.41 F4: extra Whirlwind spin includes currently owned Lone multiplier exactly once',()=>{
+  const h=rewardDescriptionHarness(),a=h.api;a.recruit(0,'lone','vanguard');h.level('lone-damage-training',3);
+  const m=h.model('hero-extra-whirlwind-spin','offer',1);
+- assertNear(rewardMetric(m.entries[0].metrics,'Bonus spin').value,63.7); // 49*1.3; UI rounds only when formatted
++ assertNear(rewardMetric(m.entries[0].metrics,'Bonus spin').value,63.7*(2/.83)); // 49*1.3; UI rounds only when formatted
+  assert.match(m.entries[0].note,/currently owned Damage Training/);
+ });
+ test('v4.41 F4: Kael potential Lone follow-up matches resolution but never promises a combined total',()=>{
+  const h=rewardDescriptionHarness(),a=h.api;a.recruit(0,'hero','lancer');a.recruit(0,'lone','vanguard');
+  const [kael,lone]=a.squads();kael.x=0;kael.z=0;lone.x=0;lone.z=1;h.level('lone-damage-training',2);
+  const m=h.model('kael-coordinated-attack','offer',1),value=rewardMetric(m.entries[0].metrics,'Follow-up').value;
+- assertNear(value,11.76); // 49*.2*1.2
++ assertNear(value,11.76*(2/.83)); // 49*.2*1.2
+  a.getState().enemies=[{id:900,hp:1000,maxHp:1000,x:0,z:1}];
+  runInContext('coordinateSingleAttack(state.squads[1],state.enemies[0],beginCombatAction(state.squads[0],"main"),state.squads[0])',h.ctx);
+  assertNear(1000-a.enemies()[0].hp,value);
+@@ -3393,9 +3393,9 @@
+ test('v4.41 F4: Inspired owned rank and offered rank use surviving power, not a second center hit',()=>{
+  const h=rewardDescriptionHarness(),a=h.api;a.recruit(0,'regiment','vanguard');a.getUnit(1).alive=false;a.getUnit(0).soldiers=2;
+  h.level('regiment-inspired-strike',1);
+- assertNear(rewardMetric(h.model('regiment-inspired-strike').entries[0].metrics,'Secondary splash').value,.68);
++ assertNear(rewardMetric(h.model('regiment-inspired-strike').entries[0].metrics,'Secondary splash').value,.68*(2/1.08));
+  const offer=h.model('regiment-inspired-strike','offer',2);
+- assertNear(rewardMetric(offer.entries[0].metrics,'Secondary splash').value,1.36);
++ assertNear(rewardMetric(offer.entries[0].metrics,'Secondary splash').value,1.36*(2/1.08));
+  assert.equal(rewardMetric(offer.effectMetrics,'Splash power').value,20);
+  assert.match(offer.entries[0].note,/center receives its original Main hit only/);
+  assert.equal(rewardMetric(h.model('regiment-inspired-strike').effectMetrics,'Splash power').value,10);
+@@ -3409,13 +3409,13 @@
+ });
+ test('v4.41 F4: Backup arrow descriptions use current combined ATK including aura/stance scaling',()=>{
+  const h=rewardDescriptionHarness(),a=h.api;a.recruit(0,'regiment','vanguard');a.getUnit(0).formation='spear';
+- const m=h.model('regiment-archer-backup','offer',1);assertNear(rewardMetric(m.entries[0].metrics,'Backup arrow').value,11.781);
++ const m=h.model('regiment-archer-backup','offer',1);assertNear(rewardMetric(m.entries[0].metrics,'Backup arrow').value,11.781*(2/1.08));
+  a.getUnit(0).soldiers=0;assert.equal(rewardMetric(h.model('regiment-archer-backup','offer',1).entries[0].metrics,'Backup arrow').value,0);
+ });
+ test('v4.41 F4: Wren piercing shows casualty-adjusted per-target power, not total enemy damage',()=>{
+  const h=rewardDescriptionHarness(),a=h.api;a.recruit(0,'hero','archer');a.getUnit(0).soldiers=2;
+  const m=h.model('wren-piercing-strike','offer',1);
+- assertNear(rewardMetric(m.entries[0].metrics,'Piercing hit').value,15.68); // 28*(.6+2*.1)*.7
++ assertNear(rewardMetric(m.entries[0].metrics,'Piercing hit').value,15.68*(2/.86)); // 28*(.6+2*.1)*.7
+  assert.match(m.entries[0].note,/No target-count or total-damage prediction/);
+ });
+ test('v4.41 F4: movement and regeneration retain their units without multiplying an owned rank again',()=>{
+@@ -3452,7 +3452,7 @@
+  const h=rewardDescriptionHarness(),a=h.api;a.recruit(0,'lone','vanguard');h.level('lone-damage-training',1);
+  const before=JSON.stringify(a.getState());
+  h.summary('lone-damage-training','offer',2);
+- assertNear(rewardMetric(h.model('hero-extra-whirlwind-spin','offer',1).entries[0].metrics,'Bonus spin').value,53.9);
++ assertNear(rewardMetric(h.model('hero-extra-whirlwind-spin','offer',1).entries[0].metrics,'Bonus spin').value,53.9*(2/.83));
+  for(const def of a.upgradeRegistry.values()){h.summary(def.id);h.summary(def.id,'offer',def.maxLevel);}
+  assert.equal(JSON.stringify(a.getState()),before,'no stats, ranks, counters, damage, HP or run fields mutated');
+ });
+@@ -3496,7 +3496,7 @@
+  assert.equal(near.hp,near.maxHp);assert.ok(h.target.hp<h.target.maxHp);
+  assert.equal(u.mainActionCount,1);assert.equal(u.attack,u.rate);
+  const hp=h.target.hp;h.a.update(.05);assert.equal(h.target.hp,hp,'no extra attack on the order');
+- h.target.x=10;u.attack=0;h.a.update(.01);
++ for(let i=0;i<8;i++)h.a.update(.05);h.target.x=10;u.attack=0;h.a.update(.01);
+  assert.equal(h.target.hp,hp,'no attack beyond existing range');
+  assert.ok(near.hp<near.maxHp,'ordinary in-range attacks still work during pursuit');
+ });
+@@ -4192,7 +4192,7 @@
+ });
+ for(const kind of ['hero','regiment'])test('v4.44 pursuit: real Patrol Scout regression for '+kind,()=>{
+  const h=patrolRefinement(kind),speed=h.a.marchMaxSpeed(h.u),range=h.u.range;
+- for(let i=0;i<600;i++){const x=h.u.x,z=h.u.z;h.a.update(.05);assert.ok(Math.hypot(h.u.x-x,h.u.z-z)<=speed*.05+1e-6);}
++ for(let i=0;i<1200;i++){const x=h.u.x,z=h.u.z;h.a.update(.05);assert.ok(Math.hypot(h.u.x-x,h.u.z-z)<=speed*.05+1e-6);}
+  assert.ok(h.u.mainActionCount>=5,'reachable patrol is attacked instead of mirrored forever');assert.equal(h.u.range,range);assert.equal(h.a.marchMaxSpeed(h.u),speed);
+  assert.ok(h.ctx.legalHits.length>=5);for(const hit of h.ctx.legalHits)assert.ok(hit.distance<=hit.range+.001);
+ });
+@@ -4794,7 +4794,7 @@
+ });
+ test('CF Batch1 math: Lone power ignores all soldier fields and does not create combat records',()=>{
+  const h=batch1Unit('lone','vanguard');const before=h.a.combatLedger().nextId;
+- for(const soldiers of [0,1,5,999]){h.u.soldiers=soldiers;assertNear(h.a.evaluateUnitCombinedATK(h.u,{flatATK:.25,percentageATK:.1}),54.175);}
++ for(const soldiers of [0,1,5,999]){h.u.soldiers=soldiers;assertNear(h.a.evaluateUnitCombinedATK(h.u,{flatATK:.25,percentageATK:.1}),(49*2/.83+.25)*1.1);}
+  assert.equal(h.a.combatLedger().nextId,before);
+ });
+ test('CF Batch1 math: stored model count is independent of HP thresholds reserved for Batch2',()=>{
+@@ -4809,16 +4809,16 @@
+ });
+ test('CF Batch1 action: ordinary hero-only Wren is one 16.8 Main hit with no model multiplication',()=>{
+  const h=batch1Unit();h.u.soldiers=0;h.u.attack=0;h.a.update(.05);
+- assertNear(2000-h.target.hp,16.8);assert.equal(h.u.mainActionCount,1);
++ assertNear(2000-h.target.hp,16.8*(2/.86));assert.equal(h.u.mainActionCount,1);
+  const events=h.a.combatLedger().events;assert.equal(events.filter(e=>e.event==='attack').length,1);assert.equal(events.filter(e=>e.event==='hit').length,1);
+ });
+ test('CF Batch1 action: three-model Swords ordinary attack is 10.2 and keeps its current interval',()=>{
+  const h=batch1Unit('regiment','vanguard');h.u.soldiers=3;h.u.attack=0;h.a.update(.05);
+- assertNear(2000-h.target.hp,10.2);assert.equal(h.u.attack,h.u.rate);assert.equal(h.u.mainActionCount,1);
++ assertNear(2000-h.target.hp,10.2*(2/1.08));assert.equal(h.u.attack,h.u.rate);assert.equal(h.u.mainActionCount,1);
+ });
+ for(let models=1;models<=5;models++)test(`CF Batch1 Backup: ${models} models fire 50% combined ATK as one Secondary`,()=>{
+  const h=batch1Unit('regiment','vanguard');h.u.soldiers=models;assert.equal(h.a.gainGeneralUpgrade(0,'regiment-archer-backup'),true);
+- h.a.phase2UpdateBackupArcher(h.u,.05);assertNear(2000-h.target.hp,17*models/5*.5);assertNear(h.u.backupAttack,1.08);
++ h.a.phase2UpdateBackupArcher(h.u,.05);assertNear(2000-h.target.hp,17*(2/1.08)*models/5*.5);assertNear(h.u.backupAttack,1.08);
+  const attacks=h.a.combatLedger().events.filter(e=>e.event==='attack');assert.equal(attacks.length,1);assert.equal(attacks[0].kind,'secondary');assert.equal(h.u.mainActionCount||0,0);
+ });
+ test('CF Batch1 Backup: zero survivors produce no Secondary and no stale backup timer',()=>{
+@@ -4829,20 +4829,20 @@
+  const h=batch1Unit('lone','vanguard');h.a.recruit(0,'regiment','vanguard');const support=h.a.getUnit(1);support.x=8;support.z=6;support.attack=100;h.a.getUnit(2).retired=true;
+  h.a.gainGeneralUpgrade(0,'lone-damage-training');h.u.attack=0;
+  h.a.registeredCombatEffect('batch1-mutate-at-attack',{event:'attack',kinds:['main'],handle({action}){if(action.actorId!==h.u.id)return;h.u.damage=490;h.u.formation='spear';support.alive=false;h.a.getState().upgradeLevels[0]['lone-damage-training']=5;}});
+- h.a.update(.05);assertNear(2000-h.target.hp,49*1.05*1.1);assert.equal(h.u.mainActionCount,1);
++ h.a.update(.05);assertNear(2000-h.target.hp,49*(2/.83)*1.05*1.1);assert.equal(h.u.mainActionCount,1);
+ });
+ test('CF Batch1 snapshots: captured modifiers and fractional amounts survive later unit and owner changes',()=>{
+  const h=batch1Unit('lone','vanguard');h.a.gainGeneralUpgrade(0,'lone-damage-training');
+  const offense=h.a.captureOffense(h.u,{flatATK:.25,percentageATK:.125}),action=h.a.beginCombatAction(h.u,'skill',{offense});
+  assert.equal(Object.isFrozen(action.offense),true);h.u.damage=999;h.u.soldiers=0;h.u.formation='spear';h.a.getState().upgradeLevels[0]['lone-damage-training']=5;
+- const expected=(49+.25)*1.125*1.1;assertNear(h.a.resolveCombatEnemyHit(action,h.target,action.offense.combinedATK),expected);assertNear(h.target.hp,2000-expected);
++ const expected=(49*2/.83+.25)*1.125*1.1;assertNear(h.a.resolveCombatEnemyHit(action,h.target,action.offense.combinedATK),expected);assertNear(h.target.hp,2000-expected);
+ });
+ test('CF Batch1 snapshots: actual delayed supporting arrow retains Wren release power after casualties and removal',()=>{
+  const h=batch1Unit('hero','lancer');h.a.recruit(0,'hero','archer');const wren=h.a.getUnit(1);wren.x=8;wren.z=7;wren.attack=100;
+  const parent=h.a.beginCombatAction(h.u,'main');assert.equal(h.a.coordinateSingleAttack(wren,h.target,parent,h.u),true);
+  assert.equal(h.a.getState().pendingSecondaryArrows.length,1);assert.equal(h.target.hp,2000);
+  wren.soldiers=0;wren.damage=280;wren.formation='spear';wren.alive=false;h.a.getState().time+=.59;runInContext('phase2UpdateSecondaryArrows()',h.ctx);
+- assertNear(2000-h.target.hp,5.6);assert.equal(h.a.getState().pendingSecondaryArrows.length,0);
++ assertNear(2000-h.target.hp,5.6*(2/.86));assert.equal(h.a.getState().pendingSecondaryArrows.length,0);
+ });
+ test('CF Batch1 snapshots: delayed arrow still skips a defeated target and does not retarget',()=>{
+  const h=batch1Unit('hero','lancer');h.a.recruit(0,'hero','archer');const w=h.a.getUnit(1);w.x=8;w.z=7;
+@@ -4862,14 +4862,14 @@
+  const h=batch1Unit();h.u.soldiers=0;h.u.mainActionCount=4;h.u.attack=0;h.a.gainGeneralUpgrade(0,'wren-piercing-strike');
+  const next=phase2Enemy(9002,8,10);h.a.getState().enemies.push(next);
+  h.a.registeredCombatEffect('batch1-mutate-on-hit',{event:'hit',kinds:['main'],handle(){h.u.damage=280;h.u.soldiers=4;h.u.formation='spear';}});
+- h.a.update(.05);assertNear(2000-h.target.hp,11.76);assertNear(2000-next.hp,11.76);assert.equal(h.u.mainActionCount,5);
++ h.a.update(.05);assertNear(2000-h.target.hp,11.76*(2/.86));assertNear(2000-next.hp,11.76*(2/.86));assert.equal(h.u.mainActionCount,5);
+  assert.equal(h.a.combatLedger().events.filter(e=>e.event==='attack').length,1);
+ });
+ test('CF Batch1 snapshots: Inspired and Veterancy use parent offense and retain nonrecursive Secondary actions',()=>{
+  const h=batch1Unit('regiment','vanguard');h.u.soldiers=3;h.u.mainActionCount=2;h.u.attack=0;
+  h.a.gainGeneralUpgrade(0,'regiment-inspired-strike');h.a.gainGeneralUpgrade(0,'regiment-veterancy-training');const side=phase2Enemy(9002,9,8);h.a.getState().enemies.push(side);
+  h.a.registeredCombatEffect('batch1-mutate-regiment',{event:'attack',kinds:['main'],handle(){h.u.damage=170;h.u.soldiers=5;h.u.formation='spear';}});
+- h.a.update(.05);assertNear(2000-h.target.hp,10.2);assertNear(2000-side.hp,11.22);assert.equal(h.u.mainActionCount,3);
++ h.a.update(.05);assertNear(2000-h.target.hp,10.2*(2/1.08));assertNear(2000-side.hp,11.22*(2/1.08));assert.equal(h.u.mainActionCount,3);
+  const attacks=h.a.combatLedger().events.filter(e=>e.event==='attack');assert.equal(attacks.length,3);assert.equal(attacks.filter(e=>e.kind==='secondary').length,2);
+ });
+ test('CF Batch1 impact defenses: enemy offense is committed before effects, target formation and Knight support are live',()=>{
+@@ -4882,15 +4882,15 @@
+ test('CF Batch1 Kael: each participant owns its offense and nonzero healer ATK never permits an offensive follow-up',()=>{
+  const h=batch1Unit('hero','lancer');h.a.recruit(0,'lone','vanguard');h.a.recruit(0,'hero','healer');const lone=h.a.getUnit(1),mira=h.a.getUnit(2);
+  for(const s of [lone,mira]){s.x=9;s.z=7;s.attack=100;}mira.damage=100;h.a.gainGeneralUpgrade(0,'lone-damage-training');h.a.gainGeneralUpgrade(0,'lone-damage-training');h.a.gainGeneralUpgrade(0,'kael-coordinated-attack');h.u.coordinationDue=0;h.u.attack=0;h.u.formation='spear';
+- h.a.update(.05);const hits=h.a.combatLedger().events.filter(e=>e.event==='damage'&&e.source==='kael-coordinated-attack');assert.equal(hits.length,1);assert.equal(hits[0].actorId,lone.id);assertNear(hits[0].amount,11.76);
++ h.a.update(.05);const hits=h.a.combatLedger().events.filter(e=>e.event==='damage'&&e.source==='kael-coordinated-attack');assert.equal(hits.length,1);assert.equal(hits[0].actorId,lone.id);assertNear(hits[0].amount,11.76*(2/.83));
+  assert.equal(h.a.hasOffensiveAttackCapability(mira),false);assertNear(h.a.currentCombinedATK(mira),100);assert.equal(h.a.combatLedger().events.some(e=>e.actorId===mira.id&&e.event==='attack'&&e.kind==='secondary'),false);
+ });
+ test('CF Batch1 precision: Damage Training applies 53.9 once and promotion stores 56.84',()=>{
+  const h=batch1Unit('lone','vanguard');h.a.gainGeneralUpgrade(0,'lone-damage-training');const action=h.a.beginCombatAction(h.u,'main');assertNear(h.a.resolveCombatEnemyHit(action,h.target,49),53.9);
+- const s=h.a.getState();s.phase='shop';s.wallet[0]=20;s.offers[0]=[{kind:'promote',unitId:0}];assert.equal(h.a.processShop(0,{kind:'buy',index:0}),true);assertNear(h.u.damage,56.84);
++ const s=h.a.getState();s.phase='shop';s.wallet[0]=20;s.offers[0]=[{kind:'promote',unitId:0}];assert.equal(h.a.processShop(0,{kind:'buy',index:0}),true);assertNear(h.u.damage,56.84*(2/.83));
+ });
+ for(const [tier,expected] of [['champion',56.84],['legend',66.15]])test(`CF Batch1 Training: actual ${tier} placement retains fractional offensive tier scaling`,()=>{
+- const h=makeTrainingHarness();h.train.startTrainingGround();h.el('trainingUnit').value=tier+':vanguard';h.el('trainingPlace').onclick();assert.equal(h.train.trainingSpawnAt(8,7),true);assertNear(h.api.getUnit(0).damage,expected);
++ const h=makeTrainingHarness();h.train.startTrainingGround();h.el('trainingUnit').value=tier+':vanguard';h.el('trainingPlace').onclick();assert.equal(h.train.trainingSpawnAt(8,7),true);assertNear(h.api.getUnit(0).damage,expected*(2/.83));
+ });
+ test('CF Batch1 precision: existing fixed Warband and higher Lone skills retain coefficients and cooldowns',()=>{
+  const h=batch1Unit('hero','vanguard');h.u.formation='shield';h.a.skill(0,0);assertNear(2000-h.target.hp,48*.76);assert.equal(h.u.cooldown,h.u.cd);
+@@ -4898,17 +4898,17 @@
+ });
+ test('CF Batch1 ownership: host attacks for every owner without viewer-local commandability filtering',()=>{
+  const h=batch1Unit();h.u.soldiers=0;h.u.attack=0;h.a.recruit(1,'hero','archer');const second=h.a.getUnit(1);second.x=8;second.z=7;second.soldiers=2;second.attack=0;h.a.setMode('host',1);
+- h.a.update(.05);assert.equal(h.u.mainActionCount,1);assert.equal(second.mainActionCount,1);assertNear(2000-h.target.hp,16.8+22.4);
++ h.a.update(.05);assert.equal(h.u.mainActionCount,1);assert.equal(second.mainActionCount,1);assertNear(2000-h.target.hp,(16.8+22.4)*(2/.86));
+ });
+ test('CF Batch1 multiplayer: actual host command and guest state callbacks preserve fractional host HP authority',()=>{
+  const h=groupNetwork(),g=h.guest;const u=h.ha.getUnit(0);u.soldiers=0;u.attack=0;u.x=8;u.z=7;const target=phase2Enemy(9001,8,8);h.ha.getState().enemies=[target];
+- h.command({squadId:0,seq:71,action:{type:'attack',targetId:9001,x:8,z:8}});h.ha.update(.05);assertNear(2000-target.hp,19*.6);
++ h.command({squadId:0,seq:71,action:{type:'attack',targetId:9001,x:8,z:8}});h.ha.update(.05);assertNear(2000-target.hp,19*(2/1.12)*.6);
+  const packet=h.ha.packState();g.deliver('state',packet);const hp=g.api.enemies()[0].hp;g.api.update(.05);g.tick();assert.equal(g.api.enemies()[0].hp,hp);assert.ok(!JSON.stringify(packet).includes('offense'));assert.equal(packet.wireVersion,10);
+ });
+ test('CF Batch1 previews: offered versus owned ranks use pure fractional math without altering organization or regen',()=>{
+  const h=rewardDescriptionHarness(),a=h.api;a.recruit(0,'lone','vanguard');h.level('lone-damage-training',1);a.assignControlGroup(8);a.getUnit(0).lastCombatAt=2;a.getUnit(0).regenTicksPaid=7;
+  const before=JSON.stringify(a.getState()),groups=plain(a.groups()),roster=Array.from(a.roster()),selection=Array.from(a.selectedIds());
+- assertNear(rewardMetric(h.model('lone-damage-training').entries[0].metrics,'Basic').value,53.9);assertNear(rewardMetric(h.model('lone-damage-training','offer',2).entries[0].metrics,'Basic').value,58.8);
++ assertNear(rewardMetric(h.model('lone-damage-training').entries[0].metrics,'Basic').value,53.9*(2/.83));assertNear(rewardMetric(h.model('lone-damage-training','offer',2).entries[0].metrics,'Basic').value,58.8*(2/.83));
+  for(const def of a.upgradeRegistry.values()){h.summary(def.id);h.summary(def.id,'offer',def.maxLevel);}assert.equal(JSON.stringify(a.getState()),before);assert.deepEqual(plain(a.groups()),groups);assert.deepEqual(Array.from(a.roster()),roster);assert.deepEqual(Array.from(a.selectedIds()),selection);
+ });
+ test('CF Batch1 invalid inputs: unknown estimates remain unavailable and cannot propagate NaN to resolved HP',()=>{
+@@ -4928,7 +4928,7 @@
+ test('CF Batch1 multiplayer: repeated fractional promotions retain exact offensive stats through real snapshots',()=>{
+  const h=makeHarness(),a=h.api;a.reset([0,1]);a.recruit(1,'lone','vanguard');const s=a.getState();s.run=a.createRun([0,1]);s.phase='shop';s.wallet[1]=30;
+  for(let i=0;i<2;i++){s.offers[1]=[{kind:'promote',unitId:0}];s.shopUsed[1]=[];assert.equal(a.processShop(1,{kind:'buy',index:0}),true);}
+- const power=a.getUnit(0).damage;assertNear(power,65.9344);const packet=a.packState();assert.equal(packet.squads[0][Array.from(a.squadWireKeys()).indexOf('damage')],power);
++ const power=a.getUnit(0).damage;assertNear(power,65.9344*(2/.83));const packet=a.packState();assert.equal(packet.squads[0][Array.from(a.squadWireKeys()).indexOf('damage')],power);
+  const guest=guestMovementHarness();guest.deliver('state',packet);assert.equal(guest.api.getUnit(0).damage,power);assertNear(guest.api.phase2SurvivingPower(guest.api.getUnit(0)),power);
+ });
+ 
+@@ -5397,7 +5397,7 @@
+ test('CF2 recorder reports exact HP/model changes, recovery classification, ceiling, discard and candidate provenance',()=>{
+  const h=recorderHarness('regiment');h.start();h.hit('50');h.el('trainingHPPercent').value='10';h.el('trainingRecoverDirect').onclick();
+  h.el('trainingHPPercent').value='5';h.el('trainingRecoverDirect').onclick();h.el('trainingHPPercent').value='100';h.el('trainingRecoverSelf').onclick();h.stop();
+- const r=h.report(),events=r.events.filter(e=>e.type==='healing');assert.equal(r.metadata.buildId,'cf2-batch2d-02');assert.equal(r.metadata.parentCandidateId,'cf2-batch2c-02');
++ const r=h.report(),events=r.events.filter(e=>e.type==='healing');assert.equal(r.metadata.buildId,'cf2-batch2e-02');assert.equal(r.metadata.parentCandidateId,'cf2-batch2d-02');
+  assert.equal(events[0].before.livingModels,3);assert.equal(events[0].after.livingModels,3);assert.equal(events[0].recovery.classification,'direct');
+  const last=events.at(-1);assert.equal(last.before.hp,650);assert.equal(last.after.hp,800);assert.equal(last.after.livingModels,4);assert.equal(last.effectiveHealing,150);
+  assert.equal(last.recovery.classification,'self-sustain');assert.equal(last.recovery.ceiling,800);assert.equal(last.recovery.discardedRecovery,850);
+@@ -5424,8 +5424,8 @@
+ test('CF2 Mira basic and Focused Mend keep 17/72 HP values and restore fully recovered segments',()=>{
+  const h=makeHarness(),a=h.api;a.reset();a.recruit(0,'hero','vanguard');a.recruit(0,'hero','healer');
+  const u=a.getUnit(0),mira=a.getUnit(1);Object.assign(u,{hp:95,maxHp:200,soldiers:0,x:1,z:4,attack:100});Object.assign(mira,{x:2,z:4,heal:0});
+- a.update(.05);assert.equal(u.hp,112);assert.equal(u.soldiers,1);
+- mira.cooldown=0;a.skill(mira.id,0);assert.equal(u.hp,184);assert.equal(u.soldiers,3);
++ a.update(.05);assertNear(u.hp,95+17*2/1.9);assert.equal(u.soldiers,1);
++ for(let i=0;i<8;i++)a.update(.05);mira.cooldown=0;a.skill(mira.id,0);assertNear(u.hp,95+89*2/1.9);assert.equal(u.soldiers,3);
+ });
+ test('CF2 recorder maximum HP event preserves partial progress and model count',()=>{
+  const h=recorderHarness('regiment');h.start();h.hit('75');h.el('trainingHPPercent').value='20';h.el('trainingRecoverDirect').onclick();
+@@ -5576,14 +5576,14 @@
+ });
+ for(const count of [0,1,2,3,4])for(const [formation,multiplier] of [['shield',.76],['balanced',1],['spear',1.32]])test(`CF2B Mira ATK healing: ${count} soldiers in ${formation}`,()=>{
+  const {a,u}=batch2bHarness('hero','healer');Object.assign(u,{hp:50,maxHp:1000,soldiers:count,formation,heal:0,attack:100});
+- const power=17*(.6+.1*count)*multiplier;assertNear(a.currentCombinedATK(u),power);const hp=u.hp;
++ const power=(17*2/1.9)*(.6+.1*count)*multiplier;assertNear(a.currentCombinedATK(u),power);const hp=u.hp;
+  a.update(.001);assertNear(u.hp-hp,power);assert.equal(u.mainActionCount,0);assert.equal(a.hasOffensiveAttackCapability(u),false);
+- u.hp=50;u.cooldown=0;a.skill(u.id);assertNear(u.hp-50,power*72/17);assert.equal(u.rate,1.9);
++ for(let i=0;i<8;i++)a.update(.05);u.hp=50;u.cooldown=0;a.skill(u.id);assertNear(u.hp-50,power*72/17);assert.equal(u.rate,2);
+ });
+ test('CF2B Mira: ATK changes feed ordinary, Mend and additional healing once',()=>{
+  const {a,u}=batch2bHarness('hero','healer');Object.assign(u,{damage:34,soldiers:0,hp:50,heal:0});a.recruit(1,'hero','vanguard');const ally=a.getUnit(1);Object.assign(ally,{x:8,z:7,hp:100,maxHp:1000});
+  a.gainGeneralUpgrade(0,'mira-additional-healing');a.update(.001);assertNear(u.hp-50,34*.6);assertNear(ally.hp-100,24*.6);
+- u.hp=50;ally.hp=100;u.cooldown=0;a.skill(0);assertNear(u.hp-50,144*.6);assertNear(ally.hp-100,100*.6);
++ for(let i=0;i<8;i++)a.update(.05);u.hp=50;ally.hp=100;u.cooldown=0;a.skill(0);assertNear(u.hp-50,144*.6);assertNear(ally.hp-100,100*.6);
+ });
+ for(const [source,classification,expected] of [['combat-heal','direct',60],['regeneration','self-sustain',30],['lifesteal','self-sustain',30],['recovery-zone','direct',30],['shop-recovery','direct',10],['training-direct','direct',10]])test(`CF2B modifiers: ${source} source policy`,()=>{
+  const {a,u}=batch2bHarness('lone');a.recruit(1,'hero','healer');const healer=a.getUnit(1);healer.healingDealt=2;u.healingReceived=3;
+@@ -5612,9 +5612,9 @@
+ test('CF2B lifesteal: coordinated melee and delayed archer recover for their actual attacker',()=>{
+  const {a,u,enemy}=batch2bHarness('hero','lancer');u.soldiers=4;u.lifesteal=1;a.recruit(0,'hero','vanguard');a.recruit(0,'hero','archer');const bran=a.getUnit(1),wren=a.getUnit(2);
+  for(const t of [bran,wren])Object.assign(t,{x:8,z:7,hp:50,lifesteal:.5});const target=enemy();a.getState().enemies=[target];const parent=a.beginCombatAction(u,'main');
+- assert.equal(a.coordinateSingleAttack(bran,target,parent,u),true);assertNear(bran.hp,51.9);assert.equal(u.hp,200);assert.equal(wren.hp,50);
+- assert.equal(a.coordinateSingleAttack(wren,target,parent,u),true);a.getState().time=1;a.phase2UpdateSecondaryArrows();assertNear(wren.hp,52.8);assert.equal(u.hp,200);
+- a.phase2UpdateSecondaryArrows();assertNear(wren.hp,52.8);
++ assert.equal(a.coordinateSingleAttack(bran,target,parent,u),true);assertNear(bran.hp,50+1.9*(2/1.12));assert.equal(u.hp,200);assert.equal(wren.hp,50);
++ assert.equal(a.coordinateSingleAttack(wren,target,parent,u),true);a.getState().time=1;a.phase2UpdateSecondaryArrows();assertNear(wren.hp,50+2.8*(2/.86));assert.equal(u.hp,200);
++ a.phase2UpdateSecondaryArrows();assertNear(wren.hp,50+2.8*(2/.86));
+ });
+ test('CF2B lifesteal: eligible secondary recovery never dispatches another offensive chain',()=>{
+  const {a,u,enemy}=batch2bHarness('regiment');u.soldiers=5;u.lifesteal=1;u.mainActionCount=2;a.gainGeneralUpgrade(0,'regiment-inspired-strike');a.gainGeneralUpgrade(0,'regiment-veterancy-training');
+@@ -5654,7 +5654,7 @@
+  assert.equal(batch2bRecordedScenario(true).outcome,batch2bRecordedScenario(false).outcome);
+ });
+ test('CF2B recorder: recovery breakdown, source identities, damage linkage and transition events',()=>{
+- const {h,action}=batch2bRecordedScenario(),r=h.report();assert.equal(r.metadata.buildId,'cf2-batch2d-02');
++ const {h,action}=batch2bRecordedScenario(),r=h.report();assert.equal(r.metadata.buildId,'cf2-batch2e-02');
+  const heals=r.events.filter(e=>e.type==='healing');assert.deepEqual(Array.from(heals,e=>e.recovery.source),['combat-heal','regeneration','lifesteal','recovery-zone']);
+  for(const e of heals){assert.equal(e.sourceId,e.recovery.source==='recovery-zone'?'recovery-crystal':h.u.id);assert.equal(e.recovery.baseRecovery>0,true);assert.equal(e.healingModifiers.received,1.25);assert.equal(e.after.hp-e.before.hp,e.effectiveHealing);assert.ok(Number.isFinite(e.recovery.ceiling));assert.ok(e.recovery.discardedRecovery>=0);}
+  const life=heals.find(e=>e.recovery.source==='lifesteal');assert.equal(life.recovery.originatingDamage.actionId,action.id);assert.equal(life.recovery.originatingDamage.hitId,1);assert.equal(life.recovery.originatingDamage.actualDamage,20.25);assert.equal(life.recovery.baseRecovery,10.125);
+@@ -5683,7 +5683,7 @@
+ });
+ for(const n of [1,2,3,4,5])test(`CF2C resurrection: ${n} equally weighted helpers`,()=>{
+  const h=recovery2c('hero',n);h.hit();const duration=Math.max(2,10-2*n);h.step(duration-.125);assert.equal(h.u.lifecycle,'dbno');assert.equal(h.u.dbnoRemaining,20);h.step(.125);
+- assert.equal(h.u.lifecycle,'active');assert.equal(h.u.hp,500);assert.equal(h.u.soldiers,1);assertNear(h.a.currentCombinedATK(h.u),19*.7);
++ assert.equal(h.u.lifecycle,'active');assert.equal(h.u.hp,500);assert.equal(h.u.soldiers,1);assertNear(h.a.currentCombinedATK(h.u),19*(2/1.12)*.7);
+ });
+ for(const archetype of ['lone','regiment'])test(`CF2C resurrection: ${archetype} casualty initialization`,()=>{
+  const h=recovery2c(archetype,1);h.hit();h.step(8);assert.equal(h.u.hp,500);assert.equal(h.u.soldiers,archetype==='lone'?0:3);
+@@ -5931,3 +5931,154 @@
+ test('CF2D campaign with no eligible armies retains grace instead of avoiding wipe detection',()=>{
+  const h=recovery2d(),s=h.a.getState();s.training=false;h.u.retired=true;h.u.alive=false;h.u.hp=0;h.a.update(.05);assert.equal(h.r().phase,'grace');assert.equal(h.r().graceRemaining,5);assert.equal(s.ended,false);
+ });
++
++function cadence2e(archetype='hero',type='vanguard'){
++ const h=makeHarness(),a=h.api;a.reset([0,1]);a.getState().training=true;a.recruit(0,archetype,type);
++ runInContext(`globalThis.renderTrainingEventLog=()=>{};
++ Object.assign(api,{ordinaryActionInterval,ordinaryActionStats,advanceOrdinaryCountdown,compensateAlliedBaseATK,setTrainingAttackSpeed,completeArmyRecovery,enterArmyDBNO,skipArmyDBNO,updateArmyLifecycles,updatePartyWipe,advanceLastStand,restoreRunCheckpoint});
++ globalThis.cadenceStarts=[];registeredCombatEffect('cadence-test-observer',{event:'attack',kinds:['main','skill','secondary','enemy'],handle({action}){cadenceStarts.push({at:state.time,id:action.id,actorId:action.actorId,kind:action.kind,source:action.source,power:action.offense.combinedATK})}});`,h.ctx);
++ const u=a.getUnit(0);Object.assign(u,{x:8,z:7,hp:type==='healer'?10:1000000,maxHp:1000000,soldiers:archetype==='hero'?4:archetype==='regiment'?5:0,attack:0,heal:0,regenerationRate:0});
++ if(archetype==='regiment')Object.assign(a.getUnit(1),{alive:false,retired:true,hp:0});
++ const enemy={id:9001,kind:'brute',x:8,z:8,hp:1000000,maxHp:1000000,damage:0,attack:100000,rate:1.3,speed:0,trainingDummy:true,invulnerable:true};a.getState().enemies=[enemy];
++ const step=(seconds,dt=.05)=>{for(let left=seconds;left>1e-10;left-=dt)a.update(Math.min(left,dt));};
++ const starts=()=>Array.from(h.ctx.cadenceStarts).filter(x=>x.actorId===u.id&&(x.kind==='main'||x.source==='healer-basic'));
++ return {...h,a,u,enemy,step,starts};
++}
++for(const [archetype,type,oldATK,oldInterval] of [
++ ['hero','vanguard',19,1.12],['hero','lancer',31,1.05],['hero','archer',28,.86],['hero','healer',17,1.9],
++ ['regiment','vanguard',17,1.08],['regiment','lancer',17,1.08],['regiment','archer',17,1.08],['regiment','knight',19,1.08],['lone','vanguard',49,.83]
++])test(`CF2E base stats: ${archetype} ${type} preserves nominal DPS at two seconds`,()=>{
++ const h=cadence2e(archetype,type);assert.equal(h.u.rate,2);assert.equal(h.a.ordinaryActionInterval(h.u),2);assertNear(h.u.damage,oldATK*2/oldInterval);assertNear(h.u.damage/2,oldATK/oldInterval);
++ h.step(20);assert.equal(h.starts().length,10);assert.equal(h.u.cadenceStatVersion,1);
++});
++test('CF2E compensation preserves slower units and is applied once before promotions',()=>{
++ const h=cadence2e('lone');assert.equal(h.a.compensateAlliedBaseATK(23,3),23);const s=h.a.getState();s.phase='shop';s.wallet[0]=100;for(let i=0;i<2;i++){s.offers[0]=[{kind:'promote',unitId:0}];s.shopUsed[0]=[];assert.equal(h.a.processShop(0,{kind:'buy',index:0}),true);}assertNear(h.u.damage,49*2/.83*1.16*1.16);
++ const cp=plain(h.a.captureRunCheckpoint());for(let i=0;i<3;i++)cp.squads=h.a.restoreRosterForEncounter(cp,[0]);assertNear(cp.squads[0].damage,49*2/.83*1.16*1.16);
++});
++test('CF2E old checkpoint migrates underlying ATK once with full fractional precision',()=>{
++ const h=cadence2e();const cp={schema:2,squads:[{id:0,owner:0,archetype:'hero',type:'vanguard',damage:19*1.16,rate:1.12,hp:185,maxHp:185,alive:true,attack:.123456789,heal:.987654321}],wallet:{}};
++ const first=h.a.restoreRosterForEncounter(plain(cp),[0])[0];assertNear(first.damage,19*1.16*2/1.12);assert.equal(first.attack,.123456789);assert.equal(first.heal,.987654321);assert.equal(first.rate,2);
++ const next=h.a.restoreRosterForEncounter({...cp,squads:[plain(first)]},[0])[0];assert.equal(next.damage,first.damage);assert.equal(next.cadenceStatVersion,1);
++});
++test('CF2E unchanged enemy rates and independent Archer Backup interval',()=>{
++ const h=cadence2e('regiment');for(const [kind,rate] of [['brute',1.3],['swift',.95],['wisp',1.2],['patrol',99]]){h.a.spawn({kind,side:0,position:{x:15,z:12}});assert.equal(h.a.enemies().at(-1).rate,rate);}
++ h.a.getState().enemies=[h.enemy];h.a.gainGeneralUpgrade(0,'regiment-archer-backup');h.u.backupAttack=0;h.a.phase2UpdateBackupArcher(h.u,.01);assert.equal(h.u.backupAttack,1.08);assert.equal(h.u.attack,0);assert.equal(h.u.mainActionCount,0);
++});
++for(const [bonus,interval] of [[0,2],[.5,4/3],[1,1],[3,.5],[9,.5],[-.5,4]])test(`CF2E attack speed ${bonus} uses effective interval ${interval}`,()=>{
++ const h=cadence2e();h.u.attackSpeedBonus=bonus;assertNear(h.a.ordinaryActionInterval(h.u),interval);h.step(40,.05);assert.equal(h.starts().length,Math.ceil(40/interval));
++});
++test('CF2E configurable floor and invalid speed values remain finite',()=>{
++ const h=cadence2e();for(const n of [NaN,Infinity,-Infinity,-1,-2]){h.u.attackSpeedBonus=n;assert.equal(h.a.ordinaryActionInterval(h.u),2);}h.u.attackSpeedBonus=100;runInContext('ORDINARY_ACTION_CONFIG.minimumInterval=.75',h.ctx);assert.equal(h.a.ordinaryActionInterval(h.u),.75);
++});
++test('CF2E mid-countdown changes finish the original schedule then use the new interval',()=>{
++ const h=cadence2e();h.step(.05);assert.equal(h.starts().length,1);h.step(.5);const remaining=h.u.attack;h.a.setTrainingAttackSpeed(h.u,1);assert.equal(h.u.attack,remaining);h.step(1.45);assert.equal(h.starts().length,1);h.step(.05);assert.equal(h.starts().length,2);assertNear(h.u.attack,1);h.step(1);assert.equal(h.starts().length,3);
++ const before=h.u.attack;h.a.setTrainingAttackSpeed(h.u,-.5);assert.equal(h.u.attack,before);h.step(1);assert.equal(h.starts().length,4);assertNear(h.u.attack,4);
++});
++test('CF2E idle readiness holds only one action and discards missing-target elapsed time',()=>{
++ const h=cadence2e();h.a.getState().enemies=[];h.step(300,.06);assert.equal(h.u.attack,0);assert.equal(h.starts().length,0);h.a.getState().enemies=[h.enemy];h.a.update(.06);assert.equal(h.starts().length,1);assert.equal(h.u.attack,2);h.step(.06);assert.equal(h.starts().length,1);
++});
++test('CF2E Mira waits ready for a fractional wound rather than resetting without targets',()=>{
++ const h=cadence2e('hero','healer');h.u.hp=h.u.maxHp;h.step(12);assert.equal(h.u.heal,0);assert.equal(h.starts().length,0);h.u.hp-=.125;h.step(.05);assert.equal(h.starts().length,1);assert.equal(h.u.hp,h.u.maxHp);assert.equal(h.u.heal,2);assert.equal(h.u.mainActionCount,0);
++});
++test('CF2E countdowns reach readiness in shop, rewards and intermission without executing actions',()=>{
++ for(const phase of ['shop','reward','intermission']){const h=cadence2e();h.u.attack=1.125;h.a.getState().phase=phase;h.step(12);assert.equal(h.u.attack,0);assert.equal(h.starts().length,0);h.a.getState().phase='combat';h.step(.05);assert.equal(h.starts().length,1);assert.equal(h.u.attack,2);}
++});
++test('CF2E Lone active skill holds a ready ordinary action until cast completion without backlog',()=>{
++ const h=cadence2e('lone');h.u.attack=.1;h.a.skill(0,0);assert.ok(h.u.skillCast);h.step(.7);assert.equal(h.u.attack,0);assert.equal(h.starts().length,0);h.step(.1);assert.equal(h.starts().length,1);assert.equal(h.u.attack,2);h.step(.05);assert.equal(h.starts().length,1);
++});
++test('CF2E instant Warband skill and ordinary action cannot execute simultaneously',()=>{
++ const h=cadence2e('hero','lancer');h.u.attack=.05;h.a.skill(0,0);assert.ok(h.u.activeSkillBusyRemaining>0);h.step(.3);assert.equal(h.u.attack,0);assert.equal(h.starts().length,0);h.step(.05);assert.equal(h.starts().length,1);assert.equal(h.u.attack,2);
++});
++test('CF2E active skills queue behind the current ordinary action without changing its countdown',()=>{
++ const h=cadence2e('hero','lancer');h.step(.05);const remaining=h.u.attack;h.a.skill(0,0);assert.equal(h.u.skillRequested,0);assert.equal(h.u.cooldown,0);assert.equal(h.u.attack,remaining);h.step(.35);assert.equal(h.u.skillRequested,undefined);assert.ok(h.u.cooldown>0);assertNear(h.u.attack,remaining-.35);assert.equal(h.starts().length,1);
++});
++test('CF2E valid minor overshoot prevents sustained cadence loss at 60ms steps',()=>{
++ const h=cadence2e();h.step(600,.06);const starts=h.starts();assert.equal(starts.length,300);assert.ok(starts.every((x,i)=>!i||x.at-starts[i-1].at>=1.94));assert.ok(starts.at(-1).at<599);
++});
++test('CF2E sustained maximum speed is two actions per second, not four',()=>{
++ const h=cadence2e();h.u.attackSpeedBonus=100;h.step(120,.06);assert.equal(h.starts().length,240);assert.ok(h.starts().every((x,i,a)=>!i||x.at-a[i-1].at>=.44));
++});
++test('CF2E prolonged stalls discard excess time and can never generate catch-up bursts',()=>{
++ const h=cadence2e();h.u.attack=.01;h.a.update(20);assert.equal(h.starts().length,1);assert.equal(h.u.attack,2);h.a.update(20);assert.equal(h.starts().length,1);assertNear(h.u.attack,1.94);
++ h.step(.4);h.u.attack=.01;h.a.update(.06,20);assert.equal(h.starts().length,2);assert.equal(h.u.attack,2);
++});
++test('CF2E valid overshoot is discarded when readiness crosses during a skill or missing target',()=>{
++ const h=cadence2e('lone');h.u.attack=.01;h.a.skill(0,0);h.step(.8,.06);assert.equal(h.starts().length,1);assertNear(h.u.attack,1.98);
++ const x=cadence2e();x.u.attack=.01;x.a.getState().enemies=[];x.a.update(.06);assert.equal(x.u.ordinaryOvershoot,0);x.a.getState().enemies=[x.enemy];x.a.update(.06);assert.equal(x.u.attack,2);
++});
++test('CF2E independent secondary action leaves countdown and readiness unchanged',()=>{
++ const h=cadence2e('regiment');h.u.attack=.75;h.u.backupAttack=0;h.a.gainGeneralUpgrade(0,'regiment-archer-backup');h.a.phase2UpdateBackupArcher(h.u,.01);assert.equal(h.u.attack,.75);assert.equal(h.u.mainActionCount,0);h.u.attack=0;h.a.phase2UpdateBackupArcher(h.u,2);assert.equal(h.u.attack,0);h.step(.05);assert.equal(h.starts().length,1);
++});
++test('CF2E Wren fifth attack and Regiment third attack thresholds and counters are unchanged',()=>{
++ const w=cadence2e('hero','archer');w.a.gainGeneralUpgrade(0,'wren-piercing-strike');w.u.mainActionCount=3;w.step(.05);assert.equal(w.u.mainActionCount,4);w.step(2);assert.equal(w.u.mainActionCount,5);assert.equal(w.starts().at(-1).source,'wren-piercing-strike');
++ const r=cadence2e('regiment');r.a.gainGeneralUpgrade(0,'regiment-inspired-strike');r.u.mainActionCount=1;r.step(.05);assert.equal(r.u.mainActionCount,2);r.step(2);assert.equal(r.u.mainActionCount,3);assert.ok(r.a.combatLedger().events.some(e=>e.source==='regiment-inspired-strike'&&e.event==='attack'&&e.kind==='secondary'));
++});
++for(const type of ['vanguard','healer'])test(`CF2E ${type} countdown continues in DBNO/respawn and holds one ready action`,()=>{
++ const h=cadence2e('hero',type),key=type==='healer'?'heal':'attack';h.a.recruit(1,'hero','vanguard');const ally=h.a.getUnit(1);Object.assign(ally,{x:type==='healer'?8:0,z:type==='healer'?7:0,hp:50,maxHp:1000000,regenerationRate:0,rescueOverride:true,attack:1000});h.u[key]=1.25;h.u.mainActionCount=4;h.a.enterArmyDBNO(h.u);h.step(2);assert.equal(h.u[key],0);assert.equal(h.starts().length,0);assert.equal(h.u.mainActionCount,4);h.a.skipArmyDBNO(0,0);h.step(9.95);assert.equal(h.starts().length,0);h.step(.05);assert.equal(h.u.alive,true);assert.equal(h.starts().length,1);assert.equal(h.u[key],2);assert.equal(h.u.mainActionCount,type==='healer'?4:5);
++});
++test('CF2E Last Stand freezes both ordinary timers and resumes policy A without resetting',()=>{
++ const h=cadence2e();h.u.attack=12;h.a.enterArmyDBNO(h.u);h.step(5);assert.equal(h.a.getState().expeditionRecovery.phase,'last-stand');assertNear(h.u.attack,7);const clock=h.a.getState().time;h.step(5);assertNear(h.u.attack,7);assert.equal(h.a.getState().time,clock);assert.equal(h.u.alive,true);h.step(1);assertNear(h.u.attack,6);
++});
++test('CF2E ordinary attack ends respawn protection before its first damage resolves',()=>{
++ const h=cadence2e();h.a.recruit(1,'hero','vanguard');Object.assign(h.a.getUnit(1),{x:0,z:0,attack:1000});h.a.enterArmyDBNO(h.u);h.a.skipArmyDBNO(0,0);h.u.respawnRemaining=.05;h.u.attack=0;
++ runInContext("globalThis.protectionAtDamage=[];registeredCombatEffect('cadence-protection-probe',{event:'damage',kinds:['main'],handle(){protectionAtDamage.push(state.squads[0].respawnProtectionRemaining)}})",h.ctx);h.step(.05);assert.equal(h.starts().length,1);assert.equal(h.u.respawnProtectionRemaining,0);assert.deepEqual(Array.from(h.ctx.protectionAtDamage),[0]);
++});
++test('CF2E Mira ordinary/secondary healing retains ordinary respawn protection',()=>{
++ const h=cadence2e('hero','healer');h.a.recruit(1,'hero','vanguard');const friend=h.a.getUnit(1);Object.assign(friend,{x:8,z:7,hp:1,maxHp:1000000,attack:10000,regenerationRate:0});h.a.recruit(1,'hero','archer');Object.assign(h.a.getUnit(2),{x:8,z:7,hp:100,maxHp:1000000,attack:10000,regenerationRate:0});h.a.gainGeneralUpgrade(0,'mira-additional-healing');h.a.enterArmyDBNO(h.u);h.a.skipArmyDBNO(0,0);h.u.respawnRemaining=.05;h.u.heal=0;h.step(.05);assert.equal(h.starts().length,1);assert.equal(h.u.respawnProtectionRemaining,3);assert.ok(h.a.combatLedger().events.some(x=>x.event==='attack'&&x.source==='mira-additional-healing'));assert.ok(h.a.getUnit(2).hp>100);
++});
++test('CF2E ATK-based skills/secondary actions scale naturally while fixed skills retain coefficients',()=>{
++ const h=cadence2e('lone');h.u.attack=100;h.a.skill(0,0);h.step(.4);const hit=h.a.combatLedger().events.find(e=>e.event==='damage'&&e.source==='wide-slash');assertNear(hit.amount,49*2/.83*1.5);assert.equal(h.u.mainActionCount,0);
++ const b=cadence2e();b.u.attack=100;b.a.skill(0,0);assertNear(b.a.combatLedger().events.find(e=>e.event==='damage').amount,48);assert.equal(b.u.cooldown,13);
++});
++test('CF2E Mira unified ATK, casualties, formation and Mend coefficients retain full precision',()=>{
++ const h=cadence2e('hero','healer');Object.assign(h.u,{soldiers:1,formation:'shield',heal:100});h.a.skill(0,0);const power=(17*2/1.9)*.7*.76;assertNear(h.a.currentCombinedATK(h.u),power);assertNear(h.u.hp-10,power*72/17);assert.equal(h.u.rate,2);
++});
++test('CF2E checkpoint preserves exact ordinary countdown, speed and scheduled interval at stage transitions',()=>{
++ const h=cadence2e();h.u.attack=.123456789;h.u.attackSpeedBonus=.75;h.u.ordinaryScheduledInterval=2;h.a.getState().run=h.a.createRun([0]);h.a.getState().phase='shop';h.a.getState().wave=3;h.a.finishRunEncounter();h.a.beginNextRunEncounter();const u=h.a.getUnit(0);assert.equal(u.attack,.123456789);assert.equal(u.attackSpeedBonus,.75);assert.equal(u.ordinaryScheduledInterval,2);assertNear(h.a.ordinaryActionInterval(u),2/1.75);
++});
++test('CF2E live checkpoint during grace retains ordinary timing through actual restoration',()=>{
++ const h=cadence2e();h.u.attack=4.123456789;h.a.enterArmyDBNO(h.u);h.step(1);const cp=plain(h.a.captureRunCheckpoint());assert.equal(h.a.restoreRunCheckpoint(cp),true);assertNear(h.a.getUnit(0).attack,3.123456789);h.step(4);assert.equal(h.a.getState().expeditionRecovery.phase,'last-stand');assert.equal(h.a.getUnit(0).attack,0);
++});
++test('CF2E real host/guest callbacks synchronize cadence without guest scheduling or 44-column changes',()=>{
++ const h=groupNetwork();runInContext('state.squads[0].attack=.123456789;state.squads[0].attackSpeedBonus=.5;state.squads[0].ordinaryScheduledInterval=2',h.host.ctx);h.echo();const u=h.guest.api.getUnit(0),before=u.attack;assert.equal(u.attack,.123456789);assert.equal(u.attackSpeedBonus,.5);assert.equal(u.ordinaryScheduledInterval,2);h.guest.api.update(.05);h.guest.tick();assert.equal(u.attack,before);assert.equal(h.ha.squadWireKeys().length,44);assert.equal(h.ha.packState().cadenceVersion,1);assert.equal(h.ha.packState().ordinaryById[0].ready,false);
++});
++test('CF2E Training attack-speed controls reject guests, foreign owners, bad values and pause',()=>{
++ const h=cadence2e();assert.equal(h.a.setTrainingAttackSpeed(h.u,.5),true);for(const n of [NaN,Infinity,-1])assert.equal(h.a.setTrainingAttackSpeed(h.u,n),false);h.a.setMode('guest');assert.equal(h.a.setTrainingAttackSpeed(h.u,1),false);h.a.setMode('solo');h.u.owner=1;assert.equal(h.a.setTrainingAttackSpeed(h.u,1),false);h.u.owner=0;h.a.getState().expeditionRecovery.phase='last-stand';assert.equal(h.a.setTrainingAttackSpeed(h.u,1),false);assert.equal(h.u.attackSpeedBonus,.5);
++});
++function cadenceRecording2e(enabled,mode='sustained'){
++ const h=recorderHarness('lone');runInContext('state.squads[0].x=8;state.squads[0].z=7;state.squads[0].attack=0;state.squads[0].regenerationRate=0;state.enemies=[{id:9001,kind:"brute",x:8,z:8,hp:1000000,maxHp:1000000,damage:0,attack:100000,rate:1.3,speed:0,trainingDummy:true,invulnerable:true}]',h.ctx);if(enabled)h.start();
++ runInContext('for(let i=0;i<200;i++)update(.05)',h.ctx);
++ if(mode==='speed')runInContext('setTrainingAttackSpeed(state.squads[0],1);for(let i=0;i<200;i++)update(.05)',h.ctx);
++ if(mode==='recovery')runInContext('state.squads[0].attack=2.75;enterArmyDBNO(state.squads[0]);for(let i=0;i<200;i++)update(.05);',h.ctx);
++ if(enabled)h.stop();return h;
++}
++for(const mode of ['sustained','speed','recovery'])test(`CF2E recorder ${mode} is observational with bounded scheduling transition exports`,()=>{
++ const on=cadenceRecording2e(true,mode),off=cadenceRecording2e(false,mode);assert.equal(JSON.stringify(on.api.getState()),JSON.stringify(off.api.getState()));const r=on.report();assert.ok(r.events.some(e=>e.type==='ordinary-action-ready'));assert.ok(r.events.some(e=>e.type==='ordinary-action-execute'));assert.equal(r.initialState.units[0].ordinaryCadence.baseInterval,2);assertNear(r.initialState.units[0].ordinaryCadence.baseATK,49*2/.83);assert.equal(r.events.length<200,true);
++ if(mode==='speed')assert.equal(r.events.filter(e=>e.type==='ordinary-attack-speed-change').length,1);if(mode==='recovery')assert.ok(r.events.some(e=>e.type==='battlefield-pause'));
++ if(process.env.VEILWARDS_RECORDER_EXPORT_DIR)writeFileSync(join(process.env.VEILWARDS_RECORDER_EXPORT_DIR,'batch2e-'+mode+'.json'),JSON.stringify(r,null,2));
++});
++
++test('CF2E two Regiment detachments keep independent speed and ready schedules',()=>{
++ const h=cadence2e('regiment'),b=h.a.getUnit(1);Object.assign(b,{alive:true,retired:false,hp:b.maxHp,x:8,z:7,attack:1,attackSpeedBonus:1});h.u.attack=0;h.step(10);const all=Array.from(h.ctx.cadenceStarts).filter(x=>x.kind==='main');assert.equal(all.filter(x=>x.actorId===0).length,5);assert.equal(all.filter(x=>x.actorId===1).length,10);assert.equal(h.u.mainActionCount,5);assert.equal(b.mainActionCount,10);
++});
++test('CF2E simulation speed multiplier retains long-run ordinary cadence without drift',()=>{
++ const h=cadence2e();h.a.getState().speed=2;h.step(300,.06);assert.equal(h.starts().length,300);assert.ok(h.starts().at(-1).at<600);
++});
++test('CF2E committed offense and launched arrows are unchanged by later cadence or ATK edits',()=>{
++ const h=cadence2e('hero','lancer');h.a.recruit(0,'hero','archer');const w=h.a.getUnit(1);Object.assign(w,{x:8,z:7,attack:100});const committed=w.damage*.2;h.a.coordinateSingleAttack(w,h.enemy,h.a.beginCombatAction(h.u,'main'),h.u);assert.equal(h.a.getState().pendingSecondaryArrows.length,1);h.a.setTrainingAttackSpeed(w,3);w.damage=999;h.a.getState().time+=.6;runInContext('phase2UpdateSecondaryArrows()',h.ctx);const damage=h.a.combatLedger().events.find(e=>e.event==='damage'&&e.source==='kael-coordinated-attack');assertNear(damage.amount,committed);assert.equal(w.attack,100);
++});
++test('CF2E assisted resurrection preserves partial ordinary countdown rather than restarting it',()=>{
++ const h=cadence2e();h.u.attack=12.345;h.a.recruit(1,'hero','vanguard');Object.assign(h.a.getUnit(1),{x:8,z:7,attack:1000});h.a.enterArmyDBNO(h.u);h.step(8.05);assert.equal(h.u.alive,true);assertNear(h.u.attack,4.295);assert.equal(h.starts().length,0);assert.equal(h.u.respawnProtectionRemaining||0,0);
++});
++test('CF2E ready action survives Last Stand checkpoint while guests cannot refill scheduling',()=>{
++ const h=cadence2e();h.u.attack=.1;h.a.enterArmyDBNO(h.u);h.step(6);const cp=plain(h.a.captureRunCheckpoint());assert.equal(h.u.attack,0);assert.equal(h.a.restoreRunCheckpoint(cp),true);h.step(4);assert.equal(h.a.getUnit(0).attack,0);assert.equal(h.starts().length,0);h.step(.05);assert.equal(h.starts().length,1);assert.equal(h.a.getUnit(0).attack,2);
++});
++test('CF2E actual same-peer reconnect restores exact ordinary readiness and speed',()=>{
++ const h=recoveryReconnect2d();runInContext('state.squads[0].attack=.375;state.squads[0].attackSpeedBonus=1;state.squads[0].ordinaryScheduledInterval=2',h.host.ctx);h.disconnect();h.rejoin();const snapshot=h.host.sent.filter(x=>x.name==='state'&&x.peer==='guest').at(-1).payload;assert.equal(snapshot.ordinaryById[0].remaining,.375);assert.equal(snapshot.ordinaryById[0].effectiveInterval,1);assert.equal(snapshot.ordinaryById[0].scheduledInterval,2);h.guest.deliver('state',snapshot);assert.equal(h.guest.api.getUnit(0).attack,.375);
++});
++test('CF2E ordinary readiness remains frozen under manual pause and after expedition failure',()=>{
++ const h=cadence2e();h.u.attack=1.125;h.a.getState().paused=true;h.step(5);assert.equal(h.u.attack,1.125);h.a.getState().paused=false;h.a.getState().beacon=0;h.a.update(.05);h.step(5);assert.equal(h.u.attack,1.125);assert.equal(h.starts().length,0);
++});
++test('CF2E Training speed button uses the focused army and reports raw versus capped bonus',()=>{
++ const h=recorderHarness();h.el('trainingAttackSpeed').value='1000';assert.equal(h.el('trainingCadenceApply').onclick(),true);assert.equal(h.u.attackSpeedBonus,10);assert.match(h.el('trainingCadenceReadout').textContent,/Effective 0.5s/);assert.match(h.el('trainingCadenceReadout').textContent,/effective 300%/);const remaining=h.u.attack;h.el('trainingAttackSpeed').value='-100';assert.equal(h.el('trainingCadenceApply').onclick(),false);assert.equal(h.u.attack,remaining);
++});
