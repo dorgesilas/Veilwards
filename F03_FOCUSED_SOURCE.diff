@@ -1,0 +1,118 @@
+--- parent/src/engine/03_pathfinding_ai_and_combat.part
++++ candidate/src/engine/03_pathfinding_ai_and_combat.part
+@@ -931,7 +931,7 @@
+  for(const s of state.squads)if(!s.retired){rescueExecutionDelays.set(s.id,Math.max(0,s.ordinaryBusyRemaining||0,s.activeSkillBusyRemaining||0));for(const k of ['cooldown','cooldown2','cooldown3','cooldown4'])s[k]=Math.max(0,(s[k]||0)-dt);updateRespawnProtection(s,dt);advanceOrdinaryCountdown(s,dt,uncappedDelta<=ORDINARY_ACTION_CONFIG.maximumOvershoot);}
+  phase2UpdateSecondaryArrows();
+  while(state.queue.length&&state.queue[0].at<=state.time)spawn(state.queue.shift());
+- updateArmyLifecycles(dt,rescueExecutionDelays);
++ updateArmyLifecycles(dt,rescueExecutionDelays,state.time-dt);
+  updatePartyWipe(dt);
+  if(state.ended||battlefieldRecoveryPaused())return;
+  aiTacticalThink();
+--- parent/src/engine/03a_combat_effects_and_upgrade_registry.part
++++ candidate/src/engine/03a_combat_effects_and_upgrade_registry.part
+@@ -631,8 +631,8 @@
+   else if(e.type==='defeat')summary.defeatEvents++;
+   else if(e.type==='fixture-revival')summary.fixtureRevivalEvents++;
+  }
+- return {schema:'veilwards-combat-report/1.0',metadata:{buildId:'cf2-batch2f-corrective-02',parentCandidateId:'cf2-batch2f-corrective-01',
+-  parentSourceId:'89cbdf8602db9e1b6907352898d5bd29a6fe06165197984fbd1e287b36e7ff15',mode:'solo',trainingGround:'local-training-ground',
++ return {schema:'veilwards-combat-report/1.0',metadata:{buildId:'cf2-batch2f-corrective-03',parentCandidateId:'cf2-batch2f-corrective-02',
++  parentSourceId:'b917f6acbdb25eb8281df171266b1b9c2b183fbcfe08cff48ba62d38877fa5d5',mode:'solo',trainingGround:'local-training-ground',
+   lifecycleCoverage:{defeat:true,trainingFixtureRevival:true,dbno:true,battlefieldResurrection:true,ordinaryRespawn:true,lastStand:true},
+   startedAt:r.startedAt,stoppedAt:r.stoppedAt,durationMs:r.durationMs,eventCount:r.events.length,complete:!r.truncated,truncated:r.truncated,stopReason:r.stopReason,
+   limits:{events:COMBAT_RECORDER_EVENT_LIMIT,estimatedEventBytes:COMBAT_RECORDER_BYTE_LIMIT}},
+@@ -685,29 +685,37 @@
+  if(armyRescueExecutionFree(h)){delete h.pendingAssistTargetId;h.assistTargetId=t.id;}else{delete h.assistTargetId;h.pendingAssistTargetId=t.id;}return true;
+ }
+ function overrideArmyAssist(h){if(!h)return;delete h.pendingAssistTargetId;delete h.assistTargetId;h.rescueOverride=true;}
+-function completeArmyRecovery(u,resurrect){
++function completeArmyRecovery(u,resurrect,recoveredAt=state.time){
+  if(net.mode==='guest'||battlefieldRecoveryPaused()||state.ended||u.retired||!['dbno','respawning'].includes(armyLifecycle(u)))return false;
+  releaseRescueAssignments(u);
+  if(!resurrect){const p=state.respawnLocation||CRYSTAL_TILE;u.x=p.x;u.z=p.z;}
+  u.hp=u.maxHp*(resurrect?.5:1);u.soldiers=allySoldierLimit(u);if(resurrect)applyAllyCasualties(u);
+  u.rescueHelperIds=[];u.lifecycle='active';u.alive=true;u.dbnoRemaining=0;u.respawnRemaining=0;u.resurrectionProgress=0;
+- u.damageCompensation=0;u.rescueOverride=false;delete u.pendingAssistTargetId;delete u.assistTargetId;u.lastCombatAt=state.time;u.regenTicksPaid=0;u.regenActive=false;
++ u.damageCompensation=0;u.rescueOverride=false;delete u.pendingAssistTargetId;delete u.assistTargetId;u.lastCombatAt=recoveredAt;u.regenTicksPaid=0;u.regenActive=false;
+  lifecycleEvent(resurrect?'resurrection-complete':'respawn-complete',u,resurrect?'assisted':'countdown-complete');
+  if(!resurrect)startRespawnProtection(u);
+  updatePartyWipe(0);return true;
+ }
+-function updateArmyLifecycles(dt,executionDelays){
++function updateArmyLifecycles(dt,executionDelays,frameStart){
+  if(net.mode==='guest'||battlefieldRecoveryPaused()||state.ended||!Number.isFinite(dt)||dt<=0)return;
+- const frameTargets=state.squads.filter(u=>!u.retired&&armyLifecycle(u)==='dbno');
+- // Only lifecycle accounting is partitioned, at actual execution-unlock boundaries.
+- // Expiration is settled before the next boundary admits helpers: DBNO wins ties.
+- for(const t of frameTargets)if(t.dbnoRemaining===0)beginArmyRespawn(t);
+- const boundaries=[...new Set([0,...(executionDelays?[...executionDelays.values()].filter(t=>t>0&&t<=dt):[])])].sort((a,b)=>a-b);
+- for(let i=0;i<boundaries.length;i++){
+-  const elapsed=boundaries[i],interval=(boundaries[i+1]??dt)-elapsed;
+-  const eligible=(h,t)=>canAssistArmy(h,t)&&(!executionDelays||(executionDelays.get(h.id)||0)<=elapsed);
+-  const targets=state.squads.filter(u=>!u.retired&&armyLifecycle(u)==='dbno');
+-  for(const h of state.squads){
++ const armies=[...state.squads].sort((a,b)=>a.id-b.id);
++ // Only countdowns already respawning at entry tick in this outer update.
++ const tickingRespawns=new Set(armies.filter(u=>!u.retired&&armyLifecycle(u)==='respawning'));
++ const newProtection=new Set();let elapsed=0,completed=[];
++ const eligible=(h,t)=>canRequestArmyAssist(h,t)&&!h.skillCast&&
++  (executionDelays?recoveryCountdown(executionDelays.get(h.id)||0,elapsed)===0:armyRescueExecutionFree(h));
++ const clock=()=>frameStart===undefined?state.time:frameStart+elapsed;
++ while(true){
++  // Resolve the entire simultaneous event batch before assigning any helpers.
++  // DBNO expiration precedes completion/unlock handoffs, including exact ties.
++  for(const t of armies)if(!t.retired&&armyLifecycle(t)==='dbno'&&recoveryCountdown(t.dbnoRemaining,0)===0)beginArmyRespawn(t);
++  for(const t of completed)if(armyLifecycle(t)==='dbno')completeArmyRecovery(t,true,clock());
++  completed=[];
++  for(const u of tickingRespawns)if(armyLifecycle(u)==='respawning'&&recoveryCountdown(u.respawnRemaining,0)===0){
++   completeArmyRecovery(u,false,clock());newProtection.add(u);
++  }
++  const targets=armies.filter(u=>!u.retired&&armyLifecycle(u)==='dbno');
++  for(const h of armies){
+    if(h.pendingAssistTargetId!==undefined){const pending=state.squads[h.pendingAssistTargetId];
+     if(!canRequestArmyAssist(h,pending))delete h.pendingAssistTargetId;
+     else if(eligible(h,pending)){h.assistTargetId=pending.id;delete h.pendingAssistTargetId;}
+@@ -720,22 +728,32 @@
+    }
+   }
+   for(const t of targets){
+-   const helpers=state.squads.filter(h=>h.assistTargetId===t.id&&eligible(h,t));
+-   const ids=helpers.map(h=>h.id),old=t.rescueHelperIds||[];t.rescueHelperCount=ids.length;
++   const helpers=armies.filter(h=>h.assistTargetId===t.id&&eligible(h,t));
++   const ids=helpers.map(h=>h.id),old=t.rescueHelperIds||[];
+    for(const id of old)if(!ids.includes(id))lifecycleEvent('helper-withdraw',t,'ineligible-or-command',{helperId:id});
+    for(const id of ids)if(!old.includes(id))lifecycleEvent('helper-join',t,'assisting',{helperId:id});
+    if(!old.length&&ids.length)lifecycleEvent('dbno-pause',t,'assistance');
+    if(old.length&&!ids.length){t.resurrectionProgress=0;lifecycleEvent('resurrection-progress-reset',t,'all-helpers-withdrew');lifecycleEvent('dbno-resume',t,'no-helpers');}
+    t.rescueHelperIds=ids;t.rescueHelperCount=ids.length;
+-   if(interval===0)continue;
+-   if(ids.length){for(const h of helpers)h.route=[];t.resurrectionProgress=Math.min(1,(t.resurrectionProgress||0)+interval/Math.max(2,10-2*ids.length));
+-    if(t.resurrectionProgress>=1-8*Number.EPSILON)completeArmyRecovery(t,true);
+-   }else {t.dbnoRemaining=recoveryCountdown(t.dbnoRemaining,interval);if(t.dbnoRemaining===0)beginArmyRespawn(t);}
++   for(const h of helpers)h.route=[];
++   if(ids.length&&t.resurrectionProgress>=1-8*Number.EPSILON)completed.push(t);
+   }
+- }
+- // A newly-started respawn countdown begins on the next simulation step.
+- for(const u of state.squads)if(!u.retired&&armyLifecycle(u)==='respawning'&&!frameTargets.includes(u)){
+-  u.respawnRemaining=recoveryCountdown(u.respawnRemaining,dt);if(u.respawnRemaining===0)completeArmyRecovery(u,false);
++  if(completed.length)continue;
++  if(elapsed>=dt)break;
++  // Advance everyone to the earliest actual recovery event, then recompute rates.
++  let interval=dt-elapsed;
++  if(executionDelays)for(const delay of executionDelays.values())if(Number.isFinite(delay)&&recoveryCountdown(delay,elapsed)>0)interval=Math.min(interval,delay-elapsed);
++  for(const t of targets)interval=Math.min(interval,t.rescueHelperCount?
++   (1-(t.resurrectionProgress||0))*Math.max(2,10-2*t.rescueHelperCount):t.dbnoRemaining);
++  for(const u of tickingRespawns)if(armyLifecycle(u)==='respawning')interval=Math.min(interval,u.respawnRemaining);
++  for(const t of targets){
++   if(t.rescueHelperCount){t.resurrectionProgress=Math.min(1,(t.resurrectionProgress||0)+interval/Math.max(2,10-2*t.rescueHelperCount));
++    if(t.resurrectionProgress>=1-8*Number.EPSILON)completed.push(t);
++   }else t.dbnoRemaining=recoveryCountdown(t.dbnoRemaining,interval);
++  }
++  for(const u of tickingRespawns)if(armyLifecycle(u)==='respawning')u.respawnRemaining=recoveryCountdown(u.respawnRemaining,interval);
++  for(const u of newProtection)updateRespawnProtection(u,interval);
++  elapsed=Math.min(dt,elapsed+interval);
+  }
+ }
+ 

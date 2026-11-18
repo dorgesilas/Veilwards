@@ -1,0 +1,102 @@
+TAP version 13
+# Subtest: recovered audit chronological handoff lock=0.06 updates=0.05
+not ok 1 - recovered audit chronological handoff lock=0.06 updates=0.05
+  ---
+  duration_ms: 5.291249
+  type: 'test'
+  location: '/workspace/work/chronology-contract.cjs:3:29'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    + actual - expected
+    
+    + 'respawning'
+    - 'dbno'
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 'dbno'
+  actual: 'respawning'
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (/workspace/work/chronology-contract.cjs:4:48)
+    Test.runInAsyncScope (node:async_hooks:227:14)
+    Test.run (node:internal/test_runner/test:1402:25)
+    Test.start (node:internal/test_runner/test:1262:17)
+    startSubtestAfterBootstrap (node:internal/test_runner/harness:387:17)
+  ...
+# Subtest: recovered audit chronological handoff lock=0.06 updates=0.02+0.03
+not ok 2 - recovered audit chronological handoff lock=0.06 updates=0.02+0.03
+  ---
+  duration_ms: 0.3171
+  type: 'test'
+  location: '/workspace/work/chronology-contract.cjs:3:29'
+  failureType: 'testCodeFailure'
+  error: '{"first":"active","second":"dbno","dbnoRemaining":0.015000000000000003,"resurrectionProgress":0.00375,"respawnRemaining":null,"helperTarget":2}'
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: false
+  operator: '=='
+  stack: |-
+    TestContext.<anonymous> (/workspace/work/chronology-contract.cjs:4:86)
+    Test.runInAsyncScope (node:async_hooks:227:14)
+    Test.run (node:internal/test_runner/test:1402:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:974:18)
+    Test.postRun (node:internal/test_runner/test:1542:19)
+    Test.run (node:internal/test_runner/test:1467:12)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3)
+  ...
+# Subtest: recovered audit chronological handoff lock=0.02 updates=0.05
+not ok 3 - recovered audit chronological handoff lock=0.02 updates=0.05
+  ---
+  duration_ms: 0.142804
+  type: 'test'
+  location: '/workspace/work/chronology-contract.cjs:3:29'
+  failureType: 'testCodeFailure'
+  error: '{"first":"active","second":"dbno","dbnoRemaining":0.015000000000000003,"resurrectionProgress":0.0037500000000000003,"respawnRemaining":null,"helperTarget":2}'
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: false
+  operator: '=='
+  stack: |-
+    TestContext.<anonymous> (/workspace/work/chronology-contract.cjs:4:86)
+    Test.runInAsyncScope (node:async_hooks:227:14)
+    Test.run (node:internal/test_runner/test:1402:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:974:18)
+    Test.postRun (node:internal/test_runner/test:1542:19)
+    Test.run (node:internal/test_runner/test:1467:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:974:7)
+  ...
+# Subtest: recovered audit chronological handoff lock=0.02 updates=0.02+0.03
+not ok 4 - recovered audit chronological handoff lock=0.02 updates=0.02+0.03
+  ---
+  duration_ms: 0.14241
+  type: 'test'
+  location: '/workspace/work/chronology-contract.cjs:3:29'
+  failureType: 'testCodeFailure'
+  error: '{"first":"active","second":"dbno","dbnoRemaining":0.015000000000000003,"resurrectionProgress":0.00375,"respawnRemaining":null,"helperTarget":2}'
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: false
+  operator: '=='
+  stack: |-
+    TestContext.<anonymous> (/workspace/work/chronology-contract.cjs:4:86)
+    Test.runInAsyncScope (node:async_hooks:227:14)
+    Test.run (node:internal/test_runner/test:1402:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:974:18)
+    Test.postRun (node:internal/test_runner/test:1542:19)
+    Test.run (node:internal/test_runner/test:1467:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:974:7)
+  ...
+1..4
+# tests 4
+# suites 0
+# pass 0
+# fail 4
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 183.034731
