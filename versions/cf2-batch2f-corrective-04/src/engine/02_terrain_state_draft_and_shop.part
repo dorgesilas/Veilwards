@@ -1,0 +1,384 @@
+// v4.13 map: wider authored arena; preserve the original central obstacle pattern
+// while adding navigable outer approaches. Shared grid data is host-authoritative.
+const W=19,H=15,MAP_CENTER={x:(W-1)/2,z:(H-1)/2};
+const CRYSTAL_TILE={x:MAP_CENTER.x,z:MAP_CENTER.z};
+const INNER_OBSTACLES=['2,2','2,3','3,2','9,1','10,1','10,2','1,7','2,7','9,7','10,7','8,8','4,1','5,1','11,5'];
+const OUTER_OBSTACLES=['1,2','2,2','16,2','17,3','1,11','2,12','16,11','17,12','7,1','12,13','1,6','17,8'];
+const obstacles=new Set([...INNER_OBSTACLES.map(s=>{const [x,z]=s.split(',').map(Number);return `${x+3},${z+2}`;}),...OUTER_OBSTACLES]);
+
+const heights=Array.from({length:H},(_,j)=>Array.from({length:W},(_,i)=>{if(obstacles.has(`${i},${j}`))return 1.25+((i+j)%3)*.38;return ((i*19+j*13)%11<3)? .34:((i*7+j*3)%19===0?.58:0)}));
+// Training Ground overrides ONLY the presentation/navigation terrain. The normal map
+// remains unchanged and instantly returns when a regular run begins.
+function isTrainingGround(){return !!state?.training;}
+const terrain=(x,z)=>isTrainingGround()?0:heights[Math.max(0,Math.min(H-1,Math.round(z)))][Math.max(0,Math.min(W-1,Math.round(x)))];
+const blocked=(x,z)=>x<0||z<0||x>=W||z>=H||(!isTrainingGround()&&obstacles.has(`${x},${z}`));
+const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const form={shield:{name:'Shieldwall',damage:.76,incoming:.70,speed:.82},balanced:{name:'Balanced',damage:1,incoming:1,speed:1},spear:{name:'Spearhead',damage:1.32,incoming:1.45,speed:1.25}};
+// March speeds intentionally differ from instant v4.6 movement.  Keep the preexisting
+// unit.speed and formation modifiers so upgrades and aggressive builds still matter.
+// Turns happen on the HOST; formation member transitions are lightweight rendering.
+const MARCH_PROFILES={
+ hero:{pace:.65,accel:3.0,brake:5.4,turn:.43},
+ regiment:{pace:.58,accel:2.6,brake:5.0,turn:.52},
+ lone:{pace:.84,accel:4.8,brake:6.5,turn:.29}
+};
+// Enemies should obey the same visible march rules, but their profiles retain
+// role-specific identities. Base speed is still data-driven in spawn().
+const ENEMY_MARCH_PROFILES={
+ grunt:{pace:.86,accel:3.15,brake:5.1,turn:.30},
+ brute:{pace:.86,accel:2.25,brake:4.5,turn:.39},
+ swift:{pace:.91,accel:5.5,brake:7.2,turn:.18}
+};
+function enemyMarchProfile(e){return ENEMY_MARCH_PROFILES[e.kind]||ENEMY_MARCH_PROFILES.grunt}
+function enemyMarchMaxSpeed(e){return Math.max(.18,(e.speed||1)*enemyMarchProfile(e).pace*(e.branSlowed?.35:e.intimidated?.5:1))}
+function marchProfile(s){return MARCH_PROFILES[s.archetype]||MARCH_PROFILES.hero}
+function marchMaxSpeed(s){
+ const p=marchProfile(s),horse=s.type==='knight'?1.7:1;
+ const training=s.archetype==='lone'&&upgradeLevel(s.owner,'lone-movement-training')>0?1.10:1;
+ return Math.max(.2,(s.speed||1)*p.pace*horse*(form[s.formation]?.speed||1)*training);
+}
+
+// Offense shares are distinct from the Batch 2A HP allocation.
+const COMBAT_ATK_PROFILE=Object.freeze({warbandHero:.60,warbandSoldier:.10,warbandMaxSoldiers:4,regimentMaxModels:5});
+function compensateAlliedBaseATK(atk,oldInterval){return oldInterval>0&&oldInterval<2?atk*2/oldInterval:atk;}
+const specs=[
+{id:0,name:'Bran',type:'vanguard',role:'AoE melee',hp:185,damage:compensateAlliedBaseATK(19,1.12),range:1.5,rate:2,speed:2.0,cd:13,ability:'Roundhouse'},
+{id:1,name:'Kael',type:'lancer',role:'2-tile spear',hp:169,damage:compensateAlliedBaseATK(31,1.05),range:2,rate:2,speed:2.2,cd:12,ability:'Long Thrust'},
+{id:2,name:'Wren',type:'archer',role:'4-tile bow',hp:125,damage:compensateAlliedBaseATK(28,.86),range:4,rate:2,speed:2.3,cd:12,ability:'Bullseye'},
+{id:3,name:'Mira',type:'healer',role:'3-tile single heal',hp:140,damage:compensateAlliedBaseATK(17,1.9),range:3,rate:2,speed:2.2,cd:13,ability:'Focused Mend'}];
+// A healer-only opening draft cannot defeat wave one; Mira is guaranteed in the shop instead.
+const OFFENSIVE=['vanguard','lancer','archer'];
+const CRYSTAL_HEAL_RADIUS=2,CRYSTAL_HEAL_PER_SECOND=.05;
+function inCrystalHealZone(s){return Math.hypot(s.x-CRYSTAL_TILE.x,s.z-CRYSTAL_TILE.z)<=CRYSTAL_HEAL_RADIUS+1e-9;}
+function healFromCrystal(s,dt){
+ // Invulnerable to overhealing, not a resurrection or a beacon repair.
+ // The host runs this during the authoritative combat update; guests see synced HP.
+ if(!s?.alive||s.retired||s.hp>=s.maxHp||!inCrystalHealZone(s)||dt<=0)return 0;
+ return recoverAllyHP(s,s.maxHp*CRYSTAL_HEAL_PER_SECOND*dt,ALLY_RECOVERY.DIRECT,{source:'recovery-zone'});
+}
+const REGIMENTS=['vanguard','lancer','archer','knight'];
+const MAX_SLOTS=4,MAX_WAVES=3;
+// Small wave-one baseline gives a solo regiment time to establish its two detachments.
+// A shared scaling curve is applied to ENEMY COUNTS, not HP or damage.
+const SOLO_WAVE_COUNTS=[3,6,10];
+// 2P: +75% over solo, 3P: +125%, 4P: +175%.
+const PLAYER_THREAT=[1,1.75,2.25,2.75];
+function waveDifficulty(wave,playerCount){
+ const p=Math.max(1,Math.min(4,Math.round(playerCount)||1));
+ const n=Math.max(1,Math.min(MAX_WAVES,Math.round(wave)||1));
+ const base=SOLO_WAVE_COUNTS[n-1],factor=PLAYER_THREAT[p-1];
+ return {players:p,base,multiplier:factor,count:Math.round(base*factor)};
+}
+const KIND_NAMES={vanguard:'Swords',lancer:'Spears',archer:'Bows',knight:'Knights'};
+// v4.3 P2P: the peer who presses CREATE is the authoritative host.
+// Trystero only uses public signaling relays to discover peers; gameplay uses WebRTC.
+const net={mode:'solo',room:'',slot:0,members:[],channel:null,actions:null,hostPeer:null,
+ peers:new Map(),disconnectedRunPeers:new Map(),sending:false,lastSend:0,session:0,waitingSince:0,waitingNotified:false,
+ lastReceive:0,recvCount:0,txBytes:0,rxBytes:0,remoteTargets:new Map(),
+ pendingMoves:new Map(),pendingTargets:new Map(),navigationVersion:1,manualTargetSupported:false,tacticalSupported:false,hostTacticalConfig:null,nextMoveSeq:0,moveAckMs:null,lastMoveAck:0,
+ lastPing:0,pingSequence:0,pingSent:0,rttMs:null,
+ intent:null,candidates:new Set(),lastHello:0,lastNetError:null};
+let state,selected=-1,lastTime=performance.now(),hover=null,pointerDown=null,currentPopup=null,dirty=true,toastTimeout=0,uiStamp='',cardsStamp='';
+// Viewer-local command intentions: never serialized or shown to other players.
+const localMoveTargets=new Map();
+const TACTICAL_MODES=['neutral','attackMove','defend'];
+// PROVISIONAL playtest distances in map tiles, measured from the fixed anchor.
+// Pursuit constrains BOTH the squad center/path and its automatic target.
+const TACTICAL_CONFIG={defensiveDetectionRadius:3,defensivePursuitRadius:4.5};
+let armedTacticalMode='neutral'; // One-use viewer-local input, never an assigned order.
+const TACTICAL_KEYBINDS={z:'attackMove',x:'defend',c:'neutral'};
+const FORMATION_KEY_MODIFIER='shiftKey';
+function disarmTacticalCommand(){armedTacticalMode='neutral';hover=null;dirty=true;}
+
+function validTacticalMode(mode){return TACTICAL_MODES.includes(mode);}
+function squadTacticalMode(s){return validTacticalMode(s?.tacticalMode)?s.tacticalMode:'neutral';}
+function defensiveConfig(){return net.mode==='guest'&&net.hostTacticalConfig?net.hostTacticalConfig:TACTICAL_CONFIG;}
+// v4.45 viewer-local organization. Stable squad IDs, never card/array sort slots.
+// Objects may be reconstructed at an encounter boundary or every guest snapshot.
+const selectedSquadIds=new Set();
+const MAX_CONTROL_GROUPS=8; // Independent of MAX_SLOTS deployment capacity.
+const controlGroups=Array.from({length:MAX_CONTROL_GROUPS},()=>new Set());
+const rosterOrder=[];
+const knownControlSquads=new Set();
+let controlRunId=null,controlOwner=0,initialSelectionPending=true;
+const GROUP_DESTINATION_GAP=1.25; // Center spacing at command time; no formation/stat change.
+function commandableSquad(s){return !!s?.alive&&!s.retired&&s.owner===net.slot;}
+function clearViewerControls(){
+ selectedSquadIds.clear();for(const group of controlGroups)group.clear();knownControlSquads.clear();rosterOrder.length=0;
+ controlRunId=state?.run?.id??null;controlOwner=net.slot;initialSelectionPending=true;selected=-1;disarmTacticalCommand();
+}
+function squadControlGroup(id){const index=controlGroups.findIndex(group=>group.has(id));return index<0?null:index+1;}
+function controlGroupMembers(number){
+ const group=controlGroups[number-1];return group?[...group].filter(id=>commandableSquad(state.squads[id])).sort((a,b)=>a-b):[];
+}
+function isSquadSelected(id){return selectedSquadIds.has(id);}
+function replaceViewerSelection(ids,focus=null){
+ initialSelectionPending=false;
+ const valid=[...new Set(ids)].filter(id=>commandableSquad(state?.squads?.[id])).sort((a,b)=>a-b);
+ selectedSquadIds.clear();for(const id of valid)selectedSquadIds.add(id);
+ selected=valid.includes(focus)?focus:valid.includes(selected)?selected:valid[0]??-1;
+ disarmTacticalCommand();dirty=true;
+ return valid.length;
+}
+function reconcileViewerControls(){
+ const runId=state?.run?.id??null;
+ if(controlOwner!==net.slot||controlRunId!==runId){clearViewerControls();controlRunId=runId;}
+ const previousFocus=selected,previousCount=selectedSquadIds.size;
+ const own=(state?.squads||[]).filter(s=>s.owner===net.slot&&!s.retired);
+ const present=new Set(own.map(s=>s.id));
+ // Assigned identities occupy their group even while dead. Only explicit Set
+ // replacement, retirement or permanent removal releases that membership.
+ for(const group of controlGroups)for(const id of group)if(!present.has(id))group.delete(id);
+ for(const id of selectedSquadIds)if(!commandableSquad(state.squads[id]))selectedSquadIds.delete(id);
+ if(!selectedSquadIds.has(selected))selected=[...selectedSquadIds][0]??-1;
+ const additions=own.filter(s=>!knownControlSquads.has(s.id)).sort((a,b)=>a.id-b.id);
+ for(const s of additions)knownControlSquads.add(s.id);
+ for(const s of additions){
+  const index=controlGroups.findIndex(group=>group.size===0);
+  if(index>=0)controlGroups[index].add(s.id); // Alpha/Bravo each consume one number.
+ }
+ const deployments=own.filter(s=>s.cost>0),deploymentIds=new Set(deployments.map(s=>s.id));
+ for(let i=rosterOrder.length-1;i>=0;i--)if(!deploymentIds.has(rosterOrder[i]))rosterOrder.splice(i,1);
+ for(const s of deployments)if(!rosterOrder.includes(s.id))insertRosterDeployment(s);
+ if(initialSelectionPending&&own.some(s=>s.alive)){replaceViewerSelection([own.find(s=>s.alive).id]);}
+ if(previousFocus!==selected||previousCount!==selectedSquadIds.size)disarmTacticalCommand();
+}
+function assignControlGroup(number,add=false){
+ if(!Number.isInteger(number)||number<1||number>MAX_CONTROL_GROUPS)return false;
+ reconcileViewerControls();const ids=selectedCommandableSquads().map(s=>s.id),target=controlGroups[number-1];
+ if(!add)target.clear();
+ for(const id of ids){for(const group of controlGroups)group.delete(id);target.add(id);}
+ disarmTacticalCommand();dirty=true;return true;
+}
+function selectedCommandableSquads(){
+ return [...selectedSquadIds].sort((a,b)=>a-b).map(id=>state?.squads?.[id]).filter(commandableSquad);
+}
+
+function ownSquads(owner=net.slot){return state.squads.filter(s=>!s.retired&&s.owner===owner)}
+// A regiment consists of TWO independent detachments, but costs ONE deployment slot.
+function ownDeployments(owner=net.slot){return ownSquads(owner).filter(s=>s.cost>0)}
+function partnerOf(s){return s?.archetype==='regiment'?state.squads.find(t=>t!==s&&!t.retired&&t.groupId===s.groupId):null}
+function deploymentOf(s){return s?.archetype==='regiment'&&s.regimentHalf===1?state.squads[s.groupId]:s} 
+function owns(id){const s=state.squads[id];return !!s&&!s.retired&&s.owner===net.slot}
+function usedSlots(owner){return ownSquads(owner).reduce((n,s)=>n+s.cost,0)}
+function freeSlots(owner){return isTrainingGround()?Infinity:Math.max(0,MAX_SLOTS-usedSlots(owner))}
+// Explicit viewer-local card order. Only newly discovered deployments insert;
+// group reassignment never sorts this array. Future manual card switching can
+// edit this list without touching simulation IDs or group membership.
+function rosterGroupReference(s){
+ const family=s.archetype==='regiment'?[s,partnerOf(s)].filter(Boolean):[s];
+ const numbers=family.map(t=>squadControlGroup(t.id)).filter(Number.isInteger);
+ return numbers.length?Math.min(...numbers):Infinity;
+}
+function insertRosterDeployment(s){
+ if(rosterOrder.includes(s.id))return;
+ const reference=rosterGroupReference(s);
+ if(!Number.isFinite(reference)){rosterOrder.push(s.id);return;}
+ const references=rosterOrder.map(id=>rosterGroupReference(state.squads[id]));
+ // Minimize numeric inversions without moving ANY existing card. Earliest
+ // position wins ties. A numerically ordered roster gets its exact gap slot.
+ let lowerRight=references.filter(n=>n<reference).length,higherLeft=0;
+ let best=lowerRight,at=0;
+ for(let i=0;i<references.length;i++){
+  if(references[i]<reference)lowerRight--;
+  if(references[i]>reference)higherLeft++;
+  const cost=higherLeft+lowerRight;
+  if(cost<best){best=cost;at=i+1;}
+ }
+ rosterOrder.splice(at,0,s.id);
+}
+function deploymentRoster(owner=net.slot){
+ if(owner!==net.slot)return ownDeployments(owner); // Other viewers' private layout is not shared.
+ return rosterOrder.map(id=>state.squads[id]).filter(s=>s&&!s.retired&&s.owner===owner&&s.cost>0);
+}
+// A 'slot' in the UI/hotkey sense is one selectable deployment, irrespective
+// of cost. Empty cards show only genuinely UNUSED capacity (not reserved cells).
+function slotAssignments(owner=net.slot){
+ const roster=deploymentRoster(owner);
+ return isTrainingGround()?roster:[...roster,...Array(Math.max(0,MAX_SLOTS-usedSlots(owner))).fill(null)];
+}
+function deploymentCapacityRange(s){
+ if(!s||s.retired)return null;
+ const base=deploymentOf(s);let start=1;
+ for(const unit of deploymentRoster(s.owner)){
+  if(unit.id===base.id)return {start,end:start+unit.cost-1};
+  start+=unit.cost;
+ }
+ return null;
+}
+// Roster position remains a display-only helper; control membership is local.
+function deploymentSlotIndex(s){
+ if(!s||s.retired)return 0;
+ const base=deploymentOf(s),i=deploymentRoster(s.owner).findIndex(entry=>entry.id===base?.id);
+ return i<0?0:i+1;
+}
+function fieldSlotLabel(s,viewer=net.slot){
+ if(!s||s.retired)return '';
+ return s.owner===viewer?String(squadControlGroup(s.id)??'?'):`P${s.owner+1}`;
+}
+function regimentHalfForKey(s,key){
+ if(s?.archetype!=='regiment')return null;
+ const base=deploymentOf(s);
+ return key==='q'?base:key==='e'?partnerOf(base):null;
+}
+function shouldDrawOwnedPath(s,viewer=net.slot){return state.phase==='combat'&&!!s?.alive&&!s.retired&&s.owner===viewer;}
+function players(){return state.players||[0]}
+function roll(arr){return arr[Math.floor(Math.random()*arr.length)]}
+function randomDraft(){return{hero:roll(OFFENSIVE),regiment:roll(REGIMENTS)}}
+function makeState(){return{expeditionRecovery:newExpeditionRecovery(),training:false,trainingEnemyAttacks:false,trainingDummyInvincible:true,trainingFastActives:false,pendingSecondaryArrows:[],run:null,phase:'menu',time:0,wave:0,beacon:220,maxBeacon:220,paused:false,speed:1,ended:false,win:false,squads:[],enemies:[],nextId:0,queue:[],defeated:0,effects:[],strikes:[],terrainImpacts:[],skillAreas:[],players:[0],drafts:{},ready:{},wallet:{},upgradeLevels:{},upgradeOffers:{},rewardDone:{},rewardStage:0,offers:{},shopUsed:{},shopRolls:{},shopConsolationClaimed:{},shopVersion:0,roundDoneAt:0,wavePlan:null,aiOwners:[],aiNextThink:0,controlNextThink:0}}
+function reset(){if(typeof stopCombatRecording==='function')stopCombatRecording('battlefield-replaced');clearViewerControls();clearWalkingVisuals();disarmTacticalCommand();resetCameraView();localMoveTargets.clear();net.pendingTargets.clear();state=makeState();selected=-1;uiStamp='';cardsStamp='';lastTime=performance.now();$('endOverlay').hidden=true;dirty=true;makeCards();syncHUD();renderFlow()}
+function notify(str,sec=2){toastEl.textContent=str;toastEl.classList.add('show');toastTimeout=performance.now()+sec*1000}
+function spawnPoint(owner,idx){const starts=[{x:CRYSTAL_TILE.x-2,z:CRYSTAL_TILE.z},{x:CRYSTAL_TILE.x+1,z:CRYSTAL_TILE.z-1},{x:CRYSTAL_TILE.x-2,z:CRYSTAL_TILE.z+1},{x:CRYSTAL_TILE.x-1,z:CRYSTAL_TILE.z}];const p=starts[owner]||starts[0];const near=[[0,0],[1,0],[0,1],[-1,0],[0,-1],[1,1],[-1,-1]];for(let j=idx;j<near.length;j++){const x=p.x+near[j][0],z=p.z+near[j][1];if(!blocked(x,z)&&!state.squads.some(s=>!s.retired&&Math.hypot(s.x-x,s.z-z)<.55))return{x,z}}return p}
+function recruit(owner,archetype,type,options=null){const cost=archetype==='lone'?2:1;if(freeSlots(owner)<cost)return false;
+ const base=specs.find(s=>s.type===type)||specs[0];const army=archetype==='regiment';const lone=archetype==='lone';const point=options?.position||spawnPoint(owner,ownDeployments(owner).length);
+ const name=lone?'Lone Swordsman':army?`${KIND_NAMES[type]} Regiment`:base.name;
+ const maxHp=lone?335:army?(type==='knight'?164:145):base.hp;
+ const s={...base,lastCombatAt:state.time,regenTicksPaid:0,regenActive:false,id:state.squads.length,owner,archetype,cost,type,name,x:point.x,z:point.z,role:lone?'2-slot • two skills':army?'Two detachments · banner visual only':'Hero + soldiers',hp:maxHp,maxHp,cadenceStatVersion:1,attackSpeedBonus:0,ordinaryScheduledInterval:2,damage:lone?compensateAlliedBaseATK(49,.83):army?compensateAlliedBaseATK(type==='knight'?19:17,1.08):base.damage,range:army?(type==='archer'?3.4:type==='lancer'?1.9:1.45):base.range,rate:2,speed:lone?2.7:base.speed,cd:lone?8:base.cd,ability:lone?'Wide Slash':army?'Aura (passive)':base.ability,formation:'balanced',tacticalMode:'neutral',stanceFrom:null,stanceStart:null,stanceProgress:1,stanceDuration:.54,soldiers:lone?0:army?5:4,soldiersMax:lone?0:army?5:4,alive:true,retired:false,level:0,mutation:null,cooldown:0,cooldown2:0,cooldown3:0,cooldown4:0,attack:.15,heal:1,heading:0,bodyHeading:0,turnFrom:0,turnTo:0,turnProgress:1,turnDuration:.3,moveVelocity:0,combatFaceTime:0,aimHeading:0,route:[],motion:0,flash:0,attackPulse:0,strikeDir:{x:0,z:1},hitCount:0,mainActionCount:0,groupId:army?state.squads.length:null,regimentHalf:army?0:null};
+ state.squads.push(s);
+ if(army){
+  const second=options?.position?{x:point.x<W-1?point.x+1:point.x-1,z:point.z}:spawnPoint(owner,ownDeployments(owner).length);
+  state.squads.push({...s,id:state.squads.length,cost:0,regimentHalf:1,x:second.x,z:second.z,
+   hp:s.maxHp,maxHp:s.maxHp,route:[],strikeDir:{x:0,z:1},name:s.name+' · Bravo'});
+ }
+ reconcileViewerControls();
+ if(owner===net.slot&&(selected<0||options?.select))replaceViewerSelection([s.id],s.id);cardsStamp='';dirty=true;return true}
+function startDraft(owners=[0]){net.disconnectedRunPeers.clear();clearViewerControls();clearWalkingVisuals();disarmTacticalCommand();localMoveTargets.clear();net.pendingTargets.clear();state=makeState();state.run=createRun(owners);state.phase='draft';state.players=[...owners];for(const owner of owners){state.drafts[owner]=randomDraft();state.ready[owner]=false;state.wallet[owner]=0;state.upgradeLevels[owner]={};}selected=-1;uiStamp='';cardsStamp='';$('lobby').hidden=true;dirty=true;makeCards();syncHUD();renderFlow();}
+function beginWave(){suspendTacticalOrders();state.phase='combat';state.paused=false;state.wave++;state.queue=[];state.roundDoneAt=0;
+ // Every wave gives solo companions an immediate fresh tactical update.
+ state.aiNextThink=state.time;state.controlNextThink=state.time;
+ for(const s of state.squads)if(s.alive&&s.archetype==='hero'&&s.type==='lancer')s.coordinationDue=state.time+5;
+ const n=state.wave;
+ // Lock the threat multiplier when the wave starts. Roster changes only affect NEXT wave.
+ state.wavePlan=waveDifficulty(n,players().length);
+ const enc=currentEncounter(),stageThreat=enc?.threat||1;
+ state.wavePlan.count=Math.max(1,Math.round(state.wavePlan.count*stageThreat));
+ state.wavePlan.encounterMultiplier=stageThreat;
+ const {count,players:playerCount,multiplier}=state.wavePlan;
+ const interval=n===1?1.05:n===2?.86:.73;
+ for(let i=0;i<count;i++)state.queue.push({at:state.time+1.15+i*interval,
+  kind:n===1?'wisp':i%5===0?'brute':i%4===0?'swift':'wisp',side:(i+n)%4});
+ uiStamp='';dirty=true;
+ notify(`Wave ${n} · ${count} enemies · ${playerCount}P (${Math.round(multiplier*stageThreat*100)}%)`,2.3);renderFlow()}
+// v4.32 — three random, player-owned shop offers per roll. Each is single-use.
+// The provisional reroll price is a centralized balance constant, not an upgrade
+// cost: the 50% invalid-offer discount ONLY changes this fee.
+const SHOP_OFFER_COUNT=3,SHOP_BUY_COST=3,SHOP_RETIRE_COST=2,SHOP_REROLL_BASE_COST=2,SHOP_FALLBACK_SUPPLY=1;
+function shopOfferKey(offer){return offer.kind==='promote'?`promote:${offer.unitId}`:`${offer.kind}:${offer.type||''}`;}
+function shopOfferEligible(owner,offer){
+ if(!offer)return false;
+ if(offer.kind==='supply')return !state.shopConsolationClaimed?.[owner];
+ if(offer.kind==='hero'||offer.kind==='regiment')return freeSlots(owner)>=1;
+ if(offer.kind==='promote'){
+  const u=state.squads[offer.unitId];
+  return !!u&&!u.retired&&u.alive&&u.owner===owner&&u.archetype==='lone'&&u.cost<4&&freeSlots(owner)>=1;
+ }
+ return false;
+}
+function shopCatalog(owner){
+ const catalog=[];
+ if(freeSlots(owner)>=1){
+  for(const type of [...OFFENSIVE,'healer'])catalog.push({kind:'hero',type});
+  for(const type of REGIMENTS)catalog.push({kind:'regiment',type});
+  for(const u of ownDeployments(owner))if(u.archetype==='lone'&&u.alive&&u.cost<4)
+   catalog.push({kind:'promote',unitId:u.id});
+ }
+ return catalog;
+}
+function rollShopOffers(owner,rng=Math.random){
+ const pool=shopCatalog(owner);const result=[];
+ // The Fisher-Yates draw can be seeded by a deterministic test RNG.
+ while(result.length<SHOP_OFFER_COUNT&&pool.length){
+  const i=Math.min(pool.length-1,Math.max(0,Math.floor(rng()*pool.length)));
+  result.push(pool.splice(i,1)[0]);
+ }
+ // One single free +1 supply fallback maximum per player PER WAVE shop,
+ // including any number of rerolls. Never spawn duplicate consolation cards.
+ if(result.length<SHOP_OFFER_COUNT&&!state.shopConsolationClaimed?.[owner])
+  result.push({kind:'supply',amount:SHOP_FALLBACK_SUPPLY});
+ state.offers[owner]=result;
+ state.shopUsed[owner]=[];
+ state.shopRolls[owner]=(state.shopRolls[owner]||0)+1;
+ uiStamp='';dirty=true;return result;
+}
+function invalidShopOffers(owner){
+ return (state.offers[owner]||[]).some((o,i)=>!state.shopUsed?.[owner]?.[i]&&
+  o.kind!=='supply'&&!shopOfferEligible(owner,o));
+}
+function shopRerollPrice(owner){return invalidShopOffers(owner)?Math.ceil(SHOP_REROLL_BASE_COST/2):SHOP_REROLL_BASE_COST;}
+function shopOfferPrice(offer){return offer?.kind==='supply'?0:SHOP_BUY_COST;}
+function enterShop(){suspendTacticalOrders();state.phase='shop';state.shopVersion++;for(const owner of players()){state.wallet[owner]=(state.wallet[owner]||0)+3;state.ready[owner]=false;state.shopConsolationClaimed[owner]=false;rollShopOffers(owner);for(const s of ownSquads(owner)){recoverAllyHP(s,Math.round(s.maxHp*.22),ALLY_RECOVERY.DIRECT,{source:'shop-recovery'})}}
+ // The final wave shop is also the encounter reward boundary. Ordinary
+ // +3 supply income remains exactly as before; it is NOT a second coin grant.
+ if(state.run&&state.wave>=encounterWaveLimit()&&(state.run.encounterIndex+1)%2===1){
+  openEncounterUpgradeRewards();
+ }else notify('Supply caravan arrived. Spend or save your supplies.',2);
+ uiStamp='';dirty=true;if(state.phase==='shop')aiShop();renderFlow()}
+function draftPick(owner,choice){if(state.phase!=='draft'||!players().includes(owner)||state.ready[owner])return false;
+ const d=state.drafts[owner];const ar=choice==='lone'?'lone':choice==='hero'?'hero':choice==='regiment'?'regiment':null;
+ if(!ar)return false;const type=ar==='lone'?'vanguard':ar==='hero'?d.hero:d.regiment;
+ if(!recruit(owner,ar,type))return false;state.ready[owner]=true;
+ if(players().every(p=>state.ready[p]))beginWave();uiStamp='';dirty=true;return true}
+function processShop(owner,action){
+ if(state.phase!=='shop'||!players().includes(owner)||!action)return false;
+ if(action.kind==='ready'){
+  if(state.ready[owner])return false;
+  state.ready[owner]=true;uiStamp='';dirty=true;return true;
+ }
+ if(action.kind==='unready'){
+  if(!state.ready[owner])return false;
+  state.ready[owner]=false;uiStamp='';dirty=true;return true;
+ }
+ if(action.kind==='start'){
+  if(owner!==0||net.mode==='guest'||!players().every(p=>state.ready[p])||
+     players().some(p=>state.upgradeOffers?.[p]?.length))return false;
+  if(state.wave>=encounterWaveLimit()){
+   if(!finishRunEncounter())return false;
+   if(state.phase==='intermission')beginNextRunEncounter();
+  }else beginWave();
+  uiStamp='';dirty=true;return true;
+ }
+ const wallet=state.wallet[owner]||0;
+ if(action.kind==='reroll'){
+  if(action.roll!==undefined&&action.roll!==state.shopRolls[owner])return false;
+  const cost=shopRerollPrice(owner);
+  if(wallet<cost||!shopCatalog(owner).length&&!(!state.shopConsolationClaimed[owner]))return false;
+  state.wallet[owner]-=cost;
+  rollShopOffers(owner);state.ready[owner]=false;
+  cardsStamp='';uiStamp='';dirty=true;return true;
+ }
+ if(action.kind==='buy'){
+  if(!Number.isInteger(action.index)||action.index<0||action.index>=SHOP_OFFER_COUNT||
+     (action.roll!==undefined&&action.roll!==state.shopRolls[owner]))return false;
+  const offer=state.offers[owner]?.[action.index];
+  if(!offer||state.shopUsed[owner]?.[action.index]||!shopOfferEligible(owner,offer))return false;
+  const price=shopOfferPrice(offer);
+  if(wallet<price)return false;
+  if(offer.kind==='supply'){
+   state.shopConsolationClaimed[owner]=true;
+   state.wallet[owner]+=SHOP_FALLBACK_SUPPLY;
+  }else if(offer.kind==='hero'||offer.kind==='regiment'){
+   if(!recruit(owner,offer.kind,offer.type))return false;
+   state.wallet[owner]-=price;
+  }else if(offer.kind==='promote'){
+   const unit=state.squads[offer.unitId];
+   if(!unit)return false;
+   unit.cost++;changeAllyMaxHP(unit,Math.round(unit.maxHp*1.2));
+   unit.damage*=1.16;
+   unit.role=unit.cost===3?'Champion • 3 skills':'Legend • 4 skills';
+   unit.name=unit.cost===3?'Champion Swordsman':'Legendary Swordsman';
+   state.wallet[owner]-=price;
+  }else return false;
+  (state.shopUsed[owner]||(state.shopUsed[owner]=[]))[action.index]=true;
+ }else if(action.kind==='retire'){
+  // Retirement is deliberately outside the three offers. Its transaction is
+  // still confirmed by the client before this authoritative host operation.
+  const unit=state.squads[action.unitId];
+  if(!unit||unit.retired||unit.owner!==owner||unit.cost<=0||
+     ownDeployments(owner).length<=1||wallet<SHOP_RETIRE_COST)return false;
+  state.wallet[owner]-=SHOP_RETIRE_COST;
+  for(const u of [unit,partnerOf(unit)].filter(Boolean)){u.retired=true;u.alive=false;u.route=[];clearTacticalOrder(u);}
+ }else return false; // No direct promotion or legacy purchasable stat upgrades.
+ state.ready[owner]=false;
+ reconcileViewerControls();cardsStamp='';uiStamp='';dirty=true;return true;
+}

@@ -1,0 +1,1040 @@
+// Eight-neighbor A*: geometric costs and deterministic tie-breaking on the
+// fixed tile grid. No entity-collision system or unit-speed multiplier added.
+const NAVIGATION_STEPS=[[0,1,1],[1,0,1],[-1,0,1],[0,-1,1],[1,1,Math.SQRT2],[-1,1,Math.SQRT2],[-1,-1,Math.SQRT2],[1,-1,Math.SQRT2]];
+function navigationCost(a,b){const x=Math.abs(a.x-b.x),z=Math.abs(a.z-b.z);return Math.max(x,z)+(Math.SQRT2-1)*Math.min(x,z);}
+function pf(from,target,allowed=null,diagonal=net.mode!=='guest'||net.navigationVersion>=2){
+ if(!Number.isFinite(from?.x)||!Number.isFinite(from?.z)||!Number.isFinite(target?.x)||!Number.isFinite(target?.z))return [];
+ const sx=clamp(Math.round(from.x),0,W-1),sz=clamp(Math.round(from.z),0,H-1),tx=Math.round(target.x),tz=Math.round(target.z);
+ const passable=(x,z)=>!blocked(x,z)&&(!allowed||allowed(x,z));
+ if(!passable(tx,tz))return [];
+ const start=sz*W+sx,goal=tz*W+tx,count=W*H;
+ const costs=new Float64Array(count).fill(Infinity),parent=new Int16Array(count).fill(-1),status=new Uint8Array(count),open=[start];
+ const heuristic=id=>{const x=Math.abs(id%W-tx),z=Math.abs(Math.floor(id/W)-tz);return diagonal?Math.max(x,z)+(Math.SQRT2-1)*Math.min(x,z):x+z;};
+ costs[start]=0;status[start]=1;
+ while(open.length){
+  let best=0;
+  for(let i=1;i<open.length;i++){
+   const a=open[i],b=open[best],fa=costs[a]+heuristic(a),fb=costs[b]+heuristic(b);
+   if(fa<fb-1e-9||(Math.abs(fa-fb)<1e-9&&(heuristic(a)<heuristic(b)-1e-9||(Math.abs(heuristic(a)-heuristic(b))<1e-9&&a<b))))best=i;
+  }
+  const id=open.splice(best,1)[0];if(id===goal){
+   const route=[];for(let at=goal;at!==start;at=parent[at])route.push({x:at%W,z:Math.floor(at/W)});
+   return route.reverse();
+  }
+  status[id]=2;const x=id%W,z=Math.floor(id/W);
+  for(let i=0;i<(diagonal?8:4);i++){
+   const [dx,dz,cost]=NAVIGATION_STEPS[i],nx=x+dx,nz=z+dz;
+   if(!passable(nx,nz)||(dx&&dz&&(!passable(x+dx,z)||!passable(x,z+dz))))continue;
+   const next=nz*W+nx;if(status[next]===2)continue;
+   const candidate=costs[id]+cost;if(candidate>=costs[next]-1e-9)continue;
+   parent[next]=id;costs[next]=candidate;
+   if(status[next]===0){status[next]=1;open.push(next);}
+  }
+ }
+ return [];
+}
+function move(s,x,z){if(!s||!s.alive||blocked(x,z))return false;let path=pf(s,{x,z});if(!path.length&&dist(s,{x,z})>.65){notify('Cannot reach that tile.',1);return false;}s.route=path;dirty=true;return true;}
+// Smooth but authoritative tile marching.  The pathfinder remains grid-based;
+// each waypoint is approached through a facing -> march -> braking transition.
+const angleDelta=(a,b)=>Math.atan2(Math.sin(b-a),Math.cos(b-a));
+const easeTurn=t=>{const p=clamp(t,0,1);return p*p*(3-2*p)};
+const turnAngle=(from,to,t)=>from+angleDelta(from,to)*t;
+const stepAngle=(from,to,limit)=>from+clamp(angleDelta(from,to),-limit,limit);
+function beginMarchTurn(s,heading){
+ const turn=Math.abs(angleDelta(s.heading||0,heading));
+ s.turnFrom=s.heading||0;s.turnTo=heading;
+ s.turnProgress=turn<.38?1:0;
+ const profile=marchProfile(s);
+ s.turnDuration=profile.turn*(.55+turn/Math.PI*.8);
+ if(s.turnProgress>=1)s.heading=heading;
+}
+function stepSquadMovement(s,dt){return stepMarchRoute(s,dt,marchProfile(s),marchMaxSpeed(s),s.tacticalOrder?.rollingGoal===true);}
+// Shared turning/acceleration movement controller. No full-speed teleporting
+// on the first frame for either team; host alone evaluates authoritative travel.
+function stepMarchRoute(s,dt,profile,maxSpeed,rollingEnd=false){
+ s.moveVelocity=Math.max(0,s.moveVelocity||0);
+ const next=s.route?.[0];
+ if(!next){s.moveVelocity=Math.max(0,s.moveVelocity-profile.brake*dt);return;}
+ const distance=Math.hypot(next.x-s.x,next.z-s.z);
+ if(distance<.025){s.x=next.x;s.z=next.z;s.route.shift();return;}
+ const desired=Math.atan2(next.x-s.x,next.z-s.z);
+ // Start a new maneuver only for an actual tile-direction change.
+ if(Math.abs(angleDelta(s.turnTo??s.heading??0,desired))>.34){
+  // Enemy turns use their own preparation duration; friendly units preserve
+  // the original squad turning profile and lane-switching animation.
+  if(s.kind){
+   const turn=Math.abs(angleDelta(s.heading||0,desired));
+   s.turnFrom=s.heading||0;s.turnTo=desired;
+   s.turnProgress=turn<.38?1:0;
+   s.turnDuration=profile.turn*(.55+turn/Math.PI*.8);
+   if(s.turnProgress>=1)s.heading=desired;
+  }else beginMarchTurn(s,desired);
+ }
+ if((s.turnProgress??1)<1){
+  s.turnProgress=Math.min(1,s.turnProgress+dt/Math.max(.06,s.turnDuration));
+  s.heading=turnAngle(s.turnFrom,s.turnTo,easeTurn(s.turnProgress));
+ }else s.heading=desired;
+ const turning=(s.turnProgress??1)<.999;
+ // Ease into the FINAL destination, but do not brake at every intermediate path tile.
+ const stoppingCap=!rollingEnd&&s.route.length===1?Math.sqrt(2*profile.brake*.28*distance):Infinity;
+ const wanted=turning?0:Math.min(maxSpeed,stoppingCap);
+ const rate=wanted>s.moveVelocity?profile.accel:profile.brake;
+ s.moveVelocity+=clamp(wanted-s.moveVelocity,-rate*dt,rate*dt);
+ // No sideways translation during a hard turn: the unit visibly pivots first.
+ if(turning)return;
+ const step=Math.min(distance,s.moveVelocity*dt);
+ if(step>=distance-.00001){s.x=next.x;s.z=next.z;s.route.shift()}
+ else {s.x+=(next.x-s.x)/distance*step;s.z+=(next.z-s.z)/distance*step}
+}
+function faceSquadDuringCombat(s,dt,enemy){
+ if(enemy){
+  s.aimHeading=Math.atan2(enemy.x-s.x,enemy.z-s.z);
+  s.combatFaceTime=.38;
+ }else s.combatFaceTime=Math.max(0,(s.combatFaceTime||0)-dt);
+ const facing=(s.combatFaceTime||0)>0?s.aimHeading:s.heading;
+ const turnRate=(s.combatFaceTime||0)>0?19:7.5; // attack reaction much faster than march turns
+ s.bodyHeading=stepAngle(s.bodyHeading??s.heading,facing,turnRate*dt);
+}
+function reactToHit(s,e){
+ if(!s?.alive)return;
+ s.aimHeading=Math.atan2(e.x-s.x,e.z-s.z);
+ s.combatFaceTime=.75;
+ // The unit may snap its head/body toward an attacker without shifting slots.
+}
+// v4.4 solo companions: lightweight decision rules (no ML, no extra renderers).
+function startSoloWithAI(){
+ const count=BUILD_MODE==='solo'?Math.max(0,Math.min(3,Number($('soloAiCount')?.value||0))):Math.max(0,Math.min(3,Number($('soloAiCount')?.value||0)));
+ const owners=Array.from({length:count+1},(_,i)=>i);
+ startDraft(owners);
+ state.aiOwners=owners.slice(1);
+ // Bots select a mix of regiments, heroes and lone fighters; only the human drafts manually.
+ for(const owner of state.aiOwners)draftPick(owner,owner%3===1?'regiment':owner%3===2?'hero':'lone');
+ renderFlow();
+}
+function aiShop(){
+ if(net.mode!=='solo'||!state.aiOwners?.length||state.phase!=='shop')return;
+ for(const owner of state.aiOwners){
+  if(state.ready[owner])continue;
+  const wallet=state.wallet[owner]||0;
+  if(wallet>=3){const i=(state.offers[owner]||[]).findIndex((o,idx)=>!state.shopUsed[owner]?.[idx]&&shopOfferEligible(owner,o)&&o.kind!=='supply');if(i>=0)processShop(owner,{kind:'buy',index:i,roll:state.shopRolls[owner]});}
+  processShop(owner,{kind:'ready'});
+ }
+}
+// Avoid allocating and sorting enemy arrays for every AI squad each think.
+// The first entry wins equal-distance ties, matching stable sort behavior.
+function closestLivingEnemy(s,maxRange=Infinity){
+ let best=null,bestDistance=maxRange+1e-6;
+ for(const enemy of state.enemies){
+  if(enemy.hp<=0)continue;
+  const d=dist(s,enemy);
+  if(d<bestDistance){best=enemy;bestDistance=d;}
+ }
+ return best;
+}
+function closestActiveAlly(enemy,maxRange=Infinity){
+ let best=null,bestDistance=maxRange+1e-6;
+ for(const squad of state.squads){
+  if(!squad.alive||squad.retired||(state.training&&squad.owner!==0))continue;
+  const d=dist(enemy,squad);
+  if(d<bestDistance){best=squad;bestDistance=d;}
+ }
+ return best;
+}
+function aiTacticalThink(){
+ if(net.mode!=='solo'||!state.aiOwners?.length||state.phase!=='combat')return;
+ // The encounter clock resets to zero between stages. A deadline retained
+ // from the old clock must never silence ALL friendly AI indefinitely.
+ if(!Number.isFinite(state.aiNextThink)||state.aiNextThink>state.time+1.06)
+  state.aiNextThink=state.time;
+ if(state.time<state.aiNextThink)return;
+ state.aiNextThink=state.time+1.05;
+ for(const s of state.squads){
+  if(!state.aiOwners.includes(s.owner)||!s.alive||s.retired)continue;
+  const target=closestLivingEnemy(s);
+  if(target){
+   const d=dist(s,target),preferred=Math.max(1.0,s.range*.78);
+   if(d>preferred){
+    const tx=Math.round(target.x),tz=Math.round(target.z);
+    // Replan only when the enemy's destination tile changes or the path
+    // finishes. Reapplying the identical order every second prevented the
+    // march controller from building consistent momentum under load.
+    if(!blocked(tx,tz)&&(!s.route?.length||s.aiGoalX!==tx||s.aiGoalZ!==tz)){
+     move(s,tx,tz);
+     s.aiGoalX=tx;s.aiGoalZ=tz;
+    }
+   }
+   if(s.archetype==='hero'&&s.cooldown<=0&&d<=s.range+1.2)skill(s.id,0);
+  }else if(!s.route?.length){
+   const anchor=[{x:CRYSTAL_TILE.x-3,z:CRYSTAL_TILE.z-1},{x:CRYSTAL_TILE.x+2,z:CRYSTAL_TILE.z},{x:CRYSTAL_TILE.x,z:CRYSTAL_TILE.z+2}][(s.owner-1)%3];
+   if(dist(s,anchor)>1.8)move(s,anchor.x,anchor.z);
+  }
+ }
+}
+// Gameplay formation stats change immediately. Presentation alone staggers
+// the hero and soldiers toward their new stations, even during repeated swaps.
+function change(id,key){
+ const s=state.squads[id];
+ if(!s?.alive||s.archetype!=='hero'||!['shield','balanced','spear'].includes(key)||s.formation===key)return;
+ s.stanceStart=Array.from({length:5},(_,i)=>stanceLocalOffset(s,i,i===4));
+ s.stanceFrom=s.formation;s.formation=key;s.stanceProgress=0;s.stanceDuration=.56;
+ combatRecorderMarker('formation-change');
+ dirty=true;
+}
+function stepStanceTransition(s,dt){
+ if(s.archetype!=='hero'||(s.stanceProgress??1)>=1)return;
+ s.stanceProgress=Math.min(1,s.stanceProgress+dt/Math.max(.08,s.stanceDuration||.56));
+ if(s.stanceProgress>=1){s.stanceStart=null;s.stanceFrom=null;}
+}
+function effect(x,z,c,life=.45,size=.4){state.effects.push({x,z,c,life,max:life,size})}
+function hurt(e,dmg){if(e.hp<=0)return;if(e.invulnerable){e.flash=.2;effect(e.x,e.z,'#f7cf9a',.24,.42);return}e.hp-=dmg;e.flash=.2;effect(e.x,e.z,'#f7cf9a',.24,.42);if(e.hp<=0){e.hp=0;state.defeated++;effect(e.x,e.z,'#e99bab',.55,.85)}}
+// Shared impact-time defenses and defeat cleanup for genuine incoming damage.
+// Keep the original multiplication order and cross-owner Knight support scan.
+function incomingAllyDefense(t){
+ const guards=state.squads.filter(a=>a!==t&&a.alive&&!a.retired&&a.archetype==='regiment'&&a.type==='knight'&&dist(a,t)<=2.6).length;
+ return {formation:form[t.formation].incoming,support:Math.max(.55,1-guards*.13)};
+}
+// Today's defeat semantics, shared by every ally-hit caller. Returning a
+// transition flag keeps caller-specific feedback from firing more than once.
+function applyAllyDefeatIfNeeded(t){
+ if(!t?.alive||!Number.isFinite(t.hp)||t.hp>0)return false;
+ enterArmyDBNO(t);
+ return true;
+}
+function resolveIncomingAllyDamage(action,t,raw,attacker=null){
+ const defense=incomingAllyDefense(t);
+ const resolved=raw*defense.formation*defense.support;
+ if(action.source==='training-damage')action.incoming={raw,resolved:(t.respawnProtectionRemaining||0)>0?0:resolved};
+ return resolveCombatAllyHit(action,t,resolved,attacker,combatRecorderActive()?{raw,resolved,defense}:null);
+}
+function healTarget(s){return state.squads.filter(t=>t.alive&&!t.retired&&t.hp>0&&t.hp<t.maxHp&&dist(s,t)<=3).sort((a,b)=>a.hp/a.maxHp-b.hp/b.maxHp||a.id-b.id)[0]}
+// Purely visual attack feedback. Combat stays resolved by the original squad simulation.
+function strike(from,to,kind){
+ if(!from||!to)return;
+ let dx=to.x-from.x,dz=to.z-from.z,len=Math.hypot(dx,dz)||1;
+ from.attackPulse=.34;from.strikeDir={x:dx/len,z:dz/len};
+ if(!state.strikes)state.strikes=[];
+ state.strikes.push({x:from.x,z:from.z,tx:to.x,tz:to.z,kind,life:['bow','piercing'].includes(kind)?.58:.35,max:['bow','piercing'].includes(kind)?.58:.35});
+}
+// v4.18: A three-beat cosmetic skill timeline. The attack still applies damage
+// immediately; the client plays a short upward flash, holds the sweep VFX for
+// 0.30s, THEN depresses the rendered terrain. Never write gameplay heights.
+const SKILL_FLASH_DURATION=.105;
+const SKILL_SLASH_DURATION=.30;
+const SKILL_RIPPLE_START=.43;
+// v4.20: a readable traveling wave (~1.9s overall), not a quick shock.
+// Cast/flash/slash timing is unchanged; only the visual terrain recovery changes.
+const TERRAIN_IMPACT_DURATION=2.10;
+const TERRAIN_PRESS_TIME=.155;
+const TERRAIN_RELEASE_TIME=.87;
+// v4.30: exact user-confirmed After Effects keyframe cadence at 29.97 fps.
+// Individual group: down 10 frames, recover 31 frames (41 total);
+// consecutive ripple groups start exactly 5 frames apart. These timings
+// replace the mistaken v4.29 fast 0.325s action / 60%-of-cycle stagger.
+// A ripple is never forced to fit one global end time.
+const PHASE2_RIPPLE_REFERENCE_FPS=29.97;
+const PHASE2_RIPPLE_PRESS_FRAMES=10;
+const PHASE2_RIPPLE_RELEASE_FRAMES=31;
+const PHASE2_RIPPLE_STAGGER_FRAMES=5;
+const PHASE2_RIPPLE_PRESS_TIME=PHASE2_RIPPLE_PRESS_FRAMES/PHASE2_RIPPLE_REFERENCE_FPS;
+const PHASE2_RIPPLE_RELEASE_TIME=PHASE2_RIPPLE_RELEASE_FRAMES/PHASE2_RIPPLE_REFERENCE_FPS;
+const PHASE2_RIPPLE_TILE_LIFETIME=PHASE2_RIPPLE_PRESS_TIME+PHASE2_RIPPLE_RELEASE_TIME;
+const PHASE2_RIPPLE_STEP_DELAY=PHASE2_RIPPLE_STAGGER_FRAMES/PHASE2_RIPPLE_REFERENCE_FPS;
+const PHASE2_RIPPLE_RHYTHM='ae-2997-5frames';
+function phase2RippleDuration(steps){
+ return SKILL_RIPPLE_START+(steps-1)*PHASE2_RIPPLE_STEP_DELAY+PHASE2_RIPPLE_TILE_LIFETIME+.08;
+}
+// Normalized speed profiles from the user's motion-graph reference:
+// sharp descending velocity peak around 2/3 of the press, then an early,
+// smaller rebound velocity hump followed by a long soft deceleration.
+function phase2RipplePress(u){const v=clamp(u,0,1);return v*v*v*(4-3*v);}
+function phase2RippleRecover(u){const v=clamp(u,0,1);return 1-(1-v)**3*(1+3*v);}
+// v4.21: the public impact footprint remains readable until halfway through
+// the traveling compression, then fades gently rather than blinking away.
+const SKILL_AREA_START=SKILL_RIPPLE_START;
+const SKILL_AREA_HOLD_TIME=.78;
+const SKILL_AREA_FADE_TIME=.45;
+const SKILL_AREA_DURATION=SKILL_AREA_HOLD_TIME+SKILL_AREA_FADE_TIME;
+function queueTerrainImpact(caster,kind='sweep',radius=2,center=null,style=null){
+ if(!caster||state.phase!=='combat')return false;
+ const cx=center?.x??caster.x,cz=center?.z??caster.z;
+ if(![cx,cz,radius].every(Number.isFinite)||radius<=0)return false;
+ const heading=Number.isFinite(caster.bodyHeading)?caster.bodyHeading:(caster.heading||0);
+ // v4.22: snapshot the world-space cast origin. Moving/rotating the caster
+ // after release must NOT drag the delayed ground wave or cast stroke along.
+ const evt={x:cx,z:cz,castX:cx,castZ:cz,heading,kind,radius,at:state.time,
+  duration:style==='whirlwind-final'||kind==='lane'?phase2RippleDuration(kind==='lane'?3:4):TERRAIN_IMPACT_DURATION,
+  ...(style==='whirlwind-final'||kind==='lane'?{rhythm:PHASE2_RIPPLE_RHYTHM}:{}),
+  // Stronger than v4.17, but clamped for overlap/mobile performance.
+  depth:Math.min(.315,.245+radius*.023)};
+ // Cosmetic timeline is host-authored and piggybacks on the existing snapshots.
+ const effects=state.terrainImpacts||(state.terrainImpacts=[]);
+ effects.push(evt);if(effects.length>16)effects.splice(0,effects.length-16);
+ return true;
+}
+function impactOrigin(impact){
+ // Backward-compatible with older snapshots that only provided x/z.
+ return {x:impact.castX??impact.x,z:impact.castZ??impact.z};
+}
+// Three tiles ACROSS the face of the Hero, one row ahead, swept left to
+// right. These are not three tiles of FORWARD depth or a 180-degree cone.
+// Facing snaps to eight directions so diagonals have the same exact width.
+// For north (+z): [x-1,z+1], [x,z+1], [x+1,z+1].
+function wideSlashSweepCells(cx,cz,heading){
+ const octant=Math.round(Math.atan2(Math.sin(heading||0),Math.cos(heading||0))/(Math.PI/4));
+ const angle=octant*Math.PI/4;
+ const fx=Math.round(Math.sin(angle)),fz=Math.round(Math.cos(angle));
+ const rx=Math.round(Math.cos(angle)),rz=-Math.round(Math.sin(angle));
+ const x=Math.round(cx)+fx,z=Math.round(cz)+fz;
+ return [-1,0,1].map((offset,i)=>({x:x+rx*offset,z:z+rz*offset,step:i+1}));
+}
+function wideSlashSweepStep(cx,cz,heading,x,z){
+ const cellX=Math.round(x),cellZ=Math.round(z);
+ const cell=wideSlashSweepCells(cx,cz,heading).find(t=>t.x===cellX&&t.z===cellZ);
+ return cell?cell.step:null;
+}
+function impactTileTime(impact,x,z){
+ const origin=impactOrigin(impact);
+ const dx=x-origin.x,dz=z-origin.z,d=Math.hypot(dx,dz),r=Math.max(.001,impact.radius);
+ const gx=Math.round(origin.x),gz=Math.round(origin.z),ax=Math.abs(x-gx),az=Math.abs(z-gz);
+ if(impact.kind==='lane'){
+  const step=wideSlashSweepStep(origin.x,origin.z,impact.heading,x,z);
+  return step===null?null:{delay:(step-1)*PHASE2_RIPPLE_STEP_DELAY,weight:1-.075*(step-1),ring:step-1};
+ }
+ if(impact.kind==='square9'){
+  // Future exact 3x3 spell: center, cardinal neighbors, then corners.
+  if(ax>1||az>1)return null;
+  const ring=ax+az;
+  return {delay:ring*.205,weight:ring===0?1:ring===1?.93:.83,ring};
+ }
+ if(impact.kind==='radial'||impact.kind==='diamond13'){
+  // Whirlwind video: red center -> blue inner cross -> yellow diagonals ->
+  // purple outer cross. 1 + 4 + 4 + 4 = 13 cosmetic tiles.
+  if(impact.rhythm===PHASE2_RIPPLE_RHYTHM){
+   let stage=-1;
+   if(ax===0&&az===0)stage=0;
+   else if(ax+az===1)stage=1;
+   else if(ax===1&&az===1)stage=2;
+   else if((ax===2&&az===0)||(ax===0&&az===2))stage=3;
+   return stage<0?null:{delay:stage*PHASE2_RIPPLE_STEP_DELAY,weight:[1,.93,.86,.80][stage],ring:stage};
+  }
+  // Historical 1/2/3 diamond: 1 center + 4 cardinal + 8 outer = 13.
+  // Smaller targeted impacts (Falling Blade) stop after the first ring.
+  const ring=ax+az,maxRing=Math.min(2,Math.max(0,Math.round(r)));
+  if(ring>maxRing)return null;
+  return {delay:ring*((impact.rhythm==='full-cycle-60')?PHASE2_RIPPLE_STEP_DELAY:.205),
+   weight:ring===0?1:ring===1?.93:.83,ring};
+ }
+ if(d>r+.001)return null;
+ if(impact.kind==='sweep'){
+  // Legacy wide sweep ripple retained for older skill effects.
+  // New Wide Slash uses the explicit 3-cell lane above.
+  if(!inFrontHalfArc(dx,dz,impact.heading))return null;
+  // Heading 0 faces +z; local left is -x. Respect facing, not camera yaw.
+  const right=dx*Math.cos(impact.heading)-dz*Math.sin(impact.heading);
+  return {delay:clamp((right/r+1)/2,0,1)*.42,weight:.77+.23*(1-d/r)};
+ }
+ return {delay:clamp(d/r,0,1)*.42,weight:.77+.23*(1-d/r)};
+}
+function tileCompressionAt(x,z,now=state.time){
+ if(x<0||z<0||x>=W||z>=H||obstacles.has(`${x},${z}`))return 0;
+ let compressed=0;
+ for(const impact of state.terrainImpacts||[]){
+  const sample=impactTileTime(impact,x,z);if(!sample)continue;
+  const t=now-impact.at-SKILL_RIPPLE_START-sample.delay;
+  const referenceMotion=impact.rhythm===PHASE2_RIPPLE_RHYTHM;
+  const cycle60=referenceMotion||impact.rhythm==='full-cycle-60';
+  const pressTime=cycle60?PHASE2_RIPPLE_PRESS_TIME:TERRAIN_PRESS_TIME;
+  const releaseTime=cycle60?PHASE2_RIPPLE_RELEASE_TIME:TERRAIN_RELEASE_TIME;
+  if(t<=1e-9||t>=pressTime+releaseTime)continue;
+  // The four-stage / three-stage reference animation uses the original
+  // easing curve across fixed 10f down / 31f up keyframes; groups begin 5f apart.
+  const down=referenceMotion?phase2RipplePress(t/pressTime):cycle60?clamp(t/pressTime,0,1):1-Math.pow(1-clamp(t/pressTime,0,1),2.15);
+  const release=clamp((t-pressTime)/releaseTime,0,1);
+  compressed+=impact.depth*sample.weight*down*(referenceMotion?1-phase2RippleRecover(release):cycle60?1-release:Math.pow(1-release,1.7));
+ }
+ return clamp(compressed,0,.42);
+}
+// Area indicators are separate from 13-cell cosmetic displacement patterns.
+// Wide Slash uses the same 3-cell transverse sweep for hits, highlights and ripple.
+// The legacy front-half-plane helper below supports older arc effects.
+function inFrontHalfArc(dx,dz,heading){
+ return dx*Math.sin(heading||0)+dz*Math.cos(heading||0)>=-1e-7;
+}
+function skillAreaTiles(area){
+ const tiles=[],origin=impactOrigin(area),cx=origin.x,cz=origin.z,r=area.radius||0;
+ if(![cx,cz,r].every(Number.isFinite)||r<0)return tiles;
+ const xmin=Math.max(0,Math.floor(cx-r-1)),xmax=Math.min(W-1,Math.ceil(cx+r+1));
+ const zmin=Math.max(0,Math.floor(cz-r-1)),zmax=Math.min(H-1,Math.ceil(cz+r+1));
+ if(area.kind==='lane')return wideSlashSweepCells(cx,cz,area.heading).filter(({x,z})=>!blocked(x,z));
+ for(let z=zmin;z<=zmax;z++)for(let x=xmin;x<=xmax;x++){
+  if(blocked(x,z))continue;
+  // Targeted effects show one affected tile, not an invented splash radius.
+  const distance=Math.hypot(x-cx,z-cz);
+  const inArc=area.kind!=='arc'||inFrontHalfArc(x-cx,z-cz,area.heading);
+  if(area.kind==='target'?(x===Math.round(cx)&&z===Math.round(cz)):
+     distance<=r+1e-6&&inArc)tiles.push({x,z});
+ }
+ return tiles;
+}
+// Return only OUTER tile edges, never internal grid lines. The visible outline
+// therefore reads as one skill footprint, instead of a jumble of bright boxes.
+function skillAreaBoundaryEdges(tiles){
+ const cells=new Set(tiles.map(p=>`${p.x},${p.z}`)),edges=[];
+ for(const {x,z} of tiles){
+  if(!cells.has(`${x},${z-1}`))edges.push({x,z,ax:x-.5,az:z-.5,bx:x+.5,bz:z-.5});
+  if(!cells.has(`${x+1},${z}`))edges.push({x,z,ax:x+.5,az:z-.5,bx:x+.5,bz:z+.5});
+  if(!cells.has(`${x},${z+1}`))edges.push({x,z,ax:x+.5,az:z+.5,bx:x-.5,bz:z+.5});
+  if(!cells.has(`${x-1},${z}`))edges.push({x,z,ax:x-.5,az:z+.5,bx:x-.5,bz:z-.5});
+ }
+ return edges;
+}
+function queueSkillArea(caster,area){
+ if(!caster||!area||state.phase!=='combat')return false;
+ const evt={x:area.x,z:area.z,castX:area.x,castZ:area.z,radius:area.radius??0,kind:area.kind||'aoe',heading:area.heading??caster.bodyHeading??caster.heading??0,
+  color:colors[caster.type]||'#e3d5ad',at:state.time,duration:SKILL_AREA_START+SKILL_AREA_DURATION};
+ if(!skillAreaTiles(evt).length)return false;
+ const areas=state.skillAreas||(state.skillAreas=[]);areas.push(evt);
+ if(areas.length>16)areas.splice(0,areas.length-16);
+ return true;
+}
+// v4.25 — Two manually-cast Lone Hero skills with discrete windup/impact.
+// These are host simulation states; spectators still see ordinary replicated
+// body facing, strikes, timed terrain, and area presentation.
+const WIDE_SLASH_RADIUS=3; // Three transverse grid tiles, one row ahead.
+const WHIRLWIND_RADIUS=2.3;
+const PHASE2_SKILL_TIMINGS={0:{windup:.37,duration:.77,cooldown:8},1:{windup:.42,duration:1.01,cooldown:12,bonusDelay:.26}};
+const PHASE2_ATTACK_ANIMATION=.34;
+// A training-only ACTIVE cooldown override. Passive timers, main attack rate,
+// Kael coordination and autonomous Archer Backup stay unchanged.
+function activeSkillCooldown(base){return state.training&&state.trainingFastActives?1:base;}
+
+function phase2SkillTargets(s,which,heading=s.bodyHeading??s.heading){
+ const radius=which===0?WIDE_SLASH_RADIUS:WHIRLWIND_RADIUS;
+ return state.enemies.filter(e=>e.hp>0&&(which===0?
+  wideSlashSweepStep(s.x,s.z,heading,e.x,e.z)!==null:dist(s,e)<=radius+1e-6));
+}
+function phase2MarkedTarget(s){return state.enemies.find(e=>e.id===s.selectedEnemyId&&e.hp>0)||null;}
+function phase2CastHeading(s,which){
+ if(which!==0)return s.bodyHeading??s.heading;
+ const marked=phase2MarkedTarget(s);
+ return marked?Math.atan2(marked.x-s.x,marked.z-s.z):s.bodyHeading??s.heading;
+}
+function phase2StartLoneSkill(s,which,fromQueue=false){
+ if(battlefieldRecoveryPaused()||!s?.alive||s.assistTargetId!==undefined||s.archetype!=='lone'||which>1||which<0||which>=s.cost)return false;
+ if((s[which===0?'cooldown':'cooldown2']||0)>0||s.skillCast)return false;
+ if(!fromQueue&&(s.ordinaryBusyRemaining||0)>0){
+  // Queue only behind an already-started basic attack, NEVER behind a skill.
+  if(s.skillRequested===undefined)s.skillRequested=which;
+  return false;
+ }
+ const heading=phase2CastHeading(s,which);
+ if(!phase2SkillTargets(s,which,heading).length){notify('No enemy in that skill area.',1.2);return false;}
+ const timing=PHASE2_SKILL_TIMINGS[which];
+ cancelRespawnProtection(s,'offensive-action');deferOrdinaryAction(s,'active-skill');
+ s.skillCast={which,elapsed:0,heading,initialTargetId:phase2MarkedTarget(s)?.id??null,firstHit:false,secondHit:false};
+ s[which===0?'cooldown':'cooldown2']=activeSkillCooldown(timing.cooldown);
+ s.moveVelocity=0;
+ s.aimHeading=heading;s.bodyHeading=heading;s.combatFaceTime=timing.duration;
+ notify(`${s.name} · ${which===0?'Wide Slash':'Whirlwind'}!`,1.2);
+ dirty=true;return true;
+}
+function phase2ResolveLoneSpin(s,cast,bonus=false){
+ const which=cast.which;
+ // First authoritative swing is commitment, after the existing windup.
+ const offense=cast.offense||(cast.offense=captureOffense(s));
+ const damage=offense.combinedATK*(which===0?1.5:1);
+ const action=beginCombatAction(s,bonus?'secondary':'skill',{
+  source:bonus?'hero-extra-whirlwind-spin':which===0?'wide-slash':'whirlwind',
+  parent:bonus?cast.firstAction:null,offense
+ });
+ if(!action)return;
+ if(!bonus)cast.firstAction=action;
+ const enemies=phase2SkillTargets(s,which,cast.heading);
+ for(const enemy of enemies)resolveCombatEnemyHit(action,enemy,damage);
+ const aim=enemies[0]||{x:s.x+Math.sin(cast.heading)*1.1,z:s.z+Math.cos(cast.heading)*1.1};
+ strike(s,aim,which===0?'slash':'skill');
+ // A two-spin Whirlwind must produce ONE ripple, AFTER the entire casting
+ // motion (not one shock per hit). Wide Slash keeps its hit-time front cue.
+ if(which===0){
+  queueTerrainImpact(s,'lane',WIDE_SLASH_RADIUS);
+  queueSkillArea(s,{x:s.x,z:s.z,radius:WIDE_SLASH_RADIUS,kind:'lane',heading:cast.heading});
+ }
+ if(bonus)pushCombatEvent({event:'trigger',kind:'secondary',actionId:action.id,actorId:s.id,
+  source:'hero-extra-whirlwind-spin'});
+}
+function phase2UpdateLoneCast(s,dt){
+ const cast=s.skillCast;
+ if(!cast)return;
+ cast.elapsed+=dt;
+ const timing=PHASE2_SKILL_TIMINGS[cast.which];
+ // Track the explicitly marked target during windup; commit on the swing.
+ if(cast.which===0&&!cast.firstHit&&cast.initialTargetId!==null){
+  const target=state.enemies.find(e=>e.id===cast.initialTargetId&&e.hp>0);
+  if(target)cast.heading=Math.atan2(target.x-s.x,target.z-s.z);
+ }
+ s.aimHeading=cast.heading;s.bodyHeading=cast.heading;
+ if(!cast.firstHit&&cast.elapsed>=timing.windup){
+  cast.firstHit=true;phase2ResolveLoneSpin(s,cast);
+ }
+ if(cast.which===1&&cast.firstHit&&!cast.secondHit&&
+    upgradeLevel(s.owner,'hero-extra-whirlwind-spin')>0&&
+    cast.elapsed>=timing.windup+timing.bonusDelay){
+  cast.secondHit=true;phase2ResolveLoneSpin(s,cast,true);
+ }
+ if(cast.elapsed>=timing.duration){
+  if(cast.which===1&&!cast.finalRippleQueued){
+   cast.finalRippleQueued=true;
+   // Snapshot the final cast position, only after the last spin ends.
+   queueTerrainImpact(s,'radial',WHIRLWIND_RADIUS,null,'whirlwind-final');
+   queueSkillArea(s,{x:s.x,z:s.z,radius:WHIRLWIND_RADIUS,kind:'aoe',heading:cast.heading});
+  }
+  delete s.skillCast;s.combatFaceTime=0;
+ }
+}
+// Pure effective inputs: percentage bonuses are fractions, not formatted UI values.
+// Generic stat-item aggregation remains Batch3; no new progression is activated.
+function evaluateCombinedATK(baseATK,flatATK=0,percentageATK=0,contribution=1){
+ if(![baseATK,flatATK,percentageATK,contribution].every(Number.isFinite))return NaN;
+ return Math.max(0,(baseATK+flatATK)*contribution*(1+percentageATK));
+}
+function unitAttackContribution(s){
+ if(!s||s.retired||s.alive===false||s.hp<=0)return 0;
+ const count=Number.isFinite(s.soldiers)?Math.max(0,Math.floor(s.soldiers)):0;
+ if(s.archetype==='hero')return COMBAT_ATK_PROFILE.warbandHero+
+  COMBAT_ATK_PROFILE.warbandSoldier*Math.min(count,COMBAT_ATK_PROFILE.warbandMaxSoldiers);
+ if(s.archetype==='regiment'){
+  const maximum=Number.isFinite(s.soldiersMax)&&s.soldiersMax>0?s.soldiersMax:COMBAT_ATK_PROFILE.regimentMaxModels;
+  return Math.min(count,maximum)/maximum;
+ }
+ return 1; // Lone Heroes and current single-model enemies have no soldier dependency.
+}
+function evaluateUnitCombinedATK(s,{flatATK=0,percentageATK=0,heroFlatATK=0}={}){
+ const contribution=unitAttackContribution(s);
+ const general=evaluateCombinedATK(s?.damage,flatATK,percentageATK,contribution);
+ // An already-effective, explicitly hero-targeted flat amount belongs to the
+ // surviving hero, not to all five members. No current item supplies this input.
+ const individual=s?.archetype==='hero'&&contribution>0&&Number.isFinite(heroFlatATK)&&Number.isFinite(percentageATK)?heroFlatATK*(1+percentageATK):0;
+ return Math.max(0,general+individual);
+}
+function currentCombinedATK(s,modifiers={}){
+ const base=evaluateUnitCombinedATK(s,modifiers);
+ if(!s?.archetype)return base; // Existing enemies do not receive allied support auras.
+ const nearby=state.squads.filter(a=>a!==s&&a.alive&&!a.retired&&a.archetype==='regiment'&&dist(a,s)<=2.6);
+ const aura=Math.min(.36,nearby.reduce((v,a)=>v+(a.type==='knight'?.04:.05),0));
+ return base*(form[s.formation]?.damage??1)*(1+aura);
+}
+function offensiveDamageMultiplier(s,rank=upgradeLevel(s?.owner,'lone-damage-training')){
+ return s?.archetype==='lone'?1+.1*rank:1;
+}
+function captureOffense(s,modifiers={}){
+ return Object.freeze({combinedATK:currentCombinedATK(s,modifiers),
+  damageMultiplier:offensiveDamageMultiplier(s,modifiers.damageTrainingRank),
+  formationMultiplier:form[s?.formation]?.damage??1});
+}
+function hasOffensiveAttackCapability(s){
+ return !!s&&s.type!=='healer'&&unitAttackContribution(s)>0;
+}
+// Compatibility wrapper: one formula, no rounding and no actions/counters/UI writes.
+function phase2SurvivingPower(s){return currentCombinedATK(s);}
+function phase2RegimentHasBackup(s){return s.archetype==='regiment'&&['vanguard','lancer','knight'].includes(s.type)&&
+ upgradeLevel(s.owner,'regiment-archer-backup')>0;}
+function phase2MemberCanReach(s,target){
+ if(!s.alive||s.retired)return false;
+ const layout=formationLayout(s);
+ if(s.archetype==='lone')return dist(s,target)<=s.range+.001;
+ if(s.archetype==='hero'){
+  if(dist(s,target)<=s.range+.001)return true; // Hero is always present.
+  for(let i=0;i<s.soldiers;i++){
+   const off=formationMemberOffset(s,layout.soldiers[i%layout.soldiers.length],i,false);
+   if(dist({x:s.x+off.x,z:s.z+off.z},target)<=s.range+.001)return true;
+  }
+  return false;
+ }
+ const meleeCount=phase2RegimentHasBackup(s)?Math.max(0,s.soldiers-1):s.soldiers;
+ for(let i=0;i<meleeCount;i++){
+  const slots=phase2RegimentHasBackup(s)?(s.regimentHalf===0?[0,2,3,4]:[0,1,3,4]):[0,1,2,3,4];
+  const off=formationMemberOffset(s,layout.soldiers[slots[i]],slots[i],false);
+  if(dist({x:s.x+off.x,z:s.z+off.z},target)<=s.range+.001)return true;
+ }
+ return false;
+}
+function eligibleCoordinationAllies(kael,target){
+ return state.squads.filter(s=>s!==kael&&s.alive&&!s.retired&&s.owner===kael.owner&&
+  dist(s,kael)<=9+1e-6&&(!phase2RegimentHasBackup(s)||s.soldiers>1)&&
+  phase2MemberCanReach(s,target));
+}
+function coordinateSingleAttack(s,target,parent,kael){
+ if(!hasOffensiveAttackCapability(s))return false;
+ const offense=captureOffense(s),amount=offense.combinedATK*.2;
+ if(amount<=0)return false;
+ const action=beginCombatAction(s,'secondary',{source:'kael-coordinated-attack',parent,offense});
+ if(!action)return false;
+ strike(s,target,s.type==='archer'?'bow':'stab');
+ // Tactical pulse, same lightweight strikes array already sent to guests.
+ state.strikes.push({kind:'coord',x:kael.x,z:kael.z,tx:s.x,tz:s.z,life:.32,max:.32});
+ if(s.type==='archer'){
+  state.pendingSecondaryArrows.push({action,targetId:target.id,amount,at:state.time+.58});
+ }else resolveCombatEnemyHit(action,target,amount);
+ return true;
+}
+function phase2UpdateSecondaryArrows(){
+ const remains=[];
+ for(const arrow of state.pendingSecondaryArrows||[]){
+  if(arrow.at>state.time){remains.push(arrow);continue;}
+  const target=state.enemies.find(e=>e.id===arrow.targetId&&e.hp>0);
+  if(target)resolveCombatEnemyHit(arrow.action,target,arrow.amount);
+ }
+ state.pendingSecondaryArrows=remains;
+}
+// Wren's fifth MAIN action is replaced, not followed by, this one piercing
+// strike. Combined warband power already accounts for lost soldier models.
+function phase2WrenPiercingStrike(s,target,action){
+ const dx=target.x-s.x,dz=target.z-s.z,mag=Math.hypot(dx,dz)||1;
+ const ux=dx/mag,uz=dz/mag;
+ const amount=action.offense.combinedATK*.70;
+ const hits=state.enemies.filter(e=>{
+  if(e.hp<=0)return false;
+  const ex=e.x-s.x,ez=e.z-s.z;
+  const along=ex*ux+ez*uz,across=Math.abs(ex*uz-ez*ux);
+  return along>=-.01&&along<=5+.01&&across<=.52;
+ });
+ for(const e of hits)resolveCombatEnemyHit(action,e,amount);
+ strike(s,{x:s.x+ux*5,z:s.z+uz*5},'piercing');
+ pushCombatEvent({event:'trigger',kind:'main',actionId:action.id,actorId:s.id,
+  source:'wren-piercing-strike',targetId:target.id,targets:hits.map(e=>e.id),amount});
+ return hits.length;
+}
+function phase2UpdateBackupArcher(s,dt){
+ if(!phase2RegimentHasBackup(s)||!s.alive||s.soldiers<1){s.backupAttack=0;return;}
+ s.backupAttack=(s.backupAttack??0)-dt;
+ if(s.backupAttack>0)return;
+ const inRange=state.enemies.filter(e=>e.hp>0&&dist(s,e)<=3.4+1e-6)
+  .sort((a,b)=>dist(s,a)-dist(s,b));
+ if(!inRange.length)return;
+ const melee=state.enemies.filter(e=>e.hp>0&&dist(s,e)<=s.range+.001)
+  .sort((a,b)=>dist(s,a)-dist(s,b))[0];
+ const target=inRange.find(e=>e!==melee)||inRange[0];
+ s.backupAttack=1.08;
+ const action=beginCombatAction(s,'secondary',{source:'regiment-archer-backup'});
+ resolveCombatEnemyHit(action,target,action.offense.combinedATK*.5);
+ strike(s,target,'bow');
+}
+
+function skill(id,which=0){
+ const s=state.squads[id];if(net.mode==='guest'||battlefieldRecoveryPaused()||state.ended||!s||!s.alive||s.assistTargetId!==undefined||s.pendingAssistTargetId!==undefined||state.phase!=='combat')return;
+ const cdKey=which===0?'cooldown':`cooldown${which+1}`;
+ if((s[cdKey]||0)>0||s.archetype==='regiment'||s.skillCast||s.activeSkillBusyRemaining>0)return;
+ if(s.ordinaryBusyRemaining>0){if(s.skillRequested===undefined)s.skillRequested=which;return;}
+ if(s.archetype!=='lone'&&which!==0)return;
+ if(s.archetype==='lone'&&which>=s.cost)return;
+ if(s.archetype==='lone'&&which<=1){phase2StartLoneSkill(s,which);return;}
+ const nearest=state.enemies.filter(e=>e.hp>0&&dist(s,e)<=s.range+1.6).sort((a,b)=>dist(s,a)-dist(s,b))[0];let used=false,skillName='',areaPlan=null;
+ const offense=captureOffense(s);
+ let skillAttack=null;const skillDamage=(target,amount)=>{if(!skillAttack)skillAttack=beginCombatAction(s,'skill',{source:'skill-'+which,offense});return resolveCombatEnemyHit(skillAttack,target,amount)};
+ const strikeEnemies=(range,dmg,impactKind='radial')=>{const near=state.enemies.filter(e=>e.hp>0&&dist(s,e)<=range);for(const e of near)skillDamage(e,dmg);if(near.length){strike(s,near[0],'skill');queueTerrainImpact(s,impactKind,range);areaPlan={x:s.x,z:s.z,radius:range,kind:'aoe'}}return !!near.length};
+ if(s.archetype==='lone'){
+  if(which===2){used=strikeEnemies(2.45,120+16*s.level,'radial');skillName='Champion Whirl';}
+  if(which===3){used=strikeEnemies(3.2,220+24*s.level,'radial');skillName='Legendfall';}
+ }else{
+  const mult=offense.formationMultiplier;
+  if(s.type==='vanguard'){used=strikeEnemies(1.9,48*mult,'radial');skillName='Roundhouse';}
+  else if(s.type==='lancer'&&nearest){skillDamage(nearest,100*mult);strike(s,nearest,'stab');used=true;areaPlan={x:nearest.x,z:nearest.z,kind:'target'};skillName='Long Thrust';}
+  else if(s.type==='archer'&&nearest){skillDamage(nearest,112*mult);strike(s,nearest,'bow');used=true;areaPlan={x:nearest.x,z:nearest.z,kind:'target'};skillName='Bullseye';}
+  else if(s.type==='healer'){const friend=healTarget(s);if(friend){
+   const heal=beginCombatAction(s,'skill',{source:'focused-mend'});heal.primaryHealPower=heal.offense.combinedATK*(72/17);
+   recordCombatHeal(heal,friend,heal.primaryHealPower);strike(s,friend,'heal');used=true;
+   areaPlan={x:friend.x,z:friend.z,kind:'target'};skillName='Focused Mend';
+  }}
+ }
+ if(!used){notify('No target in range for that skill.',1.3);return}
+ s.activeSkillBusyRemaining=ORDINARY_ACTION_CONFIG.executionDuration;deferOrdinaryAction(s,'active-skill');
+ queueSkillArea(s,areaPlan);
+ s[cdKey]=activeSkillCooldown(which===0?s.cd:which===1?11:which===2?15:22);notify(`${s.name} · ${skillName}!`,1.3);dirty=true
+}
+// Tactical modes are independent of formation and of the viewer's armed choice.
+function manualOrderTarget(s){
+ const o=s?.tacticalOrder;
+ return o?.kind==='manualAttack'&&o.stage==='target'?state.enemies.find(e=>e.id===o.targetId&&e.hp>0)||null:null;
+}
+function tacticalCombatTarget(s){
+ if(!s?.tacticalOrder)return null;
+ return manualOrderTarget(s)||state.enemies.find(e=>e.id===s.tacticalOrder?.engagementTargetId&&e.hp>0)||null;
+}
+function validTacticalDestination(s,a,owner){
+ return net.mode!=='guest'&&state.phase==='combat'&&!state.ended&&!!s?.alive&&!s.retired&&s.owner===owner&&
+  validTacticalMode(a?.mode)&&Number.isInteger(a.x)&&Number.isInteger(a.z)&&!blocked(a.x,a.z)&&
+  (pf(s,a).length>0||dist(s,a)<=.65);
+}
+function validManualTarget(s,a,owner){
+ return net.mode!=='guest'&&state.phase==='combat'&&!state.ended&&!!s?.alive&&!s.retired&&s.owner===owner&&
+  a?.type==='attack'&&(a.mode===undefined||validTacticalMode(a.mode))&&Number.isSafeInteger(a.targetId)&&a.targetId>0&&
+  Number.isInteger(a.x)&&Number.isInteger(a.z)&&!blocked(a.x,a.z)&&state.enemies.some(e=>e.id===a.targetId&&e.hp>0);
+}
+function clearTacticalOrder(s){
+ if(!s)return;
+ s.tacticalMode='neutral';
+ if(!s.tacticalOrder)return;
+ delete s.tacticalOrder;s.route=[];
+}
+function clearTacticalOrders(){
+ disarmTacticalCommand();
+ for(const s of state?.squads||[])clearTacticalOrder(s);
+ net.pendingTargets.clear();
+}
+function assignedTacticalOrder(mode,destination){
+ const o={kind:mode,destination:{...destination},stage:'advance',arrived:false};
+ if(mode==='defend')o.anchor={...destination};
+ return o;
+}
+function resumeAssignedTacticalOrder(s){
+ const previous=s.tacticalOrder,mode=squadTacticalMode(s);
+ if(mode==='neutral'){clearTacticalOrder(s);return;}
+ s.tacticalOrder=assignedTacticalOrder(mode,previous.anchor||previous.destination);s.route=[];
+}
+function suspendTacticalOrders(){
+ disarmTacticalCommand();
+ // Between waves the map/positions are unchanged: keep assigned modes/anchors.
+ for(const s of state?.squads||[]){
+  if(!s.alive||s.retired||s.assistTargetId!==undefined){clearTacticalOrder(s);continue;}
+  const o=s.tacticalOrder;if(!o)continue;
+  if(o.kind==='manualAttack')resumeAssignedTacticalOrder(s);
+  else if(o.engagementTargetId!==undefined){delete o.engagementTargetId;o.stage='return';s.route=[];delete o.goalX;delete o.goalZ;}
+ }
+ net.pendingTargets.clear();
+}
+function applyManualTarget(s,a,owner){
+ if(!validManualTarget(s,a,owner))return false;
+ const mode=a.mode??squadTacticalMode(s),previous=s.tacticalOrder;
+ // Ordinary targeting overrides the enemy, not the squad's fixed base order.
+ // Explicitly armed Attack-Move/Defense still designates a new destination.
+ const base=a.mode===undefined&&mode!=='neutral'&&previous?(previous.anchor||previous.destination):a;
+ const destination={x:base.x,z:base.z};s.tacticalMode=mode;
+ s.tacticalOrder={kind:'manualAttack',targetId:a.targetId,destination,stage:'target'};
+ if(mode==='defend')s.tacticalOrder.anchor={...destination};
+ localMoveTargets.delete(s.id);s.route=[];updateManualTargetOrder(s);dirty=true;return true;
+}
+function applyTacticalDestination(s,a,owner){
+ if(!validTacticalDestination(s,a,owner))return false;
+ clearTacticalOrder(s);s.tacticalMode=a.mode;localMoveTargets.delete(s.id);
+ if(a.mode==='neutral')move(s,a.x,a.z);
+ else{s.tacticalOrder=assignedTacticalOrder(a.mode,{x:a.x,z:a.z});updateManualTargetOrder(s);}
+ dirty=true;return true;
+}
+// Navigation tolerances only: these never change the strict combat range gate.
+const PURSUIT_REPLAN_SECONDS=.25,PURSUIT_RANGE_INSET=.12;
+function manualTargetRoute(s,target,allowed=null){
+ const collect=radius=>{
+  const tiles=[];
+  for(let z=0;z<H;z++)for(let x=0;x<W;x++)if(!blocked(x,z)&&(!allowed||allowed(x,z))&&dist({x,z},target)<=radius+.001)tiles.push({x,z});
+  tiles.sort((a,b)=>navigationCost(s,a)-navigationCost(s,b)||dist(target,a)-dist(target,b)||a.z-b.z||a.x-b.x);
+  for(const point of tiles){
+   const route=pf(s,point,allowed);
+   if(route.length)return route;
+   if(dist(s,point)>.025&&dist(s,point)<=.65)return [{...point}];
+  }
+  return null;
+ };
+ // Approach a reachable firing position, not a repeatedly moving enemy center.
+ // Keep a strict-range fallback for terrain where only the edge is reachable.
+ return collect(Math.max(.05,s.range-PURSUIT_RANGE_INSET))||collect(s.range);
+}
+function pursueTacticalTarget(s,o,target,allowed=null){
+ const distance=dist(s,target),range=s.range+.001,settledRange=Math.max(.05,s.range-PURSUIT_RANGE_INSET);
+ // Settle a little INSIDE legal range, restart at the actual range edge.
+ // The combat loop still attacks only within its unchanged strict range.
+ if(distance<=settledRange||(o.inAttackPosition&&distance<=range)){
+  if(s.route.length)s.route=[];
+  o.inAttackPosition=true;o.rollingGoal=false;return true;
+ }
+ o.inAttackPosition=false;
+ const x=Math.round(target.x),z=Math.round(target.z);
+ const validRoute=s.route.length&&(!allowed||s.route.every(p=>allowed(p.x,p.z)));
+ o.rollingGoal=(target.moveVelocity||0)>.09;
+ if(validRoute&&((o.goalX===x&&o.goalZ===z)||state.time<(o.nextRepathAt||0)))return true;
+ const route=manualTargetRoute(s,target,allowed);if(!route){
+  o.rollingGoal=false;
+  if(distance<=range){if(s.route.length)s.route=[];o.inAttackPosition=true;return true;}
+  return false;
+ }
+ s.route=route;o.goalX=x;o.goalZ=z;o.nextRepathAt=state.time+PURSUIT_REPLAN_SECONDS;return true;
+}
+function travelToTacticalDestination(s,o){
+ o.rollingGoal=false;
+ const destination=o.anchor||o.destination;
+ if(dist(s,destination)<.025){s.route=[];o.stage='idle';o.arrived=true;return;}
+ if(!s.route.length){
+  const route=pf(s,destination);
+  if(!route.length&&dist(s,destination)<=.65&&!blocked(destination.x,destination.z))route.push({...destination});
+  if(!route.length){o.stage='blocked';return;}
+  s.route=route;
+ }
+}
+function updateAssignedTacticalOrder(s,o){
+ // Mira's automatic combat is healing, not an offensive basic attack. Keep
+ // support squads travelling/healing rather than trapping them in a chase
+ // they cannot resolve. Explicit manual pursuit is handled above this stage.
+ if(s.type==='healer'){delete o.engagementTargetId;travelToTacticalDestination(s,o);return;}
+ const defending=squadTacticalMode(s)==='defend',anchor=o.anchor||o.destination;
+ const radius=defensiveConfig().defensivePursuitRadius;
+ const inside=p=>dist(p,anchor)<=radius+1e-7;
+ const allowed=defending?(x,z)=>inside({x,z}):null;
+ let target=state.enemies.find(e=>e.id===o.engagementTargetId&&e.hp>0)||null;
+ if(target&&defending&&(!inside(target)||!inside(s))){
+  // En-route encounters outside the boundary may fire, but never chase there.
+  if(o.arrived||dist(s,target)>s.range+.001)target=null;
+ }
+ if(target&&!pursueTacticalTarget(s,o,target,defending?allowed:null)){
+  (o.unreachableTargets??={})[target.id]=`${Math.round(target.x)},${Math.round(target.z)}`;target=null;
+ }
+ if(target){o.stage='engage';return;}
+ if(o.engagementTargetId!==undefined){
+  delete o.engagementTargetId;delete o.goalX;delete o.goalZ;s.route=[];
+  o.stage=defending&&o.arrived?'return':'advance';
+ }
+ // Complete a defensive return before starting another automatic pursuit.
+ if(defending&&o.stage==='return'&&dist(s,anchor)>=.025){travelToTacticalDestination(s,o);return;}
+ const candidates=state.enemies.filter(e=>{
+  if(e.hp<=0)return false;
+  if(o.unreachableTargets?.[e.id]===`${Math.round(e.x)},${Math.round(e.z)}`)return false;
+  if(!defending)return dist(s,e)<=Math.max(1.3,s.range+.3);
+  if(o.arrived)return inside(s)&&inside(e)&&dist(e,anchor)<=defensiveConfig().defensiveDetectionRadius+1e-7;
+  return (inside(s)&&inside(e)&&dist(s,e)<=Math.max(1.3,s.range+.3))||dist(s,e)<=s.range+.001;
+ }).sort((a,b)=>dist(s,a)-dist(s,b)||a.id-b.id);
+ for(const candidate of candidates){
+  // Outbound squads outside the circle can stop and fire, not pursue outside it.
+  const canPursue=!defending||(inside(s)&&inside(candidate));
+  if(!canPursue&&dist(s,candidate)>s.range+.001)continue;
+  if(pursueTacticalTarget(s,o,candidate,defending&&canPursue?allowed:null)){
+   o.engagementTargetId=candidate.id;o.stage='engage';return;
+  }
+  (o.unreachableTargets??={})[candidate.id]=`${Math.round(candidate.x)},${Math.round(candidate.z)}`;
+ }
+ if(o.stage==='engage')o.stage='advance';
+ travelToTacticalDestination(s,o);
+}
+function updateManualTargetOrder(s){
+ if(net.mode==='guest'||!s.tacticalOrder)return;
+ if(!s.alive||s.retired){clearTacticalOrder(s);return;}
+ let o=s.tacticalOrder;
+ if(o.kind==='manualAttack'){
+  const target=manualOrderTarget(s);
+  if(target&&pursueTacticalTarget(s,o,target))return;
+  // Neutral stops on target loss. The other modes resume the fixed issued tile.
+  resumeAssignedTacticalOrder(s);o=s.tacticalOrder;if(!o)return;
+ }
+ updateAssignedTacticalOrder(s,o);
+}
+function action(sid,a){
+ if(['assist','skip-dbno'].includes(a.type)){if(net.mode==='guest'){sendGuestCommand(sid,a);return true;}return a.type==='assist'?commandArmyAssist(sid,a.targetId,net.slot):skipArmyDBNO(sid,net.slot);}
+ if(!owns(sid)||state.phase!=='combat'||state.ended)return false;
+ const s=state.squads[sid];
+ if(['move','hold','attack','tactical'].includes(a.type)&&(!s.alive||s.retired))return false;
+ if(a.type==='tactical'){
+  if(net.mode==='guest'&&!net.tacticalSupported){notify('This host does not support tactical modes.',1.8);return false;}
+  if(!validTacticalMode(a.mode)||!Number.isInteger(a.x)||!Number.isInteger(a.z)||blocked(a.x,a.z)||(!pf(s,a).length&&dist(s,a)>.65))return false;
+ }
+ if(a.type==='attack'){
+  if(a.mode!==undefined&&(!validTacticalMode(a.mode)||(net.mode==='guest'&&!net.tacticalSupported))){notify('This host does not support that tactical mode.',1.8);return false;}
+  if(net.mode==='guest'&&!net.manualTargetSupported){notify('This host does not support manual targeting.',1.8);return false;}
+  if(!Number.isSafeInteger(a.targetId)||a.targetId<=0||!state.enemies.some(e=>e.id===a.targetId&&e.hp>0)||!Number.isInteger(a.x)||!Number.isInteger(a.z)||blocked(a.x,a.z))return false;
+  if(net.mode==='guest'&&!net.tacticalSupported)notify('Legacy host: target-loss behavior requires a v4.43 host.',2);
+ }
+ if(a.type==='move'){
+  if(!Number.isInteger(a.x)||!Number.isInteger(a.z)||blocked(a.x,a.z))return false;
+  if(!pf(s,a).length&&dist(s,a)>.65){notify('Cannot reach that tile.',1);return false;}
+  if(net.mode!=='guest')localMoveTargets.set(sid,{x:a.x,z:a.z});
+ }else if(a.type==='hold')localMoveTargets.delete(sid);
+ const issued=net.mode==='guest'?sendGuestCommand(sid,a):applyAction(sid,a,net.slot);
+ if(issued&&['move','hold','attack','tactical'].includes(a.type)){disarmTacticalCommand();updateTacticalDock();}
+ return issued;
+}
+function predictGuestOrder(sid,a,seq){
+ // Presentation-only movement prediction. Damage, collisions and the official route
+ // still come from the host's state. Each prediction expires if the host rejects it.
+ if(!['move','hold'].includes(a.type))return true;
+ const s=state.squads[sid];if(!s?.alive||s.retired)return false;
+ let route=[];
+ if(a.type==='move'){
+  if(!Number.isInteger(a.x)||!Number.isInteger(a.z)||blocked(a.x,a.z))return false;
+  route=pf(s,{x:a.x,z:a.z});
+  if(!route.length&&dist(s,{x:a.x,z:a.z})>.65){notify('Cannot reach that tile.',1);return false}
+ }
+ const prediction={seq,issuedAt:performance.now(),x:s.x,z:s.z,route:route.map(p=>({...p})),
+  heading:s.heading,bodyHeading:s.bodyHeading,turnFrom:s.turnFrom,turnTo:s.turnTo,
+  turnProgress:s.turnProgress,turnDuration:s.turnDuration,moveVelocity:s.moveVelocity,kind:a.type};
+ // Keep the last host route independently of mutable visual/predicted routes.
+ if(!guestMoveAuthority.has(sid))rememberGuestMoveAuthority(s);
+ net.pendingMoves.set(sid,prediction);
+ if(a.type==='move')localMoveTargets.set(sid,{x:a.x,z:a.z,seq});
+ net.remoteTargets.delete('s'+sid);
+ // Makes the selected squad respond on the next animation frame, rather than
+ // waiting for its next network state snapshot.
+ s.route=prediction.route;s.motion=(s.motion||0)+.09;dirty=true;
+ return true;
+}
+function sendGuestCommand(sid,a){
+ if(net.mode!=='guest'||!net.hostPeer){notify('Still waiting for a host connection.',2);return false;}
+ // Only the room creator decides authoritative combat. A guest predicts the
+ // visual route of their OWN squad and sends the same command to that host.
+ const sequenced=['move','hold','attack','tactical'].includes(a.type);
+ const seq=sequenced?++net.nextMoveSeq:undefined;
+ if(a.type==='attack'||a.type==='tactical'){
+  if(a.type==='tactical'&&!net.tacticalSupported){notify('This host does not support tactical modes.',1.8);return false;}
+  if(a.type==='attack'&&!net.manualTargetSupported){notify('This host does not support manual targeting.',1.8);return false;}
+  const old=net.pendingMoves.get(sid);if(old)discardGuestMove(sid,old.seq);
+  net.pendingTargets.set(sid,{seq,issuedAt:performance.now()});
+ }else if(sequenced)net.pendingTargets.delete(sid);
+ if(seq!==undefined&&!predictGuestOrder(sid,a,seq))return false;
+ const sent=p2pSend('cmd',{squadId:sid,action:a,...(seq!==undefined?{seq}:{})},net.hostPeer);
+ if(sent===false){
+  if(net.pendingMoves.get(sid)?.seq===seq)discardGuestMove(sid,seq);
+  if(net.pendingTargets.get(sid)?.seq===seq)net.pendingTargets.delete(sid);
+  return false;
+ }
+ return true;
+}
+function applyAction(sid,a,owner=net.slot){if(net.mode==='guest'||battlefieldRecoveryPaused()||state.phase!=='combat'||state.ended)return;const s=state.squads[sid];if(a.type==='assist')return commandArmyAssist(sid,a.targetId,owner);if(a.type==='skip-dbno')return skipArmyDBNO(sid,owner);if(!s||!s.alive||s.retired)return;
+ if(['move','hold','attack','tactical'].includes(a.type))overrideArmyAssist(s);
+ if(a.type==='attack')return applyManualTarget(s,a,owner);
+ if(a.type==='tactical')return applyTacticalDestination(s,a,owner);
+ if(a.type==='move'&&Number.isInteger(a.x)&&Number.isInteger(a.z)){
+  if(s.tacticalOrder&&(blocked(a.x,a.z)||(!pf(s,a).length&&dist(s,a)>.65)))return;
+  clearTacticalOrder(s);return move(s,a.x,a.z);
+ }
+ if(a.type==='formation'&&s.archetype==='hero')change(sid,a.key);
+ if(a.type==='skill')skill(sid,Number.isInteger(a.which)?a.which:0);
+ if(a.type==='hold'){clearTacticalOrder(s);s.route=[];return true;}}
+function playerAction(a){if(net.mode==='guest'){sendGuestCommand(-1,a);return}applyPlayerAction(net.slot,a)}
+function applyPlayerAction(owner,a){if(!players().includes(owner))return;
+ if(a.type==='draft')draftPick(owner,a.choice);
+ if(a.type==='purchase')processShop(owner,a.purchase||{});
+ if(a.type==='reward'&&typeof a.id==='string')claimEncounterReward(owner,a.id);
+ if(a.type==='continue')readyNextRunEncounter(owner);
+ dirty=true;renderFlow();}
+function spawn(info){const edge=[{x:0,z:Math.floor(Math.random()*H)},{x:W-1,z:Math.floor(Math.random()*H)},{x:Math.floor(Math.random()*W),z:0},{x:Math.floor(Math.random()*W),z:H-1}];let p=info.position||edge[info.side];if(blocked(p.x,p.z))p=edge.find(q=>!blocked(q.x,q.z))||{x:0,z:CRYSTAL_TILE.z};const st=info.kind==='brute'?{hp:120,dmg:11,speed:.82,rate:1.3}:info.kind==='swift'?{hp:45,dmg:7,speed:1.8,rate:.95}:info.kind==='patrol'?{hp:55,dmg:0,speed:1.45,rate:99}:{hp:55,dmg:7,speed:1.2,rate:1.2};state.enemies.push({id:++state.nextId,kind:info.kind,x:p.x,z:p.z,invulnerable:!!info.invulnerable,trainingDummy:!!info.trainingDummy,hp:st.hp,maxHp:st.hp,damage:st.dmg,speed:st.speed,rate:st.rate,attack:Math.random(),route:[],lastGoal:0,flash:0,motion:Math.random()*5,heading:0,turnTo:0,turnProgress:1,moveVelocity:0,attackPulse:0,strikeDir:{x:0,z:1}})}
+function travel(o,goal,dt){
+ // AI target changes invalidate an old destination. Keep the remaining route
+ // otherwise, so enemies do not continually restart their acceleration.
+ const gx=Math.round(goal.x),gz=Math.round(goal.z);
+ o.lastGoal-=dt;
+ if(!o.route.length||o.lastGoal<0||o.goalX!==gx||o.goalZ!==gz){
+  o.route=pf(o,{x:gx,z:gz});o.lastGoal=1.1;o.goalX=gx;o.goalZ=gz;
+ }
+ stepMarchRoute(o,dt,enemyMarchProfile(o),enemyMarchMaxSpeed(o));
+}
+function update(dt,uncappedDelta=dt){
+ if(net.mode==='guest')return;
+ if(state.phase!=='combat'||state.ended)return updateCombatInterval(dt,uncappedDelta);
+ let remaining=Math.min(Math.max(0,dt),.06);
+ if(remaining===0)return updateCombatInterval(0,uncappedDelta);
+ // Preserve fresh-respawn quantization across every interval of this outer update.
+ const frameRespawns=new Set(state.squads.filter(u=>!u.retired&&armyLifecycle(u)==='respawning'));
+ while(remaining>0){
+  if(state.ended||checkCriticalObjectiveFailure())return;
+  if(state.phase!=='combat')return updateCombatInterval(remaining,uncappedDelta,frameRespawns);
+  if(battlefieldRecoveryPaused()){
+   const step=Math.min(remaining,expeditionRecovery().pauseRemaining);
+   advanceLastStand(step);remaining=recoveryCountdown(remaining,step);
+   continue;
+  }
+  if(state.paused)return;
+  // Settle endpoint recoveries before grace expiry; this also initiates new grace.
+  const settleParty=expeditionRecovery().phase!=='idle'||state.squads.some(u=>!u.retired);
+  updateArmyLifecycles(0,undefined,state.time,settleParty,frameRespawns);
+  if(state.ended)return;
+  if(battlefieldRecoveryPaused())continue;
+  let step=remaining;const r=expeditionRecovery();
+  if(partyGraceClockRunning()){
+   const firstRecovery=Math.min(...state.squads.filter(u=>!u.retired&&armyLifecycle(u)==='respawning'&&frameRespawns.has(u)).map(u=>u.respawnRemaining));
+   // With no active helper, only ordinary respawn can be the first party recovery.
+   // Do not split at a grace deadline that a prior/tied recovery will cancel.
+   if(!(Number.isFinite(firstRecovery)&&recoveryCountdown(firstRecovery,r.graceRemaining)===0))step=Math.min(step,r.graceRemaining/state.speed);
+  }
+  updateCombatInterval(step,uncappedDelta,frameRespawns);
+  remaining=recoveryCountdown(remaining,step);
+ }
+}
+function updateCombatInterval(dt,uncappedDelta=dt,frameRespawns){if(net.mode==='guest')return;if(state.phase!=='combat'||state.ended){
+ if(!state.ended&&!state.paused&&['shop','reward','intermission'].includes(state.phase)){for(const u of state.squads)advanceOrdinaryCountdown(u,Math.min(Math.max(0,dt),.06)*state.speed,false);dirty=true;}if(!state.ended&&['shop','reward'].includes(state.phase))suspendTacticalOrders();else clearTacticalOrders();return;}if(checkCriticalObjectiveFailure())return;
+ const recoveryStep=Math.min(Math.max(0,dt),.06);
+ if(battlefieldRecoveryPaused()){advanceLastStand(recoveryStep);dirty=true;return;}
+ if(state.paused)return;const partyClockWasRunning=partyGraceClockRunning();dt=recoveryStep*state.speed;state.time+=dt;
+ const rescueExecutionDelays=new Map();
+ for(const s of state.squads)if(!s.retired){rescueExecutionDelays.set(s.id,Math.max(0,s.ordinaryBusyRemaining||0,s.activeSkillBusyRemaining||0));for(const k of ['cooldown','cooldown2','cooldown3','cooldown4'])s[k]=Math.max(0,(s[k]||0)-dt);updateRespawnProtection(s,dt);advanceOrdinaryCountdown(s,dt,uncappedDelta<=ORDINARY_ACTION_CONFIG.maximumOvershoot);}
+ phase2UpdateSecondaryArrows();
+ while(state.queue.length&&state.queue[0].at<=state.time)spawn(state.queue.shift());
+ updateArmyLifecycles(dt,rescueExecutionDelays,state.time-dt,partyClockWasRunning,frameRespawns);
+ updatePartyWipe(0);
+ if(state.ended||battlefieldRecoveryPaused())return;
+ aiTacticalThink();
+ phase2UpdateBattlefieldControl();
+ for(const s of state.squads){if(!s.alive||s.retired){clearTacticalOrder(s);continue;}s.motion+=dt*((s.moveVelocity||0)>.09?6.2:2.5);s.flash=Math.max(0,s.flash-dt);s.attackPulse=Math.max(0,(s.attackPulse||0)-dt);
+  if(s.assistTargetId!==undefined){deferOrdinaryAction(s,'assisting');updateArmyRegeneration(s);continue;}
+  if(s.archetype==='lone')phase2UpdateLoneCast(s,dt);
+  updateQueuedActiveSkill(s);
+  updateManualTargetOrder(s);
+  if(!s.skillCast)stepSquadMovement(s,dt);
+  stepStanceTransition(s,dt);
+  const marked=manualOrderTarget(s),tacticalFacing=tacticalCombatTarget(s);
+  const opponent=tacticalFacing&&dist(s,tacticalFacing)<=Math.max(1.3,s.range+.3)?tacticalFacing:closestLivingEnemy(s,Math.max(1.3,s.range+.3));
+  faceSquadDuringCombat(s,dt,opponent);
+  if(s.skillCast){s.bodyHeading=s.skillCast.heading;s.aimHeading=s.skillCast.heading;}
+  if(s.archetype==='hero'&&s.type==='lancer'&&upgradeLevel(s.owner,'kael-coordinated-attack')>0&&s.coordinationDue===undefined)s.coordinationDue=state.time+5;
+  if(s.archetype==='regiment')phase2UpdateBackupArcher(s,dt);
+  if(!state.training)healFromCrystal(s,dt);
+  updateArmyRegeneration(s);
+  if(!ordinaryActionEligible(s)){deferOrdinaryAction(s,s.skillCast||s.activeSkillBusyRemaining>0?'active-skill':'ordinary-action-executing');continue;}
+  if(s.type==='healer'){if(s.heal<=0){const t=healTarget(s);if(t){
+   const heal=beginCombatAction(s,'skill',{source:'healer-basic'});scheduleOrdinaryAction(s,heal);heal.primaryHealPower=heal.offense.combinedATK;
+   recordCombatHeal(heal,t,heal.primaryHealPower);strike(s,t,'heal');effect(t.x,t.z,'#99d6bf',.35,.65);
+  }else deferOrdinaryAction(s,'no-healing-target');}continue}
+  if(s.attack<=0&&!s.skillCast&&hasOffensiveAttackCapability(s)&&!(phase2RegimentHasBackup(s)&&s.soldiers<=1)){const enemies=state.enemies.filter(e=>e.hp>0&&dist(s,e)<=s.range+.001).sort((a,b)=>dist(s,a)-dist(s,b));
+   const kaelReady=s.archetype==='hero'&&s.type==='lancer'&&upgradeLevel(s.owner,'kael-coordinated-attack')>0&&state.time>=s.coordinationDue;
+   if(kaelReady)enemies.reverse();
+   // Explicit basic-attack priority only; skills, Backup and hit math are unchanged.
+   const targetIndex=marked?enemies.findIndex(e=>e.id===marked.id):-1;
+   if(targetIndex>0)enemies.unshift(enemies.splice(targetIndex,1)[0]);
+   if(enemies.length){
+    s.hitCount++;
+    const wrenPierce=s.archetype==='hero'&&s.type==='archer'&&
+      upgradeLevel(s.owner,'wren-piercing-strike')>0&&((s.mainActionCount||0)+1)%5===0;
+    const basicAction=beginCombatAction(s,'main',{source:wrenPierce?'wren-piercing-strike':'basic'});
+    scheduleOrdinaryAction(s,basicAction);
+    const power=basicAction.offense.combinedATK;
+    if(kaelReady)basicAction.kaelCoordinationReady=true;
+    if(wrenPierce){phase2WrenPiercingStrike(s,enemies[0],basicAction);}
+    else if(s.type==='vanguard'||s.type==='knight'){
+      // Lone Hero starts with a SINGLE-TARGET basic attack; its AoE belongs
+      // exclusively to manually cast skills. Legacy cleave remains mutation-only.
+      const sweep=s.mutation==='cleave'&&s.hitCount%3===0;
+      (sweep?enemies:enemies.slice(0,1)).forEach(e=>resolveCombatEnemyHit(basicAction,e,power));strike(s,enemies[0],sweep?'slash':'stab');
+    }else{resolveCombatEnemyHit(basicAction,enemies[0],power);if(s.mutation==='double'&&s.type==='lancer')resolveCombatEnemyHit(beginCombatAction(s,'secondary',{source:'legacy-double',parent:basicAction,offense:basicAction.offense}),enemies[0],power*.55);
+      if(s.mutation==='pierce'&&s.type==='archer'&&enemies[1])resolveCombatEnemyHit(beginCombatAction(s,'secondary',{source:'legacy-pierce',parent:basicAction,offense:basicAction.offense}),enemies[1],power*.6);
+      strike(s,enemies[0],s.type==='archer'?'bow':'stab');if(s.type==='archer')effect(enemies[0].x,enemies[0].z,'#f1ce9d',.5,.6)}
+   }else deferOrdinaryAction(s,'no-attack-target');}else if(s.attack<=0)deferOrdinaryAction(s,'no-ordinary-offense');
+ }
+ for(const e of state.enemies){if(e.hp<=0)continue;e.flash=Math.max(0,e.flash-dt);e.attack-=dt;e.attackPulse=Math.max(0,(e.attackPulse||0)-dt);e.motion+=dt*((e.moveVelocity||0)>.09?5.9:2.0);
+ if(state.training&&e.trainingPatrol){trainingStepPatrolEnemy(e,dt);continue;}
+ if(state.training&&e.trainingDummy&&!state.trainingEnemyAttacks){e.route=[];e.moveVelocity=Math.max(0,(e.moveVelocity||0)-enemyMarchProfile(e).brake*dt);continue;}
+ const near=closestActiveAlly(e,(state.training?99:2.5)-1e-7);const t=near||(state.training?null:{...CRYSTAL_TILE,beacon:true});if(!t){e.route=[];continue;}const d=dist(e,t);
+ if(d<1.1){
+  // Engaged enemies stop marching and snap to the threat as readily as allies.
+  e.route=[];e.moveVelocity=Math.max(0,(e.moveVelocity||0)-enemyMarchProfile(e).brake*dt);
+  e.heading=stepAngle(e.heading||0,Math.atan2(t.x-e.x,t.z-e.z),19*dt);
+  if(e.attack<=0){e.attack=e.rate;e.attackPulse=.23;const enemyAction=beginCombatAction(e,'enemy',{source:'enemy-basic'});const dx=t.x-e.x,dz=t.z-e.z,dl=Math.hypot(dx,dz)||1;e.strikeDir={x:dx/dl,z:dz/dl};if(t.beacon){const beforeBeacon=state.beacon;state.beacon=Math.max(0,state.beacon-enemyAction.offense.combinedATK);pushCombatEvent({event:'damage',kind:'enemy',actionId:enemyAction.id,actorId:e.id,targetId:'beacon',amount:beforeBeacon-state.beacon,source:'enemy-basic'});effect(CRYSTAL_TILE.x,CRYSTAL_TILE.z,'#fa9c88',.4,1.2);if(checkCriticalObjectiveFailure())return;}else{
+ resolveIncomingAllyDamage(enemyAction,t,enemyAction.offense.combinedATK,e);}}}
+ else travel(e,t,dt)}
+ state.enemies=state.enemies.filter(e=>e.hp>0||(state.training&&e.trainingDummy));state.effects=state.effects.filter(e=>(e.life-=dt)>0);state.strikes=(state.strikes||[]).filter(e=>(e.life-=dt)>0);state.terrainImpacts=(state.terrainImpacts||[]).filter(e=>state.time<e.at+e.duration);state.skillAreas=(state.skillAreas||[]).filter(e=>state.time<e.at+e.duration);
+ if(state.training){renderTrainingEventLog();dirty=true;return;}
+ if(checkCriticalObjectiveFailure())return;
+ updatePartyWipe(0);if(state.ended||battlefieldRecoveryPaused())return;
+ if(expeditionRecovery().phase==='idle'&&encounterWaveCleared()){if(!state.roundDoneAt)state.roundDoneAt=state.time;if(state.time-state.roundDoneAt>.85)enterShop();}else state.roundDoneAt=0;
+ dirty=true}
+function end(win){
+ if(state.ended)return;
+ clearTacticalOrders();
+ if(state.run){
+  if(!win&&state.run.status!=='lost'){const enc=currentEncounter();if(enc)state.run.completed.push({encounterId:enc.id,outcome:'defeat',defeated:state.defeated,beaconHp:state.beacon,duration:Math.round(state.time*100)/100});}
+  state.run.status=win?'won':'lost';
+ }
+ state.phase='ended';state.ended=true;state.win=win;$('endOverlay').hidden=false;$('endTitle').textContent=win?'Outpost secured!':state.expeditionRecovery?.failureReason==='party-wipe'?'Expedition failed — party wiped':'The Beacon has fallen';$('endText').textContent=win?`Run completed: ${state.run?.completed.length||1} encounters secured, ${state.run?.completed.reduce((n,c)=>n+c.defeated,0)||state.defeated} enemies stopped.`:`Run ended at encounter ${(state.run?.encounterIndex||0)+1}. ${state.defeated} enemies repelled in the final defense.`;dirty=true;renderFlow()}
