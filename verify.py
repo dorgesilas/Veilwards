@@ -3,10 +3,11 @@
 
 import argparse
 import json
+import re
 import subprocess
 import sys
 
-from tools.build_current import ROOT, build
+from build import ROOT, build
 
 
 def main():
@@ -23,8 +24,14 @@ def main():
 
     try:
         build()
-        subprocess.run(command, cwd=ROOT, check=True)
-        if args.test_name_pattern is None:
+        if args.test_name_pattern is not None:
+            result = subprocess.run(command, cwd=ROOT, stdout=subprocess.PIPE, text=True, encoding="utf-8")
+            print(result.stdout, end="")
+            result.check_returncode()
+            if not re.search(r"^# pass [1-9]\d*$", result.stdout, re.MULTILINE):
+                raise ValueError(f"No tests matched {args.test_name_pattern!r}.")
+        else:
+            subprocess.run(command, cwd=ROOT, check=True)
             baseline = tests / "fixtures" / "v4451"
             comparison = subprocess.run(
                 ["node", str(tests / "compare_batch1.mjs"), str(baseline)],
