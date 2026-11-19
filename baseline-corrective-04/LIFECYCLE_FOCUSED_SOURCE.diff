@@ -1,0 +1,118 @@
+--- parent/src/engine/03_pathfinding_ai_and_combat.part
++++ candidate/src/engine/03_pathfinding_ai_and_combat.part
+@@ -922,17 +922,49 @@
+  }
+  stepMarchRoute(o,dt,enemyMarchProfile(o),enemyMarchMaxSpeed(o));
+ }
+-function update(dt,uncappedDelta=dt){if(net.mode==='guest')return;if(state.phase!=='combat'||state.ended){
++function update(dt,uncappedDelta=dt){
++ if(net.mode==='guest')return;
++ if(state.phase!=='combat'||state.ended)return updateCombatInterval(dt,uncappedDelta);
++ let remaining=Math.min(Math.max(0,dt),.06);
++ if(remaining===0)return updateCombatInterval(0,uncappedDelta);
++ // Preserve fresh-respawn quantization across every interval of this outer update.
++ const frameRespawns=new Set(state.squads.filter(u=>!u.retired&&armyLifecycle(u)==='respawning'));
++ while(remaining>0){
++  if(state.ended||checkCriticalObjectiveFailure())return;
++  if(state.phase!=='combat')return updateCombatInterval(remaining,uncappedDelta,frameRespawns);
++  if(battlefieldRecoveryPaused()){
++   const step=Math.min(remaining,expeditionRecovery().pauseRemaining);
++   advanceLastStand(step);remaining=recoveryCountdown(remaining,step);
++   continue;
++  }
++  if(state.paused)return;
++  // Settle endpoint recoveries before grace expiry; this also initiates new grace.
++  const settleParty=expeditionRecovery().phase!=='idle'||state.squads.some(u=>!u.retired);
++  updateArmyLifecycles(0,undefined,state.time,settleParty,frameRespawns);
++  if(state.ended)return;
++  if(battlefieldRecoveryPaused())continue;
++  let step=remaining;const r=expeditionRecovery();
++  if(partyGraceClockRunning()){
++   const firstRecovery=Math.min(...state.squads.filter(u=>!u.retired&&armyLifecycle(u)==='respawning'&&frameRespawns.has(u)).map(u=>u.respawnRemaining));
++   // With no active helper, only ordinary respawn can be the first party recovery.
++   // Do not split at a grace deadline that a prior/tied recovery will cancel.
++   if(!(Number.isFinite(firstRecovery)&&recoveryCountdown(firstRecovery,r.graceRemaining)===0))step=Math.min(step,r.graceRemaining/state.speed);
++  }
++  updateCombatInterval(step,uncappedDelta,frameRespawns);
++  remaining=recoveryCountdown(remaining,step);
++ }
++}
++function updateCombatInterval(dt,uncappedDelta=dt,frameRespawns){if(net.mode==='guest')return;if(state.phase!=='combat'||state.ended){
+  if(!state.ended&&!state.paused&&['shop','reward','intermission'].includes(state.phase)){for(const u of state.squads)advanceOrdinaryCountdown(u,Math.min(Math.max(0,dt),.06)*state.speed,false);dirty=true;}if(!state.ended&&['shop','reward'].includes(state.phase))suspendTacticalOrders();else clearTacticalOrders();return;}if(checkCriticalObjectiveFailure())return;
+  const recoveryStep=Math.min(Math.max(0,dt),.06);
+  if(battlefieldRecoveryPaused()){advanceLastStand(recoveryStep);dirty=true;return;}
+- if(state.paused)return;dt=recoveryStep*state.speed;state.time+=dt;
++ if(state.paused)return;const partyClockWasRunning=partyGraceClockRunning();dt=recoveryStep*state.speed;state.time+=dt;
+  const rescueExecutionDelays=new Map();
+  for(const s of state.squads)if(!s.retired){rescueExecutionDelays.set(s.id,Math.max(0,s.ordinaryBusyRemaining||0,s.activeSkillBusyRemaining||0));for(const k of ['cooldown','cooldown2','cooldown3','cooldown4'])s[k]=Math.max(0,(s[k]||0)-dt);updateRespawnProtection(s,dt);advanceOrdinaryCountdown(s,dt,uncappedDelta<=ORDINARY_ACTION_CONFIG.maximumOvershoot);}
+  phase2UpdateSecondaryArrows();
+  while(state.queue.length&&state.queue[0].at<=state.time)spawn(state.queue.shift());
+- updateArmyLifecycles(dt,rescueExecutionDelays,state.time-dt);
+- updatePartyWipe(dt);
++ updateArmyLifecycles(dt,rescueExecutionDelays,state.time-dt,partyClockWasRunning,frameRespawns);
++ updatePartyWipe(0);
+  if(state.ended||battlefieldRecoveryPaused())return;
+  aiTacticalThink();
+  phase2UpdateBattlefieldControl();
+--- parent/src/engine/03a_combat_effects_and_upgrade_registry.part
++++ candidate/src/engine/03a_combat_effects_and_upgrade_registry.part
+@@ -631,8 +631,8 @@
+   else if(e.type==='defeat')summary.defeatEvents++;
+   else if(e.type==='fixture-revival')summary.fixtureRevivalEvents++;
+  }
+- return {schema:'veilwards-combat-report/1.0',metadata:{buildId:'cf2-batch2f-corrective-03',parentCandidateId:'cf2-batch2f-corrective-02',
+-  parentSourceId:'b917f6acbdb25eb8281df171266b1b9c2b183fbcfe08cff48ba62d38877fa5d5',mode:'solo',trainingGround:'local-training-ground',
++ return {schema:'veilwards-combat-report/1.0',metadata:{buildId:'cf2-batch2f-corrective-04',parentCandidateId:'cf2-batch2f-corrective-03',
++  parentSourceId:'86b5abd43d43079a8b852bed5e1a4ac2efb2b1486e0cbd32e96e09e0eddd0e37',mode:'solo',trainingGround:'local-training-ground',
+   lifecycleCoverage:{defeat:true,trainingFixtureRevival:true,dbno:true,battlefieldResurrection:true,ordinaryRespawn:true,lastStand:true},
+   startedAt:r.startedAt,stoppedAt:r.stoppedAt,durationMs:r.durationMs,eventCount:r.events.length,complete:!r.truncated,truncated:r.truncated,stopReason:r.stopReason,
+   limits:{events:COMBAT_RECORDER_EVENT_LIMIT,estimatedEventBytes:COMBAT_RECORDER_BYTE_LIMIT}},
+@@ -696,11 +696,12 @@
+  if(!resurrect)startRespawnProtection(u);
+  updatePartyWipe(0);return true;
+ }
+-function updateArmyLifecycles(dt,executionDelays,frameStart){
+- if(net.mode==='guest'||battlefieldRecoveryPaused()||state.ended||!Number.isFinite(dt)||dt<=0)return;
++function updateArmyLifecycles(dt,executionDelays,frameStart,partyClock=false,frameRespawns){
++ if(net.mode==='guest'||battlefieldRecoveryPaused()||state.ended||!Number.isFinite(dt)||dt<0)return;
++ if(partyClock&&checkCriticalObjectiveFailure())return;
+  const armies=[...state.squads].sort((a,b)=>a.id-b.id);
+  // Only countdowns already respawning at entry tick in this outer update.
+- const tickingRespawns=new Set(armies.filter(u=>!u.retired&&armyLifecycle(u)==='respawning'));
++ const tickingRespawns=frameRespawns||new Set(armies.filter(u=>!u.retired&&armyLifecycle(u)==='respawning'));
+  const newProtection=new Set();let elapsed=0,completed=[];
+  const eligible=(h,t)=>canRequestArmyAssist(h,t)&&!h.skillCast&&
+   (executionDelays?recoveryCountdown(executionDelays.get(h.id)||0,elapsed)===0:armyRescueExecutionFree(h));
+@@ -714,6 +715,8 @@
+   for(const u of tickingRespawns)if(armyLifecycle(u)==='respawning'&&recoveryCountdown(u.respawnRemaining,0)===0){
+    completeArmyRecovery(u,false,clock());newProtection.add(u);
+   }
++  // Army recovery wins an exact party-grace tie; expired DBNO still wins unlock ties.
++  if(partyClock){updatePartyWipe(0);if(state.ended||battlefieldRecoveryPaused())return;}
+   const targets=armies.filter(u=>!u.retired&&armyLifecycle(u)==='dbno');
+   for(const h of armies){
+    if(h.pendingAssistTargetId!==undefined){const pending=state.squads[h.pendingAssistTargetId];
+@@ -742,6 +745,7 @@
+   if(elapsed>=dt)break;
+   // Advance everyone to the earliest actual recovery event, then recompute rates.
+   let interval=dt-elapsed;
++  if(partyClock&&partyGraceClockRunning())interval=Math.min(interval,expeditionRecovery().graceRemaining);
+   if(executionDelays)for(const delay of executionDelays.values())if(Number.isFinite(delay)&&recoveryCountdown(delay,elapsed)>0)interval=Math.min(interval,delay-elapsed);
+   for(const t of targets)interval=Math.min(interval,t.rescueHelperCount?
+    (1-(t.resurrectionProgress||0))*Math.max(2,10-2*t.rescueHelperCount):t.dbnoRemaining);
+@@ -753,6 +757,7 @@
+   }
+   for(const u of tickingRespawns)if(armyLifecycle(u)==='respawning')u.respawnRemaining=recoveryCountdown(u.respawnRemaining,interval);
+   for(const u of newProtection)updateRespawnProtection(u,interval);
++  if(partyClock&&partyGraceClockRunning())expeditionRecovery().graceRemaining=recoveryCountdown(expeditionRecovery().graceRemaining,interval);
+   elapsed=Math.min(dt,elapsed+interval);
+  }
+ }
+@@ -761,6 +766,7 @@
+ function newExpeditionRecovery(){return {version:1,lastStandAvailable:true,phase:'idle',graceRemaining:0,pauseRemaining:0,activation:0,failureReason:null};}
+ function expeditionRecovery(s=state){return s.expeditionRecovery||(s.expeditionRecovery=newExpeditionRecovery());}
+ function battlefieldRecoveryPaused(){return state?.expeditionRecovery?.phase==='last-stand';}
++function partyGraceClockRunning(){return state.phase==='combat'&&!state.ended&&expeditionRecovery().phase==='grace'&&(!state.training||state.squads.some(u=>!u.retired));}
+ function recoveryCountdown(remaining,dt){const n=Math.max(0,remaining-dt);return n<=128*Number.EPSILON*Math.max(5,remaining,dt)?0:n;}
+ function expeditionRecoveryEvent(type,reason,extra={}){
+  if(combatRecorderActive())combatRecorderAppend(type,{reason,recovery:{...expeditionRecovery()},...extra});

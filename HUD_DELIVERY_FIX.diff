@@ -1,0 +1,11 @@
+--- corrective-04/update
++++ delivery-01/update
+@@ -934,7 +934,7 @@
+   if(state.phase!=='combat')return updateCombatInterval(remaining,uncappedDelta,frameRespawns);
+   if(battlefieldRecoveryPaused()){
+    const step=Math.min(remaining,expeditionRecovery().pauseRemaining);
+-   advanceLastStand(step);remaining=recoveryCountdown(remaining,step);
++   advanceLastStand(step);dirty=true;remaining=recoveryCountdown(remaining,step);
+    continue;
+   }
+   if(state.paused)return;
