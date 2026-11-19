@@ -607,7 +607,7 @@ function combatRecorderMarker(reason,before=null){
 function startCombatRecording(){
  if(!combatRecorderAllowed()||combatRecording&&!combatRecording.exported)return false;
  combatRecording={status:'recording',exported:false,startedAt:new Date().toISOString(),startedClock:performance.now(),stoppedAt:null,durationMs:null,
-  initialState:null,finalState:null,events:[],epoch:0,entitySerial:0,keys:new WeakMap(),actions:new Map(),bytes:0,truncated:false,stopReason:null};
+  initialState:null,finalState:null,events:[],epoch:0,entitySerial:0,keys:new WeakMap(),pendingRescueEvaluations:new WeakSet(),actions:new Map(),bytes:0,truncated:false,stopReason:null};
  combatRecording.initialState=combatRecorderSnapshot();combatRecorderAppend('session-start');renderCombatRecorderControls();return true;
 }
 function stopCombatRecording(reason='user',truncated=false){
@@ -631,8 +631,8 @@ function combatRecorderReport(){
   else if(e.type==='defeat')summary.defeatEvents++;
   else if(e.type==='fixture-revival')summary.fixtureRevivalEvents++;
  }
- return {schema:'veilwards-combat-report/1.0',metadata:{buildId:'cf2-batch2f-corrective-04-delivery-01',parentCandidateId:'cf2-batch2f-corrective-04',
-  parentSourceId:'e6e0fe17890c947b93d7b07f05f62e38a5628569f6356772996f741ba72b7a43',mode:'solo',trainingGround:'local-training-ground',
+ return {schema:'veilwards-combat-report/1.0',metadata:{buildId:'cf2-bug-01-resurrection-override',parentCandidateId:'cf2-batch2f-corrective-04-delivery-01',
+  parentSourceId:'b25405593b276f4a67f1cd16c6610ca4fae2c718864a0ba6a0a5ed702cdd7f3d',mode:'solo',trainingGround:'local-training-ground',
   lifecycleCoverage:{defeat:true,trainingFixtureRevival:true,dbno:true,battlefieldResurrection:true,ordinaryRespawn:true,lastStand:true},
   startedAt:r.startedAt,stoppedAt:r.stoppedAt,durationMs:r.durationMs,eventCount:r.events.length,complete:!r.truncated,truncated:r.truncated,stopReason:r.stopReason,
   limits:{events:COMBAT_RECORDER_EVENT_LIMIT,estimatedEventBytes:COMBAT_RECORDER_BYTE_LIMIT}},
@@ -652,13 +652,15 @@ function lifecycleEvent(type,u,reason,extra={}){
 function releaseRescueAssignments(target){
  for(const h of state.squads){if(h.pendingAssistTargetId===target.id)delete h.pendingAssistTargetId;}
  for(const h of state.squads)if(h.assistTargetId===target.id){delete h.assistTargetId;lifecycleEvent('helper-withdraw',target,'target-transition',{helperId:h.id});}
- target.rescueHelperCount=0;target.rescueHelperIds=[];
+ target.rescueHelperCount=0;target.rescueHelperIds=[];delete target.rescueCanceledHelperIds;
 }
 function enterArmyDBNO(u){
  if(net.mode==='guest'||battlefieldRecoveryPaused()||state.ended||!u||u.retired||!u.alive||armyLifecycle(u)!=='active')return false;
+ delete u.rescueCanceledHelperIds;
  u.hp=0;u.alive=false;u.lifecycle='dbno';u.dbnoRemaining=20;u.resurrectionProgress=0;u.rescueHelperCount=0;u.rescueHelperIds=[];
  u.route=[];clearTacticalOrder(u);delete u.skillCast;delete u.skillRequested;u.activeSkillBusyRemaining=0;u.ordinaryBusyRemaining=0;u.ordinaryOvershoot=0;delete u.pendingAssistTargetId;delete u.assistTargetId;u.damageCompensation=0;
  clearArmyTemporaryEffects(u);cancelRespawnProtection(u,'dbno');
+ if(combatRecorderActive())combatRecording.pendingRescueEvaluations.add(u);
  lifecycleEvent('dbno-entry',u,'lethal-damage');
  state.controlNextThink=0;phase2UpdateBattlefieldControl();updatePartyWipe(0);return true;
 }
@@ -681,17 +683,65 @@ function commandArmyAssist(id,targetId,owner){
  const h=state.squads[id],t=state.squads[targetId];
  if(net.mode==='guest'||battlefieldRecoveryPaused()||state.phase!=='combat'||state.ended||!h||h.owner!==owner||!canRequestArmyAssist(h,t))return false;
  if(h.assistTargetId===t.id||h.pendingAssistTargetId===t.id)return false;
- clearTacticalOrder(h);h.route=[];h.rescueOverride=false;
+ overrideArmyAssist(h);clearRescueCancellation(t,h.id);
+ clearTacticalOrder(h);h.route=[];
  if(armyRescueExecutionFree(h)){delete h.pendingAssistTargetId;h.assistTargetId=t.id;}else{delete h.assistTargetId;h.pendingAssistTargetId=t.id;}return true;
 }
-function overrideArmyAssist(h){if(!h)return;delete h.pendingAssistTargetId;delete h.assistTargetId;h.rescueOverride=true;}
+function clearRescueCancellation(target,helperId){
+ const ids=target.rescueCanceledHelperIds;
+ if(!ids?.includes(helperId))return;
+ const remaining=ids.filter(id=>id!==helperId);
+ if(remaining.length)target.rescueCanceledHelperIds=remaining;
+ else delete target.rescueCanceledHelperIds;
+}
+function setArmyRescueHelpers(t,ids){
+ const old=t.rescueHelperIds||[];
+ for(const id of old)if(!ids.includes(id))lifecycleEvent('helper-withdraw',t,'ineligible-or-command',{helperId:id});
+ for(const id of ids)if(!old.includes(id))lifecycleEvent('helper-join',t,'assisting',{helperId:id});
+ if(!old.length&&ids.length)lifecycleEvent('dbno-pause',t,'assistance');
+ if(old.length&&!ids.length){t.resurrectionProgress=0;lifecycleEvent('resurrection-progress-reset',t,'all-helpers-withdrew');lifecycleEvent('dbno-resume',t,'no-helpers');}
+ t.rescueHelperIds=ids;t.rescueHelperCount=ids.length;
+}
+function overrideArmyAssist(h){
+ const active=h.assistTargetId,pending=h.pendingAssistTargetId;
+ if(active===undefined&&pending===undefined)return;
+ delete h.pendingAssistTargetId;delete h.assistTargetId;
+ for(const id of new Set([active,pending])){
+  const target=state.squads[id];
+  if(armyLifecycle(target)!=='dbno'||target.retired)continue;
+  const canceled=target.rescueCanceledHelperIds||[];
+  if(!canceled.includes(h.id))target.rescueCanceledHelperIds=[...canceled,h.id];
+  if(target.rescueHelperIds?.includes(h.id))setArmyRescueHelpers(target,target.rescueHelperIds.filter(id=>id!==h.id));
+ }
+}
+function automaticRescueOrderBlock(h){
+ if(!h.alive||h.retired||!(h.hp>0))return 'inactive';
+ if(h.assistTargetId!==undefined||h.pendingAssistTargetId!==undefined)return 'assigned-assistance';
+ if(h.tacticalOrder)return 'tactical-order';
+ if(h.route?.length)return 'movement-route';
+ if(h.skillCast)return 'skill-cast';
+ return null;
+}
+function recordAutomaticRescueEvaluation(target,armies,eligible,executionDelays,elapsed){
+ if(!combatRecording.pendingRescueEvaluations.delete(target))return;
+ const candidates=armies.filter(h=>h!==target).map(h=>{
+  const distance=dist(h,target),canceled=!!target.rescueCanceledHelperIds?.includes(h.id);
+  const reason=automaticRescueOrderBlock(h)||(distance>3?'out-of-range':canceled?'canceled-this-dbno':eligible(h,target)?null:'execution-locked');
+  return {helperId:h.id,x:h.x,z:h.z,distance,eligible:reason===null,reason,canceled,
+   routeLength:h.route?.length||0,moveVelocity:h.moveVelocity||0,tacticalOrder:h.tacticalOrder?.kind??null,
+   tacticalMode:h.tacticalMode??null,assistTargetId:h.assistTargetId??null,pendingAssistTargetId:h.pendingAssistTargetId??null,
+   skillCast:!!h.skillCast,ordinaryBusyRemaining:h.ordinaryBusyRemaining||0,activeSkillBusyRemaining:h.activeSkillBusyRemaining||0,
+   executionDelayRemaining:executionDelays?recoveryCountdown(executionDelays.get(h.id)||0,elapsed):Math.max(h.ordinaryBusyRemaining||0,h.activeSkillBusyRemaining||0)};
+ });
+ lifecycleEvent('automatic-rescue-evaluation',target,'first-evaluation',{position:{x:target.x,z:target.z},candidates});
+}
 function completeArmyRecovery(u,resurrect,recoveredAt=state.time){
  if(net.mode==='guest'||battlefieldRecoveryPaused()||state.ended||u.retired||!['dbno','respawning'].includes(armyLifecycle(u)))return false;
  releaseRescueAssignments(u);
  if(!resurrect){const p=state.respawnLocation||CRYSTAL_TILE;u.x=p.x;u.z=p.z;}
  u.hp=u.maxHp*(resurrect?.5:1);u.soldiers=allySoldierLimit(u);if(resurrect)applyAllyCasualties(u);
  u.rescueHelperIds=[];u.lifecycle='active';u.alive=true;u.dbnoRemaining=0;u.respawnRemaining=0;u.resurrectionProgress=0;
- u.damageCompensation=0;u.rescueOverride=false;delete u.pendingAssistTargetId;delete u.assistTargetId;u.lastCombatAt=recoveredAt;u.regenTicksPaid=0;u.regenActive=false;
+ u.damageCompensation=0;delete u.pendingAssistTargetId;delete u.assistTargetId;u.lastCombatAt=recoveredAt;u.regenTicksPaid=0;u.regenActive=false;
  lifecycleEvent(resurrect?'resurrection-complete':'respawn-complete',u,resurrect?'assisted':'countdown-complete');
  if(!resurrect)startRespawnProtection(u);
  updatePartyWipe(0);return true;
@@ -725,21 +775,17 @@ function updateArmyLifecycles(dt,executionDelays,frameStart,partyClock=false,fra
    }
    const old=h.assistTargetId,t=state.squads[old];
    if(old!==undefined&&!eligible(h,t))delete h.assistTargetId;
-   if(h.alive&&!h.retired&&h.assistTargetId===undefined&&h.pendingAssistTargetId===undefined&&!h.rescueOverride&&!h.tacticalOrder&&!h.route?.length&&!h.skillCast){
-    const nearby=targets.filter(t=>eligible(h,t)).sort((a,b)=>dist(h,a)-dist(h,b)||a.id-b.id)[0];
-    if(nearby)h.assistTargetId=nearby.id;
-   }
+  }
+   if(targets.length&&combatRecorderActive())for(const t of targets)recordAutomaticRescueEvaluation(t,armies,eligible,executionDelays,elapsed);
+  for(const h of armies)if(!automaticRescueOrderBlock(h)){
+   const nearby=targets.filter(t=>!t.rescueCanceledHelperIds?.includes(h.id)&&eligible(h,t)).sort((a,b)=>dist(h,a)-dist(h,b)||a.id-b.id)[0];
+   if(nearby)h.assistTargetId=nearby.id;
   }
   for(const t of targets){
    const helpers=armies.filter(h=>h.assistTargetId===t.id&&eligible(h,t));
-   const ids=helpers.map(h=>h.id),old=t.rescueHelperIds||[];
-   for(const id of old)if(!ids.includes(id))lifecycleEvent('helper-withdraw',t,'ineligible-or-command',{helperId:id});
-   for(const id of ids)if(!old.includes(id))lifecycleEvent('helper-join',t,'assisting',{helperId:id});
-   if(!old.length&&ids.length)lifecycleEvent('dbno-pause',t,'assistance');
-   if(old.length&&!ids.length){t.resurrectionProgress=0;lifecycleEvent('resurrection-progress-reset',t,'all-helpers-withdrew');lifecycleEvent('dbno-resume',t,'no-helpers');}
-   t.rescueHelperIds=ids;t.rescueHelperCount=ids.length;
+   setArmyRescueHelpers(t,helpers.map(h=>h.id));
    for(const h of helpers)h.route=[];
-   if(ids.length&&t.resurrectionProgress>=1-8*Number.EPSILON)completed.push(t);
+   if(helpers.length&&t.resurrectionProgress>=1-8*Number.EPSILON)completed.push(t);
   }
   if(completed.length)continue;
   if(elapsed>=dt)break;
@@ -815,7 +861,7 @@ function advanceLastStand(dt){
   releaseRescueAssignments(u);clearTacticalOrder(u);u.route=[];delete u.skillCast;delete u.skillRequested;u.activeSkillBusyRemaining=0;u.ordinaryBusyRemaining=0;u.ordinaryOvershoot=0;delete u.pendingAssistTargetId;delete u.assistTargetId;
   const p=state.respawnLocation||CRYSTAL_TILE;u.x=p.x;u.z=p.z;
   u.hp=u.maxHp;u.soldiers=allySoldierLimit(u);u.alive=true;u.lifecycle='active';
-  u.dbnoRemaining=0;u.respawnRemaining=0;u.resurrectionProgress=0;u.rescueHelperCount=0;u.rescueHelperIds=[];u.rescueOverride=false;
+  u.dbnoRemaining=0;u.respawnRemaining=0;u.resurrectionProgress=0;u.rescueHelperCount=0;u.rescueHelperIds=[];
   u.respawnProtectionRemaining=0;u.damageCompensation=0;delete u.damagePreciseHP;delete u.damageTrackedHP;
   u.lastCombatAt=state.time;u.regenTicksPaid=0;u.regenActive=false;u.moveVelocity=0;
   restored.push(u.id);

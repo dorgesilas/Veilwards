@@ -893,17 +893,20 @@ function sendGuestCommand(sid,a){
  }
  return true;
 }
-function applyAction(sid,a,owner=net.slot){if(net.mode==='guest'||battlefieldRecoveryPaused()||state.phase!=='combat'||state.ended)return;const s=state.squads[sid];if(a.type==='assist')return commandArmyAssist(sid,a.targetId,owner);if(a.type==='skip-dbno')return skipArmyDBNO(sid,owner);if(!s||!s.alive||s.retired)return;
- if(['move','hold','attack','tactical'].includes(a.type))overrideArmyAssist(s);
- if(a.type==='attack')return applyManualTarget(s,a,owner);
- if(a.type==='tactical')return applyTacticalDestination(s,a,owner);
- if(a.type==='move'&&Number.isInteger(a.x)&&Number.isInteger(a.z)){
-  if(s.tacticalOrder&&(blocked(a.x,a.z)||(!pf(s,a).length&&dist(s,a)>.65)))return;
-  clearTacticalOrder(s);return move(s,a.x,a.z);
+function applyAction(sid,a,owner=net.slot){if(!a||net.mode==='guest'||battlefieldRecoveryPaused()||state.phase!=='combat'||state.ended)return;const s=state.squads[sid];if(a.type==='assist')return commandArmyAssist(sid,a.targetId,owner);if(a.type==='skip-dbno')return skipArmyDBNO(sid,owner);if(!s||!s.alive||s.retired||s.owner!==owner)return;
+ if(a.type==='attack'||a.type==='tactical'){
+  const accepted=a.type==='attack'?applyManualTarget(s,a,owner):applyTacticalDestination(s,a,owner);
+  if(accepted)overrideArmyAssist(s);
+  return accepted;
+ }
+ if(a.type==='move'){
+  if(!Number.isInteger(a.x)||!Number.isInteger(a.z)||!move(s,a.x,a.z))return false;
+  const route=s.route;clearTacticalOrder(s);s.route=route;
+  overrideArmyAssist(s);return true;
  }
  if(a.type==='formation'&&s.archetype==='hero')change(sid,a.key);
  if(a.type==='skill')skill(sid,Number.isInteger(a.which)?a.which:0);
- if(a.type==='hold'){clearTacticalOrder(s);s.route=[];return true;}}
+ if(a.type==='hold'){overrideArmyAssist(s);clearTacticalOrder(s);s.route=[];return true;}}
 function playerAction(a){if(net.mode==='guest'){sendGuestCommand(-1,a);return}applyPlayerAction(net.slot,a)}
 function applyPlayerAction(owner,a){if(!players().includes(owner))return;
  if(a.type==='draft')draftPick(owner,a.choice);

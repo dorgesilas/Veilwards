@@ -8,7 +8,7 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 
 ROOT = Path(__file__).resolve().parent
-BUILD_ID = "cf2-batch2f-corrective-04-delivery-01"
+BUILD_ID = "cf2-bug-01-resurrection-override"
 ENGINE_ORDER = (
     "01_scene_assets_and_unit_meshes.part",
     "02_terrain_state_draft_and_shop.part",

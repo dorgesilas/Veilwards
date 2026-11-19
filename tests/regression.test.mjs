@@ -5397,7 +5397,7 @@ test('CF2 host/guest snapshots preserve partial progress, restoration and defeat
 test('CF2 recorder reports exact HP/model changes, recovery classification, ceiling, discard and candidate provenance',()=>{
  const h=recorderHarness('regiment');h.start();h.hit('50');h.el('trainingHPPercent').value='10';h.el('trainingRecoverDirect').onclick();
  h.el('trainingHPPercent').value='5';h.el('trainingRecoverDirect').onclick();h.el('trainingHPPercent').value='100';h.el('trainingRecoverSelf').onclick();h.stop();
- const r=h.report(),events=r.events.filter(e=>e.type==='healing');assert.equal(r.metadata.buildId,'cf2-batch2f-corrective-04-delivery-01');assert.equal(r.metadata.parentCandidateId,'cf2-batch2f-corrective-04');
+ const r=h.report(),events=r.events.filter(e=>e.type==='healing');assert.equal(r.metadata.buildId,'cf2-bug-01-resurrection-override');assert.equal(r.metadata.parentCandidateId,'cf2-batch2f-corrective-04-delivery-01');
  assert.equal(events[0].before.livingModels,3);assert.equal(events[0].after.livingModels,3);assert.equal(events[0].recovery.classification,'direct');
  const last=events.at(-1);assert.equal(last.before.hp,650);assert.equal(last.after.hp,800);assert.equal(last.after.livingModels,4);assert.equal(last.effectiveHealing,150);
  assert.equal(last.recovery.classification,'self-sustain');assert.equal(last.recovery.ceiling,800);assert.equal(last.recovery.discardedRecovery,850);
@@ -5654,7 +5654,7 @@ test('CF2B recorder: observed outcomes match disabled recorder with exact fracti
  assert.equal(batch2bRecordedScenario(true).outcome,batch2bRecordedScenario(false).outcome);
 });
 test('CF2B recorder: recovery breakdown, source identities, damage linkage and transition events',()=>{
- const {h,action}=batch2bRecordedScenario(),r=h.report();assert.equal(r.metadata.buildId,'cf2-batch2f-corrective-04-delivery-01');
+ const {h,action}=batch2bRecordedScenario(),r=h.report();assert.equal(r.metadata.buildId,'cf2-bug-01-resurrection-override');
  const heals=r.events.filter(e=>e.type==='healing');assert.deepEqual(Array.from(heals,e=>e.recovery.source),['combat-heal','regeneration','lifesteal','recovery-zone']);
  for(const e of heals){assert.equal(e.sourceId,e.recovery.source==='recovery-zone'?'recovery-crystal':h.u.id);assert.equal(e.recovery.baseRecovery>0,true);assert.equal(e.healingModifiers.received,1.25);assert.equal(e.after.hp-e.before.hp,e.effectiveHealing);assert.ok(Number.isFinite(e.recovery.ceiling));assert.ok(e.recovery.discardedRecovery>=0);}
  const life=heals.find(e=>e.recovery.source==='lifesteal');assert.equal(life.recovery.originatingDamage.actionId,action.id);assert.equal(life.recovery.originatingDamage.hitId,1);assert.equal(life.recovery.originatingDamage.actualDamage,20.25);assert.equal(life.recovery.baseRecovery,10.125);
@@ -5671,7 +5671,7 @@ test('CF2B recorder: idle simulation does not emit per-frame regeneration timer 
 function recovery2c(archetype='hero',n=0){
  const h=batch2bHarness(archetype),a=h.a;
  runInContext('Object.assign(api,{armyLifecycle,updateArmyLifecycles,skipArmyDBNO,commandArmyAssist,applyAction,enterArmyDBNO})',h.ctx);
- if(archetype==='regiment')Object.assign(a.getUnit(1),{x:0,z:0,rescueOverride:true});h.u.hp=1000;h.u.soldiers=archetype==='hero'?4:archetype==='regiment'?5:0;
+ if(archetype==='regiment')Object.assign(a.getUnit(1),{x:0,z:0});h.u.hp=1000;h.u.soldiers=archetype==='hero'?4:archetype==='regiment'?5:0;
  for(let i=0;i<n;i++){a.recruit(i%2,'hero','vanguard');Object.assign(a.getUnit(a.squads().length-1),{x:8,z:7,hp:100});}
  const hit=(u=h.u,amount=10000)=>a.resolveCombatAllyHit({id:900,actorId:null,kind:'enemy',hits:0,source:'enemy-basic'},u,amount);
  return {...h,hit,step:dt=>a.updateArmyLifecycles(dt)};
@@ -5716,7 +5716,7 @@ test('CF2C inactive: direct healing, regeneration, lifesteal, skills and movemen
  const h=recovery2c(),a=h.a;h.hit();assert.equal(a.recoverAllyHP(h.u,1000,'direct'),0);a.updateArmyRegeneration(h.u);a.skill(0);a.applyAction(0,{type:'move',x:5,z:5},0);assert.equal(h.u.hp,0);assert.equal(h.u.lifecycle,'dbno');assert.equal(h.u.route.length,0);
 });
 test('CF2C Regiment: Alpha and Bravo independently recover and assist counterpart',()=>{
- const h=recovery2c('regiment'),a=h.a,b=a.getUnit(1);Object.assign(b,{x:8,z:7,rescueOverride:false});h.hit();h.step(8);assert.equal(h.u.lifecycle,'active');assert.equal(h.u.soldiers,3);assert.equal(b.hp,b.maxHp);h.hit(b);assert.equal(b.lifecycle,'dbno');assert.equal(h.u.lifecycle,'active');assert.equal(a.usedSlots(0),1);
+ const h=recovery2c('regiment'),a=h.a,b=a.getUnit(1);Object.assign(b,{x:8,z:7});h.hit();h.step(8);assert.equal(h.u.lifecycle,'active');assert.equal(h.u.soldiers,3);assert.equal(b.hp,b.maxHp);h.hit(b);assert.equal(b.lifecycle,'dbno');assert.equal(h.u.lifecycle,'active');assert.equal(a.usedSlots(0),1);
 });
 test('CF2C precision: cumulative lethal decimal damage resolves zero without broad epsilon',()=>{
  const h=recovery2c();h.u.hp=1;for(let i=0;i<10;i++)h.hit(h.u,.1);assert.equal(h.u.hp,0);assert.equal(h.u.lifecycle,'dbno');
@@ -5730,7 +5730,7 @@ test('CF2C network: full host snapshot and reconnect represent DBNO and respawn 
  const h=groupNetwork();runInContext('enterArmyDBNO(state.squads[0]);state.squads[0].resurrectionProgress=.25',h.host.ctx);h.echo();let g=h.guest.api.getUnit(0);assert.equal(g.lifecycle,'dbno');assert.equal(g.resurrectionProgress,.25);h.guest.api.update(.06);assert.equal(g.dbnoRemaining,20);
  runInContext('skipArmyDBNO(0,1)',h.host.ctx);h.echo();assert.equal(h.guest.api.getUnit(0).lifecycle,'respawning');
 });
-function lifecycle2cRecording(enabled){const h=recorderHarness('regiment');if(enabled)h.start();runInContext("state.squads[1].rescueOverride=true;enterArmyDBNO(state.squads[0]);state.time=20;updateArmyLifecycles(20);state.time=25;updateArmyLifecycles(5)",h.ctx);if(enabled)h.stop();return h;}
+function lifecycle2cRecording(enabled){const h=recorderHarness('regiment');if(enabled)h.start();runInContext("Object.assign(state.squads[1],{x:0,z:0});enterArmyDBNO(state.squads[0]);state.time=20;updateArmyLifecycles(20);state.time=25;updateArmyLifecycles(5)",h.ctx);if(enabled)h.stop();return h;}
 test('CF2C recorder: lifecycle is observational and emits transitions, not per-frame timers',()=>{
  const a=lifecycle2cRecording(false),b=lifecycle2cRecording(true);assert.equal(JSON.stringify(a.api.getState()),JSON.stringify(b.api.getState()));const r=b.report();assert.ok(r.events.some(e=>e.type==='dbno-entry'));assert.ok(r.events.some(e=>e.type==='respawn-start'));assert.ok(r.events.some(e=>e.type==='respawn-complete'));
  if(process.env.VEILWARDS_RECORDER_EXPORT_DIR)writeFileSync(join(process.env.VEILWARDS_RECORDER_EXPORT_DIR,'batch2c-lifecycle.json'),JSON.stringify(r,null,2));
@@ -6014,7 +6014,7 @@ test('CF2E Wren fifth attack and Regiment third attack thresholds and counters a
  const r=cadence2e('regiment');r.a.gainGeneralUpgrade(0,'regiment-inspired-strike');r.u.mainActionCount=1;r.step(.05);assert.equal(r.u.mainActionCount,2);r.step(2);assert.equal(r.u.mainActionCount,3);assert.ok(r.a.combatLedger().events.some(e=>e.source==='regiment-inspired-strike'&&e.event==='attack'&&e.kind==='secondary'));
 });
 for(const type of ['vanguard','healer'])test(`CF2E ${type} countdown continues in DBNO/respawn and holds one ready action`,()=>{
- const h=cadence2e('hero',type),key=type==='healer'?'heal':'attack';h.a.recruit(1,'hero','vanguard');const ally=h.a.getUnit(1);Object.assign(ally,{x:type==='healer'?8:0,z:type==='healer'?7:0,hp:50,maxHp:1000000,regenerationRate:0,rescueOverride:true,attack:1000});h.u[key]=1.25;h.u.mainActionCount=4;h.a.enterArmyDBNO(h.u);h.step(2);assert.equal(h.u[key],0);assert.equal(h.starts().length,0);assert.equal(h.u.mainActionCount,4);h.a.skipArmyDBNO(0,0);h.step(9.95);assert.equal(h.starts().length,0);h.step(.05);assert.equal(h.u.alive,true);assert.equal(h.starts().length,1);assert.equal(h.u[key],2);assert.equal(h.u.mainActionCount,type==='healer'?4:5);
+ const h=cadence2e('hero',type),key=type==='healer'?'heal':'attack';h.a.recruit(1,'hero','vanguard');const ally=h.a.getUnit(1);Object.assign(ally,{x:type==='healer'?8:0,z:type==='healer'?7:0,hp:50,maxHp:1000000,regenerationRate:0,attack:1000});h.u[key]=1.25;h.u.mainActionCount=4;h.a.enterArmyDBNO(h.u);h.u.rescueCanceledHelperIds=[ally.id];h.step(2);assert.equal(h.u[key],0);assert.equal(h.starts().length,0);assert.equal(h.u.mainActionCount,4);h.a.skipArmyDBNO(0,0);h.step(9.95);assert.equal(h.starts().length,0);h.step(.05);assert.equal(h.u.alive,true);assert.equal(h.starts().length,1);assert.equal(h.u[key],2);assert.equal(h.u.mainActionCount,type==='healer'?4:5);
 });
 test('CF2E Last Stand freezes both ordinary timers and resumes policy A without resetting',()=>{
  const h=cadence2e();h.u.attack=12;h.a.enterArmyDBNO(h.u);h.step(5);assert.equal(h.a.getState().expeditionRecovery.phase,'last-stand');assertNear(h.u.attack,7);const clock=h.a.getState().time;h.step(5);assertNear(h.u.attack,7);assert.equal(h.a.getState().time,clock);assert.equal(h.u.alive,true);h.step(1);assertNear(h.u.attack,6);
@@ -6175,11 +6175,11 @@ test('F-03 chronology multiple completions release and reassign within the same 
  const h=chronology3();h.second.resurrectionProgress=1-.02/8;h.a.update(.05);assert.equal(h.first.lifecycle,'active');assert.equal(h.second.lifecycle,'active');assertNear(h.second.lastCombatAt,h.a.getState().time-.02);assert.equal(h.helper.assistTargetId,undefined);
 });
 test('F-03 chronology preexisting respawn completion supplies a helper at its actual time',()=>{
- const h=chronology3();h.a.skipArmyDBNO(h.first.id,0);h.first.respawnRemaining=.01;h.a.getState().respawnLocation={x:10,z:8};h.helper.rescueOverride=true;delete h.helper.assistTargetId;h.a.update(.05);
+ const h=chronology3();h.a.skipArmyDBNO(h.first.id,0);h.first.respawnRemaining=.01;h.a.getState().respawnLocation={x:10,z:8};h.second.rescueCanceledHelperIds=[h.helper.id];h.a.update(.05);
  assert.equal(h.first.lifecycle,'active');assert.equal(h.first.assistTargetId,h.second.id);assertNear(h.second.dbnoRemaining,.025);assertNear(h.second.resurrectionProgress,.04/8);assertNear(h.first.respawnProtectionRemaining,2.96);assertNear(h.first.lastCombatAt,h.a.getState().time-.04);
 });
 test('F-03 chronology simultaneous respawn completion cannot rescue an expiring DBNO target',()=>{
- const h=chronology3();h.a.skipArmyDBNO(h.first.id,0);h.first.respawnRemaining=.035;h.a.getState().respawnLocation={x:10,z:8};h.helper.rescueOverride=true;delete h.helper.assistTargetId;h.a.update(.05);assert.equal(h.first.lifecycle,'active');assert.equal(h.second.lifecycle,'respawning');assert.equal(h.second.respawnRemaining,10);
+ const h=chronology3();h.a.skipArmyDBNO(h.first.id,0);h.first.respawnRemaining=.035;h.a.getState().respawnLocation={x:10,z:8};h.second.rescueCanceledHelperIds=[h.helper.id];h.a.update(.05);assert.equal(h.first.lifecycle,'active');assert.equal(h.second.lifecycle,'respawning');assert.equal(h.second.respawnRemaining,10);
 });
 function recoveryRandom3(seed){let x=seed>>>0;return ()=>{x^=x<<13;x^=x>>>17;x^=x<<5;return (x>>>0)/4294967296;};}
 function recoveryScenario3(seed){
@@ -6368,4 +6368,169 @@ test('Lifecycle timing simultaneous DBNO expiry, helper recovery and grace expir
 test('Lifecycle timing paused Last Stand updates the visible countdown through the actual HUD throttle',()=>{
  const h=recorderHarness(),gate=read('08_game_loop_and_boot.part').match(/if\(dirty&&t-hudLast>150\)\{syncHUD\(\);hudLast=t;dirty=false\}/);assert.ok(gate);h.hit('lethal');runInContext('updatePartyWipe(5);syncExpeditionRecoveryHUD();globalThis.hudLast=0;globalThis.t=0;syncHUD=()=>syncExpeditionRecoveryHUD();dirty=false',h.ctx);assert.match(h.el('expeditionRecoveryHUD').textContent,/LAST STAND.*5s/);
  for(let i=0;i<22;i++){h.api.update(.05);runInContext('t+=200',h.ctx);runInContext(gate[0],h.ctx);}assertNear(h.api.getState().expeditionRecovery.pauseRemaining,3.9);assert.equal(h.api.getState().time,0);assert.match(h.el('expeditionRecoveryHUD').textContent,/LAST STAND.*4s.*paused/);
+});
+
+function rescueOverrideTraining(kaelX=10){
+ const h=makeTrainingLogHarness(),a=h.api;
+ assert.equal(h.el('startTraining').onclick(),true);
+ const place=(type,x,z=7)=>{
+  h.el('trainingUnit').value='hero:'+type;h.el('trainingUnit').onchange();
+  h.el('trainingPlace').onclick();assert.equal(h.train.trainingSpawnAt(x,z),true);h.el('trainingPlace').onclick();
+  return a.squads().at(-1);
+ };
+ const bran=place('vanguard',8),kael=place('lancer',kaelX);
+ const hit=(unit=bran)=>{
+  h.el('trainingDamageTarget').value='ally:'+unit.id;h.el('trainingDamageTarget').onchange();
+  assert.equal(h.el('trainingDamageLethal').onclick().finalDamage,unit.maxHp);
+ };
+ const step=n=>{for(let i=0;i<n;i++)a.update(.05);};
+ const settle=()=>{
+  for(let i=0;i<200&&(kael.route.length||kael.moveVelocity>0);i++)step(1);
+  assert.equal(kael.route.length,0);assert.equal(kael.moveVelocity,0);
+ };
+ return {...h,a,bran,kael,place,hit,step,settle};
+}
+test('CF2-BUG-01 fresh Training placement automatically assists and records the first evaluation only',()=>{
+ const h=rescueOverrideTraining();h.el('combatRecorderStart').onclick();h.hit();h.step(1);
+ assert.equal(h.kael.assistTargetId,h.bran.id);assert.equal(h.bran.dbnoRemaining,20);
+ h.step(160);assert.equal(h.bran.hp,92.5);assert.equal(h.bran.lifecycle,'active');
+ h.el('combatRecorderStop').onclick();
+ const events=plain(runInContext('combatRecorderReport().events',h.ctx));
+ const [evaluation,...more]=events.filter(e=>e.type==='automatic-rescue-evaluation');
+ assert.equal(more.length,0);assert.deepEqual(evaluation.position,{x:8,z:7});
+ assert.deepEqual(evaluation.candidates,[{helperId:1,x:10,z:7,distance:2,eligible:true,reason:null,canceled:false,
+  routeLength:0,moveVelocity:0,tacticalOrder:null,tacticalMode:'neutral',assistTargetId:null,pendingAssistTargetId:null,
+  skillCast:false,ordinaryBusyRemaining:0,activeSkillBusyRemaining:0,executionDelayRemaining:0}]);
+ assert.ok(events.findIndex(e=>e.type==='dbno-entry')<events.indexOf(evaluation));
+ assert.ok(events.indexOf(evaluation)<events.findIndex(e=>e.type==='helper-join'));
+});
+test('CF2-BUG-01 ordinary movement completed before lethal damage leaves Kael eligible',()=>{
+ const h=rescueOverrideTraining(13);assert.equal(h.a.action(1,{type:'move',x:10,z:7}),true);h.settle();
+ assert.equal(h.kael.x,10);h.hit();h.step(1);assert.equal(h.kael.assistTargetId,0);
+});
+test('CF2-BUG-01 an active route retains priority and assistance begins after arrival',()=>{
+ const h=rescueOverrideTraining(9);assert.equal(h.a.action(1,{type:'move',x:10,z:7}),true);
+ h.el('combatRecorderStart').onclick();h.hit();h.step(1);
+ assert.ok(h.kael.route.length);assert.equal(h.kael.assistTargetId,undefined);
+ for(let i=0;i<100&&h.kael.route.length;i++){
+  assert.equal(h.kael.assistTargetId,undefined);h.step(1);
+ }
+ assert.equal(h.kael.route.length,0);h.step(1);assert.equal(h.kael.assistTargetId,0);
+ h.el('combatRecorderStop').onclick();
+ const e=runInContext("combatRecorderReport().events.find(e=>e.type==='automatic-rescue-evaluation')",h.ctx);
+ assert.equal(e.candidates[0].reason,'movement-route');assert.equal(e.candidates[0].routeLength,1);
+});
+test('CF2-BUG-01 an idle same-tile move leaves Kael eligible',()=>{
+ const h=rescueOverrideTraining();
+ assert.equal(h.a.action(1,{type:'move',x:10,z:7}),true);assert.equal(h.kael.route.length,0);
+ h.hit();h.step(1);assert.equal(h.kael.assistTargetId,0);
+});
+test('CF2-BUG-01 an arrived tactical order retains priority until released',()=>{
+ const h=rescueOverrideTraining();
+ assert.equal(h.a.action(1,{type:'tactical',mode:'defend',x:10,z:7}),true);
+ h.hit();h.step(3);assert.equal(h.kael.tacticalOrder.arrived,true);assert.equal(h.kael.assistTargetId,undefined);
+ assert.equal(h.bran.rescueCanceledHelperIds,undefined);
+ assert.equal(h.a.action(1,{type:'hold'}),true);h.step(1);assert.equal(h.kael.assistTargetId,0);
+});
+for(const pending of [false,true])test(`CF2-BUG-01 rejected local, authoritative and host commands preserve ${pending?'pending':'active'} assistance`,()=>{
+ const h=rescueOverrideTraining();if(pending)h.kael.ordinaryBusyRemaining=1;
+ h.hit();assert.equal(h.a.action(1,{type:'assist',targetId:0}),true);h.step(1);
+ const assignment=pending?'pendingAssistTargetId':'assistTargetId';
+ assert.equal(h.kael[assignment],0);
+ for(const order of [{type:'move',x:-1,z:7},{type:'move',x:10.5,z:7},
+                      {type:'attack',targetId:999,x:10,z:7},{type:'tactical',mode:'invalid',x:10,z:7}]){
+  assert.equal(h.a.action(1,order),false);
+  assert.equal(runInContext(`applyAction(1,${JSON.stringify(order)},0)`,h.ctx),false);
+  assert.equal(h.kael[assignment],0);assert.equal(h.bran.rescueCanceledHelperIds,undefined);
+ }
+ runInContext("applyAction(1,{type:'hold'},9)",h.ctx);assert.equal(h.kael[assignment],0);
+ assert.equal(h.bran.rescueHelperCount,pending?0:1);
+
+ const n=groupNetwork(),target=n.ha.getUnit(0),helper=n.ha.getUnit(1);
+ runInContext("enterArmyDBNO(state.squads[0]);state.squads[2].x=18;state.squads[2].z=14",n.host.ctx);
+ if(pending)helper.ordinaryBusyRemaining=1;
+ n.command({squadId:1,action:{type:'assist',targetId:0}});n.ha.update(.05);
+ assert.equal(helper[assignment],0);
+ helper.lastMoveSeq=2;
+ n.command({squadId:1,seq:1,action:{type:'hold'}});
+ n.command({squadId:1,seq:3,action:{type:'move',x:-1,z:0}});
+ assert.deepEqual(n.host.sent.filter(x=>x.name==='orderAck').map(x=>x.payload.accepted),[false,false]);
+ assert.equal(helper[assignment],0);assert.equal(target.rescueCanceledHelperIds,undefined);
+});
+test('CF2-BUG-01 a same-tile move can deliberately interrupt an existing rescue immediately',()=>{
+ const h=rescueOverrideTraining();h.hit();h.step(10);assert.equal(h.bran.rescueHelperCount,1);
+ assert.equal(h.a.action(1,{type:'move',x:10,z:7}),true);
+ assert.equal(h.kael.assistTargetId,undefined);assert.equal(h.bran.rescueHelperCount,0);
+ assert.equal(h.bran.resurrectionProgress,0);
+ h.step(4);assert.equal(h.kael.assistTargetId,undefined);assertNear(h.bran.dbnoRemaining,19.8);
+});
+test('CF2-BUG-01 a canceled pending assist stays canceled when its execution lock ends',()=>{
+ const h=rescueOverrideTraining();h.kael.activeSkillBusyRemaining=.1;h.hit();
+ assert.equal(h.a.action(1,{type:'assist',targetId:0}),true);assert.equal(h.kael.pendingAssistTargetId,0);
+ assert.equal(h.a.action(1,{type:'hold'}),true);assert.equal(h.kael.pendingAssistTargetId,undefined);
+ h.step(4);assert.equal(h.kael.activeSkillBusyRemaining,0);assert.equal(h.kael.assistTargetId,undefined);
+ assert.deepEqual(Array.from(h.bran.rescueCanceledHelperIds),[1]);
+});
+test('CF2-BUG-01 cancellation is target-specific and explicit assistance clears only the chosen target',()=>{
+ const h=rescueOverrideTraining(),wren=h.place('archer',12);h.hit(wren);h.hit();h.step(1);
+ assert.equal(h.kael.assistTargetId,0);assert.equal(h.a.action(1,{type:'hold'}),true);
+ h.step(1);assert.equal(h.kael.assistTargetId,wren.id);
+ assert.equal(h.a.action(1,{type:'hold'}),true);h.step(1);assert.equal(h.kael.assistTargetId,undefined);
+ assert.equal(h.a.action(1,{type:'assist',targetId:0}),true);h.step(1);
+ assert.equal(h.kael.assistTargetId,0);assert.equal(h.bran.rescueCanceledHelperIds,undefined);
+ assert.deepEqual(Array.from(wren.rescueCanceledHelperIds),[1]);
+});
+test('CF2-BUG-01 suppression ends with DBNO and is absent in a later episode',()=>{
+ const h=rescueOverrideTraining();h.hit();h.step(1);h.a.action(1,{type:'hold'});
+ assert.deepEqual(Array.from(h.bran.rescueCanceledHelperIds),[1]);
+ h.a.getState().respawnLocation={x:8,z:7};
+ assert.equal(h.a.action(0,{type:'skip-dbno'}),true);assert.equal(h.bran.rescueCanceledHelperIds,undefined);
+ h.step(200);assert.equal(h.bran.lifecycle,'active');h.step(61);
+ h.hit();h.step(1);assert.equal(h.kael.assistTargetId,0);
+});
+test('CF2-BUG-01 checkpoint restores only cancellations associated with a live DBNO target',()=>{
+ const h=rescueOverrideTraining();h.hit();h.step(1);h.a.action(1,{type:'hold'});
+ const cp=plain(h.a.captureRunCheckpoint());
+ cp.squads[0].rescueCanceledHelperIds.push(0,1,999);
+ cp.squads[1].rescueOverride=true;cp.squads[1].rescueCanceledHelperIds=[0];
+ const [bran,kael]=h.a.restoreRosterForEncounter(cp,[0]);
+ assert.deepEqual(Array.from(bran.rescueCanceledHelperIds),[1]);
+ assert.equal(kael.rescueOverride,undefined);assert.equal(kael.rescueCanceledHelperIds,undefined);
+ assert.deepEqual(cp.squads[0].rescueCanceledHelperIds,[1,0,1,999]);
+ cp.squads[1].retired=true;
+ assert.equal(h.a.restoreRosterForEncounter(cp,[0])[0].rescueCanceledHelperIds,undefined);
+ runInContext("expeditionRecovery().phase='grace'",h.ctx);
+ const live=plain(h.a.captureRunCheckpoint());
+ live.liveBattlefield.squads[1].rescueOverride=true;
+ assert.equal(runInContext(`restoreRunCheckpoint(${JSON.stringify(live)})`,h.ctx),true);
+ assert.deepEqual(Array.from(h.a.getUnit(0).rescueCanceledHelperIds),[1]);assert.equal(h.a.getUnit(1).rescueOverride,undefined);
+});
+for(const resetButton of ['trainingHeal','trainingDamageReset','trainingClearAll'])test(`CF2-BUG-01 ${resetButton} clears the old DBNO restriction`,()=>{
+ const h=rescueOverrideTraining();h.hit();h.step(1);h.a.action(1,{type:'hold'});
+ assert.deepEqual(Array.from(h.bran.rescueCanceledHelperIds),[1]);h.el(resetButton).onclick();
+ if(resetButton==='trainingClearAll'){
+  const bran=h.place('vanguard',8);h.place('lancer',10);
+  assert.equal(bran.id,0);h.hit(bran);
+ }else{assert.equal(h.bran.rescueCanceledHelperIds,undefined);h.hit();}
+ h.step(1);assert.equal(h.a.getUnit(1).assistTargetId,0);
+});
+for(const id of [0,1])test(`CF2-BUG-01 retiring the ${id===0?'target':'helper'} drops the associated restriction`,()=>{
+ const h=rescueOverrideTraining();h.hit();h.step(1);h.a.action(1,{type:'hold'});
+ assert.deepEqual(Array.from(h.bran.rescueCanceledHelperIds),[1]);
+ const state=h.a.getState();state.phase='shop';state.wallet[0]=100;
+ assert.equal(h.a.processShop(0,{kind:'retire',unitId:id}),true);
+ assert.equal(h.bran.rescueCanceledHelperIds,undefined);
+});
+test('CF2-BUG-01 canceling one of two contributing helpers preserves progress',()=>{
+ const h=rescueOverrideTraining(),wren=h.place('archer',8,9);h.hit();h.step(10);
+ assert.equal(h.bran.rescueHelperCount,2);const progress=h.bran.resurrectionProgress;
+ assert.equal(h.a.action(1,{type:'hold'}),true);
+ assert.equal(h.bran.rescueHelperCount,1);
+ assert.deepEqual(Array.from(h.bran.rescueHelperIds),[wren.id]);
+ assert.equal(h.bran.resurrectionProgress,progress);
+ h.step(2);assert.equal(h.kael.assistTargetId,undefined);assertNear(h.bran.resurrectionProgress,progress+.1/8);
+ const checkpoint=h.a.captureRunCheckpoint();
+ assert.equal(h.a.action(wren.id,{type:'hold'}),true);
+ assert.deepEqual(Array.from(checkpoint.squads[0].rescueCanceledHelperIds),[1]);
+ assert.deepEqual(Array.from(h.bran.rescueCanceledHelperIds),[1,wren.id]);
 });

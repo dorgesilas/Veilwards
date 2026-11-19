@@ -29,7 +29,7 @@ function encounterWaveCleared(s=state){return activeObjective(s).waveClear(s);}
 const DEFAULT_RUN_ITINERARY=['outpost-07','outpost-07-return'];
 // Batch 2A persists stateful living models and fractional partial restoration
 // through the existing hp/maxHp/soldiers fields; no checkpoint migration.
-const PERSISTENT_SQUAD_FIELDS='id owner archetype cost type name role hp maxHp damage range rate speed cd ability formation soldiers soldiersMax alive retired level mutation groupId regimentHalf hitCount mainActionCount regenerationRate regenerationDelay regenerationRateModifier regenerationDelayModifier healingDealt healingReceived lifesteal regenTicksPaid regenActive lifecycle dbnoRemaining respawnRemaining resurrectionProgress rescueHelperCount rescueHelperIds assistTargetId pendingAssistTargetId rescueOverride damageCompensation damagePreciseHP damageTrackedHP cooldown cooldown2 cooldown3 cooldown4 respawnProtectionRemaining temporaryEffects cadenceStatVersion attackSpeedBonus ordinaryScheduledInterval attack heal x z'.split(' ');
+const PERSISTENT_SQUAD_FIELDS='id owner archetype cost type name role hp maxHp damage range rate speed cd ability formation soldiers soldiersMax alive retired level mutation groupId regimentHalf hitCount mainActionCount regenerationRate regenerationDelay regenerationRateModifier regenerationDelayModifier healingDealt healingReceived lifesteal regenTicksPaid regenActive lifecycle dbnoRemaining respawnRemaining resurrectionProgress rescueHelperCount rescueHelperIds assistTargetId pendingAssistTargetId rescueCanceledHelperIds damageCompensation damagePreciseHP damageTrackedHP cooldown cooldown2 cooldown3 cooldown4 respawnProtectionRemaining temporaryEffects cadenceStatVersion attackSpeedBonus ordinaryScheduledInterval attack heal x z'.split(' ');
 function persistentSquad(s,clock=state.time){const o={};for(const k of PERSISTENT_SQUAD_FIELDS)if(s[k]!==undefined)o[k]=s[k];if(Number.isFinite(s.lastCombatAt))o.regenerationElapsed=Math.max(0,clock-s.lastCombatAt);return o;}
 function createRun(owners,itinerary=DEFAULT_RUN_ITINERARY){
  if(!Array.isArray(owners)||!owners.length||!Array.isArray(itinerary)||!itinerary.length||itinerary.some(id=>!ENCOUNTER_REGISTRY[id]))throw Error('Invalid run definition');
@@ -55,10 +55,22 @@ function respawnTile(owner,ordinal,used){
  const tile=options[0];if(!tile)throw Error('Encounter map has no deployment space');
  used.add(`${tile.x},${tile.z}`);return {x:tile.x,z:tile.z};
 }
+function restoreRescueCancellations(squads){
+ const helperIds=new Set(squads.filter(u=>!u.retired).map(u=>u.id));
+ for(const target of squads){
+  delete target.rescueOverride; // Legacy blanket override has no DBNO target.
+  const saved=target.rescueCanceledHelperIds;
+  const valid=!target.retired&&armyLifecycle(target)==='dbno'&&Array.isArray(saved)
+   ? [...new Set(saved.filter(id=>id!==target.id&&helperIds.has(id)))]:[];
+  if(valid.length)target.rescueCanceledHelperIds=valid;
+  else delete target.rescueCanceledHelperIds;
+ }
+ return squads;
+}
 function restoreRosterForEncounter(checkpoint,activeOwners){
  if(!checkpoint||![1,RUN_SCHEMA_VERSION].includes(checkpoint.schema))throw Error('Unsupported run checkpoint');
  const occupied=new Set(),ordinal={};
- return checkpoint.squads.map(saved=>{
+ return restoreRescueCancellations(checkpoint.squads.map(saved=>{
   const raw=restoreCadenceStats(saved);
   const owner=raw.owner;ordinal[owner]=(ordinal[owner]||0)+1;
   const tile=respawnTile(owner,ordinal[owner],occupied);
@@ -69,7 +81,7 @@ function restoreRosterForEncounter(checkpoint,activeOwners){
    heading:0,bodyHeading:0,turnFrom:0,turnTo:0,turnProgress:1,turnDuration:.3,
    moveVelocity:0,combatFaceTime:0,aimHeading:0,motion:0,flash:0,attackPulse:0,
    strikeDir:{x:0,z:1},lastMoveSeq:0};
- });
+ }));
 }
 
 // Phase 2B — a stage is an encounter, NOT one of its three waves.
@@ -170,7 +182,7 @@ function restoreRunCheckpoint(checkpoint){
  if(net.mode==='guest'||checkpoint?.schema!==RUN_SCHEMA_VERSION||!checkpoint.liveBattlefield)return false;
  const saved=JSON.parse(JSON.stringify(checkpoint.liveBattlefield));
  if(!['grace','last-stand'].includes(saved.expeditionRecovery?.phase))return false;
- saved.squads=saved.squads.map(restoreCadenceStats);
+ saved.squads=restoreRescueCancellations(saved.squads.map(restoreCadenceStats));
  if(saved.combatLedger)saved.combatLedger.activeTriggers=new Set(saved.combatLedger.activeTriggers||[]);
  state={...makeState(),...saved};
  localMoveTargets.clear();net.pendingMoves.clear();net.pendingTargets.clear();net.remoteTargets.clear();

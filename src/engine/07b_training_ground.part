@@ -217,7 +217,7 @@ $('trainingEnemyAttacks').onchange=()=>{if(!state.training)return;
  notify(state.trainingEnemyAttacks?'Dummies will pursue and attack.':'Dummies are passive.',1.7);
 };
 $('trainingHeal').onclick=()=>{if(!state.training)return;for(const s of state.squads){if(s.retired)continue;
- cancelRespawnProtection(s,'training-fixture');s.lifecycle='active';s.dbnoRemaining=0;s.respawnRemaining=0;s.resurrectionProgress=0;s.rescueHelperIds=[];s.rescueHelperCount=0;delete s.pendingAssistTargetId;delete s.assistTargetId;s.rescueOverride=false;s.damageCompensation=0;s.hp=s.maxHp;s.alive=true;s.soldiers=s.soldiersMax;s.flash=0;}
+ cancelRespawnProtection(s,'training-fixture');s.lifecycle='active';s.dbnoRemaining=0;s.respawnRemaining=0;s.resurrectionProgress=0;s.rescueHelperIds=[];s.rescueHelperCount=0;delete s.pendingAssistTargetId;delete s.assistTargetId;delete s.rescueCanceledHelperIds;s.damageCompensation=0;s.hp=s.maxHp;s.alive=true;s.soldiers=s.soldiersMax;s.flash=0;}
  reconcileViewerControls();cardsStamp='';dirty=true;syncHUD();notify('All units healed and revived.',1.5);};
 $('trainingClearEnemies').onclick=()=>{if(!state.training)return;state.enemies=[];dirty=true;syncHUD();notify('Dummies cleared.',1.2)};
 $('trainingClearAll').onclick=()=>{if(!state.training)return;state.pendingSecondaryArrows=[];state.squads=[];state.enemies=[];state.effects=[];state.strikes=[];state.terrainImpacts=[];state.skillAreas=[];state.nextId=0;clearViewerControls();clearWalkingVisuals();disarmTacticalCommand();localMoveTargets.clear();clearTrainingEventLog();cardsStamp='';dirty=true;makeCards();syncHUD();notify('Training field and log cleared.',1.4)};
@@ -274,7 +274,7 @@ function resetTrainingCombatTest(){
  state.terrainImpacts=[];state.skillAreas=[];state.defeated=0;
  state.combatLedger={nextId:0,events:[],triggerBudgets:{},activeTriggers:new Set()};
  for(const s of state.squads){if(s.retired)continue;
-  cancelRespawnProtection(s,'training-fixture');s.lifecycle='active';s.dbnoRemaining=0;s.respawnRemaining=0;s.resurrectionProgress=0;s.rescueHelperIds=[];s.rescueHelperCount=0;delete s.pendingAssistTargetId;delete s.assistTargetId;s.rescueOverride=false;s.damageCompensation=0;s.hp=s.maxHp;s.alive=true;s.soldiers=s.soldiersMax;s.attack=0;s.heal=0;
+  cancelRespawnProtection(s,'training-fixture');s.lifecycle='active';s.dbnoRemaining=0;s.respawnRemaining=0;s.resurrectionProgress=0;s.rescueHelperIds=[];s.rescueHelperCount=0;delete s.pendingAssistTargetId;delete s.assistTargetId;delete s.rescueCanceledHelperIds;s.damageCompensation=0;s.hp=s.maxHp;s.alive=true;s.soldiers=s.soldiersMax;s.attack=0;s.heal=0;
   s.cooldown=s.cooldown2=s.cooldown3=s.cooldown4=0;s.attackPulse=0;s.flash=0;
   s.ordinaryBusyRemaining=0;s.activeSkillBusyRemaining=0;s.ordinaryOvershoot=0;delete s.ordinaryDeferredReason;
   clearTacticalOrder(s);s.route=[];s.moveVelocity=0;s.hitCount=0;s.mainActionCount=0;

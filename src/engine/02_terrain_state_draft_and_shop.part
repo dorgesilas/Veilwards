@@ -377,7 +377,11 @@ function processShop(owner,action){
   if(!unit||unit.retired||unit.owner!==owner||unit.cost<=0||
      ownDeployments(owner).length<=1||wallet<SHOP_RETIRE_COST)return false;
   state.wallet[owner]-=SHOP_RETIRE_COST;
-  for(const u of [unit,partnerOf(unit)].filter(Boolean)){u.retired=true;u.alive=false;u.route=[];clearTacticalOrder(u);}
+  for(const u of [unit,partnerOf(unit)].filter(Boolean)){
+   overrideArmyAssist(u);releaseRescueAssignments(u);
+   for(const target of state.squads)clearRescueCancellation(target,u.id);
+   u.retired=true;u.alive=false;u.route=[];clearTacticalOrder(u);
+  }
  }else return false; // No direct promotion or legacy purchasable stat upgrades.
  state.ready[owner]=false;
  reconcileViewerControls();cardsStamp='';uiStamp='';dirty=true;return true;
