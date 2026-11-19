@@ -1,0 +1,74 @@
+--- parent/src/engine/03_pathfinding_ai_and_combat.part
++++ candidate/src/engine/03_pathfinding_ai_and_combat.part
+@@ -934,7 +934,7 @@
+   if(state.phase!=='combat')return updateCombatInterval(remaining,uncappedDelta,frameRespawns);
+   if(battlefieldRecoveryPaused()){
+    const step=Math.min(remaining,expeditionRecovery().pauseRemaining);
+-   advanceLastStand(step);remaining=recoveryCountdown(remaining,step);
++   advanceLastStand(step);dirty=true;remaining=recoveryCountdown(remaining,step);
+    continue;
+   }
+   if(state.paused)return;
+--- parent/src/engine/03a_combat_effects_and_upgrade_registry.part
++++ candidate/src/engine/03a_combat_effects_and_upgrade_registry.part
+@@ -631,8 +631,8 @@
+   else if(e.type==='defeat')summary.defeatEvents++;
+   else if(e.type==='fixture-revival')summary.fixtureRevivalEvents++;
+  }
+- return {schema:'veilwards-combat-report/1.0',metadata:{buildId:'cf2-batch2f-corrective-04',parentCandidateId:'cf2-batch2f-corrective-03',
+-  parentSourceId:'86b5abd43d43079a8b852bed5e1a4ac2efb2b1486e0cbd32e96e09e0eddd0e37',mode:'solo',trainingGround:'local-training-ground',
++ return {schema:'veilwards-combat-report/1.0',metadata:{buildId:'cf2-batch2f-corrective-04-delivery-01',parentCandidateId:'cf2-batch2f-corrective-04',
++  parentSourceId:'e6e0fe17890c947b93d7b07f05f62e38a5628569f6356772996f741ba72b7a43',mode:'solo',trainingGround:'local-training-ground',
+   lifecycleCoverage:{defeat:true,trainingFixtureRevival:true,dbno:true,battlefieldResurrection:true,ordinaryRespawn:true,lastStand:true},
+   startedAt:r.startedAt,stoppedAt:r.stoppedAt,durationMs:r.durationMs,eventCount:r.events.length,complete:!r.truncated,truncated:r.truncated,stopReason:r.stopReason,
+   limits:{events:COMBAT_RECORDER_EVENT_LIMIT,estimatedEventBytes:COMBAT_RECORDER_BYTE_LIMIT}},
+--- parent/src/engine/08_game_loop_and_boot.part
++++ candidate/src/engine/08_game_loop_and_boot.part
+@@ -73,7 +73,7 @@
+ }
+ if(BUILD_MODE==='solo'){
+  $('startMultiplayer').hidden=true;$('lobbyBtn').hidden=true;$('lobby').hidden=true;
+- const brand=document.querySelector('.brand small');if(brand)brand.textContent='SOLO · DEV CANDIDATE · cf2-batch2f-corrective-04';
++ const brand=document.querySelector('.brand small');if(brand)brand.textContent='SOLO · DEV CANDIDATE · cf2-batch2f-corrective-04-delivery-01';
+  // No menu marketing copy or dynamic replacement. Intermission copy remains untouched.
+ }
+ requestAnimationFrame(frame);
+--- parent/src/index.template.html
++++ candidate/src/index.template.html
+@@ -1,6 +1,6 @@
+-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no"><title>Veilwards — Combat Foundations II Consolidated Lifecycle Timing Correction — Development Candidate [cf2-batch2f-corrective-04]</title><meta name="theme-color" content="#0d1723"><style>{{INLINE_CSS}}</style></head><body>
++<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no"><title>Veilwards — Combat Foundations II Consolidated Lifecycle Timing Delivery — Development Candidate [cf2-batch2f-corrective-04-delivery-01]</title><meta name="theme-color" content="#0d1723"><style>{{INLINE_CSS}}</style></head><body>
+ <div id="expeditionRecoveryHUD" role="status" aria-live="polite" hidden></div><div class="outer"><main class="stage" id="stage"><canvas id="scene" aria-label="3D tactical battlefield"></canvas><canvas id="fxLayer" aria-hidden="true"></canvas>
+-<div id="netPerf" class="netPerf" hidden></div><div class="topHud"><div class="brand"><b>◇ VEILWARDS</b><small>DEV CANDIDATE · cf2-batch2f-corrective-04</small></div><div class="boss"><div class="bosshead"><b>BEACON</b><span id="beaconText">220 / 220</span></div><div class="hpbar"><div id="beaconFill" class="hpfill"></div></div></div><section id="combatRecorderHud" class="combatRecorderHud" aria-label="Combat Diagnostic Recorder" hidden><div class="recorderHudButtons"><button type="button" id="combatRecorderStart" aria-label="Start Record" title="Start a new recording; an unexported session must be explicitly cleared first."><span aria-hidden="true">▶</span> <span class="recorderFull">START RECORD</span><span class="recorderShort">Start</span></button><button type="button" id="combatRecorderStop" aria-label="Stop Record" title="Stop recording without pausing gameplay." disabled><span aria-hidden="true">■</span> <span class="recorderFull">STOP RECORD</span><span class="recorderShort">Stop</span></button><button type="button" id="combatRecorderClear" aria-label="Clear Record" title="Discard this recording only; the battlefield is unchanged." disabled><span aria-hidden="true">×</span> <span class="recorderFull">CLEAR RECORD</span><span class="recorderShort">Clear</span></button><button type="button" id="combatRecorderExport" aria-label="Export Record" title="Download the stopped recording as a local JSON report." disabled><span aria-hidden="true">↓</span> <span class="recorderFull">EXPORT RECORD</span><span class="recorderShort">Export</span></button></div><output id="combatRecorderStatus" role="status" aria-live="polite">Idle · 0 events</output></section><div class="wavebox"><div class="stat"><small>Wave</small><b id="waveText">0 / 3</b><small id="scaleText" class="scaleText">1P · 100%</small></div><div class="stat"><small>Enemies</small><b id="enemyText">0 left</b></div></div></div>
++<div id="netPerf" class="netPerf" hidden></div><div class="topHud"><div class="brand"><b>◇ VEILWARDS</b><small>DEV CANDIDATE · cf2-batch2f-corrective-04-delivery-01</small></div><div class="boss"><div class="bosshead"><b>BEACON</b><span id="beaconText">220 / 220</span></div><div class="hpbar"><div id="beaconFill" class="hpfill"></div></div></div><section id="combatRecorderHud" class="combatRecorderHud" aria-label="Combat Diagnostic Recorder" hidden><div class="recorderHudButtons"><button type="button" id="combatRecorderStart" aria-label="Start Record" title="Start a new recording; an unexported session must be explicitly cleared first."><span aria-hidden="true">▶</span> <span class="recorderFull">START RECORD</span><span class="recorderShort">Start</span></button><button type="button" id="combatRecorderStop" aria-label="Stop Record" title="Stop recording without pausing gameplay." disabled><span aria-hidden="true">■</span> <span class="recorderFull">STOP RECORD</span><span class="recorderShort">Stop</span></button><button type="button" id="combatRecorderClear" aria-label="Clear Record" title="Discard this recording only; the battlefield is unchanged." disabled><span aria-hidden="true">×</span> <span class="recorderFull">CLEAR RECORD</span><span class="recorderShort">Clear</span></button><button type="button" id="combatRecorderExport" aria-label="Export Record" title="Download the stopped recording as a local JSON report." disabled><span aria-hidden="true">↓</span> <span class="recorderFull">EXPORT RECORD</span><span class="recorderShort">Export</span></button></div><output id="combatRecorderStatus" role="status" aria-live="polite">Idle · 0 events</output></section><div class="wavebox"><div class="stat"><small>Wave</small><b id="waveText">0 / 3</b><small id="scaleText" class="scaleText">1P · 100%</small></div><div class="stat"><small>Enemies</small><b id="enemyText">0 left</b></div></div></div>
+ <div class="controls"><button class="controlBtn" id="shadowBtn" aria-pressed="true" title="Toggle hard cast shadows">◩ Shadows ON</button><button class="controlBtn" id="pauseBtn">Ⅱ Pause</button><button class="controlBtn" id="speedBtn">1× Speed</button><button class="controlBtn" id="resetBtn">↻ Menu</button><button class="controlBtn" id="lobbyBtn">Room</button><button class="controlBtn" type="button" id="upgradeBagToggle" hidden>◇ Upgrades</button></div>
+ <div class="tacticalDock" id="tacticalDock" role="group" aria-label="Tactical command mode" hidden>
+  <button type="button" id="tactical-attackMove" aria-keyshortcuts="Z" class="tacticalMode" data-mode="attackMove" aria-label="Attack-Move" aria-pressed="false" title="Arm Attack-Move for the next battlefield order"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 3l3 0 0 3-10 10-3-3zM6 12l6 6M3 21l5-5"/></svg><span class="tacticalShortcut" aria-hidden="true">Z</span><span id="tactical-count-attackMove" class="tacticalCount">0</span></button>
+--- parent/tools/regression.test.mjs
++++ candidate/tools/regression.test.mjs
+@@ -5397,7 +5397,7 @@
+ test('CF2 recorder reports exact HP/model changes, recovery classification, ceiling, discard and candidate provenance',()=>{
+  const h=recorderHarness('regiment');h.start();h.hit('50');h.el('trainingHPPercent').value='10';h.el('trainingRecoverDirect').onclick();
+  h.el('trainingHPPercent').value='5';h.el('trainingRecoverDirect').onclick();h.el('trainingHPPercent').value='100';h.el('trainingRecoverSelf').onclick();h.stop();
+- const r=h.report(),events=r.events.filter(e=>e.type==='healing');assert.equal(r.metadata.buildId,'cf2-batch2f-corrective-04');assert.equal(r.metadata.parentCandidateId,'cf2-batch2f-corrective-03');
++ const r=h.report(),events=r.events.filter(e=>e.type==='healing');assert.equal(r.metadata.buildId,'cf2-batch2f-corrective-04-delivery-01');assert.equal(r.metadata.parentCandidateId,'cf2-batch2f-corrective-04');
+  assert.equal(events[0].before.livingModels,3);assert.equal(events[0].after.livingModels,3);assert.equal(events[0].recovery.classification,'direct');
+  const last=events.at(-1);assert.equal(last.before.hp,650);assert.equal(last.after.hp,800);assert.equal(last.after.livingModels,4);assert.equal(last.effectiveHealing,150);
+  assert.equal(last.recovery.classification,'self-sustain');assert.equal(last.recovery.ceiling,800);assert.equal(last.recovery.discardedRecovery,850);
+@@ -5654,7 +5654,7 @@
+  assert.equal(batch2bRecordedScenario(true).outcome,batch2bRecordedScenario(false).outcome);
+ });
+ test('CF2B recorder: recovery breakdown, source identities, damage linkage and transition events',()=>{
+- const {h,action}=batch2bRecordedScenario(),r=h.report();assert.equal(r.metadata.buildId,'cf2-batch2f-corrective-04');
++ const {h,action}=batch2bRecordedScenario(),r=h.report();assert.equal(r.metadata.buildId,'cf2-batch2f-corrective-04-delivery-01');
+  const heals=r.events.filter(e=>e.type==='healing');assert.deepEqual(Array.from(heals,e=>e.recovery.source),['combat-heal','regeneration','lifesteal','recovery-zone']);
+  for(const e of heals){assert.equal(e.sourceId,e.recovery.source==='recovery-zone'?'recovery-crystal':h.u.id);assert.equal(e.recovery.baseRecovery>0,true);assert.equal(e.healingModifiers.received,1.25);assert.equal(e.after.hp-e.before.hp,e.effectiveHealing);assert.ok(Number.isFinite(e.recovery.ceiling));assert.ok(e.recovery.discardedRecovery>=0);}
+  const life=heals.find(e=>e.recovery.source==='lifesteal');assert.equal(life.recovery.originatingDamage.actionId,action.id);assert.equal(life.recovery.originatingDamage.hitId,1);assert.equal(life.recovery.originatingDamage.actualDamage,20.25);assert.equal(life.recovery.baseRecovery,10.125);
+@@ -6365,3 +6365,7 @@
+ test('Lifecycle timing simultaneous DBNO expiry, helper recovery and grace expiry obey both approved ties',()=>{
+  const h=recovery2d('hero',1),a=h.a;h.wipe();a.skipArmyDBNO(0,0);h.u.respawnRemaining=.02;h.u.attack=99;const target=a.getUnit(1);Object.assign(target,{x:8,z:8,dbnoRemaining:.02});a.getState().respawnLocation={x:8,z:7};h.r().graceRemaining=.02;a.update(.05);assert.equal(h.u.alive,true);assert.equal(h.r().phase,'idle');assert.equal(h.r().lastStandAvailable,true);assert.equal(target.lifecycle,'respawning');assert.equal(target.respawnRemaining,10);assert.equal(target.resurrectionProgress,0);assert.equal(h.u.assistTargetId,undefined);
+ });
++test('Lifecycle timing paused Last Stand updates the visible countdown through the actual HUD throttle',()=>{
++ const h=recorderHarness(),gate=read('08_game_loop_and_boot.part').match(/if\(dirty&&t-hudLast>150\)\{syncHUD\(\);hudLast=t;dirty=false\}/);assert.ok(gate);h.hit('lethal');runInContext('updatePartyWipe(5);syncExpeditionRecoveryHUD();globalThis.hudLast=0;globalThis.t=0;syncHUD=()=>syncExpeditionRecoveryHUD();dirty=false',h.ctx);assert.match(h.el('expeditionRecoveryHUD').textContent,/LAST STAND.*5s/);
++ for(let i=0;i<22;i++){h.api.update(.05);runInContext('t+=200',h.ctx);runInContext(gate[0],h.ctx);}assertNear(h.api.getState().expeditionRecovery.pauseRemaining,3.9);assert.equal(h.api.getState().time,0);assert.match(h.el('expeditionRecoveryHUD').textContent,/LAST STAND.*4s.*paused/);
++});
