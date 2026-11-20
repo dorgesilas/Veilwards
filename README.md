@@ -1,6 +1,8 @@
 # Veilwards
 
-The official release is **v4.46**. This checkout develops Combat Foundations III for the combined **v4.47** candidate from the CF2-BUG-01 source commit `0236240821a83883509f600efb7da4fa4209a477`. [Official release](https://github.com/dorgesilas/Veilwards/tree/v4.46) · [Starting baseline](https://github.com/dorgesilas/Veilwards/commit/0236240821a83883509f600efb7da4fa4209a477)
+The official release is **v4.46**. This branch adds OPT-01B benchmark tooling to the combined **v4.47** candidate at `7e30c093fdfc5e49d12c33d0534062fe22881070`. [Official release](https://github.com/dorgesilas/Veilwards/tree/v4.46) · [Reference candidate](https://github.com/dorgesilas/Veilwards/commit/7e30c093fdfc5e49d12c33d0534062fe22881070)
+
+Open the [benchmark guide](docs/benchmarking.md) for the capture presets, physical-device workflow and JSON schema.
 
 ## Build and verify
 

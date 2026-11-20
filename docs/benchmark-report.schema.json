@@ -1,0 +1,201 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Veilwards OPT-01B benchmark report",
+  "type": "object",
+  "required": ["schemaVersion", "benchmarkVersion", "sourceCommit", "sourceDirty", "referenceCommit", "scenario", "preset", "startedUtc", "status", "captures"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "benchmarkVersion": { "type": "string" },
+    "sourceCommit": { "type": ["string", "null"], "pattern": "^[0-9a-f]{40}$" },
+    "sourceDirty": { "type": ["boolean", "null"] },
+    "referenceCommit": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+    "scenario": {
+      "type": "object",
+      "required": ["id", "label", "syntheticStress", "automatic", "layout"],
+      "properties": {
+        "id": { "type": "string" },
+        "label": { "type": "string" },
+        "syntheticStress": { "type": "boolean" },
+        "automatic": { "type": "boolean" },
+        "layout": {
+          "type": ["object", "null"],
+          "required": ["allies", "enemies"],
+          "properties": {
+            "allies": { "$ref": "#/$defs/tiles" },
+            "enemies": { "$ref": "#/$defs/tiles" }
+          }
+        }
+      }
+    },
+    "preset": {
+      "type": "object",
+      "required": ["id", "warmupMs", "durationMs", "repetitions", "windowMs"],
+      "properties": {
+        "id": { "enum": ["quick", "formal", "thermal"] },
+        "warmupMs": { "$ref": "#/$defs/count" },
+        "durationMs": { "$ref": "#/$defs/count" },
+        "repetitions": { "$ref": "#/$defs/count" },
+        "windowMs": { "type": ["integer", "null"] }
+      }
+    },
+    "startedUtc": { "type": "string", "format": "date-time" },
+    "endedUtc": { "type": "string", "format": "date-time" },
+    "status": { "type": "string" },
+    "captures": { "type": "array", "minItems": 1, "maxItems": 6, "items": { "$ref": "#/$defs/capture" } }
+  },
+  "$defs": {
+    "count": { "type": "integer", "minimum": 0 },
+    "optionalNumber": { "type": ["number", "null"] },
+    "tiles": {
+      "type": "array",
+      "items": { "type": "array", "items": { "type": "integer" }, "minItems": 2, "maxItems": 2 }
+    },
+    "stats": {
+      "type": "object",
+      "required": ["samples", "total", "mean", "min", "max"],
+      "properties": {
+        "samples": { "$ref": "#/$defs/count" },
+        "total": { "$ref": "#/$defs/optionalNumber" },
+        "mean": { "$ref": "#/$defs/optionalNumber" },
+        "min": { "$ref": "#/$defs/optionalNumber" },
+        "max": { "$ref": "#/$defs/optionalNumber" }
+      }
+    },
+    "statsMap": {
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/stats" }
+    },
+    "events": {
+      "type": "object",
+      "required": ["events", "hz", "intervalSamples", "storedIntervals", "intervalMs"],
+      "properties": {
+        "events": { "$ref": "#/$defs/count" },
+        "hz": { "$ref": "#/$defs/optionalNumber" },
+        "intervalSamples": { "$ref": "#/$defs/count" },
+        "storedIntervals": { "$ref": "#/$defs/count" },
+        "intervalMs": {
+          "type": "object",
+          "required": ["median", "p95", "p99"],
+          "properties": {
+            "median": { "$ref": "#/$defs/optionalNumber" },
+            "p95": { "$ref": "#/$defs/optionalNumber" },
+            "p99": { "$ref": "#/$defs/optionalNumber" }
+          }
+        },
+        "windows": {
+          "type": "array",
+          "maxItems": 10,
+          "items": {
+            "allOf": [
+              { "$ref": "#/$defs/events" },
+              { "required": ["startMs", "endMs"], "properties": { "startMs": { "type": "number" }, "endMs": { "type": "number" } } }
+            ]
+          }
+        }
+      }
+    },
+    "environment": {
+      "type": "object",
+      "required": ["buildMode", "role", "slot", "browser", "platform", "renderer", "manual"],
+      "properties": {
+        "buildMode": { "enum": ["solo", "online"] },
+        "role": { "enum": ["solo", "host", "guest", "connecting"] },
+        "slot": { "type": "integer" },
+        "browser": { "type": "string" },
+        "platform": { "type": ["string", "null"] },
+        "renderer": {
+          "type": "object",
+          "required": ["threeRevision", "backend", "unmasked", "webglVersion", "software"]
+        },
+        "manual": {
+          "type": "object",
+          "required": ["device", "os", "displayHz", "session", "notes"],
+          "properties": { "displayHz": { "$ref": "#/$defs/optionalNumber" } }
+        }
+      }
+    },
+    "population": {
+      "type": "object",
+      "required": ["offsetMs", "phase", "encounter", "wave", "waveElapsedSec", "waveOrigin", "simulationTimeSec", "speed", "paused", "recoveryPaused", "armies", "liveArmies", "detachments", "liveDetachments", "retiredSquadRecords", "enemyRecords", "liveEnemies", "queuedEnemies", "alliedFigures", "characterFigures", "humans", "ai", "connectedPlayers"],
+      "properties": {
+        "offsetMs": { "type": "number" },
+        "waveElapsedSec": { "$ref": "#/$defs/optionalNumber" },
+        "simulationTimeSec": { "$ref": "#/$defs/optionalNumber" },
+        "characterFigures": { "$ref": "#/$defs/count" }
+      }
+    },
+    "capture": {
+      "type": "object",
+      "required": ["repetition", "shadowCondition", "status", "environment", "settings", "rosterAtStart", "durationMs", "animationCallbacks", "gameRenderSubmissions", "cpuWallMs", "renderer", "shadowPassAttribution", "shadowsByShape", "network", "simulationProgress", "populationTrajectory", "battleWindows", "changedConditions", "longFrames", "gpu", "physicalPresentation", "detailedCpuTrace", "memoryTrace", "gcTrace"],
+      "properties": {
+        "repetition": { "type": "integer", "minimum": 1 },
+        "shadowCondition": { "type": "boolean" },
+        "status": { "type": "string" },
+        "durationMs": { "type": "number", "minimum": 0 },
+        "environment": { "$ref": "#/$defs/environment" },
+        "settings": {
+          "type": "object",
+          "required": ["camera", "selection", "viewport", "framebuffer", "devicePixelRatio", "renderPixelRatio", "shadows"]
+        },
+        "rosterAtStart": {
+          "type": "array",
+          "items": { "type": "object", "required": ["owner", "id", "archetype", "type", "cost", "level"] }
+        },
+        "animationCallbacks": { "$ref": "#/$defs/events" },
+        "gameRenderSubmissions": { "$ref": "#/$defs/events" },
+        "cpuWallMs": { "$ref": "#/$defs/statsMap" },
+        "renderer": { "$ref": "#/$defs/statsMap" },
+        "shadowPassAttribution": { "type": ["string", "null"] },
+        "shadowsByShape": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "required": ["casters", "receivers"],
+            "properties": { "casters": { "$ref": "#/$defs/stats" }, "receivers": { "$ref": "#/$defs/stats" } }
+          }
+        },
+        "network": {
+          "type": "object",
+          "required": ["sendAttempts", "targetedAttempts", "sendInvocations", "receivePackets", "sendFailures", "skipped", "sendCadence", "receiveCadence", "sentJsonCodeUnits", "receivedJsonCodeUnits", "transportBytes", "transportStatus"],
+          "properties": {
+            "sendCadence": { "$ref": "#/$defs/events" },
+            "receiveCadence": { "$ref": "#/$defs/events" },
+            "sentJsonCodeUnits": { "$ref": "#/$defs/stats" },
+            "receivedJsonCodeUnits": { "$ref": "#/$defs/stats" },
+            "transportStatus": { "enum": ["available", "unavailable"] },
+            "transportBytes": {
+              "type": ["object", "null"],
+              "required": ["source", "sent", "received", "matchedChannels", "matchedPeers", "channelsAtStart", "channelsAtEnd", "windowMs"]
+            }
+          }
+        },
+        "simulationProgress": {
+          "type": "object",
+          "required": ["expectedWallSec", "clampedBudgetSec", "frameAdvanceSec", "snapshotCorrectionSec", "clockResets"]
+        },
+        "populationTrajectory": {
+          "type": "array", "minItems": 1, "maxItems": 302, "items": { "$ref": "#/$defs/population" }
+        },
+        "battleWindows": {
+          "type": "array", "maxItems": 64,
+          "items": { "type": "object", "required": ["encounter", "wave", "startMs", "endMs", "startSimulationSec", "endSimulationSec", "startWaveSec", "endWaveSec", "waveOrigin", "animationCallbacks", "gameRenderSubmissions"] }
+        },
+        "changedConditions": { "type": "array", "items": { "type": "string" } },
+        "longFrames": {
+          "type": "object",
+          "required": ["longtask", "long-animation-frame"],
+          "additionalProperties": { "oneOf": [{ "$ref": "#/$defs/stats" }, { "type": "null" }] }
+        },
+        "gpu": {
+          "type": "object",
+          "required": ["scope", "samplePeriodMs", "executionMs", "discardedQueries", "unavailableReason"],
+          "properties": { "executionMs": { "oneOf": [{ "$ref": "#/$defs/stats" }, { "type": "null" }] } }
+        },
+        "physicalPresentation": { "type": "null" },
+        "detailedCpuTrace": { "type": "null" },
+        "memoryTrace": { "type": "null" },
+        "gcTrace": { "type": "null" }
+      }
+    }
+  }
+}

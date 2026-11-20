@@ -1,6 +1,6 @@
 # Source map
 
-Veilwards runs as vanilla JavaScript with Three.js. The build concatenates these ten engine parts in order into a single lexical scope. Use `src/index.template.html` for markup, `src/styles.css` for styles, and `src/p2p_transport.mjs` for the online transport bridge.
+Veilwards runs as vanilla JavaScript with Three.js. The build concatenates these twelve engine parts in order into a single lexical scope. Use `src/index.template.html` for markup, `src/styles.css` for styles, and `src/p2p_transport.mjs` for the online transport bridge.
 
 | Order | File under `src/engine/` | Responsibility |
 |---|---|---|
@@ -13,7 +13,9 @@ Veilwards runs as vanilla JavaScript with Three.js. The build concatenates these
 | 7 | `06_multiplayer_transport_and_sync.part` | Room and peer events, command acknowledgments, snapshots, reconnect |
 | 8 | `07_run_controller_and_encounters.part` | Expedition and stage transitions, checkpoint persistence and restoration |
 | 9 | `07b_training_ground.part` | Training scenarios, controls and reset |
-| 10 | `08_game_loop_and_boot.part` | Frame loop, HUD refresh, boot and diagnostics |
+| 10 | `07c_benchmark_capture.part` | Opt-in performance capture and counters |
+| 11 | `07d_benchmark_scenarios.part` | Benchmark scenarios, presets and developer controls |
+| 12 | `08_game_loop_and_boot.part` | Frame loop, HUD refresh, boot and diagnostics |
 
 Solo inlines the engine and CSS and sets the Solo build flag before boot. Multiplayer uses `index.html`, `game3d.mjs`, and `p2p_transport.mjs` at the ZIP root. Both use the pinned Three.js 0.180.0 module. The online build dynamically loads Trystero 0.26.0 when needed.
 

@@ -159,7 +159,13 @@ $('controlGroupApply').onclick=()=>{if(['replace','add'].includes($('controlGrou
 if(typeof ResizeObserver!=='undefined'){
  const observer=new ResizeObserver(positionSelectionTools);observer.observe($('bar'));observer.observe(stage);observer.observe($('selectionTools'));
 }
-function syncHUD(){if(!state)return;syncExpeditionRecoveryHUD();if(state.training){
+function syncHUD(){
+ const capture=typeof benchmarkCapture==='undefined'?null:benchmarkCapture;
+ if(!capture)return syncBattlefieldHUD();
+ const started=performance.now();
+ try{return syncBattlefieldHUD();}finally{capture.add('hud',performance.now()-started);}
+}
+function syncBattlefieldHUD(){if(!state)return;syncExpeditionRecoveryHUD();if(state.training){
  $('stageTitle').textContent='TRAINING GROUND';$('beaconText').textContent='FREE PLAY';$('beaconFill').style.width='100%';$('waveText').textContent='∞';$('enemyText').textContent=`${state.enemies.length} dummies`;$('scaleText').textContent=`${ownDeployments().length} squads`;$('pauseBtn').textContent=state.paused?'▶ Resume':'Ⅱ Pause';$('speedBtn').textContent=`${state.speed}× Speed`;$('endOverlay').hidden=true;ensureCards();updateCards();renderFlow();return;}$('beaconText').textContent=`${Math.ceil(state.beacon)} / ${state.maxBeacon}`;$('stageTitle').textContent=currentEncounter()?.name?.toUpperCase()||'OUTPOST 07';$('beaconFill').style.width=`${clamp(state.beacon/state.maxBeacon*100,0,100)}%`;
  $('waveText').textContent=state.run?`${state.run.encounterIndex+1}:${state.wave}/${encounterWaveLimit()}`:`${state.wave}/${MAX_WAVES}`;$('enemyText').textContent=`${state.enemies.length+state.queue.length} left`;
  const challenge=state.wavePlan||waveDifficulty(Math.max(1,state.wave),players().length);

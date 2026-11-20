@@ -1,0 +1,342 @@
+// OPT-01B. All collectors, observers and renderer hooks are capture-local.
+const BENCHMARK_VERSION='opt-01b.1';
+const BENCHMARK_REFERENCE='7e30c093fdfc5e49d12c33d0534062fe22881070';
+const BENCHMARK_INTERVAL_CAP=131072;
+let benchmarkCapture=null;
+let benchmarkWaveStart=null;
+
+function benchmarkNumber(value){
+ return Number.isFinite(value)?Math.round(value*1000)/1000:null;
+}
+
+class BenchmarkStats{
+ constructor(){this.count=0;this.sum=0;this.min=Infinity;this.max=-Infinity;}
+ add(value){
+  if(!Number.isFinite(value))return;
+  this.count++;this.sum+=value;this.min=Math.min(this.min,value);this.max=Math.max(this.max,value);
+ }
+ report(){
+  return {samples:this.count,total:this.count?benchmarkNumber(this.sum):null,mean:benchmarkNumber(this.sum/this.count),
+   min:benchmarkNumber(this.min),max:benchmarkNumber(this.max)};
+ }
+}
+
+function benchmarkPercentiles(values){
+ if(!values.length)return {median:null,p95:null,p99:null};
+ values.sort();
+ const at=p=>benchmarkNumber(values[Math.ceil(values.length*p)-1]);
+ const mid=Math.floor(values.length/2);
+ return {median:benchmarkNumber(values.length%2?values[mid]:(values[mid-1]+values[mid])/2),p95:at(.95),p99:at(.99)};
+}
+
+class BenchmarkEvents{
+ constructor(start,limit=BENCHMARK_INTERVAL_CAP,windowMs=null){
+  this.start=start;this.last=null;this.count=0;this.values=new Float32Array(limit);this.stored=0;
+  this.windowMs=windowMs;this.windows=windowMs?[]:null;
+ }
+ record(time){
+  if(time<this.start||(this.last!==null&&time<this.last))return;
+  this.count++;
+  let window=null;
+  if(this.windows){
+   const index=Math.floor((time-this.start)/this.windowMs);
+   window=this.windows[index]??={count:0,from:this.stored,to:this.stored,intervals:0};
+   window.count++;
+  }
+  if(this.last!==null){
+   if(this.stored<this.values.length){
+    this.values[this.stored++]=time-this.last;
+    if(window)window.to=this.stored;
+   }
+   if(window)window.intervals++;
+  }
+  this.last=time;
+ }
+ report(end){
+  const summarize=(count,intervals,values,ms)=>({events:count,hz:ms>0?benchmarkNumber(count*1000/ms):null,
+   intervalSamples:intervals,storedIntervals:values.length,intervalMs:benchmarkPercentiles(values)});
+  const duration=benchmarkNumber(end-this.start);
+  const report=summarize(this.count,Math.max(0,this.count-1),this.values.slice(0,this.stored),duration);
+  if(this.windows){
+   report.windows=Array.from({length:Math.ceil(duration/this.windowMs)},(_,index)=>{
+    const startMs=index*this.windowMs,endMs=Math.min(duration,startMs+this.windowMs);
+    const window=this.windows[index];
+    return {startMs:benchmarkNumber(startMs),endMs:benchmarkNumber(endMs),
+     ...summarize(window?.count??0,window?.intervals??0,this.values.slice(window?.from,window?.to??0),endMs-startMs)};
+   });
+  }
+  return report;
+ }
+}
+
+class BenchmarkGpuTimer{
+ constructor(gl){
+  this.gl=gl;this.ext=null;this.pending=[];this.active=null;this.next=0;
+  this.stats=new BenchmarkStats();this.discarded=0;this.reason='EXT_disjoint_timer_query_webgl2 unavailable';
+  try{
+   this.ext=gl.getExtension('EXT_disjoint_timer_query_webgl2');
+   if(this.ext)this.reason=null;
+  }catch{this.reason='WebGL timer initialization failed';}
+ }
+ poll(){
+  const {gl,ext}=this;
+  if(gl.getParameter(ext.GPU_DISJOINT_EXT)){
+   this.discarded+=this.pending.length;
+   for(const query of this.pending)gl.deleteQuery(query);
+   this.pending.length=0;
+   return false;
+  }
+  while(this.pending.length&&gl.getQueryParameter(this.pending[0],gl.QUERY_RESULT_AVAILABLE)){
+   const query=this.pending.shift();
+   this.stats.add(gl.getQueryParameter(query,gl.QUERY_RESULT)/1e6);
+   gl.deleteQuery(query);
+  }
+  return true;
+ }
+ begin(now){
+  if(!this.ext||this.reason||now<this.next)return;
+  this.next=now+500;
+  const {gl,ext}=this;
+  try{
+   if(!this.poll()||this.pending.length>=8||gl.getQuery(ext.TIME_ELAPSED_EXT,gl.CURRENT_QUERY))return;
+   const query=gl.createQuery();
+   if(!query)return;
+   try{gl.beginQuery(ext.TIME_ELAPSED_EXT,query);this.active=query;}
+   catch(error){gl.deleteQuery(query);throw error;}
+  }catch{this.reason='WebGL timer query failed';}
+ }
+ end(){
+  if(!this.active)return;
+  const query=this.active;this.active=null;
+  try{this.gl.endQuery(this.ext.TIME_ELAPSED_EXT);this.pending.push(query);}
+  catch{this.gl.deleteQuery(query);this.discarded++;this.reason='WebGL timer query failed';}
+ }
+ close(){
+  this.end();
+  if(this.ext&&this.pending.length){
+   try{this.poll();}catch{this.reason='WebGL timer query failed';}
+   this.discarded+=this.pending.length;
+   for(const query of this.pending)this.gl.deleteQuery(query);
+   this.pending.length=0;
+  }
+  return {scope:'WebGL main, shadows and selection outline',samplePeriodMs:500,
+   executionMs:this.stats.count?this.stats.report():null,discardedQueries:this.discarded,
+   unavailableReason:this.stats.count?null:this.reason||'No valid completed queries'};
+ }
+}
+
+function benchmarkShadowClasses(){
+ return new Map([[cube,'terrainBlock'],[ceramicBody,'figureBody'],[ceramicHeroCape,'figureCape'],
+  [ceramicHead,'figureHead'],[ceramicHat,'figureHat'],[rookBody,'rookBody'],
+  [rookLip,'rookLip'],[rookTop,'rookTop'],[cone,'cone'],[ball,'sphere']]
+  .map(([shape,label])=>[String(shape.id),label]));
+}
+
+async function benchmarkTransportStats(room){
+ const channels=new Map(),at=performance.now();
+ let timeout;
+ try{
+  const peers=Object.entries(room.getPeers()).slice(0,3);
+  const collect=Promise.allSettled(peers.map(async ([peerId,connection])=>{
+   const stats=await connection.getStats();
+   for(const entry of stats.values()){
+    if(channels.size>=64)break;
+    if(entry.type!=='data-channel'||!Number.isFinite(entry.bytesSent)||!Number.isFinite(entry.bytesReceived))continue;
+    channels.set(peerId+'|'+entry.id,{peerId,sent:entry.bytesSent,received:entry.bytesReceived});
+   }
+  }));
+  await Promise.race([collect,new Promise(resolve=>{timeout=setTimeout(resolve,1500);})]);
+ }catch{}finally{clearTimeout(timeout);}
+ return {at,channels:new Map(channels)};
+}
+
+function benchmarkTransportDelta(before,after){
+ let sent=0,received=0,matchedChannels=0;
+ const peers=new Set();
+ for(const [id,end] of after.channels){
+  const start=before.channels.get(id);
+  if(!start||end.sent<start.sent||end.received<start.received)continue;
+  matchedChannels++;peers.add(end.peerId);
+  sent+=end.sent-start.sent;received+=end.received-start.received;
+ }
+ if(!matchedChannels)return null;
+ return {source:'RTCDataChannelStats, all application traffic',sent,received,matchedChannels,matchedPeers:peers.size,
+  channelsAtStart:before.channels.size,channelsAtEnd:after.channels.size,windowMs:benchmarkNumber(after.at-before.at)};
+}
+
+class BenchmarkCapture{
+ constructor(start,durationMs,windowMs=null){
+  this.start=start;this.until=start+durationMs;this.timings=Object.create(null);
+  this.callbacks=new BenchmarkEvents(start,BENCHMARK_INTERVAL_CAP,windowMs);
+  this.renders=new BenchmarkEvents(start,BENCHMARK_INTERVAL_CAP,windowMs);
+  this.sent=new BenchmarkEvents(start,4096);this.received=new BenchmarkEvents(start,4096);
+  this.pathScope=null;this.pathDepth=0;
+  this.counts=Object.create(null);this.rendererStats=Object.create(null);
+  this.sentLength=new BenchmarkStats();this.receivedLength=new BenchmarkStats();
+  this.transportRoom=typeof net.channel?.getPeers==='function'?net.channel:null;
+  this.transportBefore=this.transportRoom?benchmarkTransportStats(this.transportRoom):null;
+  this.progress={expectedWallSec:0,clampedBudgetSec:0,frameAdvanceSec:0,snapshotCorrectionSec:0,clockResets:0};
+  this.battleWindows=[];this.battleWindow=null;
+  this.trajectory=[];this.lastPopulation=-Infinity;this.changed=new Set();
+  this.shapes=benchmarkShadowClasses();this.shapeCounts=Object.create(null);this.shapeStats=Object.create(null);
+  for(const label of [...this.shapes.values(),'other']){
+   this.shapeCounts[label]=[0,0];this.shapeStats[label]=[new BenchmarkStats(),new BenchmarkStats()];
+  }
+  this.gpu=new BenchmarkGpuTimer(renderer.getContext());
+  this.shadowDraws=0;this.shadowTimings=0;this.shadowPassHook=false;this.shadowPass=renderer.shadowMap;
+  const original=this.shadowPass?.render;
+  if(typeof original==='function'){
+   const capture=this;
+   this.shadowRender=function(...args){
+    const before=renderer.info.render.calls,started=performance.now();
+    try{return original.apply(this,args);}
+    finally{
+     capture.shadowDraws+=renderer.info.render.calls-before;
+     capture.shadowTimings+=performance.now()-started;
+    }
+   };
+   this.originalShadowRender=original;
+   try{this.shadowPass.render=this.shadowRender;this.shadowPassHook=this.shadowPass.render===this.shadowRender;}catch{}
+  }
+  this.longObservers=[];
+  if(typeof PerformanceObserver==='function'){
+   for(const type of ['longtask','long-animation-frame']){
+    if(!PerformanceObserver.supportedEntryTypes?.includes(type))continue;
+    const stat=new BenchmarkStats();
+    const accept=entries=>{
+     for(const entry of entries)if(entry.startTime>=this.start&&entry.startTime+entry.duration<=this.until)stat.add(entry.duration);
+    };
+    try{
+     const observer=new PerformanceObserver(list=>accept(list.getEntries()));
+     observer.observe({type});
+     this.longObservers.push({type,stat,observer,accept});
+    }catch{}
+   }
+  }
+ }
+ includes(time){return time>=this.start&&time<this.until;}
+ add(name,value){
+  (this.timings[name]??=new BenchmarkStats()).add(value);
+ }
+ count(name){this.counts[name]=(this.counts[name]||0)+1;}
+ stat(name,value){
+  (this.rendererStats[name]??=new BenchmarkStats()).add(value);
+ }
+ snapshot(direction,length,now){
+  if(!this.includes(now))return;
+  if(direction==='send'){this.sent.record(now);this.sentLength.add(length);}
+  else{this.received.record(now);this.receivedLength.add(length);}
+ }
+ progression(raw,dt,eligible,speed,before,after){
+  if(eligible){this.progress.expectedWallSec+=raw*speed;this.progress.clampedBudgetSec+=dt*speed;}
+  this.progress.frameAdvanceSec+=Math.max(0,after-before);
+  if(after<before)this.progress.clockResets++;
+ }
+ countShadowMeshes(){
+  for(const label in this.shapeCounts){
+   const counts=this.shapeCounts[label];counts[0]=counts[1]=0;
+  }
+  let casters=0,receivers=0;
+  for(const [key,used] of usedPools){
+   const label=this.shapes.get(key.slice(0,key.indexOf('|')))||'other';
+   const counts=this.shapeCounts[label],pool=dynamicPools.get(key);
+   for(let i=0;i<used;i++){
+    const mesh=pool[i];
+    if(!mesh.visible)continue;
+    if(mesh.castShadow){counts[0]++;casters++;}
+    if(mesh.userData.shadowReceiver?.visible){counts[1]++;receivers++;}
+   }
+  }
+  for(const label in this.shapeCounts){
+   const [casts,receives]=this.shapeCounts[label];
+   this.shapeStats[label][0].add(casts);this.shapeStats[label][1].add(receives);
+  }
+  this.stat('activeShadowCasters',casters);this.stat('activeShadowReceiverOverlays',receivers);
+ }
+ observe(now,force=false){
+  const offsetMs=Math.min(this.until,now)-this.start;
+  if((!force&&offsetMs-this.lastPopulation<1000)||this.trajectory.length>=302)return;
+  this.lastPopulation=offsetMs;
+  this.trajectory.push(benchmarkPopulation(offsetMs));
+ }
+ markBattle(now,ending=false){
+  const runId=state.run?.id,encounter=state.run?.encounterIndex??null,wave=state.wave;
+  const active=!ending&&state.phase==='combat'&&!state.ended&&runId!==undefined;
+  const current=this.battleWindow;
+  if(current&&current.runId===runId&&current.encounter===encounter&&current.wave===wave){
+   current.lastTime=state.time;
+   if(active)return;
+  }
+  if(current){
+   const endMs=now-this.start;
+   this.battleWindows.push({encounter:current.encounter,wave:current.wave,startMs:benchmarkNumber(current.startMs),endMs:benchmarkNumber(endMs),
+    startSimulationSec:benchmarkNumber(current.firstTime),endSimulationSec:benchmarkNumber(current.lastTime),
+    startWaveSec:current.origin?benchmarkNumber(current.firstTime-current.origin.time):null,
+    endWaveSec:current.origin?benchmarkNumber(current.lastTime-current.origin.time):null,waveOrigin:current.origin?.source??null,
+    animationCallbacks:this.callbacks.count-current.callbacks,gameRenderSubmissions:this.renders.count-current.renders});
+   this.battleWindow=null;
+  }
+  if(active&&this.battleWindows.length<64){
+   const origin=benchmarkWaveStart;
+   this.battleWindow={runId,encounter,wave,startMs:now-this.start,firstTime:state.time,lastTime:state.time,
+    origin:origin?.run===runId&&origin.encounter===encounter&&origin.wave===wave?origin:null,
+    callbacks:this.callbacks.count,renders:this.renders.count};
+  }
+ }
+ close(end,onTransportReady){
+  this.until=end;
+  this.markBattle(end,true);
+  if(this.shadowPassHook&&this.shadowPass.render===this.shadowRender)this.shadowPass.render=this.originalShadowRender;
+  const transportAfter=this.transportRoom?benchmarkTransportStats(this.transportRoom):null;
+  const gpu=this.gpu.close();
+  const longFrames={'longtask':null,'long-animation-frame':null};
+  for(const {type,stat,observer,accept} of this.longObservers){
+   accept(observer.takeRecords());observer.disconnect();longFrames[type]=stat.report();
+  }
+  const toReport=map=>Object.fromEntries(Object.entries(map).map(([key,value])=>[key,value.report()]));
+  const network={sendAttempts:this.counts.sendAttempts||0,targetedAttempts:this.counts.targetedAttempts||0,
+   sendInvocations:this.sent.count,receivePackets:this.received.count,sendFailures:this.counts.sendFailures||0,
+   skipped:{inFlight:this.counts.skippedInFlight||0,noPeers:this.counts.skippedNoPeers||0,
+    noChannel:this.counts.skippedNoChannel||0,role:this.counts.skippedRole||0},
+   sendCadence:this.sent.report(end),receiveCadence:this.received.report(end),
+   sentJsonCodeUnits:this.sentLength.report(),receivedJsonCodeUnits:this.receivedLength.report(),transportBytes:null,
+   transportStatus:transportAfter?'pending':'unavailable'};
+  if(transportAfter)Promise.all([this.transportBefore,transportAfter]).then(([before,after])=>{
+   network.transportBytes=benchmarkTransportDelta(before,after);
+   network.transportStatus=network.transportBytes?'available':'unavailable';
+   onTransportReady?.();
+  });
+  return {durationMs:benchmarkNumber(end-this.start),animationCallbacks:this.callbacks.report(end),gameRenderSubmissions:this.renders.report(end),
+   cpuWallMs:toReport(this.timings),renderer:toReport(this.rendererStats),shadowPassAttribution:this.shadowPassHook?'Three.js shadowMap.render counter delta':null,
+   shadowsByShape:Object.fromEntries(Object.entries(this.shapeStats).map(([label,[casters,receivers]])=>
+    [label,{casters:casters.report(),receivers:receivers.report()}])),
+   network,
+   simulationProgress:Object.fromEntries(Object.entries(this.progress).map(([key,value])=>[key,benchmarkNumber(value)])),
+   populationTrajectory:this.trajectory,battleWindows:this.battleWindows,changedConditions:[...this.changed],longFrames,gpu,physicalPresentation:null,
+   detailedCpuTrace:null,memoryTrace:null,gcTrace:null};
+ }
+}
+
+function benchmarkPopulation(offsetMs){
+ let armies=0,detachments=0,liveArmies=0,liveDetachments=0,alliedFigures=0,liveEnemies=0,retired=0;
+ for(const unit of state.squads){
+  if(unit.retired){retired++;continue;}
+  if(unit.cost>0)armies++;
+  if(unit.archetype==='regiment')detachments++;
+  if(!unit.alive)continue;
+  if(unit.cost>0)liveArmies++;
+  if(unit.archetype==='regiment')liveDetachments++;
+  alliedFigures+=(unit.soldiers||0)+(unit.archetype==='regiment'?0:1);
+ }
+ for(const enemy of state.enemies)if(enemy.hp>0)liveEnemies++;
+ const ai=state.aiOwners?.length||0;
+ const origin=benchmarkWaveStart;
+ const waveOrigin=origin?.run===state.run?.id&&origin?.encounter===(state.run?.encounterIndex??null)&&origin?.wave===state.wave?origin:null;
+ return {offsetMs:benchmarkNumber(offsetMs),phase:state.phase,encounter:state.run?.encounterIndex??null,wave:state.wave,
+  waveElapsedSec:waveOrigin?benchmarkNumber(state.time-waveOrigin.time):null,waveOrigin:waveOrigin?.source??null,
+  simulationTimeSec:benchmarkNumber(state.time),speed:state.speed,paused:!!state.paused,recoveryPaused:battlefieldRecoveryPaused(),
+  armies,liveArmies,detachments,liveDetachments,retiredSquadRecords:retired,enemyRecords:state.enemies.length,
+  liveEnemies,queuedEnemies:state.queue.length,alliedFigures,characterFigures:alliedFigures+liveEnemies,
+  humans:state.players.length-ai,ai,connectedPlayers:net.mode==='solo'?null:net.members.length,
+  rttMs:net.rttMs,moveAckMs:net.moveAckMs};
+}

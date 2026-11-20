@@ -1,0 +1,363 @@
+const BENCHMARK_PRESETS={
+ quick:{warmupMs:10000,durationMs:30000,repetitions:1,windowMs:null},
+ formal:{warmupMs:15000,durationMs:60000,repetitions:3,windowMs:null},
+ thermal:{warmupMs:15000,durationMs:300000,repetitions:1,windowMs:30000}
+};
+const BENCHMARK_SCENARIOS={
+ 'training-50-idle':{label:'Training · 50 idle',armies:4,active:false},
+ 'training-100-active':{label:'Training · 100 active',armies:9,active:true},
+ 'training-200-idle':{label:'Training · 200 idle',armies:19,active:false},
+ 'training-200-active':{label:'Training · 200 active',armies:19,active:true},
+ 'training-200-matched':{label:'Training · 200 active, shadow comparison',armies:19,active:true,matched:true},
+ 'companion-ai':{label:'Companions · fixed opening roster',companion:true},
+ 'encounter-active':{label:'Normal map · active encounter',minEnemies:6},
+ 'route-preview':{label:'Normal map · route previews',minEnemies:4},
+ 'regiment-maximum':{label:'Normal map · maximum regiment roster',fullRegiments:true},
+ 'four-player-host':{label:'Multiplayer · four-player host',role:'host',online:true,four:true},
+ 'four-player-guest':{label:'Multiplayer · four-player guest',role:'guest',online:true,four:true},
+ 'pc-host-android-guest':{label:'Multiplayer · PC host / Android guest',online:true},
+ 'android-host-pc-guest':{label:'Multiplayer · Android host / PC guest',online:true}
+};
+let benchmarkRun=null,benchmarkReport=null,benchmarkPanel=null;
+
+function benchmarkPlan(preset,shadowMode,current){
+ const sides=shadowMode==='compare'?[true,false]:[shadowMode==='current'?current:shadowMode==='on'];
+ const plan=[];
+ for(let rep=1;rep<=preset.repetitions;rep++){
+  const order=rep%2===0?[...sides].reverse():sides;
+  for(const shadows of order)plan.push({rep,shadows});
+ }
+ return plan;
+}
+
+function benchmarkTrainingLayout(armies,active){
+ const xs=active?[3,6,9,12,15]:[2,5,8,11,14];
+ const tiles=rows=>rows.flatMap(z=>xs.map(x=>[x,z]));
+ return {allies:tiles(active?[4,6,9,11]:[3,5,7,9]).slice(0,armies),
+  enemies:tiles(active?[5,10]:[12,14])};
+}
+
+function benchmarkPrepareTraining(scenario){
+ if(!startTrainingGround())throw Error('Training requires a local session.');
+ const layout=benchmarkTrainingLayout(scenario.armies,scenario.active);
+ const faction=$('trainingFaction');
+ $('trainingLog').open=false;
+ $('trainingEnemyAttacks').checked=false;$('trainingEnemyAttacks').onchange();
+ $('trainingInvincible').checked=true;$('trainingInvincible').onchange();
+ $('trainingUnit').value='regiment:vanguard';
+ $('trainingEnemyType').value='wisp';
+ $('trainingPlace').click();
+ try{
+  for(const [side,tiles] of [['ally',layout.allies],['enemy',layout.enemies]]){
+   faction.value=side;faction.onchange();
+   for(const [x,z] of tiles)if(!trainingSpawnAt(x,z))throw Error('A Training placement failed.');
+  }
+ }finally{
+  $('trainingPlace').click();
+  faction.value='ally';faction.onchange();
+ }
+ resetTrainingCombatTest();
+ setSelected(0);
+ resetCameraView();
+ if(!$('trainingControls').hidden)$('trainingCollapse').click();
+ return layout;
+}
+
+function benchmarkDraftRandom(){
+ // Fixed draws for the existing legal draft options, in slot order.
+ const draws=[.1,.1,.1,.3,.45,.6,.8,.9];
+ let index=0;
+ return ()=>draws[index++];
+}
+
+function benchmarkWaveIdentity(){
+ return {run:state.run?.id??null,encounter:state.run?.encounterIndex??null,wave:state.wave};
+}
+
+function benchmarkSameWave(a,b){
+ return a.run===b.run&&a.encounter===b.encounter&&a.wave===b.wave;
+}
+
+function benchmarkRig(){
+ return {camera:{x:cameraRig.x,z:cameraRig.z,yaw:cameraRig.yaw,span:cameraRig.span,follow:cameraFollow.active},
+  selection:{focus:selected,ids:[...selectedSquadIds].sort((a,b)=>a-b)},
+  viewport:{width:innerWidth,height:innerHeight,canvasCssWidth:canvas.clientWidth,canvasCssHeight:canvas.clientHeight},
+  framebuffer:{width:canvas.width,height:canvas.height},devicePixelRatio:devicePixelRatio,renderPixelRatio:renderer.getPixelRatio(),
+  shadows:{enabled:shadowsEnabled,mapWidth:sun.shadow.mapSize.x,mapHeight:sun.shadow.mapSize.y}};
+}
+
+function benchmarkEnvironment(manual){
+ const gl=renderer.getContext();
+ const debug=gl.getExtension('WEBGL_debug_renderer_info');
+ const backend=gl.getParameter(debug?debug.UNMASKED_RENDERER_WEBGL:gl.RENDERER);
+ return {buildMode:BUILD_MODE,role:net.mode,slot:net.slot,browser:navigator.userAgent,
+  platform:navigator.userAgentData?.platform||navigator.platform||null,
+  renderer:{threeRevision:THREE.REVISION,backend,unmasked:!!debug,webglVersion:gl.getParameter(gl.VERSION),
+   software:/swiftshader|llvmpipe|software/i.test(backend)?true:null},manual};
+}
+
+function benchmarkRoster(){
+ return state.squads.filter(unit=>!unit.retired&&unit.cost>0)
+  .map(unit=>({owner:unit.owner,id:unit.id,archetype:unit.archetype,type:unit.type,cost:unit.cost,level:unit.level}));
+}
+
+function benchmarkReady(run){
+ const {scenario}=run;
+ if(state.phase!=='combat'||state.ended)return false;
+ if(run.nextWave&&benchmarkSameWave(run.armedWave,benchmarkWaveIdentity()))return false;
+ if(scenario.armies)return state.training;
+ if(state.training)return false;
+ if(scenario.online&&(!['host','guest'].includes(net.mode)||net.members.length<(scenario.four?4:2)))return false;
+ if(scenario.role&&net.mode!==scenario.role)return false;
+ if(scenario.minEnemies&&state.enemies.filter(e=>e.hp>0).length<scenario.minEnemies)return false;
+ if(scenario.fullRegiments){
+  const counts=new Map();
+  for(const unit of state.squads){
+   if(unit.retired||unit.cost<=0)continue;
+   if(unit.archetype!=='regiment')return false;
+   counts.set(unit.owner,(counts.get(unit.owner)||0)+1);
+  }
+  if(!state.players.length||!state.players.every(owner=>counts.get(owner)===MAX_SLOTS))return false;
+ }
+ return true;
+}
+
+function benchmarkSetShadow(on){
+ if(shadowsEnabled===on)return;
+ shadowsEnabled=on;
+ updateShadowToggle();
+}
+
+function benchmarkPrepare(run,now){
+ const {scenario}=run;
+ run.armedWave=benchmarkWaveIdentity();
+ run.layout=null;run.held=null;
+ if(scenario.armies){
+  run.layout=benchmarkPrepareTraining(scenario);
+ }else if(scenario.companion){
+  $('soloAiCount').value='3';
+  startSoloWithAI(benchmarkDraftRandom());
+  if(!draftPick(0,'regiment'))throw Error('The opening companion draft failed.');
+  setSelected(state.squads.find(unit=>unit.owner===0).id);
+  resetCameraView();
+  $('pauseBtn').click();
+  run.held=state;
+ }
+ benchmarkSetShadow(run.plan[run.index].shadows);
+ run.phase='warmup';
+ run.warmedAt=Math.max(now,performance.now())+run.preset.warmupMs;
+ run.nextUi=0;
+}
+
+function benchmarkReleaseHold(run){
+ if(run.held===state&&state.paused&&state.phase==='combat')$('pauseBtn').click();
+ run.held=null;
+}
+
+function benchmarkText(value){
+ return typeof value==='string'?value.trim().slice(0,240):null;
+}
+
+function benchmarkStart(options={}){
+ if(benchmarkRun)throw Error('A benchmark is already running.');
+ const scenarioId=options.scenario||'training-50-idle',presetId=options.preset||'quick';
+ const scenario=BENCHMARK_SCENARIOS[scenarioId],preset=BENCHMARK_PRESETS[presetId];
+ if(!Object.hasOwn(BENCHMARK_SCENARIOS,scenarioId)||!Object.hasOwn(BENCHMARK_PRESETS,presetId))throw Error('Choose a valid scenario and preset.');
+ const automatic=!!(scenario.armies||scenario.companion);
+ if(automatic&&(net.mode!=='solo'||(state.phase!=='menu'&&!state.training)))
+  throw Error('Return to the main menu or Training Ground before starting an automatic scenario.');
+ if(scenario.online&&(!['host','guest'].includes(net.mode)||(scenario.role&&net.mode!==scenario.role)))
+  throw Error('Join the multiplayer session in the requested role first.');
+ if(!automatic&&state.training)throw Error('Leave Training Ground and prepare a normal battle first.');
+ if(!automatic&&state.phase==='menu')throw Error('Prepare the normal-map run, then arm the capture.');
+ const shadowMode=scenario.matched?'compare':options.shadows||'current';
+ if(!['current','on','off','compare'].includes(shadowMode))throw Error('Choose a valid shadow condition.');
+ const rawManual=options.manual||{},hz=Number(rawManual.displayHz);
+ const manual={device:benchmarkText(rawManual.device),os:benchmarkText(rawManual.os),
+  displayHz:Number.isFinite(hz)&&hz>0&&hz<=1000?hz:null,session:benchmarkText(rawManual.session),notes:benchmarkText(rawManual.notes)};
+ const report={schemaVersion:1,benchmarkVersion:BENCHMARK_VERSION,sourceCommit:BENCHMARK_BUILD.commit,
+  sourceDirty:BENCHMARK_BUILD.dirty,referenceCommit:BENCHMARK_REFERENCE,scenario:{id:scenarioId,label:scenario.label,
+   syntheticStress:!!(scenario.armies&&scenario.armies>MAX_SLOTS),automatic,layout:null},
+  preset:{id:presetId,...preset},startedUtc:new Date().toISOString(),status:'running',captures:[]};
+ const run={scenario,preset,manual,report,automatic,originalShadows:shadowsEnabled,
+  nextWave:!automatic&&!!options.nextWave,plan:benchmarkPlan(preset,shadowMode,shadowsEnabled),index:0,phase:'setup'};
+ benchmarkReport=report;benchmarkRun=run;
+ run.onVisibility=()=>{if(document.hidden)benchmarkFinishRun('page-hidden');};
+ document.addEventListener('visibilitychange',run.onVisibility);
+ try{benchmarkPrepare(run,performance.now());}
+ catch(error){benchmarkFinishRun('setup-failed');throw error;}
+ benchmarkUpdatePanel();
+ return benchmarkStatus();
+}
+
+function benchmarkCloseCapture(now,status){
+ const run=benchmarkRun,capture=benchmarkCapture;
+ if(!capture)return;
+ benchmarkCapture=null;
+ const end=Math.min(capture.until,Math.max(capture.start,now));
+ benchmarkCheckConditions(capture);
+ capture.observe(end,true);
+ const report=capture.close(end,benchmarkUpdatePanel);
+ run.report.captures.push({repetition:run.plan[run.index].rep,shadowCondition:run.plan[run.index].shadows,
+  status,environment:run.environment,settings:run.settings,rosterAtStart:run.roster,...report});
+}
+
+function benchmarkFinishRun(status){
+ const run=benchmarkRun;
+ if(!run)return;
+ benchmarkCloseCapture(performance.now(),status);
+ benchmarkReleaseHold(run);
+ benchmarkSetShadow(run.originalShadows);
+ document.removeEventListener('visibilitychange',run.onVisibility);
+ run.report.status=status;run.report.endedUtc=new Date().toISOString();
+ benchmarkRun=null;
+ benchmarkUpdatePanel();
+}
+
+function benchmarkContinue(){
+ const run=benchmarkRun;
+ if(run?.phase!=='between')throw Error('There is no pending repetition.');
+ const wave=benchmarkWaveIdentity();
+ if(run.previousRun===wave.run&&wave.run!==null)throw Error('Start a fresh run or room for the next repetition.');
+ try{benchmarkPrepare(run,performance.now());}
+ catch(error){benchmarkFinishRun('setup-failed');throw error;}
+ benchmarkUpdatePanel();
+ return benchmarkStatus();
+}
+
+function benchmarkCheckConditions(capture){
+ const now=benchmarkRig(),start=benchmarkRun.settings;
+ for(const key of Object.keys(start))if(JSON.stringify(start[key])!==JSON.stringify(now[key]))capture.changed.add(key);
+ if(net.mode!==benchmarkRun.environment.role)capture.changed.add('role');
+ if(document.hidden)capture.changed.add('visibility');
+}
+
+function benchmarkCompareCases(run,capture){
+ const first=run.report.captures[0];
+ if(!first)return;
+ for(const key of ['camera','selection','viewport','framebuffer','devicePixelRatio','renderPixelRatio'])
+  if(JSON.stringify(first.settings[key])!==JSON.stringify(run.settings[key]))capture.changed.add('betweenCases.'+key);
+ const rosterKey=roster=>JSON.stringify(roster.map(({owner,archetype,type,cost,level})=>[owner,archetype,type,cost,level]).sort());
+ if(rosterKey(first.rosterAtStart)!==rosterKey(run.roster))capture.changed.add('betweenCases.roster');
+ const a=first.populationTrajectory[0],b=capture.trajectory[0];
+ if(a.encounter!==b.encounter||a.wave!==b.wave||a.speed!==b.speed)capture.changed.add('betweenCases.waveOrSpeed');
+}
+
+function benchmarkTick(now){
+ const run=benchmarkRun;
+ if(document.hidden){benchmarkFinishRun('page-hidden');return null;}
+ if(run.phase==='capture'&&now>=benchmarkCapture.until){
+  benchmarkCloseCapture(now,'complete');
+  run.previousRun=state.run?.id??null;
+  if(++run.index===run.plan.length){benchmarkFinishRun('complete');return null;}
+  run.phase='between';
+  run.nextUi=0;
+ }
+ if(run.phase==='between'&&run.automatic){
+  // Defer rebuilding to a later frame, outside both recorded windows.
+  if(run.nextUi===0){run.nextUi=now+250;benchmarkUpdatePanel();return null;}
+  if(now<run.nextUi)return null;
+  try{benchmarkPrepare(run,now);}catch(error){benchmarkFinishRun('setup-failed');benchmarkUpdatePanel(error.message);return null;}
+ }
+ if(run.phase==='warmup'&&now>=run.warmedAt){
+  if(shadowsEnabled!==run.plan[run.index].shadows){
+   benchmarkFinishRun('shadows-changed');return null;
+  }
+  if(benchmarkReady(run)){
+   benchmarkReleaseHold(run);
+   run.report.scenario.layout=run.layout;
+   run.environment=benchmarkEnvironment(run.manual);run.settings=benchmarkRig();run.roster=benchmarkRoster();
+   const start=performance.now();
+   benchmarkCapture=new BenchmarkCapture(start,run.preset.durationMs,run.preset.windowMs);
+   benchmarkCapture.observe(start,true);
+   benchmarkCapture.markBattle(start);
+   benchmarkCompareCases(run,benchmarkCapture);
+   run.phase='capture';run.nextUi=start+1000;
+   if(benchmarkPanel)benchmarkPanel.open=false;
+   benchmarkUpdatePanel();
+   return null;
+  }
+ }
+ if(now>=run.nextUi){
+  run.nextUi=now+1000;
+  if(benchmarkCapture){benchmarkCheckConditions(benchmarkCapture);benchmarkCapture.observe(now);}
+  benchmarkUpdatePanel();
+ }
+ if(benchmarkCapture)benchmarkCapture.markBattle(now);
+ return benchmarkCapture;
+}
+
+function benchmarkStatus(){
+ const run=benchmarkRun,capture=benchmarkCapture,now=performance.now();
+ if(!run)return {phase:benchmarkReport?.status||'idle',captures:benchmarkReport?.captures.length||0};
+ return {phase:run.phase,case:run.index+1,cases:run.plan.length,shadows:run.plan[run.index]?.shadows,
+  remainingMs:Math.max(0,(capture?.until??run.warmedAt??now)-now),captures:run.report.captures.length};
+}
+
+function benchmarkJson(){
+ if(!benchmarkReport?.captures.length)throw Error('Complete or stop a capture first.');
+ if(benchmarkReport.captures.some(c=>c.network.transportStatus==='pending'))throw Error('Waiting for browser transport statistics.');
+ return JSON.stringify(benchmarkReport);
+}
+
+function benchmarkDownload(){
+ const data=benchmarkJson(),url=URL.createObjectURL(new Blob([data],{type:'application/json'}));
+ const anchor=document.createElement('a');
+ anchor.href=url;anchor.download='veilwards-'+BENCHMARK_VERSION+'-'+benchmarkReport.scenario.id+'.json';
+ anchor.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+
+function benchmarkUpdatePanel(message){
+ if(!benchmarkPanel)return;
+ const state=benchmarkStatus();
+ const times=state.remainingMs===undefined?'':' · '+Math.ceil(state.remainingMs/1000)+' s left';
+ const condition=state.shadows===undefined?'':' · shadows '+(state.shadows?'on':'off');
+ const label=state.phase==='between'?(benchmarkRun?.automatic?'Preparing next case':'Prepare a fresh run and continue'):
+  state.phase==='warmup'&&!state.remainingMs?'Waiting for the selected combat condition':state.phase;
+ $('benchmarkProgress').textContent=message||label+(state.cases?' · '+state.case+'/'+state.cases:'')+condition+times;
+ $('benchmarkStart').disabled=!!benchmarkRun;
+ $('benchmarkStop').disabled=!benchmarkRun;
+ $('benchmarkContinue').hidden=state.phase!=='between'||!!benchmarkRun?.automatic;
+ $('benchmarkExport').disabled=!state.captures||benchmarkReport.captures.some(c=>c.network.transportStatus==='pending');
+}
+
+function benchmarkOpen(){
+ if(!benchmarkPanel){
+  benchmarkPanel=document.createElement('details');
+  benchmarkPanel.id='benchmarkPanel';
+  benchmarkPanel.innerHTML=`<summary>Benchmark <output id="benchmarkProgress" aria-live="polite"></output></summary>
+   <form id="benchmarkForm">
+    <label>Scenario <select id="benchmarkScenario"></select></label>
+    <label>Preset <select id="benchmarkPreset"><option value="quick">Quick · 10 + 30 s</option><option value="formal">Formal · 15 + 60 s × 3</option><option value="thermal">Android thermal · 5 min capture</option></select></label>
+    <label>Shadows <select id="benchmarkShadows"><option value="current">Current</option><option value="on">On</option><option value="off">Off</option><option value="compare">Compare on/off</option></select></label>
+    <label><input type="checkbox" id="benchmarkNextWave"> Wait for next wave (manual scenarios)</label>
+    <details><summary>Device and session details</summary>
+     <label>Device <input id="benchmarkDevice" maxlength="240"></label>
+     <label>Operating system <input id="benchmarkOS" maxlength="240"></label>
+     <label>Display refresh (Hz) <input id="benchmarkHz" type="number" min="1" max="1000" step="any"></label>
+     <label>Session label <input id="benchmarkSession" maxlength="240"></label>
+     <label>Run notes <input id="benchmarkNotes" maxlength="240"></label>
+    </details>
+    <div class="benchmarkActions"><button id="benchmarkStart">Start</button><button type="button" id="benchmarkContinue" hidden>Continue</button><button type="button" id="benchmarkStop">Stop</button><button type="button" id="benchmarkExport">Export JSON</button><button type="button" id="benchmarkHide">Hide</button></div>
+   </form>`;
+  document.body.append(benchmarkPanel);
+  for(const [id,scenario] of Object.entries(BENCHMARK_SCENARIOS))$('benchmarkScenario').add(new Option(scenario.label,id));
+  const perform=fn=>()=>{try{fn();}catch(error){benchmarkUpdatePanel(error.message);}};
+  $('benchmarkForm').onsubmit=event=>{
+   event.preventDefault();
+   perform(()=>benchmarkStart({scenario:$('benchmarkScenario').value,preset:$('benchmarkPreset').value,
+    shadows:$('benchmarkShadows').value,nextWave:$('benchmarkNextWave').checked,
+    manual:{device:$('benchmarkDevice').value,os:$('benchmarkOS').value,displayHz:$('benchmarkHz').value,
+     session:$('benchmarkSession').value,notes:$('benchmarkNotes').value}}))();
+  };
+  $('benchmarkContinue').onclick=perform(benchmarkContinue);
+  $('benchmarkStop').onclick=()=>benchmarkFinishRun('stopped');
+  $('benchmarkExport').onclick=perform(benchmarkDownload);
+  $('benchmarkHide').onclick=()=>{benchmarkPanel.hidden=true;};
+  for(const type of ['keydown','pointerdown','pointerup'])benchmarkPanel.addEventListener(type,event=>event.stopPropagation());
+ }
+ benchmarkPanel.hidden=false;benchmarkPanel.open=true;
+ benchmarkUpdatePanel();
+}
+const benchmarkDev={open:benchmarkOpen,start:benchmarkStart,stop:()=>benchmarkFinishRun('stopped'),
+ continue:benchmarkContinue,status:benchmarkStatus,exportJson:benchmarkJson};

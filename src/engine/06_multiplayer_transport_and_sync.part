@@ -118,8 +118,11 @@ function correctVisual(entity,target,oldVisual){
 }
 function useGuestState(packet){
  if(net.mode!=='guest'||!packet||typeof packet!=='object'||!Array.isArray(packet.squads)||!Array.isArray(packet.players))return;
+ const capture=typeof benchmarkCapture==='undefined'?null:benchmarkCapture;
+ const receiveStarted=capture?performance.now():0,previousTime=capture?state.time:0;
  const wireBytes=JSON.stringify(packet).length;
  if(packet.wireVersion!==10)return;
+ if(capture&&capture.includes(receiveStarted))capture.add('guestJsonSizeEstimation',performance.now()-receiveStarted);
  net.navigationVersion=packet.navigationVersion===2?2:1;
  net.manualTargetSupported=packet.manualTargetVersion===1;
  net.tacticalSupported=packet.tacticalVersion===1;
@@ -130,6 +133,8 @@ function useGuestState(packet){
  packet.enemies=packet.enemies.map(v=>unpackRecord(v,ENEMY_WIRE_KEYS));
  const wasWaiting=state.phase==='lobby', sameBattle=state.phase==='combat'&&packet.phase==='combat'&&state.wave===packet.wave&&
   state.run?.id===packet.run?.id&&state.run?.encounterIndex===packet.run?.encounterIndex;
+ if(typeof benchmarkWaveStart!=='undefined'&&!sameBattle&&packet.phase==='combat')
+  benchmarkWaveStart={run:packet.run?.id??null,encounter:packet.run?.encounterIndex??null,wave:packet.wave,time:packet.time,source:'first guest snapshot'};
  if(!sameBattle){disarmTacticalCommand();net.pendingMoves.clear();net.pendingTargets.clear();localMoveTargets.clear();guestMoveAuthority.clear();}
  const previousSquads=sameBattle?new Map(state.squads.map(s=>[s.id,s])):new Map();
  const previousEnemies=sameBattle?new Map(state.enemies.map(e=>[e.id,e])):new Map();
@@ -197,6 +202,12 @@ function useGuestState(packet){
  if(wasWaiting&&state.phase!=='lobby')$('lobby').hidden=true;
  reconcileViewerControls();
  dirty=true; // HUD is throttled in the normal animation frame.
+ if(capture&&capture.includes(receiveStarted)){
+  capture.snapshot('receive',wireBytes,receiveStarted);
+  capture.add('guestSnapshotApplication',performance.now()-receiveStarted);
+  if(sameBattle)capture.progress.snapshotCorrectionSec+=state.time-previousTime;
+  else if(state.time<previousTime)capture.progress.clockResets++;
+ }
 }
 function advanceRouteVisual(position,entity,dt){
  if(!entity.route?.length)return;
@@ -301,7 +312,7 @@ function registerHostPeer(peerId,msg){
   net.members.push({...saved.member,peerId});net.members.sort((a,b)=>a.slot-b.slot);
   if(!state.players.includes(saved.slot)){state.players.push(saved.slot);state.players.sort((a,b)=>a-b);}
   p2pSend('welcome',{protocol:PROTOCOL,slot:saved.slot,members:net.members,hostId:net.localPeer,manualTargetVersion:1,tacticalVersion:1,navigationVersion:2},peerId);
-  p2pSend('state',packState(),peerId);p2pSend('roster',{members:net.members});
+  sendTargetedSnapshot(peerId);p2pSend('roster',{members:net.members});
   lobbyButtons();dirty=true;return;
  }
  // Fresh mid-run players can join only during a between-wave SHOP.
@@ -331,6 +342,20 @@ function registerHostPeer(peerId,msg){
  p2pSend('welcome',{protocol:PROTOCOL,slot,members:net.members,hostId:net.localPeer,manualTargetVersion:1,tacticalVersion:1,navigationVersion:2},peerId);
  p2pSend('roster',{members:net.members});
  lobbyButtons();notify(name+' joined the room.',2);
+}
+function sendTargetedSnapshot(peerId){
+ const capture=typeof benchmarkCapture==='undefined'?null:benchmarkCapture;
+ if(!capture)return p2pSend('state',packState(),peerId);
+ const start=performance.now();
+ const packet=packState(),sendAt=performance.now();
+ const sent=p2pSend('state',packet,peerId);
+ if(capture.includes(start)){
+  capture.count('sendAttempts');capture.count('targetedAttempts');
+  capture.add('hostSnapshotPreparation',sendAt-start);
+  capture.add('hostSnapshotSendInvocation',performance.now()-sendAt);
+  if(sent)capture.snapshot('send',null,sendAt);else capture.count('sendFailures');
+ }
+ return sent;
 }
 function configureActions(room){
  const keys=['hello','welcome','roster','cmd','state','reject','bye','orderAck','ping','pong'];
@@ -404,6 +429,7 @@ function configureActions(room){
   if(!pending||msg.seq!==pending.seq)return;
   net.moveAckMs=Math.round(performance.now()-pending.issuedAt);
   net.lastMoveAck=performance.now();
+  if(typeof benchmarkCapture!=='undefined'&&benchmarkCapture?.includes(net.lastMoveAck))benchmarkCapture.add('networkMoveAck',net.moveAckMs);
   if(msg.accepted===false){
    discardGuestMove(msg.squadId,msg.seq);
    notify('Host rejected the movement order.',1.6);
@@ -417,6 +443,7 @@ function configureActions(room){
   if(net.mode==='guest'&&peerId===net.hostPeer&&msg?.seq===net.pingSequence&&net.pingSent){
    const measured=performance.now()-net.pingSent;
    net.rttMs=net.rttMs===null?Math.round(measured):Math.round(net.rttMs*.65+measured*.35);
+   if(typeof benchmarkCapture!=='undefined'&&benchmarkCapture?.includes(net.pingSent+measured))benchmarkCapture.add('networkRtt',measured);
    net.pingSent=0;
   }
  };
@@ -532,9 +559,29 @@ $('shareRoom').onclick=async()=>{
 $('beginOnline').onclick=()=>{if(net.mode!=='host'||state.phase!=='lobby')return;startDraft(net.members.map(m=>m.slot));lobbyButtons();sendSnapshot()};
 $('leaveRoom').onclick=()=>leaveLocal();
 function sendSnapshot(){
- if(net.mode!=='host'||net.sending||net.members.length<2||!net.channel)return;
+ const capture=typeof benchmarkCapture==='undefined'?null:benchmarkCapture;
+ const start=capture?performance.now():0,probe=capture?.includes(start)?capture:null;
+ if(probe)probe.count('sendAttempts');
+ if(net.mode!=='host'||net.sending||net.members.length<2||!net.channel){
+  if(probe)probe.count(net.mode!=='host'?'skippedRole':net.sending?'skippedInFlight':net.members.length<2?'skippedNoPeers':'skippedNoChannel');
+  return;
+ }
  net.sending=true;
- try{const packet=packState();net.txBytes=JSON.stringify(packet).length;const sent=net.actions.state.send(packet);
-  Promise.resolve(sent).catch(e=>console.warn('P2P snapshot error',e)).finally(()=>{net.sending=false});
- }catch(e){net.sending=false;console.warn('P2P snapshot error',e)}
+ try{
+  const packet=packState();
+  const serializeAt=probe?performance.now():0;
+  net.txBytes=JSON.stringify(packet).length;
+  const sendAt=probe?performance.now():0;
+  const sent=net.actions.state.send(packet);
+  if(probe){
+   probe.add('hostSnapshotPreparation',serializeAt-start);
+   probe.add('hostSnapshotSerialization',sendAt-serializeAt);
+   probe.add('hostSnapshotSendInvocation',performance.now()-sendAt);
+   probe.snapshot('send',net.txBytes,sendAt);
+  }
+  Promise.resolve(sent).catch(e=>{
+   if(probe&&benchmarkCapture===probe&&probe.includes(performance.now()))probe.count('sendFailures');
+   console.warn('P2P snapshot error',e);
+  }).finally(()=>{net.sending=false});
+ }catch(e){net.sending=false;if(probe)probe.count('sendFailures');console.warn('P2P snapshot error',e)}
 }

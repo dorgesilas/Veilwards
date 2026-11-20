@@ -1,0 +1,255 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {createContext,runInContext} from 'node:vm';
+import test from 'node:test';
+
+const read=name=>readFileSync(new URL('../src/engine/'+name+'.part',import.meta.url),'utf8');
+const captureSource=read('07c_benchmark_capture');
+const scenarioSource=read('07d_benchmark_scenarios');
+const boot=read('08_game_loop_and_boot');
+const loopSource=boot.slice(0,boot.indexOf('window.__VEILWARDS_DEV__='));
+const pathSource=read('03_pathfinding_ai_and_combat').split('function move(')[0];
+const networkSource=read('06_multiplayer_transport_and_sync').split('function sendSnapshot(){')[1];
+const plain=value=>JSON.parse(JSON.stringify(value));
+
+function harness(){
+ let now=0,reads=0;
+ const events=new Map(),gpu={getExtension:()=>null,getParameter:()=>'',RENDERER:1,VERSION:2};
+ const renderer={info:{render:{calls:0}},getContext:()=>gpu,getPixelRatio:()=>1,shadowMap:{
+  render(){renderer.info.render.calls+=7;return 'original';}
+ }};
+ const shapes=['cube','ceramicBody','ceramicHeroCape','ceramicHead','ceramicHat','rookBody','rookLip','rookTop','cone','ball'];
+ const context=createContext({
+  performance:{now(){reads++;return now;}},console,renderer,
+  ...Object.fromEntries(shapes.map(shape=>[shape,{id:shape}])),
+  usedPools:new Map(),dynamicPools:new Map(),innerWidth:900,innerHeight:600,devicePixelRatio:1,
+  canvas:{width:900,height:600,clientWidth:900,clientHeight:600},sun:{shadow:{mapSize:{x:2048,y:2048}}},
+  cameraRig:{x:0,z:0,yaw:.7,span:16.6},cameraFollow:{active:false},selected:0,selectedSquadIds:new Set([0]),
+  document:{hidden:false,addEventListener(type,fn){events.set(type,fn);},removeEventListener(type){events.delete(type);}},
+  navigator:{userAgent:'Test Browser',platform:'Test OS'},THREE:{REVISION:'180'},BUILD_MODE:'solo',
+  BENCHMARK_BUILD:{commit:'1234567890abcdef1234567890abcdef12345678',dirty:false},
+  net:{mode:'solo',slot:0,members:[],rttMs:null,moveAckMs:null},shadowsEnabled:true,MAX_SLOTS:4,
+  state:{phase:'combat',time:1,speed:1,run:{id:'first',encounterIndex:0},wave:1,
+   players:[0],squads:[{owner:0,id:0,archetype:'regiment',type:'vanguard',cost:1,level:0,alive:true,soldiers:5},
+    {owner:0,id:1,archetype:'regiment',type:'vanguard',cost:0,level:0,alive:true,soldiers:5}],
+   enemies:Array.from({length:4},()=>({hp:10})),queue:[]},
+  updateShadowToggle(){renderer.shadowMap.enabled=context.shadowsEnabled;},battlefieldRecoveryPaused:()=>false,
+  W:19,H:15,blocked:(x,z)=>x<0||x>=19||z<0||z>=15,
+  clamp:(x,min,max)=>Math.min(Math.max(min,x),max),
+ });
+ const run=source=>runInContext(source,context);
+ run(captureSource+'\n'+scenarioSource);
+ return {context,run,renderer,events,setTime:value=>{now=value;},reads:()=>reads};
+}
+
+test('callback statistics use wall duration and bounded numeric percentiles',()=>{
+ const {run}=harness();
+ const report=plain(run(`
+  const series=new BenchmarkEvents(100,4,50);
+  for(const t of [99,100,110,130,160,200,240,270])series.record(t);
+  series.report(300);
+ `));
+ assert.equal(report.events,7);
+ assert.equal(report.hz,35);
+ assert.equal(report.intervalSamples,6);
+ assert.equal(report.storedIntervals,4);
+ assert.deepEqual(report.intervalMs,{median:25,p95:40,p99:40});
+ assert.deepEqual(report.windows.map(w=>w.events),[3,1,2,1]);
+ assert.equal(report.windows[2].storedIntervals,1);
+ assert.deepEqual(plain(run('new BenchmarkEvents(0,4).report(10).intervalMs')),{median:null,p95:null,p99:null});
+ assert.equal(run('new BenchmarkEvents(.245,4,30000).report(.245+300000).windows.length'),10);
+});
+
+test('actual game-render gate, delta clamp and disabled clock reads match the reference',()=>{
+ const h=harness(),{run,context}=h;
+ let draws=0,sim=0;
+ Object.assign(context,{lastTime:0,dirty:false,stepCameraFollow(){},update(dt){sim+=dt;},
+  render(){draws++;},lastShadowCasterCount:0,$:()=>({}),
+  toastEl:{classList:{contains:()=>false}},requestAnimationFrame(){}});
+ run(loopSource);
+ for(let i=1;i<=144;i++){h.setTime(i*1000/144);run('frame(performance.now())');}
+ assert.equal(draws,48);
+ assert.equal(h.reads(),144*3+48*2);
+ assert.deepEqual(plain(run('({callbacks:frameMetrics.last.callbackFps,renders:frameMetrics.last.renderFps})')),{callbacks:144,renders:48});
+ h.setTime(2000);run('frame(2000)');
+ assert.ok(Math.abs(sim-1.06)<1e-8);
+ assert.equal(run('benchmarkCapture'),null);
+});
+
+test('enabled frame metrics count game submissions once and compare clamped progression',()=>{
+ const h=harness(),{run,context}=h;
+ Object.assign(context,{lastTime:0,dirty:false,stepCameraFollow(){},update(dt){context.state.time+=dt;},
+  render(){},lastShadowCasterCount:0,$:()=>({}),toastEl:{classList:{contains:()=>false}},requestAnimationFrame(){}});
+ run(loopSource+`
+  benchmarkCapture=new BenchmarkCapture(0,200);
+  benchmarkRun={};
+  benchmarkTick=()=>benchmarkCapture;
+ `);
+ for(const t of [7,14,21,28,100]){h.setTime(t);run(`frame(${t})`);}
+ const report=plain(run('benchmarkCapture.close(200)'));
+ assert.equal(report.animationCallbacks.events,5);
+ assert.equal(report.gameRenderSubmissions.events,2);
+ assert.equal(report.cpuWallMs.authoritativeSimulation.samples,5);
+ assert.equal(report.simulationProgress.expectedWallSec,.1);
+ assert.equal(report.simulationProgress.clampedBudgetSec,.088);
+ assert.equal(report.simulationProgress.frameAdvanceSec,.088);
+});
+
+test('pathfinding attributes simulations and each visual preview without nested double counts',()=>{
+ const h=harness(),{run}=h;
+ run(pathSource);
+ const baseline=plain(run('pf({x:1,z:1},{x:3,z:2})'));
+ assert.equal(h.reads(),0);
+ assert.equal(baseline.length,2);
+ assert.deepEqual(plain(run(`
+  benchmarkCapture=new BenchmarkCapture(0,100);
+  benchmarkCapture.pathScope='authoritativeSimulation';
+  pf({x:1,z:1},{x:3,z:2},()=>{pf({x:1,z:1},{x:2,z:1});return true;});
+  benchmarkCapture.pathScope=null;
+  pf({x:1,z:1},{x:3,z:2},null,true,'enemyPreview');
+  pf({x:1,z:1},{x:3,z:2},null,true,'guestIntendedPreview');
+  pf({x:1,z:1},{x:3,z:2});
+ `)),baseline);
+ const {cpuWallMs}=plain(run('benchmarkCapture.close(100)'));
+ for(const kind of ['authoritativeSimulation','enemyPreview','guestIntendedPreview','authoritativeCommand'])
+  assert.equal(cpuWallMs['pathfinding.'+kind].samples,1);
+ assert.equal(run('benchmarkCapture.pathDepth'),0);
+});
+
+test('shadow accounting excludes unused and invisible pooled meshes and restores the renderer hook',()=>{
+ const {run,renderer}=harness(),original=renderer.shadowMap.render;
+ const mesh=(visible,castShadow,receiver)=>({visible,castShadow,userData:{shadowReceiver:{visible:receiver}}});
+ run('benchmarkCapture=new BenchmarkCapture(0,100)');
+ assert.notEqual(renderer.shadowMap.render,original);
+ assert.equal(renderer.shadowMap.render(),'original');
+ assert.equal(run('benchmarkCapture.shadowDraws'),7);
+ const h=harness();
+ h.context.usedPools.set('cube|paint',2);
+ h.context.dynamicPools.set('cube|paint',[mesh(true,true,true),mesh(false,true,true),mesh(true,true,true)]);
+ h.context.usedPools.set('ceramicBody|white',1);
+ h.context.dynamicPools.set('ceramicBody|white',[mesh(true,true,false)]);
+ h.run('benchmarkCapture=new BenchmarkCapture(0,100);benchmarkCapture.countShadowMeshes()');
+ const report=plain(h.run('benchmarkCapture.close(100)'));
+ assert.equal(report.shadowsByShape.terrainBlock.casters.total,1);
+ assert.equal(report.shadowsByShape.terrainBlock.receivers.total,1);
+ assert.equal(report.renderer.activeShadowCasters.total,2);
+ assert.equal(report.renderer.activeShadowReceiverOverlays.total,1);
+ assert.equal(report.gpu.executionMs,null);
+ run('benchmarkCapture.close(100)');
+ assert.equal(renderer.shadowMap.render,original);
+});
+
+test('snapshot instrumentation leaves payload identity intact and distinguishes skipped sends and sizes',async()=>{
+ const h=harness(),{run,context}=h;
+ const packet={wireVersion:10,name:'é🐈',squads:[],players:[0,1]},sent=[];
+ Object.assign(context,{packState:()=>packet});
+ Object.assign(context.net,{mode:'host',sends:0,sending:true,members:[0,1],channel:{},
+  actions:{state:{send(value){sent.push(value);return Promise.resolve();}}}});
+ run('function sendSnapshot(){'+networkSource+'\nbenchmarkCapture=new BenchmarkCapture(0,100);');
+ run('sendSnapshot();net.sending=false;sendSnapshot();');
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(context.net.sending,false);
+ assert.deepEqual(sent,[packet]);
+ assert.equal(sent[0],packet);
+ const {network,cpuWallMs}=plain(run('benchmarkCapture.close(100)'));
+ assert.equal(network.sendAttempts,2);
+ assert.equal(network.skipped.inFlight,1);
+ assert.equal(network.sendInvocations,1);
+ assert.equal(network.sentJsonCodeUnits.total,JSON.stringify(packet).length);
+ assert.equal(network.transportBytes,null);
+ assert.equal(cpuWallMs.hostSnapshotSerialization.samples,1);
+});
+
+test('matched plans alternate and Training placement sets fit the real map and range',()=>{
+ const {run}=harness();
+ const order=plain(run("benchmarkPlan(BENCHMARK_PRESETS.formal,'compare',true)"));
+ assert.deepEqual(order.map(x=>[x.rep,x.shadows]),[[1,true],[1,false],[2,false],[2,true],[3,true],[3,false]]);
+ for(const n of [4,9,19]){
+  for(const active of [false,true]){
+   const layout=plain(run(`benchmarkTrainingLayout(${n},${active})`));
+   assert.equal(layout.allies.length,n);assert.equal(layout.enemies.length,10);
+   assert.equal(new Set(layout.allies.map(x=>x.join())).size,n);
+   for(const [x,z] of layout.allies){
+    for(const d of [0,1]){
+     const inRange=layout.enemies.some(([ex,ez])=>Math.hypot(ex-x-d,ez-z)<1.45);
+     assert.equal(inRange,active);
+    }
+   }
+  }
+ }
+});
+
+test('warm-up, partial stop, explicit metadata and hook cleanup',()=>{
+ const {run,setTime,renderer,context,events}=harness(),original=renderer.shadowMap.render;
+ run("benchmarkStart({scenario:'route-preview',shadows:'off',manual:{displayHz:'120'}})");
+ assert.equal(context.shadowsEnabled,false);
+ assert.equal(events.size,1);
+ setTime(9999);run('benchmarkTick(9999)');assert.equal(run('benchmarkCapture'),null);
+ setTime(10000);run('benchmarkTick(10000)');
+ assert.equal(run('benchmarkStatus().phase'),'capture');
+ assert.notEqual(renderer.shadowMap.render,original);
+ setTime(11000);run('benchmarkCapture.callbacks.record(11000)');
+ setTime(12000);run("benchmarkFinishRun('stopped')");
+ const report=JSON.parse(run('benchmarkJson()')),c=report.captures[0];
+ assert.equal(report.sourceCommit,context.BENCHMARK_BUILD.commit);
+ assert.equal(report.status,'stopped');
+ assert.equal(c.durationMs,2000);
+ assert.equal(c.environment.manual.displayHz,120);
+ assert.equal(c.populationTrajectory[0].characterFigures,14);
+ assert.equal(c.animationCallbacks.events,1);
+ assert.equal(c.physicalPresentation,null);
+ assert.equal(c.gpu.executionMs,null);
+ assert.equal(context.shadowsEnabled,true);
+ assert.equal(events.size,0);
+ assert.equal(renderer.shadowMap.render,original);
+});
+
+test('capture ends at the configured wall boundary and returns an immutable case',()=>{
+ const {run,setTime}=harness();
+ run("benchmarkStart({scenario:'route-preview'})");
+ setTime(10000);run('benchmarkTick(10000)');
+ setTime(39999);run('benchmarkCapture.callbacks.record(39999)');
+ setTime(40200);run('benchmarkTick(40200)');
+ const rep=JSON.parse(run('benchmarkJson()'));
+ assert.equal(rep.status,'complete');
+ assert.equal(rep.captures[0].durationMs,30000);
+ assert.equal(rep.captures[0].animationCallbacks.events,1);
+ assert.equal(rep.captures[0].populationTrajectory.at(-1).offsetMs,30000);
+ assert.equal(rep.captures[0].battleWindows[0].animationCallbacks,1);
+ assert.equal(run('benchmarkCapture'),null);
+});
+
+test('normal battle windows retain wave-relative timing and exclude shop callbacks',()=>{
+ const {run}=harness();
+ const windows=plain(run(`
+  benchmarkWaveStart={run:'first',encounter:0,wave:1,time:0,source:'authoritative'};
+  benchmarkCapture=new BenchmarkCapture(0,100);
+  benchmarkCapture.markBattle(10);benchmarkCapture.callbacks.record(10);benchmarkCapture.renders.record(11);
+  state.time=1.5;state.phase='shop';benchmarkCapture.markBattle(30);
+  benchmarkCapture.callbacks.record(35);benchmarkCapture.close(100).battleWindows;
+ `));
+ assert.deepEqual(windows,[{encounter:0,wave:1,startMs:10,endMs:30,startSimulationSec:1,endSimulationSec:1.5,
+  startWaveSec:1,endWaveSec:1.5,waveOrigin:'authoritative',animationCallbacks:1,gameRenderSubmissions:1}]);
+});
+
+test('WebRTC counters include only matched channels and export aggregate bytes',async()=>{
+ const h=harness(),{run,context}=h;
+ Object.assign(context,{setTimeout,clearTimeout});
+ const connection={async getStats(){
+  return new Map(rows.map(row=>[row.id,row]));
+ }};
+ const channel=(id,bytesSent,bytesReceived)=>({id,type:'data-channel',bytesSent,bytesReceived});
+ let rows=[channel('stable',100,50),channel('closed',80,56)];
+ context.net.channel={getPeers:()=>({'local-test-peer':connection})};
+ run('benchmarkCapture=new BenchmarkCapture(0,100)');
+ await new Promise(resolve=>setImmediate(resolve));
+ rows=[channel('stable',140,70),channel('new',15,10)];
+ h.setTime(100);
+ run('globalThis.transportCase=benchmarkCapture.close(100)');
+ await new Promise(resolve=>setImmediate(resolve));
+ const result=plain(run('transportCase.network'));
+ assert.equal(result.transportStatus,'available');
+ assert.deepEqual(result.transportBytes,{source:'RTCDataChannelStats, all application traffic',sent:40,received:20,
+  matchedChannels:1,matchedPeers:1,channelsAtStart:2,channelsAtEnd:2,windowMs:100});
+ assert.ok(!JSON.stringify(result).includes('local-test-peer'));
+});

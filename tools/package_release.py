@@ -3,6 +3,7 @@
 
 import argparse
 from hashlib import sha256
+import os
 from pathlib import Path
 from shutil import copyfileobj
 import subprocess
@@ -37,6 +38,7 @@ def package(ref, output):
             verification = subprocess.run(
                 [sys.executable, str(source / "verify.py")],
                 cwd=source, stdout=log, stderr=subprocess.STDOUT,
+                env={**os.environ, "VEILWARDS_SOURCE_COMMIT": commit},
             )
         if verification.returncode:
             raise ValueError(evidence.read_text(encoding="utf-8", errors="replace"))

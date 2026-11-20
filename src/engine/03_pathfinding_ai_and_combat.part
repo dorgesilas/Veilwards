@@ -2,7 +2,20 @@
 // fixed tile grid. No entity-collision system or unit-speed multiplier added.
 const NAVIGATION_STEPS=[[0,1,1],[1,0,1],[-1,0,1],[0,-1,1],[1,1,Math.SQRT2],[-1,1,Math.SQRT2],[-1,-1,Math.SQRT2],[1,-1,Math.SQRT2]];
 function navigationCost(a,b){const x=Math.abs(a.x-b.x),z=Math.abs(a.z-b.z);return Math.max(x,z)+(Math.SQRT2-1)*Math.min(x,z);}
-function pf(from,target,allowed=null,diagonal=net.mode!=='guest'||net.navigationVersion>=2){
+function pf(from,target,allowed=null,diagonal=net.mode!=='guest'||net.navigationVersion>=2,source=null){
+ const capture=typeof benchmarkCapture==='undefined'?null:benchmarkCapture;
+ if(!capture||capture.pathDepth)return findPath(from,target,allowed,diagonal);
+ const started=performance.now();
+ if(!capture.includes(started))return findPath(from,target,allowed,diagonal);
+ capture.pathDepth++;
+ try{return findPath(from,target,allowed,diagonal);}
+ finally{
+  capture.pathDepth--;
+  const kind=source||capture.pathScope||(net.mode==='guest'?'guestCommand':'authoritativeCommand');
+  capture.add('pathfinding.'+kind,performance.now()-started);
+ }
+}
+function findPath(from,target,allowed,diagonal){
  if(!Number.isFinite(from?.x)||!Number.isFinite(from?.z)||!Number.isFinite(target?.x)||!Number.isFinite(target?.z))return [];
  const sx=clamp(Math.round(from.x),0,W-1),sz=clamp(Math.round(from.z),0,H-1),tx=Math.round(target.x),tz=Math.round(target.z);
  const passable=(x,z)=>!blocked(x,z)&&(!allowed||allowed(x,z));
@@ -102,10 +115,10 @@ function reactToHit(s,e){
  // The unit may snap its head/body toward an attacker without shifting slots.
 }
 // v4.4 solo companions: lightweight decision rules (no ML, no extra renderers).
-function startSoloWithAI(){
+function startSoloWithAI(draftRandom){
  const count=BUILD_MODE==='solo'?Math.max(0,Math.min(3,Number($('soloAiCount')?.value||0))):Math.max(0,Math.min(3,Number($('soloAiCount')?.value||0)));
  const owners=Array.from({length:count+1},(_,i)=>i);
- startDraft(owners);
+ startDraft(owners,draftRandom);
  state.aiOwners=owners.slice(1);
  // Bots select a mix of regiments, heroes and lone fighters; only the human drafts manually.
  for(const owner of state.aiOwners)draftPick(owner,owner%3===1?'regiment':owner%3===2?'hero':'lone');

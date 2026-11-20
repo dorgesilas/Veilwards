@@ -1,14 +1,18 @@
 """Build the current Veilwards Solo and multiplayer distributions."""
 
 import io
+import json
+import os
 from pathlib import Path
+import re
+import subprocess
 import sys
 from tempfile import TemporaryDirectory
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 
 ROOT = Path(__file__).resolve().parent
-BUILD_ID = "cf3-damage-reduction"
+BUILD_ID = "opt-01b"
 ENGINE_ORDER = (
     "01_scene_assets_and_unit_meshes.part",
     "02_terrain_state_draft_and_shop.part",
@@ -19,9 +23,25 @@ ENGINE_ORDER = (
     "06_multiplayer_transport_and_sync.part",
     "07_run_controller_and_encounters.part",
     "07b_training_ground.part",
+    "07c_benchmark_capture.part",
+    "07d_benchmark_scenarios.part",
     "08_game_loop_and_boot.part",
 )
 ZIP_TIMESTAMP = (2026, 11, 12, 0, 0, 0)
+
+
+def source_revision(root):
+    try:
+        commit = subprocess.check_output(
+            ["git", "rev-parse", "--verify", "HEAD"], cwd=root, text=True, stderr=subprocess.DEVNULL,
+        ).strip()
+        status = subprocess.check_output(
+            ["git", "status", "--porcelain", "--untracked-files=no"], cwd=root, text=True, stderr=subprocess.DEVNULL,
+        )
+        return {"commit": commit, "dirty": bool(status)}
+    except (OSError, subprocess.CalledProcessError):
+        commit = os.environ.get("VEILWARDS_SOURCE_COMMIT", "")
+        return {"commit": commit if re.fullmatch(r"[0-9a-f]{40}", commit) else None, "dirty": None}
 
 
 def render(source):
@@ -34,6 +54,7 @@ def render(source):
             f"Unexpected: {sorted(actual - expected)}."
         )
     js = "".join((engine / name).read_text(encoding="utf-8") for name in ENGINE_ORDER)
+    js = "const BENCHMARK_BUILD=" + json.dumps(source_revision(source.parent), separators=(",", ":")) + ";\n" + js
     template = (source / "index.template.html").read_text(encoding="utf-8")
     if template.count("{{INLINE_CSS}}") != 1:
         raise ValueError("Expected one {{INLINE_CSS}} insertion point in index.template.html.")

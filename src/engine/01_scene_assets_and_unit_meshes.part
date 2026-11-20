@@ -326,7 +326,7 @@ function addSelectedOutlinePart(shape,x,y,z,sx,sy,sz,rot){
  obj.geometry=shape.geometry;obj.position.set(x,y,z);obj.rotation.set(0,rot,0);
  obj.scale.set(sx,sy,sz);obj.visible=true;selectedOutlineParts++;
 }
-function renderSelectedOutline(){
+function renderSelectedOutline(capture=null){
  if(!selectedOutlineParts)return;
  for(let i=selectedOutlineParts;i<selectedOutlineMaskMeshes.length;i++)selectedOutlineMaskMeshes[i].visible=false;
  renderer.getDrawingBufferSize(selectedOutlineDrawSize);
@@ -344,11 +344,15 @@ function renderSelectedOutline(){
  renderer.setRenderTarget(selectedOutlineMaskTarget);
  renderer.setClearColor(0x000000,0);
  renderer.clear(true,true,true);
+ const maskBefore=capture?renderer.info.render.calls:0;
  renderer.render(selectedOutlineMaskScene,camera);
+ if(capture)capture.stat('outlineMaskCalls',renderer.info.render.calls-maskBefore);
  renderer.setRenderTarget(oldTarget);
  renderer.setClearColor(oldClearColor,oldAlpha);
  renderer.autoClear=false; // composite the border; do not clear the gameplay image
+ const compositeBefore=capture?renderer.info.render.calls:0;
  renderer.render(selectedOutlineScreenScene,selectedOutlineScreenCamera);
+ if(capture)capture.stat('outlineCompositeCalls',renderer.info.render.calls-compositeBefore);
  renderer.autoClear=oldAutoClear;
 }
 function draw(shape,x,y,z,sx,sy,sz,color,rot=0,paintUnit=false,opacity=1){

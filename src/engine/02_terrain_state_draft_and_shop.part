@@ -228,8 +228,8 @@ function regimentHalfForKey(s,key){
 }
 function shouldDrawOwnedPath(s,viewer=net.slot){return state.phase==='combat'&&!!s?.alive&&!s.retired&&s.owner===viewer;}
 function players(){return state.players||[0]}
-function roll(arr){return arr[Math.floor(Math.random()*arr.length)]}
-function randomDraft(){return{hero:roll(OFFENSIVE),regiment:roll(REGIMENTS)}}
+function roll(arr,rng=Math.random){return arr[Math.floor(rng()*arr.length)]}
+function randomDraft(rng){return{hero:roll(OFFENSIVE,rng),regiment:roll(REGIMENTS,rng)}}
 function makeState(){return{expeditionRecovery:newExpeditionRecovery(),training:false,trainingEnemyAttacks:false,trainingDummyInvincible:true,trainingFastActives:false,pendingSecondaryArrows:[],run:null,phase:'menu',time:0,wave:0,beacon:220,maxBeacon:220,paused:false,speed:1,ended:false,win:false,squads:[],enemies:[],nextId:0,queue:[],defeated:0,effects:[],strikes:[],terrainImpacts:[],skillAreas:[],players:[0],drafts:{},ready:{},wallet:{},upgradeLevels:{},upgradeOffers:{},rewardDone:{},rewardStage:0,offers:{},shopUsed:{},shopRolls:{},shopConsolationClaimed:{},shopVersion:0,roundDoneAt:0,wavePlan:null,aiOwners:[],aiNextThink:0,controlNextThink:0}}
 function reset(){if(typeof stopCombatRecording==='function')stopCombatRecording('battlefield-replaced');clearViewerControls();clearWalkingVisuals();disarmTacticalCommand();resetCameraView();localMoveTargets.clear();net.pendingTargets.clear();state=makeState();selected=-1;uiStamp='';cardsStamp='';lastTime=performance.now();$('endOverlay').hidden=true;dirty=true;makeCards();syncHUD();renderFlow()}
 function notify(str,sec=2){toastEl.textContent=str;toastEl.classList.add('show');toastTimeout=performance.now()+sec*1000}
@@ -247,7 +247,7 @@ function recruit(owner,archetype,type,options=null){const cost=archetype==='lone
  }
  reconcileViewerControls();
  if(owner===net.slot&&(selected<0||options?.select))replaceViewerSelection([s.id],s.id);cardsStamp='';dirty=true;return true}
-function startDraft(owners=[0]){net.disconnectedRunPeers.clear();clearViewerControls();clearWalkingVisuals();disarmTacticalCommand();localMoveTargets.clear();net.pendingTargets.clear();state=makeState();state.run=createRun(owners);state.phase='draft';state.players=[...owners];for(const owner of owners){state.drafts[owner]=randomDraft();state.ready[owner]=false;state.wallet[owner]=0;state.upgradeLevels[owner]={};}selected=-1;uiStamp='';cardsStamp='';$('lobby').hidden=true;dirty=true;makeCards();syncHUD();renderFlow();}
+function startDraft(owners=[0],draftRandom){net.disconnectedRunPeers.clear();clearViewerControls();clearWalkingVisuals();disarmTacticalCommand();localMoveTargets.clear();net.pendingTargets.clear();state=makeState();state.run=createRun(owners);state.phase='draft';state.players=[...owners];for(const owner of owners){state.drafts[owner]=randomDraft(draftRandom);state.ready[owner]=false;state.wallet[owner]=0;state.upgradeLevels[owner]={};}selected=-1;uiStamp='';cardsStamp='';$('lobby').hidden=true;dirty=true;makeCards();syncHUD();renderFlow();}
 function beginWave(){suspendTacticalOrders();state.phase='combat';state.paused=false;state.wave++;state.queue=[];state.roundDoneAt=0;
  // Every wave gives solo companions an immediate fresh tactical update.
  state.aiNextThink=state.time;state.controlNextThink=state.time;
@@ -258,6 +258,7 @@ function beginWave(){suspendTacticalOrders();state.phase='combat';state.paused=f
  const enc=currentEncounter(),stageThreat=enc?.threat||1;
  state.wavePlan.count=Math.max(1,Math.round(state.wavePlan.count*stageThreat));
  state.wavePlan.encounterMultiplier=stageThreat;
+ if(typeof benchmarkWaveStart!=='undefined')benchmarkWaveStart={run:state.run?.id??null,encounter:state.run?.encounterIndex??null,wave:n,time:state.time,source:'authoritative'};
  const {count,players:playerCount,multiplier}=state.wavePlan;
  const interval=n===1?1.05:n===2?.86:.73;
  for(let i=0;i<count;i++)state.queue.push({at:state.time+1.15+i*interval,

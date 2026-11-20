@@ -763,7 +763,7 @@ function enemyPreviewRoute(e){
   .sort((a,b)=>dist(a,e)-dist(b,e));
  const target=nearby[0]||CRYSTAL_TILE;
  if(dist(e,target)<1.1)return [];
- const predicted=pf(e,{x:Math.round(target.x),z:Math.round(target.z)});
+ const predicted=pf(e,{x:Math.round(target.x),z:Math.round(target.z)},undefined,undefined,'enemyPreview');
  const route=e.route?.length?e.route:predicted;
  // The host's next step wins if a target changed since prediction. Guests
  // can lengthen a valid prefix, without pretending a new command was issued.
@@ -807,7 +807,7 @@ function drawOwnedPaths(scale){
   const intended=localMoveTargets.get(s.id);
   if(intended&&dist(s,intended)<.23){localMoveTargets.delete(s.id);if(!route.length)continue}
   else if(net.mode==='guest'&&intended){
-   const rest=pf(s,intended);
+   const rest=pf(s,intended,undefined,undefined,'guestIntendedPreview');
    if(rest.length)route=rest;
   }
   if(!route.length)continue;
@@ -1015,11 +1015,15 @@ function renderVectorFX(){
  drawFieldSlotLabels(scale);
 }
 let lastShadowCasterCount=0;
-function render(){
+function render(capture=null){
+ const sceneStarted=capture?performance.now():0;
  walkVisualFrame++;
  // Count total actual passes including shadows and the selected outline.
  renderer.info.autoReset=false;renderer.info.reset();
- resize();updateTerrainOcclusion();resetSelectedOutline();startDraw();drawTerrain();
+ const resizeStarted=capture?performance.now():0;
+ resize();
+ if(capture)capture.add('renderResizeAndCamera',performance.now()-resizeStarted);
+ updateTerrainOcclusion();resetSelectedOutline();startDraw();drawTerrain();
  const outlined=state.squads.find(s=>s.id===selected&&s.alive&&!s.retired&&owns(s.id));
  if(outlined)selectedOutlineColor=colors[outlined.type]||'#a9e7f1';
  const pieces=[...state.enemies.map(e=>({d:e.x+e.z,e,type:'enemy'})),...state.squads.map(s=>({d:s.x+s.z,e:s,type:'squad'}))];
@@ -1031,7 +1035,34 @@ function render(){
  if(shadowsEnabled)for(const [key,pool] of dynamicPools){const used=usedPools.get(key)||0;
   for(let i=0;i<used;i++)if(pool[i].castShadow)lastShadowCasterCount++;
  }
- renderer.render(scene,camera);renderSelectedOutline();renderVectorFX();
+ if(!capture){renderer.render(scene,camera);renderSelectedOutline();renderVectorFX();return;}
+ capture.add('scenePreparation',performance.now()-sceneStarted);
+ capture.countShadowMeshes();
+ capture.shadowDraws=0;capture.shadowTimings=0;
+ const now=performance.now();
+ capture.gpu.begin(now);
+ try{
+  const threeStarted=performance.now();
+  renderer.render(scene,camera);
+  capture.add('threeSubmission',performance.now()-threeStarted);
+  const sceneCalls=renderer.info.render.calls;
+  if(capture.shadowPassHook){
+   capture.stat('shadowMapCalls',capture.shadowDraws);
+   capture.stat('mainSceneCallsIncludingReceivers',sceneCalls-capture.shadowDraws);
+   capture.add('shadowMapSubmission',capture.shadowTimings);
+  }
+  const hasOutline=selectedOutlineParts>0,outlineStarted=performance.now();
+  renderSelectedOutline(capture);
+  capture.add('outlinePass',performance.now()-outlineStarted);
+  if(!hasOutline){capture.stat('outlineMaskCalls',0);capture.stat('outlineCompositeCalls',0);}
+ }finally{capture.gpu.end();}
+ const fxStarted=performance.now();
+ renderVectorFX();
+ capture.add('canvasFx',performance.now()-fxStarted);
+ const info=renderer.info;
+ capture.stat('calls',info.render.calls);capture.stat('triangles',info.render.triangles);
+ capture.stat('lines',info.render.lines);capture.stat('points',info.render.points);
+ capture.stat('geometries',info.memory.geometries);capture.stat('textures',info.memory.textures);
 }
 // -------- Unified PC / touch command bar --------
 // Portraits show the same simple faceless ceramic hero as the battlefield.
