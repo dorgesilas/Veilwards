@@ -1,6 +1,6 @@
 # Veilwards
 
-The official release is **v4.46**. This checkout develops **cf2-batch2f-corrective-04-delivery-01** from the accepted source commit `6b313c7ff87f0867123d525e7c6aa73b90e06a38`. [Official release](https://github.com/dorgesilas/Veilwards/tree/v4.46) · [Accepted candidate](https://github.com/dorgesilas/Veilwards/tree/candidate/cf2-batch2f-corrective-04-delivery-01)
+The official release is **v4.46**. This checkout develops Combat Foundations III for the combined **v4.47** candidate from the CF2-BUG-01 source commit `0236240821a83883509f600efb7da4fa4209a477`. [Official release](https://github.com/dorgesilas/Veilwards/tree/v4.46) · [Starting baseline](https://github.com/dorgesilas/Veilwards/commit/0236240821a83883509f600efb7da4fa4209a477)
 
 ## Build and verify
 

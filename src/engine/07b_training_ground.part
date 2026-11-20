@@ -53,14 +53,12 @@ function applyTrainingDamage(command){
  const percentages={'25':.25,'50':.5,'75':.75,'99':.99};
  if(command==='custom'){const percent=Number($('trainingHPPercent').value);if(!Number.isFinite(percent)||percent<=0||percent>10000)return false;percentages.custom=percent/100;}
  if(command!=='lethal'&&!Object.hasOwn(percentages,command))return false;
- const kind=trainingDamageTarget.kind,defense=incomingAllyDefense(target);
- const factor=defense.formation*defense.support;
- // Invert today's multiplicative defenses, with a small binary64 rounding
- // margin. Zero mitigation factor still produces one fully prevented event.
- const required=target.hp/(factor>0?factor:1);
+ const kind=trainingDamageTarget.kind,defense=damageDefenseAtImpact(target,'ally');
+ // Invert the authoritative multiplier with a small binary64 rounding margin.
+ const required=target.hp/(defense.damageMultiplier||1);
  const raw=command==='lethal'?Math.min(Number.MAX_VALUE,required*(1+8*Number.EPSILON)):target.maxHp*percentages[command];
- if(!Number.isFinite(factor)||factor<0||!Number.isFinite(raw)||raw<0||
-    (command==='lethal'&&!Number.isFinite(required))||!Number.isFinite(raw*defense.formation*defense.support)){
+ if(!Number.isFinite(defense.damageMultiplier)||!Number.isFinite(raw)||raw<0||
+    (command==='lethal'&&(!Number.isFinite(required)||raw===0))){
   trainingDamageReason='Cannot represent a finite incoming hit for these defenses.';renderTrainingDamageControls();return false;
  }
  const before=target.hp,maxHp=target.maxHp,modelsBefore=trainingDamageModels(target,kind),soldiersBefore=target.soldiers||0;
@@ -68,9 +66,12 @@ function applyTrainingDamage(command){
  // no attack event, attacker capture, Main counter or offensive generation.
  const ledger=combatLedger(),id=++ledger.nextId;
  const action={id,rootId:id,parentId:null,depth:0,actorId:null,owner:null,kind:'enemy',source:'training-damage',hits:0,
-  offense:Object.freeze({combinedATK:raw,damageMultiplier:1,formationMultiplier:1})};
- const actual=resolveIncomingAllyDamage(action,target,raw);
- const afterDefenses=action.incoming.resolved,protectedHit=actual===0;
+  offense:Object.freeze({combinedATK:raw,damageMultiplier:1,formationMultiplier:1,defenseIgnore:0})};
+ const actual=resolveIncomingAllyDamage(action,target,raw,null,defense);
+ const afterDefenses=action.incoming.resolved,protectedHit=defense.invulnerable;
+ if(afterDefenses===null){
+  trainingDamageReason='Cannot represent a finite incoming hit for these defenses.';renderTrainingDamageControls();return false;
+ }
  const inspection={target:trainingDamageTarget.label,command:command==='lethal'?'LETHAL HIT':command==='custom'?trainingDamageNumber(percentages.custom*100)+'% DMG':command+'% DMG',
   maxHp,hpBefore:before,raw,effectiveReduction:raw>0?1-afterDefenses/raw:0,
   prevented:Math.max(0,raw-afterDefenses),amplified:Math.max(0,afterDefenses-raw),

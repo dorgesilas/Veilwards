@@ -186,13 +186,7 @@ function stepStanceTransition(s,dt){
  if(s.stanceProgress>=1){s.stanceStart=null;s.stanceFrom=null;}
 }
 function effect(x,z,c,life=.45,size=.4){state.effects.push({x,z,c,life,max:life,size})}
-function hurt(e,dmg){if(e.hp<=0)return;if(e.invulnerable){e.flash=.2;effect(e.x,e.z,'#f7cf9a',.24,.42);return}e.hp-=dmg;e.flash=.2;effect(e.x,e.z,'#f7cf9a',.24,.42);if(e.hp<=0){e.hp=0;state.defeated++;effect(e.x,e.z,'#e99bab',.55,.85)}}
-// Shared impact-time defenses and defeat cleanup for genuine incoming damage.
-// Keep the original multiplication order and cross-owner Knight support scan.
-function incomingAllyDefense(t){
- const guards=state.squads.filter(a=>a!==t&&a.alive&&!a.retired&&a.archetype==='regiment'&&a.type==='knight'&&dist(a,t)<=2.6).length;
- return {formation:form[t.formation].incoming,support:Math.max(.55,1-guards*.13)};
-}
+function hurt(e,dmg){if(e.hp<=0)return;e.hp-=dmg;e.flash=.2;effect(e.x,e.z,'#f7cf9a',.24,.42);if(e.hp<=0){e.hp=0;state.defeated++;effect(e.x,e.z,'#e99bab',.55,.85)}}
 // Today's defeat semantics, shared by every ally-hit caller. Returning a
 // transition flag keeps caller-specific feedback from firing more than once.
 function applyAllyDefeatIfNeeded(t){
@@ -200,11 +194,21 @@ function applyAllyDefeatIfNeeded(t){
  enterArmyDBNO(t);
  return true;
 }
-function resolveIncomingAllyDamage(action,t,raw,attacker=null){
- const defense=incomingAllyDefense(t);
- const resolved=raw*defense.formation*defense.support;
- if(action.source==='training-damage')action.incoming={raw,resolved:(t.respawnProtectionRemaining||0)>0?0:resolved};
- return resolveCombatAllyHit(action,t,resolved,attacker,combatRecorderActive()?{raw,resolved,defense}:null);
+function resolveIncomingAllyDamage(action,target,raw,attacker=null,
+  defense=damageDefenseAtImpact(target,'ally',action?.offense?.defenseIgnore)){
+ const resolved=resolveDamageAmount(raw,defense);
+ if(action?.source==='training-damage')action.incoming={raw,resolved,defense};
+ return resolveCombatAllyHit(action,target,resolved,attacker,{raw,defense});
+}
+function resolveBeaconHit(action){
+ const defense=damageDefenseAtImpact(state.beaconDefense,'objective',action.offense.defenseIgnore);
+ const resolved=resolveDamageAmount(action.offense.combinedATK,defense);
+ if(resolved===null)return false;
+ const before=state.beacon;
+ state.beacon=Math.max(0,before-resolved);
+ pushCombatEvent({event:'damage',kind:'enemy',actionId:action.id,actorId:action.actorId,targetId:'beacon',amount:before-state.beacon,source:action.source});
+ effect(CRYSTAL_TILE.x,CRYSTAL_TILE.z,'#fa9c88',.4,1.2);
+ return checkCriticalObjectiveFailure();
 }
 function healTarget(s){return state.squads.filter(t=>t.alive&&!t.retired&&t.hp>0&&t.hp<t.maxHp&&dist(s,t)<=3).sort((a,b)=>a.hp/a.maxHp-b.hp/b.maxHp||a.id-b.id)[0]}
 // Purely visual attack feedback. Combat stays resolved by the original squad simulation.
@@ -529,7 +533,8 @@ function offensiveDamageMultiplier(s,rank=upgradeLevel(s?.owner,'lone-damage-tra
 function captureOffense(s,modifiers={}){
  return Object.freeze({combinedATK:currentCombinedATK(s,modifiers),
   damageMultiplier:offensiveDamageMultiplier(s,modifiers.damageTrainingRank),
-  formationMultiplier:form[s?.formation]?.damage??1});
+  formationMultiplier:form[s?.formation]?.damage??1,
+  defenseIgnore:sumDamageModifiers(s?.defenseIgnoreSources)});
 }
 function hasOffensiveAttackCapability(s){
  return !!s&&s.type!=='healer'&&unitAttackContribution(s)>0;
@@ -1024,8 +1029,12 @@ function updateCombatInterval(dt,uncappedDelta=dt,frameRespawns){if(net.mode==='
   // Engaged enemies stop marching and snap to the threat as readily as allies.
   e.route=[];e.moveVelocity=Math.max(0,(e.moveVelocity||0)-enemyMarchProfile(e).brake*dt);
   e.heading=stepAngle(e.heading||0,Math.atan2(t.x-e.x,t.z-e.z),19*dt);
-  if(e.attack<=0){e.attack=e.rate;e.attackPulse=.23;const enemyAction=beginCombatAction(e,'enemy',{source:'enemy-basic'});const dx=t.x-e.x,dz=t.z-e.z,dl=Math.hypot(dx,dz)||1;e.strikeDir={x:dx/dl,z:dz/dl};if(t.beacon){const beforeBeacon=state.beacon;state.beacon=Math.max(0,state.beacon-enemyAction.offense.combinedATK);pushCombatEvent({event:'damage',kind:'enemy',actionId:enemyAction.id,actorId:e.id,targetId:'beacon',amount:beforeBeacon-state.beacon,source:'enemy-basic'});effect(CRYSTAL_TILE.x,CRYSTAL_TILE.z,'#fa9c88',.4,1.2);if(checkCriticalObjectiveFailure())return;}else{
- resolveIncomingAllyDamage(enemyAction,t,enemyAction.offense.combinedATK,e);}}}
+  if(e.attack<=0){
+   e.attack=e.rate;e.attackPulse=.23;const enemyAction=beginCombatAction(e,'enemy',{source:'enemy-basic'});
+   const dx=t.x-e.x,dz=t.z-e.z,dl=Math.hypot(dx,dz)||1;e.strikeDir={x:dx/dl,z:dz/dl};
+   if(t.beacon){if(resolveBeaconHit(enemyAction))return;}
+   else resolveIncomingAllyDamage(enemyAction,t,enemyAction.offense.combinedATK,e);
+  }}
  else travel(e,t,dt)}
  state.enemies=state.enemies.filter(e=>e.hp>0||(state.training&&e.trainingDummy));state.effects=state.effects.filter(e=>(e.life-=dt)>0);state.strikes=(state.strikes||[]).filter(e=>(e.life-=dt)>0);state.terrainImpacts=(state.terrainImpacts||[]).filter(e=>state.time<e.at+e.duration);state.skillAreas=(state.skillAreas||[]).filter(e=>state.time<e.at+e.duration);
  if(state.training){renderTrainingEventLog();dirty=true;return;}

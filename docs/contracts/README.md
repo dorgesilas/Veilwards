@@ -1,5 +1,6 @@
 # Gameplay decisions
 
+- [Damage reduction](damage-reduction.md) specifies the Combat Foundations III defensive calculation and its integration.
 - [Lifecycle timing](lifecycle-timing.md) is the accepted corrective-04 contract for army deadlines, party grace, Last Stand, and update subdivision.
 - [Combat Foundations II](combat-foundations-ii.md) retains the decision register and its provenance limitations. Read it alongside the later lifecycle timing contract.
 - [Combat Foundations I reconciliation](BATCH1_DOCUMENT_RECONCILIATION.md) and [authorization](COMBAT_FOUNDATIONS_BATCH1_AUTHORIZATION.md) record the approved damage and unit-power scope for the original work.

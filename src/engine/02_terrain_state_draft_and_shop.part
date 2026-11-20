@@ -14,7 +14,11 @@ const terrain=(x,z)=>isTrainingGround()?0:heights[Math.max(0,Math.min(H-1,Math.r
 const blocked=(x,z)=>x<0||z<0||x>=W||z>=H||(!isTrainingGround()&&obstacles.has(`${x},${z}`));
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
-const form={shield:{name:'Shieldwall',damage:.76,incoming:.70,speed:.82},balanced:{name:'Balanced',damage:1,incoming:1,speed:1},spear:{name:'Spearhead',damage:1.32,incoming:1.45,speed:1.25}};
+const form={
+ shield:{name:'Shieldwall',damage:.76,damageReduction:.30,speed:.82},
+ balanced:{name:'Balanced',damage:1,speed:1},
+ spear:{name:'Spearhead',damage:1.32,vulnerability:.45,speed:1.25}
+};
 // March speeds intentionally differ from instant v4.6 movement.  Keep the preexisting
 // unit.speed and formation modifiers so upgrades and aggressive builds still matter.
 // Turns happen on the HOST; formation member transitions are lightweight rendering.

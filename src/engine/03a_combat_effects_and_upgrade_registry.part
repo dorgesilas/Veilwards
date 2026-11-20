@@ -74,22 +74,75 @@ function beginCombatAction(attacker,kind='main',options={}){
  }
  return action;
 }
+function validDamageModifier(value){
+ return Number.isFinite(value)&&value>0?value:0;
+}
+function sumDamageModifiers(sources){
+ return Array.isArray(sources)?sources.reduce((total,source)=>total+validDamageModifier(source),0):0;
+}
+function damageReductionSourceValue(source){
+ if(typeof source==='number')return Math.min(1,validDamageModifier(source));
+ // A defensive upgrade supplies one source with its base rate and owned copy count.
+ const copies=source?.copies;
+ if(!Number.isSafeInteger(copies)||copies<1)return 0;
+ const retention=.75;
+ const total=validDamageModifier(source.rate)*(1-retention**copies)/(1-retention);
+ return Math.min(1,total);
+}
+function damageImmunity(target,side){
+ const respawnProtection=side==='ally'&&(target?.respawnProtectionRemaining||0)>0;
+ return {invulnerable:target?.invulnerable===true||respawnProtection,respawnProtection};
+}
+function damageDefenseAtImpact(target,side,defenseIgnore=0){
+ const damageReductionSources=Array.isArray(target?.damageReductionSources)?
+  target.damageReductionSources.map(damageReductionSourceValue).filter(Boolean):[];
+ const vulnerabilitySources=Array.isArray(target?.vulnerabilitySources)?
+  target.vulnerabilitySources.map(validDamageModifier).filter(Boolean):[];
+ const formation=side==='ally'?form[target?.formation]:null;
+ const formationDR=damageReductionSourceValue(formation?.damageReduction);
+ const formationVulnerability=validDamageModifier(formation?.vulnerability);
+ let knightAuraDR=0;
+ if(side==='ally'&&target){
+  const guards=state.squads.filter(u=>u!==target&&u.alive&&!u.retired&&armyLifecycle(u)==='active'&&
+   u.archetype==='regiment'&&u.type==='knight'&&dist(u,target)<=2.6).length;
+  knightAuraDR=Math.min(.45,guards*.13);
+ }
+ if(formationDR)damageReductionSources.push(formationDR);
+ if(knightAuraDR)damageReductionSources.push(knightAuraDR);
+ if(formationVulnerability)vulnerabilitySources.push(formationVulnerability);
+ const accumulatedDR=1-damageReductionSources.reduce((retained,source)=>retained*(1-source),1);
+ const vulnerability=sumDamageModifiers(vulnerabilitySources);
+ const uncappedNetDR=accumulatedDR-vulnerability-defenseIgnore;
+ const netDR=Math.min(.95,uncappedNetDR);
+ const immunity=damageImmunity(target,side);
+ return {damageReductionSources,vulnerabilitySources,formationDR,formationVulnerability,knightAuraDR,
+  accumulatedDR,vulnerability,defenseIgnore,uncappedNetDR,netDR,...immunity,
+  damageMultiplier:immunity.invulnerable?0:1-netDR};
+}
+function resolveDamageAmount(raw,defense){
+ if(!Number.isFinite(raw)||raw<0)return null;
+ if(defense.invulnerable||raw===0)return 0;
+ const amount=raw*defense.damageMultiplier;
+ return Number.isFinite(amount)&&amount>=0?amount:null;
+}
 function resolveCombatEnemyHit(action,target,amount){
  if(battlefieldRecoveryPaused()||state.ended||!action||!target||target.hp<=0)return 0;
  const actorUnit=state.squads.find(u=>u.id===action.actorId);if(action.kind!=='enemy'&&actorUnit&&['dbno','respawning'].includes(armyLifecycle(actorUnit)))return 0;
  // The committed offensive multiplier applies once, without live attacker
  // lookups or rounding. Target validity/defeat and hit/damage order stay intact.
  amount*=action.offense?.damageMultiplier??1;
- if(!Number.isFinite(amount)||amount<0)return 0;
+ const defense=damageDefenseAtImpact(target,'enemy',action.offense?.defenseIgnore);
+ const resolved=resolveDamageAmount(amount,defense);
+ if(resolved===null)return 0;
  const diagnosticBefore=combatRecorderBefore(target,'enemy');
  action.hits++;
  pushCombatEvent({event:'hit',kind:action.kind,actionId:action.id,actorId:action.actorId,targetId:target.id,hitIndex:action.hits,source:action.source});
  dispatchCombatEffects('hit',action,{target,amount});
  const old=target.hp;
- hurt(target,amount); // Unchanged legacy enemy damage / effects / defeat rules.
- // Invincible training dummies preserve HP but expose the FULL calculated hit.
- const actual=target.invulnerable&&target.trainingDummy?Math.max(0,amount):Math.max(0,old-target.hp);
- combatRecorderDamage(action,target,diagnosticBefore,amount,target.invulnerable?0:amount,{invulnerable:!!target.invulnerable},actual);
+ hurt(target,resolved);
+ // Invincible training dummies log the committed hit while preserving HP.
+ const actual=defense.invulnerable&&target.trainingDummy?amount:Math.max(0,old-target.hp);
+ combatRecorderDamage(action,target,diagnosticBefore,amount,resolved,defense,actual);
  pushCombatEvent({event:'damage',kind:action.kind,actionId:action.id,actorId:action.actorId,targetId:target.id,amount:actual,source:action.source});
  // Training dummy display damage remains a legacy metric; sustain uses real HP removed.
  const removed=Math.max(0,old-target.hp);
@@ -178,9 +231,10 @@ function changeAllyMaxHP(unit,newMaximum){
 
 function resolveCombatAllyHit(action,target,amount,attacker=null,incoming=null){
  if(battlefieldRecoveryPaused()||state.ended||!action||!target?.alive||target.retired||!Number.isFinite(amount)||amount<0)return 0;
- if((target.respawnProtectionRemaining||0)>0){
+ const defense=incoming?.defense??damageImmunity(target,'ally');
+ if(defense.invulnerable){
   const before=combatRecorderBefore(target,'ally');
-  combatRecorderDamage(action,target,before,incoming?.raw??amount,0,{...incoming?.defense,respawnProtection:true},0);return 0;
+  combatRecorderDamage(action,target,before,incoming?.raw??amount,0,defense,0);return 0;
  }
  const diagnosticBefore=combatRecorderBefore(target,'ally');
  action.hits++;
@@ -538,7 +592,7 @@ function combatRecorderUnit(unit,side){
 function combatRecorderSnapshot(){
  const units=[...state.squads.map(u=>[u,'ally']),...state.enemies.map(u=>[u,'enemy'])].map(([u,side])=>({
   ...combatRecorderUnit(u,side),...(side==='ally'?{ordinaryCadence:ordinaryActionStats(u)}:{}),currentOffensivePower:combatRecorderNumber(currentCombinedATK(u)),
-  effectiveIncomingModifiers:side==='ally'?incomingAllyDefense(u):{invulnerable:!!u.invulnerable},
+  effectiveIncomingModifiers:damageDefenseAtImpact(u,side),
   activeEffects:{branSlowed:!!u.branSlowed,intimidated:!!u.intimidated,mutation:u.mutation??null,lastCombatAt:u.lastCombatAt??null,regenTicksPaid:u.regenTicksPaid??null}}));
  return {gameTime:state.time,expeditionRecovery:{...expeditionRecovery()},units,upgradeRanks:JSON.parse(JSON.stringify(state.upgradeLevels||{})),
   trainingOptions:{enemyAttacks:!!state.trainingEnemyAttacks,invincibleDummies:!!state.trainingDummyInvincible,fastActives:!!state.trainingFastActives}};
@@ -631,8 +685,8 @@ function combatRecorderReport(){
   else if(e.type==='defeat')summary.defeatEvents++;
   else if(e.type==='fixture-revival')summary.fixtureRevivalEvents++;
  }
- return {schema:'veilwards-combat-report/1.0',metadata:{buildId:'cf2-bug-01-resurrection-override',parentCandidateId:'cf2-batch2f-corrective-04-delivery-01',
-  parentSourceId:'b25405593b276f4a67f1cd16c6610ca4fae2c718864a0ba6a0a5ed702cdd7f3d',mode:'solo',trainingGround:'local-training-ground',
+ return {schema:'veilwards-combat-report/1.0',metadata:{buildId:'cf3-damage-reduction',parentCandidateId:'cf2-bug-01-resurrection-override',
+  parentSourceId:'0236240821a83883509f600efb7da4fa4209a477',mode:'solo',trainingGround:'local-training-ground',
   lifecycleCoverage:{defeat:true,trainingFixtureRevival:true,dbno:true,battlefieldResurrection:true,ordinaryRespawn:true,lastStand:true},
   startedAt:r.startedAt,stoppedAt:r.stoppedAt,durationMs:r.durationMs,eventCount:r.events.length,complete:!r.truncated,truncated:r.truncated,stopReason:r.stopReason,
   limits:{events:COMBAT_RECORDER_EVENT_LIMIT,estimatedEventBytes:COMBAT_RECORDER_BYTE_LIMIT}},

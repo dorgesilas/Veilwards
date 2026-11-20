@@ -4877,7 +4877,8 @@ test('CF Batch1 impact defenses: enemy offense is committed before effects, targ
  Object.assign(h.target,{damage:20,attack:0,rate:1,range:1,kind:'grunt',speed:1,x:8,z:8});let captured;
  h.a.registeredCombatEffect('batch1-change-impact-defenses',{event:'attack',kinds:['enemy'],handle({action}){captured=action.offense;h.target.damage=200;h.u.formation='shield';for(const g of guards){g.x=8;g.z=7;}}});
  const hp=h.u.hp;h.a.update(.05);assertNear(hp-h.u.hp,20*.7*.74);assertNear(captured.combinedATK,20);
- assert.deepEqual(Object.keys(captured).sort(),['combinedATK','damageMultiplier','formationMultiplier']);
+ assert.deepEqual(Object.keys(captured).sort(),['combinedATK','damageMultiplier','defenseIgnore','formationMultiplier']);
+ assert.equal(captured.defenseIgnore,0);
 });
 test('CF Batch1 Kael: each participant owns its offense and nonzero healer ATK never permits an offensive follow-up',()=>{
  const h=batch1Unit('hero','lancer');h.a.recruit(0,'lone','vanguard');h.a.recruit(0,'hero','healer');const lone=h.a.getUnit(1),mira=h.a.getUnit(2);
@@ -4949,7 +4950,7 @@ for(const [command,expected] of [['25',250],['50',500],['75',750],['99',990]])te
  const events=h.api.combatLedger().events;assert.equal(events.filter(e=>e.event==='damage').length,1);assert.equal(events.filter(e=>e.event==='attack').length,0);
 });
 test('Damage tools: controlled 20% mitigation fixture produces 400 final from 50%, without introducing a game stat',()=>{
- const h=damageToolsHarness();runInContext('form.balanced.incoming=.8',h.ctx);
+ const h=damageToolsHarness();h.u.damageReductionSources=[.2];
  const result=h.hit('50');assertNear(result.raw,500);assertNear(result.prevented,100);assertNear(result.finalDamage,400);assertNear(h.u.hp,600);
 });
 test('Damage tools: repeated presses always use maximum HP rather than remaining HP',()=>{
@@ -5091,10 +5092,13 @@ test('Damage tools: guest update cannot simulate shared incoming combat',()=>{
  const h=damageToolsHarness();h.api.getState().trainingEnemyAttacks=true;h.api.getState().enemies=[{id:11,x:h.u.x,z:h.u.z,damage:200,attack:0,hp:100}];
  h.api.setMode('guest');h.api.update(.06);assert.equal(h.u.hp,1000);assert.equal(h.api.combatLedger().events.length,0);
 });
-test('Damage tools: full-prevention fixture reports a single blocked incoming action without defeating or interrupting regeneration',()=>{
- const h=damageToolsHarness();runInContext('form.balanced.incoming=0',h.ctx);h.u.lastCombatAt=-10;h.u.regenTicksPaid=2;
+test('Damage tools: explicit immunity prevents a lethal hit without defeating or interrupting regeneration',()=>{
+ const h=recorderHarness();h.u.invulnerable=true;h.u.lastCombatAt=-10;h.u.regenTicksPaid=2;
+ h.start();
  const r=h.hit('lethal');assert.equal(r.afterDefenses,0);assert.equal(r.finalDamage,0);assert.equal(r.prevented,r.raw);assert.equal(r.result,'Fully prevented');assert.equal(h.u.alive,true);assert.equal(h.u.hp,1000);
- assert.equal(h.u.lastCombatAt,-10);assert.equal(h.u.regenTicksPaid,2);assert.equal(h.api.combatLedger().events.filter(e=>e.event==='damage').length,1);
+ h.stop();
+ const events=h.report().events.filter(e=>e.type==='damage');assert.equal(events.length,1);assert.equal(events[0].defensiveModifiers.invulnerable,true);
+ assert.equal(h.u.lastCombatAt,-10);assert.equal(h.u.regenTicksPaid,2);assert.equal(h.api.combatLedger().events.length,0);
 });
 test('Damage tools: lethal inversion is finite, mitigation-aware and based on current HP',()=>{
  const h=damageToolsHarness('lone','vanguard',1000,137.125);h.u.formation='shield';h.api.recruit(0,'regiment','knight');
@@ -5102,7 +5106,7 @@ test('Damage tools: lethal inversion is finite, mitigation-aware and based on cu
  const r=h.hit('lethal');const minimum=137.125/(.7*.74);assert.ok(Number.isFinite(r.raw));assert.ok(r.raw>=minimum&&r.raw<minimum*(1+1e-12));assert.equal(h.u.hp,0);assert.equal(h.u.alive,false);
 });
 test('Damage tools: impossible finite lethal input reports a diagnostic rather than overflow',()=>{
- const h=damageToolsHarness('lone','vanguard',Number.MAX_VALUE);runInContext('form.balanced.incoming=.01',h.ctx);
+ const h=damageToolsHarness('lone','vanguard',Number.MAX_VALUE);h.u.damageReductionSources=[.99];
  assert.equal(h.hit('lethal'),false);assert.equal(h.u.hp,Number.MAX_VALUE);assert.equal(h.api.combatLedger().events.length,0);assert.match(h.el('trainingDamageFocus').textContent,/finite incoming hit/);
 });
 test('Damage tools: all offensive upgrades and normal cooldowns stay untouched across incoming hits',()=>{
@@ -5147,6 +5151,126 @@ function recorderHarness(archetype='hero',type='vanguard'){
  h.report=()=>runInContext('combatRecorderReport()',h.ctx);
  return h;
 }
+
+// Combat Foundations III: verify the contract on production hit paths.
+for(const [name,dr,vulnerability,ignore,expected,raw=100,invulnerable=false] of [
+ ['neutral',[],0,0,100],
+ ['independent sources',[.30,.20],0,0,56],
+ ['subtractive modifiers',[.70],.20,.20,70],
+ ['negative net DR',[.50],.20,.50,120],
+ ['final cap',[.98],0,0,5],
+ ['exact cap after subtraction',[.98],.03,0,5],
+ ['overflow offsets vulnerability',[.98],.05,0,7],
+ ['overflow offsets vulnerability and ignore',[.98],.20,.20,42],
+ ['amplification without DR',[],.20,.20,140],
+ ['immunity overrides ignore',[.70],.20,2,0,100,true],
+ ['fractional damage at the cap',[.95],0,0,.05,1],
+ ['exactly 100% DR is capped at 95% net',[1],0,0,5],
+ ['ignore can remove all accumulated DR',[.45],.15,.30,100],
+ ['zero raw damage stays zero',[],.50,.60,0,0],
+ ['duplicate source retention',[{rate:.20,copies:3}],0,0,53.75],
+ ['duplicate source limit precedes overflow offsets',[{rate:.50,copies:3}],.06,0,6],
+ ['invalid modifiers are neutral',[NaN,Infinity,-.40,{rate:.50,copies:-1},{rate:NaN,copies:2}],-1,NaN,100],
+]){
+ test(`CF3 damage: ${name} resolves to ${expected}`,()=>{
+  const {a,u,target}=batch1Unit();
+  Object.assign(target,{damageReductionSources:dr,vulnerabilitySources:[vulnerability],invulnerable});
+  u.defenseIgnoreSources=[ignore];
+  const before=target.hp,action=a.beginCombatAction(u,'main');
+  assertNear(a.resolveCombatEnemyHit(action,target,raw),expected);
+  assertNear(target.hp,before-expected);
+ });
+}
+test('CF3 damage: formation, Knight aura and upgrade combine once in Training and recorder',()=>{
+ const h=recorderHarness(),a=h.api;
+ Object.assign(h.u,{x:8,z:7,formation:'shield',hp:400,maxHp:400,damageReductionSources:[.20],vulnerabilitySources:[.25]});
+ a.recruit(0,'regiment','knight');
+ for(const guard of a.squads().slice(1))Object.assign(guard,{x:8,z:7,soldiers:1});
+ h.start();
+ assertNear(h.hit('25').finalDamage,66.44);
+ h.u.formation='spear';h.u.damageReductionSources=[];h.u.vulnerabilitySources=[];
+ assertNear(h.hit('25').finalDamage,119);
+ h.stop();
+ const [shield,spear]=h.report().events.filter(e=>e.type==='damage');
+ const d=shield.defensiveModifiers;
+ assert.deepEqual(plain(d.damageReductionSources),[.20,.30,.26]);assert.equal(d.knightAuraDR,.26);
+ assertNear(d.accumulatedDR,.5856);assertNear(d.uncappedNetDR,.3356);assertNear(d.netDR,.3356);
+ assertNear(shield.resolvedDamage,66.44);assertNear(shield.actualHPLost,66.44);
+ assert.equal(spear.defensiveModifiers.formationVulnerability,.45);assertNear(spear.defensiveModifiers.netDR,-.19);
+});
+test('CF3 damage: Knight support excludes self, retired, inactive and out-of-range detachments',()=>{
+ const h=makeHarness(),a=h.api;a.reset([0,1]);a.recruit(0,'regiment','knight');
+ a.recruit(1,'regiment','knight');a.recruit(1,'regiment','knight');
+ const [u,own,edge,outside,retired,inactive]=a.squads();
+ Object.assign(u,{x:0,z:0});Object.assign(own,{x:0,z:0,soldiers:1});
+ Object.assign(edge,{x:2.6,z:0});Object.assign(outside,{x:2.601,z:0});
+ Object.assign(retired,{x:0,z:0,retired:true});Object.assign(inactive,{x:0,z:0,alive:false});
+ const defense=()=>runInContext("damageDefenseAtImpact(state.squads[0],'ally')",h.ctx);
+ assert.equal(defense().knightAuraDR,.26);
+ outside.x=0;retired.retired=false;assert.equal(defense().knightAuraDR,.45);
+});
+test('CF3 damage: a coordinated arrow keeps its own committed ignore and reads defenses at impact',()=>{
+ const h=batch1Unit('hero','archer'),{a,u,target}=h;
+ a.recruit(0,'hero','lancer');const kael=a.getUnit(1);
+ u.defenseIgnoreSources=[.20,.15];kael.defenseIgnoreSources=[.9];
+ const parent=a.beginCombatAction(kael,'main'),before=target.hp;
+ const raw=a.currentCombinedATK(u)*.2;
+ target.damageReductionSources=[.95];
+ assert.equal(a.coordinateSingleAttack(u,target,parent,kael),true);
+ u.defenseIgnoreSources[0]=.9;
+ target.damageReductionSources=[.50,.40]; // Both permanent and temporary sources apply at impact.
+ target.vulnerabilitySources=[.10];
+ a.getState().time=1;runInContext('phase2UpdateSecondaryArrows()',h.ctx);
+ assertNear(before-target.hp,raw*.75);
+ assert.deepEqual(target.damageReductionSources,[.50,.40]);
+});
+test('CF3 damage: multi-target action reuses ignore without consuming overflow, and records cap and overkill',()=>{
+ const h=recorderHarness('lone'),a=h.api;
+ h.u.defenseIgnoreSources=[.03];h.u.lifesteal=1;h.u.hp=100;
+ const targets=[200,3,200].map((hp,i)=>({...phase2Enemy(90+i,8,8,hp),damageReductionSources:[.98]}));
+ targets[2].vulnerabilitySources=[.02];a.getState().enemies=targets;
+ h.start();const action=a.beginCombatAction(h.u,'main');h.u.defenseIgnoreSources=[1];
+ for(const target of targets)a.resolveCombatEnemyHit(action,target,100);
+ a.resolveCombatEnemyHit(action,targets[2],100);h.stop();
+ const events=h.report().events.filter(e=>e.type==='damage'),first=events[0].defensiveModifiers;
+ assertNear(first.accumulatedDR,.98);assertNear(first.defenseIgnore,.03);assertNear(first.uncappedNetDR,.95);assertNear(first.netDR,.95);
+ assertNear(events[1].resolvedDamage,5);assert.equal(events[1].actualHPLost,3);assertNear(events[1].overkill,2);
+ assertNear(events[2].resolvedDamage,7);assertNear(events[3].resolvedDamage,7);
+ assertNear(h.u.hp,122);assert.ok(events.every(e=>e.action.id===action.id));
+});
+test('CF3 damage: mitigation reaches the existing casualty boundary and Lethal Hit uses net defense',()=>{
+ const h=damageToolsHarness('hero');
+ h.u.damageReductionSources=[.40];
+ assertNear(h.hit('25').finalDamage,150);assert.equal(h.u.hp,850);assert.equal(h.u.soldiers,3);
+ h.u.damageReductionSources=[.98];h.u.vulnerabilitySources=[.05];
+ const lethal=h.hit('lethal');assertNear(lethal.raw,850/.07);
+ assert.equal(h.u.hp,0);assert.equal(h.u.alive,false);
+});
+test('CF3 damage: beacon uses objective-specific defenses and immunity before critical failure',()=>{
+ const {api:a,ctx}=makeHarness();a.reset();a.recruit(0,'regiment','knight');
+ const s=a.getState();for(const u of s.squads)Object.assign(u,{x:1,z:1,attack:99});
+ const e={...phase2Enemy(90,9,7),kind:'brute',damage:100,attack:0,defenseIgnoreSources:[.10]};
+ s.enemies=[e];s.beaconDefense={damageReductionSources:[.40],invulnerable:true};
+ a.update(.01);assert.equal(s.beacon,220);
+ s.beaconDefense.invulnerable=false;e.attack=0;a.update(.01);assertNear(s.beacon,150);
+ s.beacon=50;e.attack=0;a.update(.01);assert.equal(s.beacon,0);assert.equal(s.ended,true);
+ assert.deepEqual(plain(runInContext("combatLedger().events.filter(e=>e.targetId==='beacon').map(e=>e.amount)",ctx)),[0,70,50]);
+});
+test('CF3 damage: the multiplayer host resolves and snapshots the same fractional result on repeated runs',()=>{
+ const simulate=()=>{
+  const {ha,guest,echo}=groupNetwork(),u=ha.getUnit(0);
+  Object.assign(u,{x:8,z:7,attack:99,formation:'spear',damageReductionSources:[.25]});
+  const enemy={...phase2Enemy(90,8,8),kind:'brute',damage:30.5,attack:0,defenseIgnoreSources:[.10]};
+  ha.getState().enemies=[enemy];
+  const before=u.hp,guestBefore=guest.api.getUnit(0).hp;
+  guest.api.update(.01);assert.equal(guest.api.getUnit(0).hp,guestBefore);
+  ha.update(.01);assertNear(before-u.hp,30.5*1.30);
+  echo();assert.equal(guest.api.getUnit(0).hp,u.hp);
+  return u.hp;
+ };
+ assert.equal(simulate(),simulate());
+});
+
 test('Recorder: start/stop boundaries, explicit clear and unexported-session protection',()=>{
  const h=recorderHarness();h.hit('25');assert.equal(h.start(),true);const initial=h.u.hp;
  assert.equal(h.start(),false);h.hit('25');h.stop();const report=h.report();assert.equal(report.initialState.units[0].hp,initial);assert.equal(report.summary.damageEvents,1);
@@ -5159,7 +5283,7 @@ test('Recorder: disabled observer leaves no session or per-event record allocati
 test('Recorder: raw/mitigated/effective fractional damage and JSON precision are authoritative',()=>{
  const h=recorderHarness();h.u.maxHp=h.u.hp=1000.125;h.u.formation='shield';h.start();const r=h.hit('25');h.stop();
  const report=JSON.parse(JSON.stringify(h.report())),e=report.events.find(e=>e.type==='damage');assert.equal(e.rawIncomingDamage,r.raw);assert.equal(e.resolvedDamage,r.afterDefenses);assert.equal(e.actualHPLost,r.finalDamage);assert.equal(e.damagePrevented,r.prevented);
- assert.equal(e.before.hp,1000.125);assert.equal(e.after.hp,h.u.hp);assert.equal(e.classification,'training');assert.equal(e.action.classification,'enemy');assert.equal(e.defensiveModifiers.formation,.7);
+ assert.equal(e.before.hp,1000.125);assert.equal(e.after.hp,h.u.hp);assert.equal(e.classification,'training');assert.equal(e.action.classification,'enemy');assert.equal(e.defensiveModifiers.formationDR,.3);
 });
 test('Recorder: invulnerable enemy logging separates calculated hit from actual HP loss',()=>{
  const h=recorderHarness();const target={id:90,kind:'brute',hp:100,maxHp:100,x:8,z:8,invulnerable:true,trainingDummy:true};h.api.getState().enemies=[target];h.start();
@@ -5397,7 +5521,7 @@ test('CF2 host/guest snapshots preserve partial progress, restoration and defeat
 test('CF2 recorder reports exact HP/model changes, recovery classification, ceiling, discard and candidate provenance',()=>{
  const h=recorderHarness('regiment');h.start();h.hit('50');h.el('trainingHPPercent').value='10';h.el('trainingRecoverDirect').onclick();
  h.el('trainingHPPercent').value='5';h.el('trainingRecoverDirect').onclick();h.el('trainingHPPercent').value='100';h.el('trainingRecoverSelf').onclick();h.stop();
- const r=h.report(),events=r.events.filter(e=>e.type==='healing');assert.equal(r.metadata.buildId,'cf2-bug-01-resurrection-override');assert.equal(r.metadata.parentCandidateId,'cf2-batch2f-corrective-04-delivery-01');
+ const r=h.report(),events=r.events.filter(e=>e.type==='healing');assert.equal(r.metadata.buildId,'cf3-damage-reduction');assert.equal(r.metadata.parentCandidateId,'cf2-bug-01-resurrection-override');
  assert.equal(events[0].before.livingModels,3);assert.equal(events[0].after.livingModels,3);assert.equal(events[0].recovery.classification,'direct');
  const last=events.at(-1);assert.equal(last.before.hp,650);assert.equal(last.after.hp,800);assert.equal(last.after.livingModels,4);assert.equal(last.effectiveHealing,150);
  assert.equal(last.recovery.classification,'self-sustain');assert.equal(last.recovery.ceiling,800);assert.equal(last.recovery.discardedRecovery,850);
@@ -5654,7 +5778,7 @@ test('CF2B recorder: observed outcomes match disabled recorder with exact fracti
  assert.equal(batch2bRecordedScenario(true).outcome,batch2bRecordedScenario(false).outcome);
 });
 test('CF2B recorder: recovery breakdown, source identities, damage linkage and transition events',()=>{
- const {h,action}=batch2bRecordedScenario(),r=h.report();assert.equal(r.metadata.buildId,'cf2-bug-01-resurrection-override');
+ const {h,action}=batch2bRecordedScenario(),r=h.report();assert.equal(r.metadata.buildId,'cf3-damage-reduction');
  const heals=r.events.filter(e=>e.type==='healing');assert.deepEqual(Array.from(heals,e=>e.recovery.source),['combat-heal','regeneration','lifesteal','recovery-zone']);
  for(const e of heals){assert.equal(e.sourceId,e.recovery.source==='recovery-zone'?'recovery-crystal':h.u.id);assert.equal(e.recovery.baseRecovery>0,true);assert.equal(e.healingModifiers.received,1.25);assert.equal(e.after.hp-e.before.hp,e.effectiveHealing);assert.ok(Number.isFinite(e.recovery.ceiling));assert.ok(e.recovery.discardedRecovery>=0);}
  const life=heals.find(e=>e.recovery.source==='lifesteal');assert.equal(life.recovery.originatingDamage.actionId,action.id);assert.equal(life.recovery.originatingDamage.hitId,1);assert.equal(life.recovery.originatingDamage.actualDamage,20.25);assert.equal(life.recovery.baseRecovery,10.125);
