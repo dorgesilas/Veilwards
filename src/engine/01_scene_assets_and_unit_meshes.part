@@ -339,21 +339,26 @@ function renderSelectedOutline(capture=null){
   selectedOutlineMaskTarget.setSize(width,height);
  selectedOutlineMaterial.uniforms.uTexel.value.set(1/width,1/height);
  selectedOutlineMaterial.uniforms.uColor.value.set(selectedOutlineColor);
- const oldTarget=renderer.getRenderTarget(),oldClearColor=renderer.getClearColor(new THREE.Color()),oldAlpha=renderer.getClearAlpha();
+ const oldTarget=renderer.getRenderTarget(),oldFace=renderer.getActiveCubeFace(),oldLevel=renderer.getActiveMipmapLevel();
+ const oldClearColor=renderer.getClearColor(new THREE.Color()),oldAlpha=renderer.getClearAlpha();
+ try{
+  renderer.setRenderTarget(selectedOutlineMaskTarget);
+  renderer.setClearColor(0x000000,0);
+  renderer.clear(true,true,true);
+  const maskBefore=capture?renderer.info.render.calls:0;
+  renderer.render(selectedOutlineMaskScene,camera);
+  if(capture)capture.stat('outlineMaskCalls',renderer.info.render.calls-maskBefore);
+ }finally{
+  try{renderer.setRenderTarget(oldTarget,oldFace,oldLevel);}
+  finally{renderer.setClearColor(oldClearColor,oldAlpha);}
+ }
  const oldAutoClear=renderer.autoClear;
- renderer.setRenderTarget(selectedOutlineMaskTarget);
- renderer.setClearColor(0x000000,0);
- renderer.clear(true,true,true);
- const maskBefore=capture?renderer.info.render.calls:0;
- renderer.render(selectedOutlineMaskScene,camera);
- if(capture)capture.stat('outlineMaskCalls',renderer.info.render.calls-maskBefore);
- renderer.setRenderTarget(oldTarget);
- renderer.setClearColor(oldClearColor,oldAlpha);
- renderer.autoClear=false; // composite the border; do not clear the gameplay image
- const compositeBefore=capture?renderer.info.render.calls:0;
- renderer.render(selectedOutlineScreenScene,selectedOutlineScreenCamera);
- if(capture)capture.stat('outlineCompositeCalls',renderer.info.render.calls-compositeBefore);
- renderer.autoClear=oldAutoClear;
+ try{
+  renderer.autoClear=false; // composite the border; do not clear the gameplay image
+  const compositeBefore=capture?renderer.info.render.calls:0;
+  renderer.render(selectedOutlineScreenScene,selectedOutlineScreenCamera);
+  if(capture)capture.stat('outlineCompositeCalls',renderer.info.render.calls-compositeBefore);
+ }finally{renderer.autoClear=oldAutoClear;}
 }
 function draw(shape,x,y,z,sx,sy,sz,color,rot=0,paintUnit=false,opacity=1){
  // Reject invalid transforms before they reach Three.js or the shadow map.

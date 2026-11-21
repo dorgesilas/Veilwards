@@ -16,3 +16,13 @@ Use the OPT-02B Solo build on PC or a private HTML5 deployment of the Multiplaye
 The renderer panel exports the new variant as `figure-sphere-receivers-off`. Schema version 1 keeps the existing fields and accepts the new ID. Normal rendering resumes after Stop, completion or interruption. A render failure or WebGL context loss ends the selective diagnostic. The new option suppresses receiver meshes only during the experiment. This branch is for acceptance testing and requires separate approval for adoption.
 
 For Android, set an authorized itch.io test project to **HTML**. Upload the ZIP unchanged and select **This file will be played in the browser** and **Mobile friendly**. Preview, then use **Restricted** visibility and verify tester access. Open **Performance Lab** from the hosted game. [Private hosting instructions](opt-02-shadow-matrix.md#private-android-deployment)
+
+## Browser regression for outline recovery
+
+Run from the repository root with Chromium installed and access to the pinned Three.js CDN. The test loads the built Solo distribution and runs WebGL 2 through SwiftShader. Set `CHROMIUM_PATH` to your Chromium executable if it differs from `/usr/bin/chromium`.
+
+```sh
+python3 build.py
+npm install --prefix /tmp/veilwards-browser --no-save playwright-core
+NODE_PATH=/tmp/veilwards-browser/node_modules node --test tests/outline-recovery.browser.mjs
+```
