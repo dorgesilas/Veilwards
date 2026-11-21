@@ -18,14 +18,16 @@ const BENCHMARK_SCENARIOS={
  'pc-host-android-guest':{label:'Multiplayer · PC host / Android guest',online:true},
  'android-host-pc-guest':{label:'Multiplayer · Android host / PC guest',online:true}
 };
+const BENCHMARK_SELECTIVE_RECEIVERS='figure-sphere-receivers-off';
 const BENCHMARK_RENDER_VARIANTS={
  reference:'Reference rendering',
+ [BENCHMARK_SELECTIVE_RECEIVERS]:'Selective figure-sphere receiver suppression',
  'receiver-overlays-off':'Receiver overlays off',
  'figure-sphere-casters-off':'Figure sphere casters off',
  'shadow-map-half':'Half shadow-map dimensions',
  'framebuffer-75':'75% WebGL framebuffer scale'
 };
-const BENCHMARK_SHADOW_BASELINE='db45ac02347c9fefb163be985d4c6f19185493c8';
+const BENCHMARK_SHADOW_BASELINE='2074db0669329cc3b978aff9c8833b903fb89f7f';
 let benchmarkRun=null,benchmarkReport=null,benchmarkPanel=null;
 let benchmarkShadowMeshVariant=null;
 
@@ -229,6 +231,10 @@ function benchmarkStart(options={}){
  benchmarkReport=report;benchmarkRun=run;
  run.onVisibility=()=>{if(document.hidden)benchmarkFinishRun('page-hidden');};
  document.addEventListener('visibilitychange',run.onVisibility);
+ if(renderVariant===BENCHMARK_SELECTIVE_RECEIVERS){
+  run.onContextLoss=()=>benchmarkFinishRun('diagnostic-failed');
+  canvas.addEventListener('webglcontextlost',run.onContextLoss);
+ }
  try{benchmarkPrepare(run,performance.now());}
  catch(error){benchmarkFinishRun('setup-failed');throw error;}
  benchmarkUpdatePanel();
@@ -257,6 +263,7 @@ function benchmarkFinishRun(status){
   benchmarkRestoreRenderVariant(run);
   benchmarkSetShadow(run.originalShadows);
   document.removeEventListener('visibilitychange',run.onVisibility);
+  if(run.onContextLoss)canvas.removeEventListener('webglcontextlost',run.onContextLoss);
   run.report.status=status;run.report.endedUtc=new Date().toISOString();
   benchmarkRun=null;
   benchmarkUpdatePanel();

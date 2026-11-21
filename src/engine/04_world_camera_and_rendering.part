@@ -1016,14 +1016,16 @@ function renderVectorFX(){
 }
 let lastShadowCasterCount=0;
 function applyBenchmarkShadowMeshVariant(variant){
- const spheres=variant==='figure-sphere-casters-off',spherePrefix=ball.id+'|';
+ const suppressCasters=variant==='figure-sphere-casters-off';
+ const figuresOnly=suppressCasters||variant===BENCHMARK_SELECTIVE_RECEIVERS;
+ const spherePrefix=ball.id+'|';
  for(const [key,used] of usedPools){
-  if(spheres&&(!key.startsWith(spherePrefix)||!key.endsWith('|painted')))continue;
+  if(figuresOnly&&(!key.startsWith(spherePrefix)||!key.endsWith('|painted')))continue;
   const pool=dynamicPools.get(key);
   for(let i=0;i<used;i++){
    const mesh=pool[i];
    if(!mesh.visible)continue;
-   if(spheres)mesh.castShadow=false;
+   if(suppressCasters)mesh.castShadow=false;
    else if(mesh.userData.shadowReceiver)mesh.userData.shadowReceiver.visible=false;
   }
  }

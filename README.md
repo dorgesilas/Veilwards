@@ -1,8 +1,8 @@
 # Veilwards
 
-The official release is **v4.46**. This branch isolates OPT-02 shadow diagnostics from the accepted Performance Lab at `db45ac02347c9fefb163be985d4c6f19185493c8`. [Official release](https://github.com/dorgesilas/Veilwards/tree/v4.46) · [Reference candidate](https://github.com/dorgesilas/Veilwards/commit/7e30c093fdfc5e49d12c33d0534062fe22881070)
+The official release is **v4.46**. This branch adds the opt-in OPT-02B receiver prototype to the verified OPT-02 diagnostics at `2074db0669329cc3b978aff9c8833b903fb89f7f`. [Official release](https://github.com/dorgesilas/Veilwards/tree/v4.46) · [Reference candidate](https://github.com/dorgesilas/Veilwards/commit/7e30c093fdfc5e49d12c33d0534062fe22881070)
 
-Open the [benchmark guide](docs/benchmarking.md) for capture presets and the JSON schema, and the [OPT-02 matrix](docs/opt-02-shadow-matrix.md) for the isolated rendering cases.
+Open the [benchmark guide](docs/benchmarking.md) for capture presets and the JSON schema, and the [OPT-02 matrix](docs/opt-02-shadow-matrix.md) for the isolated rendering cases. Use the [OPT-02B instructions](docs/opt-02b-receiver-test.md) for selective receiver testing.
 
 ## Build and verify
 
