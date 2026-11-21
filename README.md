@@ -1,6 +1,6 @@
 # Veilwards
 
-The official release is **v4.46**. This branch adds OPT-01B benchmark tooling to the combined **v4.47** candidate at `7e30c093fdfc5e49d12c33d0534062fe22881070`. [Official release](https://github.com/dorgesilas/Veilwards/tree/v4.46) · [Reference candidate](https://github.com/dorgesilas/Veilwards/commit/7e30c093fdfc5e49d12c33d0534062fe22881070)
+The official release is **v4.46**. This branch adds the OPT-01B.2 Performance Lab to the combined **v4.47** candidate at `7e30c093fdfc5e49d12c33d0534062fe22881070`. [Official release](https://github.com/dorgesilas/Veilwards/tree/v4.46) · [Reference candidate](https://github.com/dorgesilas/Veilwards/commit/7e30c093fdfc5e49d12c33d0534062fe22881070)
 
 Open the [benchmark guide](docs/benchmarking.md) for the capture presets, physical-device workflow and JSON schema.
 

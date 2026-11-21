@@ -85,8 +85,10 @@ window.__VEILWARDS_DEV__={read:()=>state,selection:()=>({ids:selectedCommandable
  performance:()=>({...frameMetrics.last}),companionAI:()=>({owners:[...state.aiOwners],nextThink:state.aiNextThink,time:state.time,phase:state.phase,mode:net.mode,squads:state.squads.filter(s=>state.aiOwners.includes(s.owner)).map(s=>({id:s.id,alive:s.alive,retired:s.retired,routeLength:s.route?.length||0,aiGoalX:s.aiGoalX,aiGoalZ:s.aiGoalZ,x:s.x,z:s.z}))}),
  renderer:'Three.js r180',threeRevision:THREE.REVISION,scene,rendererInstance:renderer,shadowsEnabled:()=>shadowsEnabled,setShadows:on=>{shadowsEnabled=!!on;updateShadowToggle()},benchmark:benchmarkDev};
 reset();lobbyButtons();
-const inviteCode=new URLSearchParams(window.location.search).get('room');
-if(new URLSearchParams(window.location.search).get('benchmark')==='1')benchmarkOpen();
+for(const id of ['menuPerformanceLab','lobbyPerformanceLab','battlePerformanceLab'])$(id).onclick=benchmarkOpen;
+const bootParams=new URLSearchParams(window.location.search);
+const inviteCode=bootParams.get('room');
+if(bootParams.get('benchmark')==='1')benchmarkOpen();
 if(BUILD_MODE==='online'&&inviteCode&&/^[A-F0-9]{6}$/i.test(inviteCode)){
  $('roomCode').value=inviteCode.toUpperCase();
  $('mainMenu').hidden=true;$('lobby').hidden=false;
@@ -94,7 +96,7 @@ if(BUILD_MODE==='online'&&inviteCode&&/^[A-F0-9]{6}$/i.test(inviteCode)){
 }
 if(BUILD_MODE==='solo'){
  $('startMultiplayer').hidden=true;$('lobbyBtn').hidden=true;$('lobby').hidden=true;
- const brand=document.querySelector('.brand small');if(brand)brand.textContent='SOLO · DEV CANDIDATE · OPT-01B';
+ const brand=document.querySelector('.brand small');if(brand)brand.textContent='SOLO · DEV CANDIDATE · OPT-01B.2';
  // No menu marketing copy or dynamic replacement. Intermission copy remains untouched.
 }
 requestAnimationFrame(frame);

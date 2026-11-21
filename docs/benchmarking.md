@@ -1,6 +1,6 @@
 # Veilwards performance benchmarks
 
-Open the OPT-01B Solo HTML or the served Multiplayer build with `?benchmark=1` appended to the URL. From a console, `window.__VEILWARDS_DEV__.benchmark.open()` opens the same panel. **Start** runs warm-up before collecting samples. **Stop** saves the partial case. Reopen the panel and use **Export JSON** to save results. The [JSON schema](benchmark-report.schema.json) describes the export.
+On PC, download the OPT-01B.2 Solo HTML and open it in a WebGL 2 browser with internet access. On Android, open the private hosted Multiplayer build in Chrome and tap **Run game**. Select **Performance Lab** from the main menu or multiplayer lobby. The battlefield camera dock has a **Lab** button for reopening the panel. **Start** warms up before capturing, **Stop** saves a partial case, and **Export JSON** downloads the result. The [JSON schema](https://github.com/dorgesilas/Veilwards/blob/dev/optimization-foundations/docs/benchmark-report.schema.json) describes the export.
 
 ## Physical-device checklist
 
@@ -9,6 +9,15 @@ Open the OPT-01B Solo HTML or the served Multiplayer build with `?benchmark=1` a
 - Select **Companions** from the menu for a fixed four-slot opening draft with three AI teammates. The normal enemy spawn locations still vary. For **Active encounter** or **Route previews**, prepare the same roster and use **Wait for next wave** before the same late wave. The runner waits for six or four live enemies respectively. Keep units away from incoming enemies for longer route previews. Guests can issue a normal long movement order to include intended-route reconstruction. Record command timing in notes when comparing repetitions.
 - For **Maximum regiment roster**, draft a regiment and buy more through the normal shop until every occupied player slot has four regiment deployments. Capture the same wave in each fresh run. For multiplayer, use the unchanged room flow. Run one capture on the host and one on a guest with the same session label. Four-player presets require four connected clients. Use the device-role preset that matches the session and swap host for the second PC/Android session. For a manual Formal run, prepare each fresh run or room and use **Continue**.
 - Send the JSON and any separate trace to the coordinating room. Record real presentation cadence and detailed CPU, memory and garbage-collection evidence in the browser trace. Keep traces separate from baseline runs because tracing adds overhead.
+
+## Private itch.io deployment
+
+1. Create a separate itch.io test project or edit the authorized private test project. Set **Kind of project** to **HTML**. Leave **Visibility & access** at **Draft** while uploading.
+2. In **Uploads**, upload `Veilwards_opt-01b.2_Itch_Multiplayer.zip` as a ZIP and mark **This file will be played in the browser**. The ZIP already has `index.html`, `game3d.mjs`, and `p2p_transport.mjs` at its root.
+3. In **Embed options**, enable **Mobile friendly** and choose **Click to launch in fullscreen**. Save and preview the page. Check that the game boots and **Performance Lab** opens in the menu.
+4. Set **Visibility & access** to **Restricted** and configure tester access with a password or authorized keys. Save and test the restricted link with an authorized non-owner account before sharing it. Keep the project restricted. [HTML5 hosting](https://itch.io/docs/creators/html5) · [Access controls](https://itch.io/docs/creators/access-control)
+
+For a same-network check, extract the Multiplayer ZIP to a directory and run `python3 -m http.server 8000 --bind 0.0.0.0 --directory <extracted-directory>` on the PC. On Android, open `http://<PC-LAN-IP>:8000/` over the same Wi-Fi and tap **Performance Lab**. Use the private HTTPS itch.io page for acceptance and cross-device WebRTC.
 
 ## Reading an export
 
