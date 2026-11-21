@@ -10,12 +10,13 @@ const boot=read('08_game_loop_and_boot');
 const loopSource=boot.slice(0,boot.indexOf('window.__VEILWARDS_DEV__='));
 const pathSource=read('03_pathfinding_ai_and_combat').split('function move(')[0];
 const networkSource=read('06_multiplayer_transport_and_sync').split('function sendSnapshot(){')[1];
+const shadowMeshSource=read('04_world_camera_and_rendering').split('let lastShadowCasterCount=0;')[1].split('function render(capture')[0];
 const plain=value=>JSON.parse(JSON.stringify(value));
 
 function harness(){
- let now=0,reads=0;
+ let now=0,reads=0,pixelRatio=1;
  const events=new Map(),gpu={getExtension:()=>null,getParameter:()=>'',RENDERER:1,VERSION:2};
- const renderer={info:{render:{calls:0}},getContext:()=>gpu,getPixelRatio:()=>1,shadowMap:{
+ const renderer={info:{render:{calls:0}},getContext:()=>gpu,getPixelRatio:()=>pixelRatio,setPixelRatio(value){pixelRatio=value;},shadowMap:{
   render(){renderer.info.render.calls+=7;return 'original';}
  }};
  const shapes=['cube','ceramicBody','ceramicHeroCape','ceramicHead','ceramicHat','rookBody','rookLip','rookTop','cone','ball'];
@@ -23,7 +24,8 @@ function harness(){
   performance:{now(){reads++;return now;}},console,renderer,
   ...Object.fromEntries(shapes.map(shape=>[shape,{id:shape}])),
   usedPools:new Map(),dynamicPools:new Map(),innerWidth:900,innerHeight:600,devicePixelRatio:1,
-  canvas:{width:900,height:600,clientWidth:900,clientHeight:600},sun:{shadow:{mapSize:{x:2048,y:2048}}},
+  canvas:{width:900,height:600,clientWidth:900,clientHeight:600},sun:{shadow:{
+   mapSize:{x:2048,y:2048,set(x,y){this.x=x;this.y=y;}},camera:{left:-17.5,right:17.5,top:17.5,bottom:-17.5,near:.5,far:65}}},
   cameraRig:{x:0,z:0,yaw:.7,span:16.6},cameraFollow:{active:false},selected:0,selectedSquadIds:new Set([0]),
   document:{hidden:false,addEventListener(type,fn){events.set(type,fn);},removeEventListener(type){events.delete(type);}},
   navigator:{userAgent:'Test Browser',platform:'Test OS'},THREE:{REVISION:'180'},BUILD_MODE:'solo',
@@ -252,4 +254,61 @@ test('WebRTC counters include only matched channels and export aggregate bytes',
  assert.deepEqual(result.transportBytes,{source:'RTCDataChannelStats, all application traffic',sent:40,received:20,
   matchedChannels:1,matchedPeers:1,channelsAtStart:2,channelsAtEnd:2,windowMs:100});
  assert.ok(!JSON.stringify(result).includes('local-test-peer'));
+});
+
+test('mesh diagnostics isolate active painted sphere casters and receiver overlays',()=>{
+ const {run,context}=harness();
+ run(shadowMeshSource);
+ const mesh=(withReceiver=true)=>({visible:true,castShadow:true,userData:withReceiver?{shadowReceiver:{visible:true}}:{}});
+ const painted=mesh(),stale=mesh(),hidden=mesh(),environment=mesh(),head=mesh(false);
+ hidden.visible=false;
+ for(const [key,used,pool] of [['ball|robe|painted',2,[painted,hidden,stale]],['ball|beacon|l',1,[environment]],['ceramicHead|white|painted',1,[head]]]){
+  context.usedPools.set(key,used);context.dynamicPools.set(key,pool);
+ }
+ run("applyBenchmarkShadowMeshVariant('figure-sphere-casters-off');");
+ assert.equal(painted.castShadow,false);
+ assert.equal(painted.userData.shadowReceiver.visible,true);
+ assert.equal(stale.castShadow,true);
+ assert.equal(hidden.castShadow,true);
+ assert.equal(environment.castShadow,true);
+ assert.equal(head.castShadow,true);
+ painted.castShadow=true;
+ run("applyBenchmarkShadowMeshVariant('receiver-overlays-off');");
+ assert.equal(painted.castShadow,true);
+ assert.equal(painted.userData.shadowReceiver.visible,false);
+ assert.equal(environment.userData.shadowReceiver.visible,false);
+ assert.equal(hidden.userData.shadowReceiver.visible,true);
+ assert.equal(stale.userData.shadowReceiver.visible,true);
+});
+
+test('diagnostic modes check one factor, export metadata and restore on completion or interrupted Training',()=>{
+ for(const variant of ['shadow-map-half','framebuffer-75','figure-sphere-casters-off','receiver-overlays-off']){
+  const {run,context,setTime,renderer}=harness();
+  let disposals=0;
+  const shadow=context.sun.shadow,camera={...shadow.camera};
+  const map=()=>({dispose(){disposals++;}});
+  shadow.map=map();
+  assert.throws(()=>run('benchmarkStart({scenario:"route-preview",renderVariant:'+JSON.stringify(variant)+'})'),/Training/);
+  run('state.phase="menu";benchmarkPrepareTraining=()=>{state.phase="combat";state.training=true;return null;};');
+  assert.throws(()=>run('benchmarkStart({scenario:"training-200-idle",shadows:"off",renderVariant:'+JSON.stringify(variant)+'})'),/shadows on/);
+  run('benchmarkStart({scenario:"training-200-idle",renderVariant:'+JSON.stringify(variant)+'})');
+  assert.equal(shadow.mapSize.x,variant==='shadow-map-half'?1024:2048);
+  assert.equal(renderer.getPixelRatio(),variant==='framebuffer-75'?.75:1);
+  assert.deepEqual(shadow.camera,camera);
+  setTime(10000);run('benchmarkTick(10000)');
+  assert.equal(run('benchmarkStatus().phase'),'capture');
+  if(variant==='shadow-map-half')shadow.map=map();
+  setTime(12000);
+  if(variant==='framebuffer-75')run('state={...state,training:false};benchmarkTick(12000)');
+  else run('benchmarkFinishRun("stopped")');
+  assert.equal(renderer.getPixelRatio(),1);
+  assert.equal(shadow.mapSize.x,2048);
+  assert.equal(disposals,variant==='shadow-map-half'?2:0);
+  assert.equal(run('benchmarkShadowMeshVariant'),null);
+  const doc=JSON.parse(run('benchmarkJson()'));
+  assert.equal(doc.renderingExperiment.id,variant);
+  assert.equal(doc.captures[0].renderVariant,variant);
+  assert.equal(doc.captures[0].shadowCondition,true);
+  assert.equal(doc.status,variant==='framebuffer-75'?'diagnostic-scenario-ended':'stopped');
+ }
 });
