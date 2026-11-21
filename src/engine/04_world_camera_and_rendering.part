@@ -1018,16 +1018,16 @@ let lastShadowCasterCount=0;
 // Performance Lab always owns its A/S renderer choice while a benchmark runs.
 // Outside the Lab, each client uses its own reversible production policy.
 function activeShadowMeshVariant(){
- if(benchmarkRun)return benchmarkShadowMeshVariant;
- return shadowsEnabled&&selectiveShadowReceiversEnabled?BENCHMARK_SELECTIVE_RECEIVERS:null;
+ if(!shadowsEnabled)return null;
+ if(!benchmarkRun)return selectiveShadowReceiversEnabled?BENCHMARK_SELECTIVE_RECEIVERS:null;
+ const variant=benchmarkRun.renderVariant;
+ return variant===BENCHMARK_SELECTIVE_RECEIVERS||variant==='figure-sphere-casters-off'||variant==='receiver-overlays-off'?variant:null;
 }
 function applyBenchmarkShadowMeshVariant(variant){
  const suppressCasters=variant==='figure-sphere-casters-off';
  const figuresOnly=suppressCasters||variant===BENCHMARK_SELECTIVE_RECEIVERS;
- const spherePrefix=ball.id+'|';
- for(const [key,used] of usedPools){
-  if(figuresOnly&&(!key.startsWith(spherePrefix)||!key.endsWith('|painted')))continue;
-  const pool=dynamicPools.get(key);
+ for(const [key,pool] of figuresOnly?paintedSpherePools:dynamicPools){
+  const used=usedPools.get(key)||0;
   for(let i=0;i<used;i++){
    const mesh=pool[i];
    if(!mesh.visible)continue;

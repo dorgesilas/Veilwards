@@ -4,8 +4,11 @@ import {createRequire} from 'node:module';
 import {after, before, test} from 'node:test';
 
 const {chromium}=createRequire(import.meta.url)('playwright-core');
-const solo=await readFile(new URL('../dist/Veilwards_opt-02b_Solo.html',import.meta.url),'utf8');
+const readBuild=name=>readFile(new URL('../dist/'+name,import.meta.url),'utf8');
+const solo=await readBuild('Veilwards_opt-02c_Solo.html');
 const url='http://veilwards.test/';
+const selectiveVariant='figure-sphere-receivers-off';
+const scenario='training-50-idle';
 let browser;
 
 before(async()=>{
@@ -14,30 +17,33 @@ before(async()=>{
 });
 after(()=>browser?.close());
 
-async function exerciseOutline(fault,offscreen){
+async function openGame(page,html=solo){
+ await page.route(url,route=>route.fulfill({contentType:'text/html',body:html}));
+ await page.addInitScript(()=>{
+  // Drive the real frame callback and its warmup deterministically.
+  let time=0;
+  const frames=[];
+  performance.now=()=>time;
+  requestAnimationFrame=callback=>frames.push(callback);
+  window.stepFrame=(ms=20)=>{
+   if(frames.length!==1)throw Error(`Expected one scheduled frame, got ${frames.length}`);
+   time+=ms;
+   frames.shift()(time);
+  };
+ });
+ await page.goto(url);
+ await page.waitForFunction(()=>!!window.__VEILWARDS_DEV__,null,{polling:50,timeout:15000});
+}
+
+async function exerciseOutline(fault,offscreen,reference){
  const page=await browser.newPage({viewport:{width:640,height:360},ignoreHTTPSErrors:true});
  try{
-  await page.route(url,route=>route.fulfill({contentType:'text/html',body:solo}));
-  await page.addInitScript(()=>{
-   // Drive the real frame callback and its warmup deterministically.
-   let time=0;
-   const frames=[];
-   performance.now=()=>time;
-   requestAnimationFrame=callback=>frames.push(callback);
-   window.stepFrame=(ms=20)=>{
-    if(frames.length!==1)throw Error(`Expected one scheduled frame, got ${frames.length}`);
-    time+=ms;
-    frames.shift()(time);
-   };
-  });
-  await page.goto(url);
-  await page.waitForFunction(()=>!!window.__VEILWARDS_DEV__,null,{polling:50,timeout:15000});
-  return await page.evaluate(async({fault,offscreen})=>{
+  await openGame(page);
+  return await page.evaluate(async({fault,offscreen,reference,scenario,variant})=>{
    const {Color,WebGLCubeRenderTarget}=await import('https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js');
    const dev=window.__VEILWARDS_DEV__,{benchmark,rendererInstance:renderer}=dev;
    const gl=renderer.getContext(),debug=gl.getExtension('WEBGL_debug_renderer_info');
    const backend=gl.getParameter(debug?debug.UNMASKED_RENDERER_WEBGL:gl.RENDERER);
-   const scenario='training-50-idle',variant='figure-sphere-receivers-off';
    const originalShadowRender=renderer.shadowMap.render;
    const originalRender=renderer.render;
    const injection=Error(`Injected ${fault} render failure`);
@@ -95,6 +101,7 @@ async function exerciseOutline(fault,offscreen){
 
    benchmark.start({scenario});
    benchmark.stop();
+   dev.setReceiverPolicy(reference);
    dev.read().paused=true;
    stepFrame();
    const baseline=passes;
@@ -127,24 +134,268 @@ async function exerciseOutline(fault,offscreen){
    stepFrame();
    return {backend,initial,baseline,selective,faultPasses,afterRun,recovery:passes,caught,phase,
     capturePhase,shadowHookInstalled,shadowHookRestored,queryActive,report,glError:gl.getError()};
-  },{fault,offscreen});
+  },{fault,offscreen,reference,scenario,variant:reference?'reference':selectiveVariant});
  }finally{await page.close();}
 }
 
-for(const [name,fault,offscreen] of [
+async function renderedMeshes(page){
+ return page.evaluate(()=>{
+  const {scene,rendererInstance:renderer,receiverPolicy}=window.__VEILWARDS_DEV__;
+  // sphereMesh has 6 bands × 10 segments × 2 triangles × 3 vertices.
+  const figureSphere=mesh=>mesh.userData.baseMaterial?.vertexColors&&mesh.geometry.getAttribute('position').count===360;
+  const visible=scene.children.filter(mesh=>mesh.visible);
+  const receivers=visible.filter(mesh=>mesh.userData.shadowReceiver?.visible);
+  return {
+   policy:receiverPolicy(),shadows:renderer.shadowMap.enabled,pixelRatio:renderer.getPixelRatio(),
+   mapSize:scene.children.find(object=>object.isDirectionalLight&&object.shadow.map)?.shadow.mapSize.toArray(),
+   calls:renderer.info.render.calls,receivers:receivers.map(mesh=>mesh.id),
+   spheres:visible.filter(mesh=>mesh.userData.shadowReceiver&&figureSphere(mesh)).map(mesh=>mesh.id),
+   sphereReceivers:receivers.filter(figureSphere).map(mesh=>mesh.id),
+   terrainReceivers:receivers.filter(mesh=>Array.isArray(mesh.userData.baseMaterial)).map(mesh=>mesh.id),
+   casters:visible.filter(mesh=>mesh.castShadow).map(mesh=>mesh.id),
+   glError:renderer.getContext().getError()
+  };
+ });
+}
+
+function assertFastAndFull(fast,full){
+ assert.equal(fast.glError,0);
+ assert.equal(full.glError,0);
+ assert.equal(fast.shadows,true);
+ assert.equal(full.shadows,true);
+ assert.equal(fast.policy.effectiveVariant,selectiveVariant);
+ assert.equal(full.policy.effectiveVariant,null);
+ assert.ok(full.sphereReceivers.length>0);
+ assert.ok(full.terrainReceivers.length>0);
+ assert.ok(full.casters.length>0);
+ assert.deepEqual(fast.sphereReceivers,[]);
+ assert.deepEqual(fast.spheres,full.spheres);
+ assert.deepEqual(fast.terrainReceivers,full.terrainReceivers);
+ assert.deepEqual(fast.casters,full.casters);
+ assert.deepEqual(fast.mapSize,full.mapSize);
+ assert.equal(fast.pixelRatio,full.pixelRatio);
+ const omitted=new Set(full.sphereReceivers);
+ assert.deepEqual(fast.receivers,full.receivers.filter(id=>!omitted.has(id)));
+ // Three.js submits the transparent, double-sided ShadowMaterial twice.
+ assert.equal(full.calls-fast.calls,2*omitted.size);
+}
+
+test('ordinary Solo defaults to fast and supports keyboard rollback, camera rotation and independent shadows',async t=>{
+ const page=await browser.newPage({viewport:{width:960,height:540},ignoreHTTPSErrors:true});
+ try{
+  await openGame(page);
+  await page.locator('#startSolo').click();
+  await page.locator('#draftChoices button').filter({hasText:'Regiment'}).click();
+  await page.locator('#pauseBtn').click();
+  const state=await page.evaluate(()=>{
+   const dev=window.__VEILWARDS_DEV__;
+   dev.select(dev.read().squads[0].id);
+   stepFrame();
+   return JSON.stringify(dev.read());
+  });
+  const toggle=page.getByRole('button',{name:'Sphere fast rendering',pressed:true});
+  assert.match(await toggle.innerText(),/Sphere fast/);
+  const fast=await renderedMeshes(page);
+  await toggle.press('Space');
+  const fullToggle=page.getByRole('button',{name:'Sphere fast rendering',pressed:false});
+  assert.match(await fullToggle.innerText(),/Sphere full/);
+  assert.equal(await page.evaluate(()=>JSON.stringify(window.__VEILWARDS_DEV__.read())),state);
+  await page.evaluate(()=>stepFrame());
+  const full=await renderedMeshes(page);
+  assertFastAndFull(fast,full);
+  t.diagnostic(`Solo draw calls ${fast.calls} fast, ${full.calls} full. ${full.casters.length} casters and ${full.terrainReceivers.length} terrain receivers in both modes.`);
+
+  await page.locator('#cameraRotate').click();
+  await page.evaluate(()=>stepFrame());
+  const rotatedFull=await renderedMeshes(page);
+  await page.locator('#shadowBtn').click();
+  await page.evaluate(()=>stepFrame());
+  const off=await renderedMeshes(page);
+  assert.equal(off.shadows,false);
+  assert.deepEqual(off.receivers,[]);
+  assert.deepEqual(off.casters,[]);
+  assert.equal(off.policy.selectiveEnabled,false);
+  await fullToggle.click();
+  await page.evaluate(()=>stepFrame());
+  const offFast=await renderedMeshes(page);
+  assert.equal(offFast.policy.selectiveEnabled,true);
+  assert.equal(offFast.policy.effectiveVariant,null);
+  assert.equal(offFast.shadows,false);
+  assert.equal(offFast.calls,off.calls);
+  await page.locator('#shadowBtn').click();
+  await page.evaluate(()=>stepFrame());
+  assertFastAndFull(await renderedMeshes(page),rotatedFull);
+ }finally{await page.close();}
+});
+
+test('touch controls stay reachable and recycled Training meshes use the current local policy',async()=>{
+ const page=await browser.newPage({viewport:{width:320,height:568},isMobile:true,hasTouch:true,ignoreHTTPSErrors:true});
+ try{
+  await openGame(page);
+  const seed=()=>page.evaluate(scenario=>{
+   const dev=window.__VEILWARDS_DEV__;
+   dev.benchmark.start({scenario});dev.benchmark.stop();
+   dev.read().paused=true;stepFrame();
+  },scenario);
+  await seed();
+  const fast=await renderedMeshes(page);
+  const toggle=page.locator('#receiverPolicyBtn');
+  assert.ok((await toggle.boundingBox()).height>=40);
+  await toggle.tap();
+  await page.evaluate(()=>stepFrame());
+  assertFastAndFull(fast,await renderedMeshes(page));
+  await page.evaluate(()=>{document.getElementById('trainingClearAll').click();stepFrame();});
+  assert.deepEqual((await renderedMeshes(page)).spheres,[]);
+  await seed();
+  assertFastAndFull(fast,await renderedMeshes(page));
+
+  await page.setViewportSize({width:568,height:320});
+  await toggle.tap();
+  await page.locator('#shadowBtn').tap();
+  await page.evaluate(()=>stepFrame());
+  assert.equal(await toggle.getAttribute('aria-pressed'),'true');
+  assert.equal((await renderedMeshes(page)).shadows,false);
+  await page.locator('#shadowBtn').tap();
+  await page.evaluate(()=>stepFrame());
+  assert.equal((await renderedMeshes(page)).policy.effectiveVariant,selectiveVariant);
+  await page.locator('#resetBtn').tap();
+  await page.locator('#startTraining').tap();
+  await page.evaluate(()=>stepFrame());
+  assert.equal(await toggle.getAttribute('aria-pressed'),'true');
+ }finally{await page.close();}
+});
+
+test('Reference completion and menu interruption restore the local fast policy',async()=>{
+ const page=await browser.newPage({viewport:{width:640,height:360},ignoreHTTPSErrors:true});
+ try{
+  await openGame(page);
+  const start=()=>page.evaluate(scenario=>{
+   const dev=window.__VEILWARDS_DEV__;
+   dev.benchmark.start({scenario});dev.read().paused=true;stepFrame(10020);stepFrame();
+  },scenario);
+  const getReport=()=>page.evaluate(()=>JSON.parse(window.__VEILWARDS_DEV__.benchmark.exportJson()));
+  await start();
+  const reference=await renderedMeshes(page);
+  assert.equal(reference.policy.benchmarkOverride,true);
+  assert.equal(reference.policy.selectiveEnabled,true);
+  await page.evaluate(()=>stepFrame(30000));
+  assertFastAndFull(await renderedMeshes(page),reference);
+  const completed=await getReport();
+  assert.equal(completed.status,'complete');
+  assert.ok(completed.captures[0].renderer.activeFigureSphereReceiverOverlays.min>0);
+
+  await start();
+  await page.locator('#resetBtn').click();
+  await page.evaluate(()=>stepFrame());
+  assert.equal(await page.evaluate(()=>window.__VEILWARDS_DEV__.benchmark.status().phase),'scenario-ended');
+  assert.equal((await getReport()).status,'scenario-ended');
+  const afterMenu=await renderedMeshes(page);
+  assert.equal(afterMenu.policy.benchmarkOverride,false);
+  assert.equal(afterMenu.policy.effectiveVariant,selectiveVariant);
+ }finally{await page.close();}
+});
+
+// Keep the real room handshake, draft commands and snapshots. Replace public
+// signaling and WebRTC with an in-browser channel for repeatable two-page tests.
+const localTransport=`
+export const selfId=Math.random().toString(36).slice(2);
+export function joinRoom({appId},code){
+ const channel=new BroadcastChannel(appId+code),actions=new Map();
+ const send=(type,data,target)=>channel.postMessage({sender:selfId,type,data,target});
+ window.testMessages=[];
+ const room={
+  makeAction(type){
+   const action={async send(data,{target}={}){
+    window.testMessages.push({type,data:structuredClone(data)});
+    send(type,data,target);
+   }};
+   actions.set(type,action);return action;
+  },
+  leave(){channel.close();}
+ };
+ channel.onmessage=({data:{sender,type,data,target}})=>{
+  if(target&&target!==selfId)return;
+  if(type==='join')send('present',null,sender);
+  if(type==='join'||type==='present')room.onPeerJoin?.(sender);
+  else actions.get(type)?.onMessage?.(data,{peerId:sender});
+ };
+ send('join');return room;
+}`;
+
+test('multiplayer host and guest apply their own rendering policy across real game snapshots',async()=>{
+ const context=await browser.newContext({viewport:{width:640,height:360},ignoreHTTPSErrors:true});
+ try{
+  const [html,engine]=await Promise.all([readBuild('index.html'),readBuild('game3d.mjs')]);
+  await context.route(url+'game3d.mjs',route=>route.fulfill({contentType:'text/javascript',body:engine}));
+  await context.route(url+'p2p_transport.mjs',route=>route.fulfill({contentType:'text/javascript',body:localTransport}));
+  const host=await context.newPage(),guest=await context.newPage();
+  await Promise.all([openGame(host,html),openGame(guest,html)]);
+  await host.locator('#startMultiplayer').click();
+  await host.locator('#hostRoom').click();
+  await host.waitForFunction(()=>window.__VEILWARDS_DEV__.p2p().mode==='host',null,{polling:50});
+  const room=await host.locator('#roomCode').inputValue();
+  await guest.locator('#startMultiplayer').click();
+  await guest.locator('#roomCode').fill(room);
+  await guest.locator('#joinRoom').click();
+  await guest.waitForFunction(()=>window.__VEILWARDS_DEV__.p2p().mode==='guest',null,{polling:50});
+  await host.locator('#beginOnline').click();
+  const step=page=>page.evaluate(()=>stepFrame(300));
+  await guest.waitForFunction(()=>window.__VEILWARDS_DEV__.read().phase==='draft',null,{polling:50});
+  await step(guest);
+  await Promise.all([host,guest].map(page=>page.locator('#draftChoices button').filter({hasText:'Regiment'}).click()));
+  await host.waitForFunction(()=>window.__VEILWARDS_DEV__.read().phase==='combat',null,{polling:50});
+  await host.locator('#pauseBtn').click();
+
+  const sync=async()=>{
+   const received=await guest.evaluate(()=>window.__VEILWARDS_DEV__.p2p().recvCount);
+   await step(host);
+   await guest.waitForFunction(count=>window.__VEILWARDS_DEV__.p2p().recvCount>count,received,{polling:50});
+   await step(guest);
+  };
+  await sync();
+  const [hostFast,guestFast]=await Promise.all([renderedMeshes(host),renderedMeshes(guest)]);
+  const latestSnapshot=()=>host.evaluate(()=>window.testMessages.filter(message=>message.type==='state').at(-1).data);
+  const before=await latestSnapshot();
+  const sentGuest=()=>guest.evaluate(()=>window.testMessages.length);
+  const sentHost=()=>host.evaluate(()=>window.testMessages.length);
+  const [hostCount,guestCount]=await Promise.all([sentHost(),sentGuest()]);
+  await host.locator('#receiverPolicyBtn').click();
+  assert.equal(await sentHost(),hostCount);
+  assert.deepEqual(await renderedMeshes(guest),guestFast);
+  await sync();
+  const hostFull=await renderedMeshes(host);
+  assertFastAndFull(hostFast,hostFull);
+  assert.deepEqual((await renderedMeshes(guest)).sphereReceivers,[]);
+
+  const guestBefore=await sentGuest();
+  await guest.locator('#receiverPolicyBtn').click();
+  assert.equal(await sentGuest(),guestBefore);
+  const countAfterHost=await sentHost();
+  await host.locator('#receiverPolicyBtn').click();
+  assert.equal(await sentHost(),countAfterHost);
+  await sync();
+  assertFastAndFull(guestFast,await renderedMeshes(guest));
+  assert.deepEqual((await renderedMeshes(host)).sphereReceivers,[]);
+  assert.deepEqual(await latestSnapshot(),before);
+  assert.ok(guestCount>0,'the guest participated in the actual game handshake');
+ }finally{await context.close();}
+});
+
+for(const [name,fault,offscreen,reference=false] of [
  ['normal outline and benchmark stop',null,false],
  ['mask render exception','mask',false],
  ['composite render exception','composite',false],
- ['mask render exception with a cube-face target','mask',true]
+ ['mask render exception with a cube-face target','mask',true],
+ ['composite render exception during Reference capture','composite',false,true]
 ]){
  test(name,async t=>{
-  const result=await exerciseOutline(fault,offscreen);
+  const result=await exerciseOutline(fault,offscreen,reference);
   const {backend,initial,baseline,selective,faultPasses,afterRun,recovery,report}=result;
   t.diagnostic(backend);
   assert.match(backend,/SwiftShader/i);
   assert.equal(result.capturePhase,'capture');
   assert.equal(result.caught,!!fault,'the original exception must propagate');
-  const status=fault?'diagnostic-failed':'stopped';
+  const status=fault?(reference?'render-failed':'diagnostic-failed'):'stopped';
   assert.equal(result.phase,status);
   assert.equal(report.status,status);
   assert.ok(report.endedUtc);
@@ -171,14 +422,16 @@ for(const [name,fault,offscreen] of [
    assert.ok(faultPasses.at(-1).calls>0,'the failing pass issued real WebGL draws');
   }
 
-  const [normal]=baseline,[suppressed]=selective,[restored]=recovery;
-  assert.ok(suppressed.receivers.length>0&&suppressed.receivers.length<normal.receivers.length);
-  assert.ok(suppressed.receivers.every(id=>normal.receivers.includes(id)));
-  assert.deepEqual(suppressed.casters,normal.casters);
-  assert.deepEqual(restored.receivers,normal.receivers);
-  assert.deepEqual(restored.casters,normal.casters);
+  const local=baseline[0],capture=selective[0],restored=recovery[0];
+  const [fast,full]=reference?[local,capture]:[capture,local];
+  assert.ok(fast.receivers.length>0&&fast.receivers.length<full.receivers.length);
+  assert.ok(fast.receivers.every(id=>full.receivers.includes(id)));
+  assert.deepEqual(capture.casters,local.casters);
+  assert.deepEqual(restored.receivers,local.receivers);
+  assert.deepEqual(restored.casters,local.casters);
   const stats=report.captures[0].renderer;
-  assert.equal(stats.activeFigureSphereReceiverOverlays.max,0);
+  if(reference)assert.ok(stats.activeFigureSphereReceiverOverlays.min>0);
+  else assert.equal(stats.activeFigureSphereReceiverOverlays.max,0);
   assert.ok(stats.activeFigureSphereCasters.min>0);
   assert.ok(stats.outlineMaskCalls.min>0&&stats.outlineCompositeCalls.min>0);
   if(!offscreen){

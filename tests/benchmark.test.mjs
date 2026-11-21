@@ -23,7 +23,7 @@ function harness(){
  const context=createContext({
   performance:{now(){reads++;return now;}},console,renderer,
   ...Object.fromEntries(shapes.map(shape=>[shape,{id:shape}])),
-  usedPools:new Map(),dynamicPools:new Map(),innerWidth:900,innerHeight:600,devicePixelRatio:1,
+  usedPools:new Map(),dynamicPools:new Map(),paintedSpherePools:new Map(),innerWidth:900,innerHeight:600,devicePixelRatio:1,
   canvas:{width:900,height:600,clientWidth:900,clientHeight:600,
    addEventListener(type,fn){canvasEvents.set(type,fn);},removeEventListener(type){canvasEvents.delete(type);}},sun:{shadow:{
    mapSize:{x:2048,y:2048,set(x,y){this.x=x;this.y=y;}},camera:{left:-17.5,right:17.5,top:17.5,bottom:-17.5,near:.5,far:65}}},
@@ -31,7 +31,7 @@ function harness(){
   document:{hidden:false,addEventListener(type,fn){events.set(type,fn);},removeEventListener(type){events.delete(type);}},
   navigator:{userAgent:'Test Browser',platform:'Test OS'},THREE:{REVISION:'180'},BUILD_MODE:'solo',
   BENCHMARK_BUILD:{commit:'1234567890abcdef1234567890abcdef12345678',dirty:false},
-  net:{mode:'solo',slot:0,members:[],rttMs:null,moveAckMs:null},shadowsEnabled:true,MAX_SLOTS:4,
+  net:{mode:'solo',slot:0,members:[],rttMs:null,moveAckMs:null},shadowsEnabled:true,selectiveShadowReceiversEnabled:true,MAX_SLOTS:4,
   state:{phase:'combat',time:1,speed:1,run:{id:'first',encounterIndex:0},wave:1,
    players:[0],squads:[{owner:0,id:0,archetype:'regiment',type:'vanguard',cost:1,level:0,alive:true,soldiers:5},
     {owner:0,id:1,archetype:'regiment',type:'vanguard',cost:0,level:0,alive:true,soldiers:5}],
@@ -41,7 +41,7 @@ function harness(){
   clamp:(x,min,max)=>Math.min(Math.max(min,x),max),
  });
  const run=source=>runInContext(source,context);
- run(captureSource+'\n'+scenarioSource);
+ run(captureSource+'\n'+scenarioSource+'\n'+shadowMeshSource);
  return {context,run,renderer,events,canvasEvents,setTime:value=>{now=value;},reads:()=>reads};
 }
 
@@ -74,9 +74,12 @@ test('actual game-render gate, delta clamp and disabled clock reads match the re
  assert.equal(draws,48);
  assert.equal(h.reads(),144*3+48*2);
  assert.deepEqual(plain(run('({callbacks:frameMetrics.last.callbackFps,renders:frameMetrics.last.renderFps})')),{callbacks:144,renders:48});
+ assert.equal(run('frameMetrics.last.receiverPolicy'),'selective');
+ context.shadowsEnabled=false;
  h.setTime(2000);run('frame(2000)');
  assert.ok(Math.abs(sim-1.06)<1e-8);
  assert.equal(run('benchmarkCapture'),null);
+ assert.equal(run('frameMetrics.last.receiverPolicy'),'off');
 });
 
 test('enabled frame metrics count game submissions once and compare clamped progression',()=>{
@@ -259,13 +262,13 @@ test('WebRTC counters include only matched channels and export aggregate bytes',
 
 test('mesh diagnostics isolate active painted sphere casters and receiver overlays',()=>{
  const {run,context}=harness();
- run(shadowMeshSource);
  const mesh=(withReceiver=true)=>({visible:true,castShadow:true,userData:withReceiver?{shadowReceiver:{visible:true}}:{}});
  const painted=mesh(),stale=mesh(),hidden=mesh(),environment=mesh(),head=mesh(false);
  hidden.visible=false;
  for(const [key,used,pool] of [['ball|robe|painted',2,[painted,hidden,stale]],['ball|beacon|l',1,[environment]],['ceramicHead|white|painted',1,[head]]]){
   context.usedPools.set(key,used);context.dynamicPools.set(key,pool);
  }
+ context.paintedSpherePools.set('ball|robe|painted',context.dynamicPools.get('ball|robe|painted'));
  run("applyBenchmarkShadowMeshVariant('figure-sphere-casters-off');");
  assert.equal(painted.castShadow,false);
  assert.equal(painted.userData.shadowReceiver.visible,true);
@@ -305,7 +308,7 @@ test('diagnostic modes check one factor, export metadata and restore on completi
   assert.equal(renderer.getPixelRatio(),1);
   assert.equal(shadow.mapSize.x,2048);
   assert.equal(disposals,variant==='shadow-map-half'?2:0);
-  assert.equal(run('benchmarkShadowMeshVariant'),null);
+  assert.equal(run('activeShadowMeshVariant()'),'figure-sphere-receivers-off');
   const doc=JSON.parse(run('benchmarkJson()'));
   assert.equal(doc.renderingExperiment.id,variant);
   assert.equal(doc.captures[0].renderVariant,variant);
@@ -316,13 +319,13 @@ test('diagnostic modes check one factor, export metadata and restore on completi
 
 test('selective receivers remove only live painted figure sphere overlays without changing casters',()=>{
  const {run,context}=harness();
- run(shadowMeshSource);
  const mesh=(casts=true,visible=true)=>({visible,castShadow:casts,userData:{shadowReceiver:{visible:true}}});
  const sphere=mesh(),environment=mesh(),terrain=mesh(false),head=mesh(),hidden=mesh(true,false),stale=mesh();
  for(const [key,used,pool] of [['ball|figure|painted',2,[sphere,hidden,stale]],['ball|environment|l',1,[environment]],
   ['cube|terrain|l',1,[terrain]],['ceramicHead|figure|painted',1,[head]]]){
   context.usedPools.set(key,used);context.dynamicPools.set(key,pool);
  }
+ context.paintedSpherePools.set('ball|figure|painted',context.dynamicPools.get('ball|figure|painted'));
  run("benchmarkCapture=new BenchmarkCapture(0,100);benchmarkCapture.countShadowMeshes();"+
   "applyBenchmarkShadowMeshVariant('figure-sphere-receivers-off');benchmarkCapture.countShadowMeshes();");
  assert.equal(sphere.userData.shadowReceiver.visible,false);
@@ -338,25 +341,26 @@ test('selective receivers remove only live painted figure sphere overlays withou
  assert.equal(report.renderer.activeFigureSphereReceiverOverlays.min,0);
 });
 
-test('selective receiver policy is opt-in and clears on finish, interruption and render failure',()=>{
+test('selective diagnostic overrides local full mode and restores it on finish, interruption and render failure',()=>{
  for(const end of ['complete','page-hidden','context-lost','render-failed']){
   const h=harness(),{run,context,setTime,canvasEvents}=h;
   let scheduled=0;
   Object.assign(context,{lastTime:0,dirty:false,stepCameraFollow(){},update(){},render(){throw Error('fixture renderer failed');},
    lastShadowCasterCount:0,$:()=>({}),toastEl:{classList:{contains:()=>false}},requestAnimationFrame(){scheduled++;}});
   run(loopSource);
+  context.selectiveShadowReceiversEnabled=false;
   run('state.phase="menu";benchmarkPrepareTraining=()=>{state.phase="combat";state.training=true;return null;};');
   run('benchmarkStart({scenario:"training-200-idle"});');
-  assert.equal(run('benchmarkShadowMeshVariant'),null);
+  assert.equal(run('activeShadowMeshVariant()'),null);
   run('benchmarkFinishRun("stopped");benchmarkStart({scenario:"training-200-idle",renderVariant:BENCHMARK_SELECTIVE_RECEIVERS});');
-  assert.equal(run('benchmarkShadowMeshVariant'),'figure-sphere-receivers-off');
+  assert.equal(run('activeShadowMeshVariant()'),'figure-sphere-receivers-off');
   setTime(10000);run('benchmarkTick(10000)');
   assert.ok(canvasEvents.has('webglcontextlost'));
   if(end==='complete'){setTime(40000);run('benchmarkTick(40000)');}
   else if(end==='page-hidden'){context.document.hidden=true;h.events.get('visibilitychange')();}
   else if(end==='context-lost')canvasEvents.get('webglcontextlost')();
   else {setTime(10100);assert.throws(()=>run('frame(10100)'),/fixture renderer failed/);assert.equal(scheduled,1);}
-  assert.equal(run('benchmarkShadowMeshVariant'),null);
+  assert.equal(run('activeShadowMeshVariant()'),null);
   assert.equal(run('benchmarkRun'),null);
   assert.ok(!canvasEvents.has('webglcontextlost'));
   const report=JSON.parse(run('benchmarkJson()'));
@@ -367,8 +371,6 @@ test('selective receiver policy is opt-in and clears on finish, interruption and
 
 test('OPT-02C local receiver policy defaults selective; benchmark reference is independent; rollback is immediate',()=>{
  const {run,context}=harness();
- context.selectiveShadowReceiversEnabled=true;
- run(shadowMeshSource);
  assert.equal(run('activeShadowMeshVariant()'),'figure-sphere-receivers-off');
  context.selectiveShadowReceiversEnabled=false;
  assert.equal(run('activeShadowMeshVariant()'),null,'full shading is an immediate local rollback');
@@ -376,14 +378,33 @@ test('OPT-02C local receiver policy defaults selective; benchmark reference is i
  context.shadowsEnabled=false;
  assert.equal(run('activeShadowMeshVariant()'),null,'shadows off does not add receiver work');
  context.shadowsEnabled=true;
- run('benchmarkRun={renderVariant:"reference"};benchmarkShadowMeshVariant=null;');
+ run('benchmarkRun={renderVariant:"reference"};');
  assert.equal(run('activeShadowMeshVariant()'),null,'Lab reference overrides production fast default');
- run('benchmarkShadowMeshVariant=BENCHMARK_SELECTIVE_RECEIVERS;');
+ run('benchmarkRun.renderVariant=BENCHMARK_SELECTIVE_RECEIVERS;');
  assert.equal(run('activeShadowMeshVariant()'),'figure-sphere-receivers-off','Lab selective overrides production mode');
  context.selectiveShadowReceiversEnabled=false;
  assert.equal(run('activeShadowMeshVariant()'),'figure-sphere-receivers-off','production toggle does not invalidate Lab A/S');
- run('benchmarkRun=null;benchmarkShadowMeshVariant=null;');
+ run('benchmarkRun=null;');
  assert.equal(run('activeShadowMeshVariant()'),null,'full mode resumes after Lab cleanup');
  context.selectiveShadowReceiversEnabled=true;
  assert.equal(run('activeShadowMeshVariant()'),'figure-sphere-receivers-off','normal rendering resumes local policy');
+});
+
+test('manual Reference cases allow a fresh room between repetitions and clean up on context loss',()=>{
+ const {run,setTime,canvasEvents}=harness();
+ run('benchmarkStart({scenario:"route-preview",preset:"formal"});');
+ setTime(15000);run('benchmarkTick(15000)');
+ assert.equal(run('benchmarkStatus().phase'),'capture');
+ setTime(75000);run('benchmarkTick(75000)');
+ assert.equal(run('benchmarkStatus().phase'),'between');
+ run('state.phase="menu";net.session=2;benchmarkTick(75020)');
+ assert.equal(run('benchmarkStatus().phase'),'between');
+ run('state.phase="combat";state.run.id="fresh";benchmarkContinue()');
+ setTime(90020);run('benchmarkTick(90020)');
+ assert.equal(run('benchmarkStatus().phase'),'capture');
+ canvasEvents.get('webglcontextlost')();
+ assert.equal(run('benchmarkStatus().phase'),'render-failed');
+ assert.equal(run('activeShadowMeshVariant()'),'figure-sphere-receivers-off');
+ assert.equal(canvasEvents.has('webglcontextlost'),false);
+ assert.deepEqual(JSON.parse(run('benchmarkJson()')).captures.map(capture=>capture.status),['complete','render-failed']);
 });

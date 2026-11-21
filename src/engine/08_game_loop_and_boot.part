@@ -3,10 +3,10 @@
 let hudLast=0,drawLast=0,perfSampleAt=0,perfFrames=0,recvSample=0;
 const frameMetrics={simMs:0,drawMs:0,draws:0,casters:0,samples:0,frames:0,last:{}};
 function frame(t){
- if(benchmarkRun?.renderVariant!==BENCHMARK_SELECTIVE_RECEIVERS)return drawFrame(t);
+ if(!benchmarkRun)return drawFrame(t);
  try{return drawFrame(t);}
  catch(error){
-  try{benchmarkFinishRun('diagnostic-failed');}
+  try{benchmarkFailRender();}
   finally{requestAnimationFrame(frame);}
   throw error;
  }
@@ -51,10 +51,13 @@ function drawFrame(t){const frameDelta=Math.max(0,(t-lastTime)/1000),dt=Math.min
   const draw=frameMetrics.drawMs/Math.max(1,frameMetrics.samples);
   const calls=Math.round(frameMetrics.draws/Math.max(1,frameMetrics.samples));
   const casters=Math.round(frameMetrics.casters/Math.max(1,frameMetrics.samples));
+  const shadowMeshVariant=activeShadowMeshVariant();
+  const receiverPolicy=!shadowsEnabled||shadowMeshVariant==='receiver-overlays-off'?'off':
+   shadowMeshVariant===BENCHMARK_SELECTIVE_RECEIVERS?'selective':'reference';
   frameMetrics.last={fps,callbackFps:fps,simMs:+sim.toFixed(2),drawMs:+draw.toFixed(2),calls,casters,
    renderFps:Math.round(frameMetrics.samples*1000/Math.max(1,t-perfSampleAt)),
    squadCount:state.squads.filter(s=>s.alive&&!s.retired).length,
-   enemies:state.enemies.length,shadows:shadowsEnabled,receiverPolicy:activeShadowMeshVariant()===BENCHMARK_SELECTIVE_RECEIVERS?'selective':'reference',
+   enemies:state.enemies.length,shadows:shadowsEnabled,receiverPolicy,
    aiOwners:[...(state.aiOwners||[])],aiNextThink:state.aiNextThink,gameTime:state.time};
   if(inBattle){
    const role=net.mode==='solo'?'SOLO + AI':net.mode==='host'?'HOST':'GUEST';

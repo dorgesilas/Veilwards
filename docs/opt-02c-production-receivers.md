@@ -10,19 +10,22 @@
 - **Sphere full** on the top control bar re-enables the original figure-sphere receiver shading. The control is local to each viewer, does not send multiplayer messages, and does not alter save/checkpoint data.
 - The separate **Shadows ON/OFF** control retains its original meaning. Shadows OFF removes all shadow work as before; Sphere mode matters only when shadows are on.
 - The setting is session-local and resets to Fast on reload. No persistence migration, network protocol change or new content setting.
-- Performance Lab owns its renderer variant during a benchmark. A **Reference** capture uses reference shading even if Sphere fast is selected; an explicit selective capture uses selective shading even if Sphere full is selected. On Stop, menu exit, and cleanup, the next frame returns to the viewer's local mode.
+- Performance Lab owns its renderer variant during a benchmark. A **Reference** capture uses full shading even with Sphere fast selected. A **Selective** capture uses suppression even with Sphere full selected. Completion, Stop, menu exit during a case, or a failed render returns the next frame to the viewer's local mode. Manual repetitions can still switch rooms or start fresh runs between cases.
 - No changes to attack logic, pathfinding, unit models, movement, shadow depth casters, renderer shadow-map dimensions, or the existing frame-rate draw gate.
 
 ## Required automated verification before promotion
 
 ```sh
-python3 verify.py
 python3 build.py
-# With Chromium, WebGL2 and playwright-core installed:
+python3 verify.py
+node --test tests/benchmark.test.mjs
+npm install --prefix /tmp/veilwards-browser --no-save playwright-core
 NODE_PATH=/tmp/veilwards-browser/node_modules node --test tests/outline-recovery.browser.mjs
 ```
 
-Verify the production-mode selection test in `tests/benchmark.test.mjs` passes. Inspect both generated Solo HTML and Multiplayer ZIP, and verify the new button is available on PC and Android layouts. Verify source-tree and build-output reproducibility.
+The browser suite uses Chromium and the pinned Three.js CDN. Set `CHROMIUM_PATH` if Chromium is installed outside `/usr/bin/chromium`. The suite exercises the generated Solo HTML and multiplayer modules in WebGL 2 with SwiftShader, including desktop and emulated touch layouts. Its two-page multiplayer test exchanges game snapshots over a local test transport.
+
+The build outputs are `dist/Veilwards_opt-02c_Solo.html` and `dist/Veilwards_opt-02c_Itch_Multiplayer.zip`.
 
 ## Required physical acceptance (not covered by Node unit tests)
 
