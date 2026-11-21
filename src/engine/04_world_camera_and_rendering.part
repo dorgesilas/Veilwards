@@ -1015,6 +1015,21 @@ function renderVectorFX(){
  drawFieldSlotLabels(scale);
 }
 let lastShadowCasterCount=0;
+function applyBenchmarkShadowMeshVariant(variant){
+ const suppressCasters=variant==='figure-sphere-casters-off';
+ const figuresOnly=suppressCasters||variant===BENCHMARK_SELECTIVE_RECEIVERS;
+ const spherePrefix=ball.id+'|';
+ for(const [key,used] of usedPools){
+  if(figuresOnly&&(!key.startsWith(spherePrefix)||!key.endsWith('|painted')))continue;
+  const pool=dynamicPools.get(key);
+  for(let i=0;i<used;i++){
+   const mesh=pool[i];
+   if(!mesh.visible)continue;
+   if(suppressCasters)mesh.castShadow=false;
+   else if(mesh.userData.shadowReceiver)mesh.userData.shadowReceiver.visible=false;
+  }
+ }
+}
 function render(capture=null){
  const sceneStarted=capture?performance.now():0;
  walkVisualFrame++;
@@ -1031,6 +1046,11 @@ function render(capture=null){
  for(const cache of WALK_VISUAL_CACHES)for(const [id,v] of cache)if(v.frame!==walkVisualFrame)cache.delete(id);
  for(const e of state.effects){let [x,,z]=world(e.x,0,e.z),r=e.size*(1-e.life/e.max+.45);draw(cone,x,terrain(e.x,e.z)+.05,z,r,.09,r,e.c)}
  finishDraw();
+ if(typeof benchmarkShadowMeshVariant!=='undefined'&&benchmarkShadowMeshVariant){
+  const variantStarted=capture?performance.now():0;
+  applyBenchmarkShadowMeshVariant(benchmarkShadowMeshVariant);
+  if(capture)capture.add('diagnosticMeshPolicy',performance.now()-variantStarted);
+ }
  lastShadowCasterCount=0;
  if(shadowsEnabled)for(const [key,pool] of dynamicPools){const used=usedPools.get(key)||0;
   for(let i=0;i<used;i++)if(pool[i].castShadow)lastShadowCasterCount++;

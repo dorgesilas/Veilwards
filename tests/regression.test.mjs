@@ -778,10 +778,13 @@ test('selected unit uses a screen-space edge mask; no body enlargement or recolo
  }}
  class RenderTarget{constructor(w,h){this.width=w;this.height=h;this.texture={}}
   setSize(w,h){this.width=w;this.height=h}}
+ const previousTarget={};
  const rendererInstance={
-  autoClear:true,target:null,
+  autoClear:true,target:previousTarget,face:3,level:2,
   getDrawingBufferSize(v){v.set(320,180)},getRenderTarget(){return this.target},
-  setRenderTarget(t){this.target=t},getClearColor(){return new Color('#1c2935')},getClearAlpha(){return 1},
+  getActiveCubeFace(){return this.face},getActiveMipmapLevel(){return this.level},
+  setRenderTarget(t,face=0,level=0){this.target=t;this.face=face;this.level=level},
+  getClearColor(){return new Color('#1c2935')},getClearAlpha(){return 1},
   setClearColor(){},clear(){draws.push({kind:'clear'})},
   render(scene){draws.push({kind:'render',scene})}
  };
@@ -802,7 +805,9 @@ test('selected unit uses a screen-space edge mask; no body enlargement or recolo
  ctx.renderSelectedOutline();
  assert.equal(draws.filter(d=>d.kind==='render').length,2,'mask pass + full-screen border composite');
  assert.equal(rendererInstance.autoClear,true,'main renderer state restored');
- assert.equal(rendererInstance.target,null,'framebuffer restored');
+ assert.equal(rendererInstance.target,previousTarget,'framebuffer restored');
+ assert.equal(rendererInstance.face,3,'cube face restored');
+ assert.equal(rendererInstance.level,2,'mipmap level restored');
  const material=runInContext('selectedOutlineMaterial',ctx);
  const shader=material.fragmentShader;
  assert.match(shader,/float inside=texture2D\(uMask,vUv\)\.a/);

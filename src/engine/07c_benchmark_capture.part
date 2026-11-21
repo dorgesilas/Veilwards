@@ -1,5 +1,5 @@
 // OPT-01B. All collectors, observers and renderer hooks are capture-local.
-const BENCHMARK_VERSION='opt-01b.2';
+const BENCHMARK_VERSION='opt-02b.1';
 const BENCHMARK_REFERENCE='7e30c093fdfc5e49d12c33d0534062fe22881070';
 const BENCHMARK_INTERVAL_CAP=131072;
 let benchmarkCapture=null;
@@ -236,15 +236,16 @@ class BenchmarkCapture{
   for(const label in this.shapeCounts){
    const counts=this.shapeCounts[label];counts[0]=counts[1]=0;
   }
-  let casters=0,receivers=0;
+  let casters=0,receivers=0,figureSphereCasters=0,figureSphereReceivers=0;
   for(const [key,used] of usedPools){
    const label=this.shapes.get(key.slice(0,key.indexOf('|')))||'other';
    const counts=this.shapeCounts[label],pool=dynamicPools.get(key);
+   const figureSphere=label==='sphere'&&key.endsWith('|painted');
    for(let i=0;i<used;i++){
     const mesh=pool[i];
     if(!mesh.visible)continue;
-    if(mesh.castShadow){counts[0]++;casters++;}
-    if(mesh.userData.shadowReceiver?.visible){counts[1]++;receivers++;}
+    if(mesh.castShadow){counts[0]++;casters++;if(figureSphere)figureSphereCasters++;}
+    if(mesh.userData.shadowReceiver?.visible){counts[1]++;receivers++;if(figureSphere)figureSphereReceivers++;}
    }
   }
   for(const label in this.shapeCounts){
@@ -252,6 +253,7 @@ class BenchmarkCapture{
    this.shapeStats[label][0].add(casts);this.shapeStats[label][1].add(receives);
   }
   this.stat('activeShadowCasters',casters);this.stat('activeShadowReceiverOverlays',receivers);
+  this.stat('activeFigureSphereCasters',figureSphereCasters);this.stat('activeFigureSphereReceiverOverlays',figureSphereReceivers);
  }
  observe(now,force=false){
   const offsetMs=Math.min(this.until,now)-this.start;

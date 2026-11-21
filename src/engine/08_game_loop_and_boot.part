@@ -2,7 +2,16 @@
 // CPU time is NOT GPU time; compare these with shadows ON vs OFF.
 let hudLast=0,drawLast=0,perfSampleAt=0,perfFrames=0,recvSample=0;
 const frameMetrics={simMs:0,drawMs:0,draws:0,casters:0,samples:0,frames:0,last:{}};
-function frame(t){const frameDelta=Math.max(0,(t-lastTime)/1000),dt=Math.min(frameDelta,.06);lastTime=t;
+function frame(t){
+ if(benchmarkRun?.renderVariant!==BENCHMARK_SELECTIVE_RECEIVERS)return drawFrame(t);
+ try{return drawFrame(t);}
+ catch(error){
+  try{benchmarkFinishRun('diagnostic-failed');}
+  finally{requestAnimationFrame(frame);}
+  throw error;
+ }
+}
+function drawFrame(t){const frameDelta=Math.max(0,(t-lastTime)/1000),dt=Math.min(frameDelta,.06);lastTime=t;
  const callbackAt=benchmarkRun?performance.now():0;
  const capture=benchmarkRun?benchmarkTick(callbackAt):null;
  const guest=net.mode==='guest';
@@ -96,7 +105,7 @@ if(BUILD_MODE==='online'&&inviteCode&&/^[A-F0-9]{6}$/i.test(inviteCode)){
 }
 if(BUILD_MODE==='solo'){
  $('startMultiplayer').hidden=true;$('lobbyBtn').hidden=true;$('lobby').hidden=true;
- const brand=document.querySelector('.brand small');if(brand)brand.textContent='SOLO · DEV CANDIDATE · OPT-01B.2';
+ const brand=document.querySelector('.brand small');if(brand)brand.textContent='SOLO · DEV CANDIDATE · OPT-02B';
  // No menu marketing copy or dynamic replacement. Intermission copy remains untouched.
 }
 requestAnimationFrame(frame);
