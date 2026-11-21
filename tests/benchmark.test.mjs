@@ -364,3 +364,26 @@ test('selective receiver policy is opt-in and clears on finish, interruption and
   assert.equal(report.status,['context-lost','render-failed'].includes(end)?'diagnostic-failed':end);
  }
 });
+
+test('OPT-02C local receiver policy defaults selective; benchmark reference is independent; rollback is immediate',()=>{
+ const {run,context}=harness();
+ context.selectiveShadowReceiversEnabled=true;
+ run(shadowMeshSource);
+ assert.equal(run('activeShadowMeshVariant()'),'figure-sphere-receivers-off');
+ context.selectiveShadowReceiversEnabled=false;
+ assert.equal(run('activeShadowMeshVariant()'),null,'full shading is an immediate local rollback');
+ context.selectiveShadowReceiversEnabled=true;
+ context.shadowsEnabled=false;
+ assert.equal(run('activeShadowMeshVariant()'),null,'shadows off does not add receiver work');
+ context.shadowsEnabled=true;
+ run('benchmarkRun={renderVariant:"reference"};benchmarkShadowMeshVariant=null;');
+ assert.equal(run('activeShadowMeshVariant()'),null,'Lab reference overrides production fast default');
+ run('benchmarkShadowMeshVariant=BENCHMARK_SELECTIVE_RECEIVERS;');
+ assert.equal(run('activeShadowMeshVariant()'),'figure-sphere-receivers-off','Lab selective overrides production mode');
+ context.selectiveShadowReceiversEnabled=false;
+ assert.equal(run('activeShadowMeshVariant()'),'figure-sphere-receivers-off','production toggle does not invalidate Lab A/S');
+ run('benchmarkRun=null;benchmarkShadowMeshVariant=null;');
+ assert.equal(run('activeShadowMeshVariant()'),null,'full mode resumes after Lab cleanup');
+ context.selectiveShadowReceiversEnabled=true;
+ assert.equal(run('activeShadowMeshVariant()'),'figure-sphere-receivers-off','normal rendering resumes local policy');
+});

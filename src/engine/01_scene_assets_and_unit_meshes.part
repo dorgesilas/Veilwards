@@ -17,6 +17,9 @@ renderer.toneMapping=THREE.NoToneMapping;
 // A device-sensitive cap keeps Android memory and fill costs manageable.
 const mobileShadowDevice=window.matchMedia('(pointer:coarse)').matches;
 let shadowsEnabled=true;
+// OPT-02C development rollout: independent, local-only receiver policy.
+// This affects rendering, never simulation, networking, or saved game data.
+let selectiveShadowReceiversEnabled=true;
 renderer.shadowMap.enabled=true;
 renderer.shadowMap.type=THREE.BasicShadowMap;
 const camera=new THREE.OrthographicCamera(-10,10,5.8,-5.8,.1,90);

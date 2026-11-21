@@ -1015,6 +1015,12 @@ function renderVectorFX(){
  drawFieldSlotLabels(scale);
 }
 let lastShadowCasterCount=0;
+// Performance Lab always owns its A/S renderer choice while a benchmark runs.
+// Outside the Lab, each client uses its own reversible production policy.
+function activeShadowMeshVariant(){
+ if(benchmarkRun)return benchmarkShadowMeshVariant;
+ return shadowsEnabled&&selectiveShadowReceiversEnabled?BENCHMARK_SELECTIVE_RECEIVERS:null;
+}
 function applyBenchmarkShadowMeshVariant(variant){
  const suppressCasters=variant==='figure-sphere-casters-off';
  const figuresOnly=suppressCasters||variant===BENCHMARK_SELECTIVE_RECEIVERS;
@@ -1046,9 +1052,10 @@ function render(capture=null){
  for(const cache of WALK_VISUAL_CACHES)for(const [id,v] of cache)if(v.frame!==walkVisualFrame)cache.delete(id);
  for(const e of state.effects){let [x,,z]=world(e.x,0,e.z),r=e.size*(1-e.life/e.max+.45);draw(cone,x,terrain(e.x,e.z)+.05,z,r,.09,r,e.c)}
  finishDraw();
- if(typeof benchmarkShadowMeshVariant!=='undefined'&&benchmarkShadowMeshVariant){
+ const shadowMeshVariant=activeShadowMeshVariant();
+ if(shadowMeshVariant){
   const variantStarted=capture?performance.now():0;
-  applyBenchmarkShadowMeshVariant(benchmarkShadowMeshVariant);
+  applyBenchmarkShadowMeshVariant(shadowMeshVariant);
   if(capture)capture.add('diagnosticMeshPolicy',performance.now()-variantStarted);
  }
  lastShadowCasterCount=0;

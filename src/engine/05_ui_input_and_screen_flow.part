@@ -511,6 +511,25 @@ function updateShadowToggle(){
 }
 $('shadowBtn').onclick=()=>{shadowsEnabled=!shadowsEnabled;updateShadowToggle();dirty=true;notify(shadowsEnabled?'Hard sunlight shadows enabled':'Clean Slate lighting (shadows disabled)',1.35)};
 updateShadowToggle();
+// Viewer-local policy: selective retains casters and terrain receivers, while
+// full restores the original figure-sphere shading on the very next draw.
+function updateReceiverPolicyToggle(){
+ const button=$('receiverPolicyBtn');
+ button.textContent=selectiveShadowReceiversEnabled?'◧ Sphere fast':'◩ Sphere full';
+ button.setAttribute('aria-pressed',String(selectiveShadowReceiversEnabled));
+ button.title=selectiveShadowReceiversEnabled?'Fast: character sphere receiver overlays off; terrain shadows and casters retained. Tap for full receiver shading. Performance Lab overrides this choice.':'Full: original character sphere shadow receivers. Tap for fast shading. Performance Lab overrides this choice.';
+}
+function setSelectiveReceiverPolicy(enabled){
+ selectiveShadowReceiversEnabled=!!enabled;
+ updateReceiverPolicyToggle();
+ dirty=true;
+}
+$('receiverPolicyBtn').onclick=()=>{
+ if(benchmarkRun){notify('Performance Lab owns rendering during a capture.',1.8);return;}
+ setSelectiveReceiverPolicy(!selectiveShadowReceiversEnabled);
+ notify(selectiveShadowReceiversEnabled?'Fast sphere rendering active':'Original sphere receiver shading restored',1.8);
+};
+updateReceiverPolicyToggle();
 $('pauseBtn').onclick=()=>{if(net.mode==='guest'||battlefieldRecoveryPaused()||state.phase!=='combat')return;state.paused=!state.paused;dirty=true;syncHUD()};
 $('speedBtn').onclick=()=>{if(net.mode==='guest'||battlefieldRecoveryPaused()||state.phase!=='combat')return;state.speed=state.speed===1?2:1;syncHUD()};
 $('resetBtn').onclick=()=>{if(net.mode==='guest')leaveLocal();else if(net.mode==='host')leaveLocal();else reset()};
