@@ -121,14 +121,17 @@ function frameHarness({role='solo',renderCost=0,paused=false}={}){
  return {...h,tick,renders,callbacks,updates,presentations,camera,snapshots,pings,setInput:value=>{input=value;}};
 }
 
-test('regular schedules are evenly paced for all five refresh rates at light and heavy render cost',()=>{
- const expected=new Map([[60,[60,30]],[75,[75,37.5]],[90,[90,45]],[120,[60,40]],[144,[72,48]]]);
+test('settled constant schedules are evenly paced across light, intermediate and heavy work',()=>{
+ const expected=new Map([[60,[60,60,30]],[75,[75,75,37.5]],[90,[90,45,45]],[94,[47,47,47]],
+  [95,[47.5,47.5,47.5]],[100,[50,50,50]],[120,[60,60,40]],[144,[72,48,48]],
+  [180,[90,60,45]],[240,[80,60,48]]]);
  for(const [refresh,rates] of expected){
-  for(const [index,cost] of [3,17.3].entries()){
+  for(const [index,cost] of [3,11.8,17.3].entries()){
    const h=frameHarness({renderCost:cost,paused:cost===3});
-   for(let i=1;i<=refresh*4;i++)h.tick(i*1000/refresh);
-   assert.equal(h.renders.length/4,rates[index],`refresh ${refresh}, cost ${cost}`);
-   for(let i=1;i<h.renders.length;i++)assert.ok(Math.abs(h.renders[i].t-h.renders[i-1].t-1000/rates[index])<1e-8);
+   for(let i=1;i<=refresh*5;i++)h.tick(i*1000/refresh);
+   const settled=h.renders.filter(({t})=>t>1000);
+   assert.equal(settled.length/4,rates[index],`refresh ${refresh}, cost ${cost}`);
+   for(let i=1;i<settled.length;i++)assert.ok(Math.abs(settled[i].t-settled[i-1].t-1000/rates[index])<1e-8);
    assert.equal(h.updates.length,h.callbacks.length);
    assert.equal(h.camera.length,h.callbacks.length);
    if(cost===3)assert.equal(h.context.state.time,1);
@@ -139,12 +142,41 @@ test('regular schedules are evenly paced for all five refresh rates at light and
 test('near-90 Hz timestamp jitter, stalls and input use the next eligible callback without catch-up',()=>{
  const h=frameHarness(),jitter=[0,.18,-.17,.24,-.14];
  for(let i=1;i<=90;i++)h.tick(i*1000/90+jitter[i%jitter.length]);
- assert.equal(h.renders.length,90);
+ assert.deepEqual(h.renders.filter(({t})=>t>=500).map(({t})=>t),h.callbacks.filter(t=>t>=500));
  h.setInput(1);
  for(const t of [1200,1201,1205,1211.111])h.tick(t);
  assert.deepEqual(h.renders.slice(-2),[{t:1200,input:1},{t:1211.111,input:1}]);
  assert.ok(Math.abs(h.updates.at(-4)[0]-.06)<1e-8);
  assert.ok(h.updates.at(-4)[1]>.19);
+});
+
+test('callback jitter and 94–95 Hz transitions preserve the conservative divisor',()=>{
+ for(const interval of [()=>1000/94,i=>1000/94+[-.15,.15][i%2],i=>1000/94+[-.18,.09,.09][i%3],
+  (_i,t)=>1000/(Math.floor(t/1000)%2?95:94),i=>[8.4,12.8,9.4,11.8,10.4][i%5]]){
+  const h=frameHarness({paused:true});
+  let time=0;
+  for(let i=0;i<400;i++)h.tick(time+=interval(i,time));
+  assert.deepEqual(h.renders.map(({t})=>t),h.callbacks.filter((_t,i)=>i%2===0));
+ }
+});
+
+test('hysteresis retains the current divisor between budgets and limits work during transitions',()=>{
+ const h=frameHarness();
+ let time=0;
+ function segment(rate){
+  const firstSettled=h.callbacks.length+Math.ceil(rate/2);
+  for(let i=0;i<rate;i++)h.tick(time+=1000/rate);
+  return h.renders.filter(({t})=>t>=h.callbacks[firstSettled]).length;
+ }
+ assert.equal(segment(90),45);
+ assert.equal(segment(91),45);
+ assert.ok(segment(94)<=24);
+ assert.ok(segment(91)<=23);
+ assert.equal(segment(90),45);
+ const before=h.renders.length;
+ for(let i=0;i<80;i++)h.tick(++time);
+ assert.ok(h.renders.length-before<=8);
+ assert.ok(h.renders.slice(1).every(({t},i)=>t-h.renders[i].t>=10));
 });
 
 test('host simulation, guest presentation and network timers continue on skipped rendering callbacks',()=>{

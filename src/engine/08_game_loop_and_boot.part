@@ -1,10 +1,37 @@
 // Lightweight profiler for sustained 4-player slowdown. Browser wall-clock
 // CPU time is NOT GPU time; compare these with shadows ON vs OFF.
-let hudLast=0,drawLast=0,perfSampleAt=0,perfFrames=0,recvSample=0;
+let hudLast=0,drawLast=-Infinity,perfSampleAt=0,perfFrames=0,recvSample=0;
 const frameMetrics={simMs:0,drawMs:0,draws:0,casters:0,samples:0,frames:0,last:{}};
-// Admit 90 Hz callbacks with a small timestamp allowance while still spacing
-// submissions on faster displays. Busy frames rely on the next browser callback.
-const MIN_RENDER_INTERVAL_MS=1000/90-.5;
+const RENDER_SAMPLE_MS=125,RENDER_ADMIT_HZ=90.5,RENDER_BUDGET_HZ=92;
+const RENDER_MIN_GAP_MS=10;
+let renderCallbackAt=-Infinity,renderSampleAt=0,renderSampleCallbacks=0;
+let renderDivisor=2,pendingRenderDivisor=0,callbacksSinceDraw=0;
+function shouldSubmitRender(t){
+ const gap=t-renderCallbackAt;renderCallbackAt=t;
+ // A stall is not a cadence sample. Keep the established divisor and discard any pending change.
+ if(gap>=100){
+  renderSampleAt=t;renderSampleCallbacks=0;pendingRenderDivisor=0;
+ }else{
+  renderSampleCallbacks++;
+  const elapsed=t-renderSampleAt;
+  if(elapsed>=RENDER_SAMPLE_MS){
+   const hz=renderSampleCallbacks*1000/elapsed;
+   if(hz>RENDER_BUDGET_HZ*renderDivisor){
+    renderDivisor=Math.ceil(hz/RENDER_BUDGET_HZ);pendingRenderDivisor=0;
+   }else{
+    const fasterDivisor=Math.ceil(hz/RENDER_ADMIT_HZ);
+    // Require two windows to increase submissions. The gap between thresholds absorbs jitter.
+    if(fasterDivisor<renderDivisor&&pendingRenderDivisor){
+     renderDivisor=Math.max(fasterDivisor,pendingRenderDivisor);pendingRenderDivisor=0;
+    }else pendingRenderDivisor=fasterDivisor<renderDivisor?fasterDivisor:0;
+   }
+   renderSampleAt=t;renderSampleCallbacks=0;
+  }
+ }
+ callbacksSinceDraw++;
+ // Sparse deliveries already fit the budget. Submit on recovery without waiting for another callback.
+ return t-drawLast>=RENDER_MIN_GAP_MS&&(callbacksSinceDraw>=renderDivisor||gap>=16);
+}
 function frame(t){
  if(!benchmarkRun)return drawFrame(t);
  try{return drawFrame(t);}
@@ -36,10 +63,10 @@ function drawFrame(t){const frameDelta=Math.max(0,(t-lastTime)/1000),dt=Math.min
  }
  frameMetrics.frames++;
  perfFrames++;
- if(t-drawLast>=MIN_RENDER_INTERVAL_MS){
+ if(shouldSubmitRender(t)){
   const drawBegin=performance.now(),renderCapture=capture?.includes(drawBegin)?capture:null;
   if(renderCapture)renderCapture.renders.record(drawBegin);
-  render(renderCapture);drawLast=t;
+  render(renderCapture);drawLast=t;callbacksSinceDraw=0;
   frameMetrics.drawMs+=performance.now()-drawBegin;
   frameMetrics.draws+=renderer.info.render.calls;
   frameMetrics.casters+=lastShadowCasterCount;
