@@ -29,14 +29,19 @@ def main():
     parser.add_argument("dist", type=Path)
     parser.add_argument("--chromium", default=shutil.which("chromium"))
     parser.add_argument("--three-dir", type=Path, help="Offline cache of unmodified three.module.js and three.core.js")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--scripted-only", action="store_true", help="Run the injected callback and recovery checks only")
+    mode.add_argument("--native-workload", choices=("light-off", "heavy-full", "heavy-selective"),
+                      help="Repeat a single native callback workload without scripted checks")
+    mode.add_argument("--matched-baseline", type=Path, help="Alternate a frozen 200-figure workload against this baseline dist")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     output = {"native": {}, "scripted": {}, "receiverRestoration": None}
 
-    def serve(route):
+    def serve(route, dist):
         url = route.request.url
         if url.startswith(ORIGIN):
-            path = args.dist / url.removeprefix(ORIGIN).partition("?")[0]
+            path = dist / url.removeprefix(ORIGIN).partition("?")[0]
             if path.is_file():
                 return route.fulfill(path=path, content_type="text/javascript" if path.suffix == ".mjs" else "text/html")
         if url.startswith(THREE):
@@ -51,9 +56,9 @@ def main():
                                               args=["--enable-unsafe-swiftshader"])
         output["chromium"] = browser.version
 
-        def open_game(scripted=False):
+        def open_game(scripted=False, dist=args.dist):
             context = browser.new_context(viewport={"width": 540, "height": 350}, device_scale_factor=1)
-            context.route("**/*", serve)
+            context.route("**/*", lambda route: serve(route, dist))
             if scripted:
                 context.add_init_script(f"({SCRIPTED_RAF})()")
             page = context.new_page()
@@ -63,11 +68,53 @@ def main():
             page.wait_for_function("!!window.__VEILWARDS_DEV__?.benchmark", polling=100)
             return context, page, errors
 
-        for label, options in {
+        if args.matched_baseline:
+            output["matched"] = []
+            for label, dist in [("baseline", args.matched_baseline), ("candidate", args.dist),
+                                ("candidate", args.dist), ("baseline", args.matched_baseline)]:
+                context, page, errors = open_game(scripted=True, dist=dist)
+                result = page.evaluate("""() => {
+                  const dev=__VEILWARDS_DEV__, r=dev.rendererInstance;
+                  Math.random=()=>.5;
+                  dev.benchmark.start({scenario:'training-200-active',shadows:'on',renderVariant:'figure-sphere-receivers-off'});
+                  let t=performance.now()+100;
+                  const step=()=>opt03Step(t+=50);
+                  for(let i=0;i<6;i++)step();
+                  document.getElementById('pauseBtn').click();
+                  const time=dev.read().time, hits=dev.read().squads.reduce((n,u)=>n+(u.hitCount||0),0);
+                  dev.benchmark.stop();
+                  dev.setReceiverPolicy(true);
+                  step();
+                  const calls=[],ms=[];
+                  const original=r.render;
+                  r.render=function(scene,camera){
+                   if(scene!==dev.scene)return original.call(this,scene,camera);
+                   const start=performance.now();
+                   const value=original.call(this,scene,camera);
+                   ms.push(performance.now()-start);
+                   return value;
+                  };
+                  for(let i=0;i<10;i++){step();calls.push(r.info.render.calls);}
+                  return {calls,ms,time,hits,finalTime:dev.read().time};
+                }""")
+                assert result["time"] == result["finalTime"] and result["hits"] > 0
+                assert len(result["ms"]) == 10 and not errors, errors
+                output["matched"].append({"build": label, **result})
+                print("matched", label, result, flush=True)
+                context.close()
+            assert len({(run["time"], run["hits"], tuple(run["calls"])) for run in output["matched"]}) == 1
+            browser.close()
+            args.output.write_text(json.dumps(output, separators=(",", ":")) + "\n")
+            return
+
+        native_cases = {
             "light-off": {"scenario": "training-50-idle", "shadows": "off"},
             "heavy-full": {"scenario": "training-200-active", "shadows": "on"},
             "heavy-selective": {"scenario": "training-200-active", "shadows": "on", "renderVariant": SELECTIVE},
-        }.items():
+        }
+        for label, options in (() if args.scripted_only else native_cases.items()):
+            if args.native_workload and label != args.native_workload:
+                continue
             context, page, errors = open_game()
             page.evaluate("options => __VEILWARDS_DEV__.benchmark.start(options)", options)
             page.wait_for_function("() => __VEILWARDS_DEV__.benchmark.status().phase==='capture'", timeout=45000)
@@ -82,6 +129,11 @@ def main():
                   sample["cpuWallMs"]["threeSubmission"]["mean"], sample["gpu"]["executionMs"], flush=True)
             context.close()
 
+        if args.native_workload:
+            browser.close()
+            args.output.write_text(json.dumps(output, separators=(",", ":")) + "\n")
+            return
+
         for hz in (75, 144):
             context, page, errors = open_game(scripted=True)
             result = page.evaluate("""hz => {
@@ -89,7 +141,14 @@ def main():
               dev.benchmark.start({scenario:'training-50-idle',shadows:'off'});
               document.getElementById('pauseBtn').click();
               const start=performance.now()+1000;
+              const cameraPositions=[];
+              const original=r.render;
+              r.render=function(scene,camera){
+               if(scene===dev.scene)cameraPositions.push(camera.position.toArray());
+               return original.call(this,scene,camera);
+              };
               opt03Step(start);
+              document.getElementById('cameraRotate').click();
               const submitted=[];
               for(let index=1;index<=24;index++){
                const t=start+1000*index/hz, previous=r.info.render.frame;
@@ -98,9 +157,11 @@ def main():
               }
               const position=dev.read().time;
               dev.benchmark.stop();
-              return {callbacks:24,submitted,simulationTime:position};
+              return {callbacks:24,submitted,simulationTime:position,
+               rotatedOnFirstSubmission:cameraPositions[1].some((v,i)=>v!==cameraPositions[0][i]),
+               inputToSubmissionMs:1000*submitted[0]/hz};
             }""", hz)
-            assert result["simulationTime"] == 0 and not errors, errors
+            assert result["simulationTime"] == 0 and result["rotatedOnFirstSubmission"] and not errors, errors
             output["scripted"][str(hz)] = result
             print("scripted", hz, result, flush=True)
             context.close()
