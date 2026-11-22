@@ -66,12 +66,15 @@ function materialFor(color,unlit=false){
 }
 // Baked illustration-style sunlight on large box faces: light top, bright left/front,
 // softly shaded opposing side. There is no computed cast shadow or black overlay.
+const GROUND_TILE_COLORS=['#3d5a70','#46647a'];
 const PAINTED_TERRAIN=new Set([
- '#6e8290','#607784','#79909d','#46647a','#3d5a70','#527085','#8e9a96','#bdb8a2','#d8d1ae',
+ ...GROUND_TILE_COLORS,'#6e8290','#607784','#79909d','#527085','#8e9a96','#bdb8a2','#d8d1ae',
  '#9da7a2','#6a8a81','#58786e','#70898a','#c7c2b1','#efe1bc','#ddd4ad','#c6d7ca','#aac6bb'
 ]);
 const facePalette=[1.07,.61,.81,.69,.91,.65]; // illustrated face values: sunny top, dark underside, then four distinct side faces
-function paintedBlockMaterials(color){
+function paintedBlockMaterial(color){
+ // Opaque checkerboard tiles can submit all six faces with one vertex-color material.
+ if(GROUND_TILE_COLORS.includes(color))return paintedVertexMaterial(color);
  const key='PAINT:'+color;
  if(!materialCache.has(key)){
   const c=new THREE.Color(color);
@@ -96,7 +99,13 @@ const cube=mesh([
  ...face([.5,-.5,-.5],[.5,-.5,.5],[.5,.5,.5],[.5,.5,-.5],[1,0,0]),
  ...face([-.5,-.5,.5],[-.5,-.5,-.5],[-.5,.5,-.5],[-.5,.5,.5],[-1,0,0])
 ]);
-for(let side=0;side<6;side++)cube.geometry.addGroup(side*6,6,side);
+const cubeFaceColors=new Float32Array(cube.geometry.getAttribute('position').count*3);
+for(const [side,shade] of facePalette.entries()){
+ const start=side*6;
+ cube.geometry.addGroup(start,6,side);
+ cubeFaceColors.fill(shade,start*3,(start+6)*3);
+}
+cube.geometry.setAttribute('color',new THREE.BufferAttribute(cubeFaceColors,3));
 function sphereMesh(){const tris=[],rows=6,cols=10;for(let j=0;j<rows;j++){let a=-Math.PI/2+j*Math.PI/rows,b=-Math.PI/2+(j+1)*Math.PI/rows;for(let i=0;i<cols;i++){let u=i*2*Math.PI/cols,v=(i+1)*2*Math.PI/cols;let at=(w,t)=>[Math.cos(w)*Math.cos(t),Math.sin(w),Math.cos(w)*Math.sin(t)];let a1=at(a,u),a2=at(a,v),b1=at(b,u),b2=at(b,v);tris.push([[a1,a1],[a2,a2],[b2,b2]],[[a1,a1],[b2,b2],[b1,b1]]);}}return mesh(tris)}
 const ball=sphereMesh();
 function coneMesh(){let t=[],N=8;for(let i=0;i<N;i++){let a=i*Math.PI*2/N,b=(i+1)*Math.PI*2/N;let p=[Math.cos(a)*.5,-.5,Math.sin(a)*.5],q=[Math.cos(b)*.5,-.5,Math.sin(b)*.5],top=[0,.5,0];let n=[(p[0]+q[0]),.4,(p[2]+q[2])];t.push([[p,n],[top,n],[q,n]],[[q,[0,-1,0]],[p,[0,-1,0]],[[0,-.5,0],[0,-1,0]]]);}return mesh(t)}
@@ -227,15 +236,15 @@ const tintCache=new Map();function tint(s){if(!tintCache.has(s))tintCache.set(s,
 // Light/shade bands are baked into mesh vertex colors, using the fixed scene sun.
 // Geometry variants are shared across ALL troops by shape and facing bucket.
 // No additional lights, shader patches, textures, or per-frame geometry updates needed.
-const paintedUnitMaterialCache=new Map();
+const paintedVertexMaterialCache=new Map();
 const paintedUnitGeometryCache=new Map();
 const paintedUnitSun=new THREE.Vector3(9,15,-10).normalize();
 const PAINT_DIRECTIONS=16;
-function paintedUnitMaterial(color){
- let mat=paintedUnitMaterialCache.get(color);
+function paintedVertexMaterial(color){
+ let mat=paintedVertexMaterialCache.get(color);
  if(!mat){
   mat=new THREE.MeshBasicMaterial({color,vertexColors:true,side:THREE.DoubleSide,toneMapped:false});
-  paintedUnitMaterialCache.set(color,mat);
+  paintedVertexMaterialCache.set(color,mat);
  }
  return mat;
 }
@@ -376,8 +385,9 @@ function draw(shape,x,y,z,sx,sy,sz,color,rot=0,paintUnit=false,opacity=1){
   if(shape===ball&&paintUnit)paintedSpherePools.set(key,pool);
  }
  const index=usedPools.get(key)||0;let obj=pool[index];
+ const paintedBox=shape===cube&&PAINTED_TERRAIN.has(color);
  if(!obj){
-  const mat=paintUnit?paintedUnitMaterial(color):((shape===cube&&PAINTED_TERRAIN.has(color))?paintedBlockMaterials(color):materialFor(color,unlit));
+  const mat=paintUnit?paintedVertexMaterial(color):paintedBox?paintedBlockMaterial(color):materialFor(color,unlit);
   obj=new THREE.Mesh(paintUnit?paintedUnitGeometry(shape,rot):shape.geometry,mat);
   obj.frustumCulled=false;obj.userData.baseMaterial=mat;scene.add(obj);pool.push(obj);
  }
@@ -397,7 +407,6 @@ function draw(shape,x,y,z,sx,sy,sz,color,rot=0,paintUnit=false,opacity=1){
  // v4.33: keep the silhouette from the ceramic body/hat/cape in the depth
  // pass, but avoid a second draw for every tiny shoulder, tip, blade and bow.
  // The actual visible 3D parts and animations are COMPLETELY unchanged.
- const paintedBox=shape===cube&&PAINTED_TERRAIN.has(color);
  const tallBlock=paintedBox&&sy>2.08;
  const towerPart=shape===rookBody||shape===rookLip||shape===rookTop||shape===cone||shape===ball;
  const soldierPart=paintUnit&&(shape===ceramicBody||shape===ceramicHeroCape||shape===ceramicHead||shape===ceramicHat);
