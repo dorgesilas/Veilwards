@@ -1,8 +1,8 @@
 # Veilwards
 
-The official release is **v4.46**. This branch adds the opt-in OPT-02B receiver prototype to the verified OPT-02 diagnostics at `2074db0669329cc3b978aff9c8833b903fb89f7f`. [Official release](https://github.com/dorgesilas/Veilwards/tree/v4.46) · [Reference candidate](https://github.com/dorgesilas/Veilwards/commit/7e30c093fdfc5e49d12c33d0534062fe22881070)
+The official release is **v4.46**. This **OPT-02C development experiment** starts from the accepted OPT-02/02B diagnostic merge `767936afb0d2e51cb5409aa10db78d60b84c25c4`. In this development candidate, selective figure-sphere receiver suppression is enabled during normal local rendering and can be reversed independently on each client with the **Sphere fast / Sphere full** HUD control. Benchmark A/S runs override the local policy and remain comparable. Neither the official release nor multiplayer protocol changes. [Official release](https://github.com/dorgesilas/Veilwards/tree/v4.46) · [OPT-02C acceptance guide](docs/opt-02c-production-receivers.md)
 
-Open the [benchmark guide](docs/benchmarking.md) for capture presets and the JSON schema, and the [OPT-02 matrix](docs/opt-02-shadow-matrix.md) for the isolated rendering cases. Use the [OPT-02B instructions](docs/opt-02b-receiver-test.md) for selective receiver testing.
+Open the [benchmark guide](docs/benchmarking.md) for capture presets and the JSON schema, and the [OPT-02 matrix](docs/opt-02-shadow-matrix.md) for the isolated rendering cases. Use the [OPT-02B instructions](docs/opt-02b-receiver-test.md) for isolated performance experiments and the [OPT-02C guide](docs/opt-02c-production-receivers.md) for normal-battle rollout acceptance.
 
 ## Build and verify
 

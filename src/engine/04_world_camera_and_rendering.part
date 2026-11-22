@@ -1015,13 +1015,19 @@ function renderVectorFX(){
  drawFieldSlotLabels(scale);
 }
 let lastShadowCasterCount=0;
+// Performance Lab always owns its A/S renderer choice while a benchmark runs.
+// Outside the Lab, each client uses its own reversible production policy.
+function activeShadowMeshVariant(){
+ if(!shadowsEnabled)return null;
+ if(!benchmarkRun)return selectiveShadowReceiversEnabled?BENCHMARK_SELECTIVE_RECEIVERS:null;
+ const variant=benchmarkRun.renderVariant;
+ return variant===BENCHMARK_SELECTIVE_RECEIVERS||variant==='figure-sphere-casters-off'||variant==='receiver-overlays-off'?variant:null;
+}
 function applyBenchmarkShadowMeshVariant(variant){
  const suppressCasters=variant==='figure-sphere-casters-off';
  const figuresOnly=suppressCasters||variant===BENCHMARK_SELECTIVE_RECEIVERS;
- const spherePrefix=ball.id+'|';
- for(const [key,used] of usedPools){
-  if(figuresOnly&&(!key.startsWith(spherePrefix)||!key.endsWith('|painted')))continue;
-  const pool=dynamicPools.get(key);
+ for(const [key,pool] of figuresOnly?paintedSpherePools:dynamicPools){
+  const used=usedPools.get(key)||0;
   for(let i=0;i<used;i++){
    const mesh=pool[i];
    if(!mesh.visible)continue;
@@ -1046,9 +1052,10 @@ function render(capture=null){
  for(const cache of WALK_VISUAL_CACHES)for(const [id,v] of cache)if(v.frame!==walkVisualFrame)cache.delete(id);
  for(const e of state.effects){let [x,,z]=world(e.x,0,e.z),r=e.size*(1-e.life/e.max+.45);draw(cone,x,terrain(e.x,e.z)+.05,z,r,.09,r,e.c)}
  finishDraw();
- if(typeof benchmarkShadowMeshVariant!=='undefined'&&benchmarkShadowMeshVariant){
+ const shadowMeshVariant=activeShadowMeshVariant();
+ if(shadowMeshVariant){
   const variantStarted=capture?performance.now():0;
-  applyBenchmarkShadowMeshVariant(benchmarkShadowMeshVariant);
+  applyBenchmarkShadowMeshVariant(shadowMeshVariant);
   if(capture)capture.add('diagnosticMeshPolicy',performance.now()-variantStarted);
  }
  lastShadowCasterCount=0;

@@ -29,7 +29,6 @@ const BENCHMARK_RENDER_VARIANTS={
 };
 const BENCHMARK_SHADOW_BASELINE='2074db0669329cc3b978aff9c8833b903fb89f7f';
 let benchmarkRun=null,benchmarkReport=null,benchmarkPanel=null;
-let benchmarkShadowMeshVariant=null;
 
 function benchmarkPlan(preset,shadowMode,current){
  const sides=shadowMode==='compare'?[true,false]:[shadowMode==='current'?current:shadowMode==='on'];
@@ -153,18 +152,15 @@ function benchmarkApplyRenderVariant(run){
  const variant=run.renderVariant;
  if(variant==='reference')return;
  const {mapWidth,mapHeight,pixelRatio}=run.originalGraphics;
- run.diagnosticBattle=state;
  if(variant==='shadow-map-half')benchmarkResizeShadowMap(Math.max(1,Math.floor(mapWidth/2)),Math.max(1,Math.floor(mapHeight/2)));
  else if(variant==='framebuffer-75'){
   if(renderer.getPixelRatio()!==pixelRatio*.75)renderer.setPixelRatio(pixelRatio*.75);
- }else benchmarkShadowMeshVariant=variant;
+ }
 }
 
 function benchmarkRestoreRenderVariant(run){
- benchmarkShadowMeshVariant=null;
  if(run.renderVariant==='shadow-map-half')benchmarkResizeShadowMap(run.originalGraphics.mapWidth,run.originalGraphics.mapHeight);
  else if(run.renderVariant==='framebuffer-75')renderer.setPixelRatio(run.originalGraphics.pixelRatio);
- // The pool restores baseline mesh flags on its next draw before submission.
 }
 
 function benchmarkPrepare(run,now){
@@ -182,6 +178,7 @@ function benchmarkPrepare(run,now){
   $('pauseBtn').click();
   run.held=state;
  }
+ run.battle=state;run.session=net.session;
  benchmarkSetShadow(run.plan[run.index].shadows);
  benchmarkApplyRenderVariant(run);
  run.phase='warmup';
@@ -231,10 +228,7 @@ function benchmarkStart(options={}){
  benchmarkReport=report;benchmarkRun=run;
  run.onVisibility=()=>{if(document.hidden)benchmarkFinishRun('page-hidden');};
  document.addEventListener('visibilitychange',run.onVisibility);
- if(renderVariant===BENCHMARK_SELECTIVE_RECEIVERS){
-  run.onContextLoss=()=>benchmarkFinishRun('diagnostic-failed');
-  canvas.addEventListener('webglcontextlost',run.onContextLoss);
- }
+ canvas.addEventListener('webglcontextlost',benchmarkFailRender);
  try{benchmarkPrepare(run,performance.now());}
  catch(error){benchmarkFinishRun('setup-failed');throw error;}
  benchmarkUpdatePanel();
@@ -263,11 +257,15 @@ function benchmarkFinishRun(status){
   benchmarkRestoreRenderVariant(run);
   benchmarkSetShadow(run.originalShadows);
   document.removeEventListener('visibilitychange',run.onVisibility);
-  if(run.onContextLoss)canvas.removeEventListener('webglcontextlost',run.onContextLoss);
+  canvas.removeEventListener('webglcontextlost',benchmarkFailRender);
   run.report.status=status;run.report.endedUtc=new Date().toISOString();
   benchmarkRun=null;
   benchmarkUpdatePanel();
  }
+}
+
+function benchmarkFailRender(){
+ if(benchmarkRun)benchmarkFinishRun(benchmarkRun.renderVariant==='reference'?'render-failed':'diagnostic-failed');
 }
 
 function benchmarkContinue(){
@@ -302,10 +300,15 @@ function benchmarkCompareCases(run,capture){
 function benchmarkTick(now){
  const run=benchmarkRun;
  if(document.hidden){benchmarkFinishRun('page-hidden');return null;}
- if(run.renderVariant!=='reference'&&(state!==run.diagnosticBattle||net.mode!=='solo')){
+ const diagnostic=run.renderVariant!=='reference';
+ if(diagnostic&&(state!==run.battle||net.mode!=='solo')){
   benchmarkFinishRun('diagnostic-scenario-ended');return null;
  }
- if(run.renderVariant!=='reference'&&!shadowsEnabled){benchmarkFinishRun('shadows-changed');return null;}
+ // Manual repetitions may intentionally return to the menu or rejoin a room between cases.
+ if(!diagnostic&&run.phase!=='between'&&(state.phase==='menu'||net.session!==run.session||(run.automatic&&state!==run.battle))){
+  benchmarkFinishRun('scenario-ended');return null;
+ }
+ if(diagnostic&&!shadowsEnabled){benchmarkFinishRun('shadows-changed');return null;}
  if(run.phase==='capture'&&now>=benchmarkCapture.until){
   benchmarkCloseCapture(now,'complete');
   run.previousRun=state.run?.id??null;

@@ -17,6 +17,9 @@ renderer.toneMapping=THREE.NoToneMapping;
 // A device-sensitive cap keeps Android memory and fill costs manageable.
 const mobileShadowDevice=window.matchMedia('(pointer:coarse)').matches;
 let shadowsEnabled=true;
+// OPT-02C development rollout: independent, local-only receiver policy.
+// This affects rendering, never simulation, networking, or saved game data.
+let selectiveShadowReceiversEnabled=true;
 renderer.shadowMap.enabled=true;
 renderer.shadowMap.type=THREE.BasicShadowMap;
 const camera=new THREE.OrthographicCamera(-10,10,5.8,-5.8,.1,90);
@@ -48,7 +51,7 @@ shadowInk.polygonOffset=true;
 shadowInk.polygonOffsetFactor=-1;
 shadowInk.polygonOffsetUnits=-1;
 const shadowReceivers=[];
-const dynamicPools=new Map();const materialCache=new Map();
+const dynamicPools=new Map(),paintedSpherePools=new Map();const materialCache=new Map();
 let usedPools=new Map();
 function materialFor(color,unlit=false){
  const key=color+(unlit?'u':'l');
@@ -367,7 +370,11 @@ function draw(shape,x,y,z,sx,sy,sz,color,rot=0,paintUnit=false,opacity=1){
  const isEffect=shape===shadowDisk||shape===shadowWedge||shape===shadowStrip||shape===slashArc;
  const unlit=isSeam||isEffect;
  const key=shape.id+'|'+color+'|'+(paintUnit?'painted':unlit?'u':'l');
- let pool=dynamicPools.get(key);if(!pool){pool=[];dynamicPools.set(key,pool)}
+ let pool=dynamicPools.get(key);
+ if(!pool){
+  pool=[];dynamicPools.set(key,pool);
+  if(shape===ball&&paintUnit)paintedSpherePools.set(key,pool);
+ }
  const index=usedPools.get(key)||0;let obj=pool[index];
  if(!obj){
   const mat=paintUnit?paintedUnitMaterial(color):((shape===cube&&PAINTED_TERRAIN.has(color))?paintedBlockMaterials(color):materialFor(color,unlit));
