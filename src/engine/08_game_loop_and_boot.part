@@ -2,6 +2,9 @@
 // CPU time is NOT GPU time; compare these with shadows ON vs OFF.
 let hudLast=0,drawLast=0,perfSampleAt=0,perfFrames=0,recvSample=0;
 const frameMetrics={simMs:0,drawMs:0,draws:0,casters:0,samples:0,frames:0,last:{}};
+// Admit 90 Hz callbacks with a small timestamp allowance while still spacing
+// submissions on faster displays. Busy frames rely on the next browser callback.
+const MIN_RENDER_INTERVAL_MS=1000/90-.5;
 function frame(t){
  if(!benchmarkRun)return drawFrame(t);
  try{return drawFrame(t);}
@@ -33,7 +36,7 @@ function drawFrame(t){const frameDelta=Math.max(0,(t-lastTime)/1000),dt=Math.min
  }
  frameMetrics.frames++;
  perfFrames++;
- if(t-drawLast>14){
+ if(t-drawLast>=MIN_RENDER_INTERVAL_MS){
   const drawBegin=performance.now(),renderCapture=capture?.includes(drawBegin)?capture:null;
   if(renderCapture)renderCapture.renders.record(drawBegin);
   render(renderCapture);drawLast=t;

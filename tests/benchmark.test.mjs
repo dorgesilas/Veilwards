@@ -63,7 +63,7 @@ test('callback statistics use wall duration and bounded numeric percentiles',()=
  assert.equal(run('new BenchmarkEvents(.245,4,30000).report(.245+300000).windows.length'),10);
 });
 
-test('actual game-render gate, delta clamp and disabled clock reads match the reference',()=>{
+test('144 Hz renders every second callback, preserving the clamp and timing-read count',()=>{
  const h=harness(),{run,context}=h;
  let draws=0,sim=0;
  Object.assign(context,{lastTime:0,dirty:false,stepCameraFollow(){},update(dt){sim+=dt;},
@@ -71,9 +71,9 @@ test('actual game-render gate, delta clamp and disabled clock reads match the re
   toastEl:{classList:{contains:()=>false}},requestAnimationFrame(){}});
  run(loopSource);
  for(let i=1;i<=144;i++){h.setTime(i*1000/144);run('frame(performance.now())');}
- assert.equal(draws,48);
- assert.equal(h.reads(),144*3+48*2);
- assert.deepEqual(plain(run('({callbacks:frameMetrics.last.callbackFps,renders:frameMetrics.last.renderFps})')),{callbacks:144,renders:48});
+ assert.equal(draws,72);
+ assert.equal(h.reads(),144*3+72*2);
+ assert.deepEqual(plain(run('({callbacks:frameMetrics.last.callbackFps,renders:frameMetrics.last.renderFps})')),{callbacks:144,renders:72});
  assert.equal(run('frameMetrics.last.receiverPolicy'),'selective');
  context.shadowsEnabled=false;
  h.setTime(2000);run('frame(2000)');
@@ -94,11 +94,72 @@ test('enabled frame metrics count game submissions once and compare clamped prog
  for(const t of [7,14,21,28,100]){h.setTime(t);run(`frame(${t})`);}
  const report=plain(run('benchmarkCapture.close(200)'));
  assert.equal(report.animationCallbacks.events,5);
- assert.equal(report.gameRenderSubmissions.events,2);
+ assert.equal(report.gameRenderSubmissions.events,3);
  assert.equal(report.cpuWallMs.authoritativeSimulation.samples,5);
  assert.equal(report.simulationProgress.expectedWallSec,.1);
  assert.equal(report.simulationProgress.clampedBudgetSec,.088);
  assert.equal(report.simulationProgress.frameAdvanceSec,.088);
+});
+
+function frameHarness({role='solo',renderCost=0,paused=false}={}){
+ const h=harness(),{context,run}=h;
+ let currentTime=0,work=0,input=0;
+ const renders=[],callbacks=[],updates=[],presentations=[],camera=[],snapshots=[],pings=[];
+ context.state.paused=paused;
+ Object.assign(context.net,{mode:role,lastSend:0,hostPeer:role==='guest'?'fixture-host':null,lastPing:0,pingSequence:0});
+ Object.assign(context,{lastTime:0,dirty:false,$:()=>({}),lastShadowCasterCount:0,
+  toastEl:{classList:{contains:()=>false}},requestAnimationFrame(){},
+  update(dt,uncapped){updates.push([dt,uncapped]);if(!context.state.paused)context.state.time+=dt;},
+  updateGuestPresentation(dt){presentations.push(dt);},stepCameraFollow(dt){camera.push(dt);},
+  render(){renders.push({t:currentTime,input});work+=renderCost;h.setTime(currentTime+work);},
+  sendSnapshot(){snapshots.push(currentTime);},p2pSend(type){pings.push([type,currentTime]);}});
+ run(loopSource);
+ function tick(t){
+  if(t<currentTime+work)return;
+  currentTime=t;work=0;h.setTime(t);callbacks.push(t);run('frame('+t+')');
+ }
+ return {...h,tick,renders,callbacks,updates,presentations,camera,snapshots,pings,setInput:value=>{input=value;}};
+}
+
+test('regular schedules are evenly paced for all five refresh rates at light and heavy render cost',()=>{
+ const expected=new Map([[60,[60,30]],[75,[75,37.5]],[90,[90,45]],[120,[60,40]],[144,[72,48]]]);
+ for(const [refresh,rates] of expected){
+  for(const [index,cost] of [3,17.3].entries()){
+   const h=frameHarness({renderCost:cost,paused:cost===3});
+   for(let i=1;i<=refresh*4;i++)h.tick(i*1000/refresh);
+   assert.equal(h.renders.length/4,rates[index],`refresh ${refresh}, cost ${cost}`);
+   for(let i=1;i<h.renders.length;i++)assert.ok(Math.abs(h.renders[i].t-h.renders[i-1].t-1000/rates[index])<1e-8);
+   assert.equal(h.updates.length,h.callbacks.length);
+   assert.equal(h.camera.length,h.callbacks.length);
+   if(cost===3)assert.equal(h.context.state.time,1);
+  }
+ }
+});
+
+test('near-90 Hz timestamp jitter, stalls and input use the next eligible callback without catch-up',()=>{
+ const h=frameHarness(),jitter=[0,.18,-.17,.24,-.14];
+ for(let i=1;i<=90;i++)h.tick(i*1000/90+jitter[i%jitter.length]);
+ assert.equal(h.renders.length,90);
+ h.setInput(1);
+ for(const t of [1200,1201,1205,1211.111])h.tick(t);
+ assert.deepEqual(h.renders.slice(-2),[{t:1200,input:1},{t:1211.111,input:1}]);
+ assert.ok(Math.abs(h.updates.at(-4)[0]-.06)<1e-8);
+ assert.ok(h.updates.at(-4)[1]>.19);
+});
+
+test('host simulation, guest presentation and network timers continue on skipped rendering callbacks',()=>{
+ for(const role of ['host','guest']){
+  const h=frameHarness({role});
+  for(const t of [17,22,34,267,271,530,2101,2108,2118])h.tick(t);
+  const expected=[.017,.005,.012,.06,.004,.06,.06,.007,.010];
+  const used=role==='host'?h.updates.map(([dt])=>dt):h.presentations;
+  assert.equal(used.length,expected.length);
+  assert.ok(used.every((dt,i)=>Math.abs(dt-expected[i])<1e-9));
+  assert.deepEqual(h.camera,used);
+  assert.deepEqual(h.renders.map(x=>x.t),[17,34,267,530,2101,2118]);
+  assert.deepEqual(h.snapshots,role==='host'?[267,530,2101]:[]);
+  assert.deepEqual(h.pings,role==='guest'?[['ping',2101]]:[]);
+ }
 });
 
 test('pathfinding attributes simulations and each visual preview without nested double counts',()=>{
