@@ -57,6 +57,8 @@ def main():
     mode.add_argument("--matched-baseline", type=Path, help="Alternate a frozen 200-figure workload against this baseline dist")
     mode.add_argument("--native-comparison", type=Path, nargs=2, metavar=("BASELINE", "REJECTED"),
                       help="Compare native callbacks on the same frozen scene against both pinned builds")
+    mode.add_argument("--audit-trace-comparison", type=Path, metavar="REJECTED",
+                      help="Replay the independent 91.1 Hz trace in the current and rejected WebGL builds")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     output = {"native": {}, "scripted": {}, "receiverRestoration": None}
@@ -76,7 +78,8 @@ def main():
 
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(executable_path=args.chromium, headless=True,
-                                              args=["--enable-unsafe-swiftshader"])
+                                              args=["--use-gl=angle", "--use-angle=swiftshader",
+                                                    "--enable-unsafe-swiftshader"])
         output["chromium"] = browser.version
 
         def open_game(scripted=False, dist=args.dist):
@@ -87,9 +90,42 @@ def main():
             page = context.new_page()
             errors = []
             page.on("pageerror", lambda error: errors.append(str(error)))
-            page.goto(ORIGIN + "index.html")
+            page.goto(ORIGIN + "index.html", wait_until="domcontentloaded", timeout=60000)
             page.wait_for_function("!!window.__VEILWARDS_DEV__?.benchmark", polling=100)
             return context, page, errors
+
+        if args.audit_trace_comparison:
+            for label, dist in [("rejected", args.audit_trace_comparison), ("candidate", args.dist)]:
+                context, page, errors = open_game(scripted=True, dist=dist)
+                page.set_viewport_size({"width": 320, "height": 180})
+                result = page.evaluate("""() => {
+                 const dev=__VEILWARDS_DEV__, r=dev.rendererInstance, gl=r.getContext();
+                 document.getElementById('startTraining').click();
+                 document.getElementById('pauseBtn').click();
+                 dev.setShadows(false);
+                 const submitted=[],start=performance.now()+100;
+                 let t=start;
+                 for(let i=0;t-start<4000;i++){
+                  t+=1000/91.1+.26*Math.sin(2*Math.PI*i/64);
+                  const before=r.info.render.frame;
+                  opt03Step(t);
+                  if(r.info.render.frame!==before)submitted.push({i,t:t-start});
+                 }
+                 return {submitted,elapsedMs:t-start,webgl2:gl instanceof WebGL2RenderingContext,glError:gl.getError()};
+                }""")
+                assert result["webgl2"] and not result["glError"] and not errors, (label, result, errors)
+                samples = result["submitted"]
+                hops = [after["i"] - before["i"] for before, after in zip(samples, samples[1:])]
+                hop_changes = sum(before != after for before, after in zip(hops, hops[1:]))
+                assert (set(hops) == {2} if label == "candidate" else hop_changes > 1), (label, hop_changes, hops)
+                result["callbackStrideChanges"] = hop_changes
+                result["renderHz"] = len(samples) * 1000 / result["elapsedMs"]
+                output["scripted"][label] = result
+                print(label, len(samples), "submissions,", hop_changes, "callback-stride changes", flush=True)
+                context.close()
+            browser.close()
+            args.output.write_text(json.dumps(output, separators=(",", ":")) + "\n")
+            return
 
         if args.native_comparison:
             baseline, rejected = args.native_comparison
@@ -253,6 +289,8 @@ def main():
           document.getElementById('pauseBtn').click();
           let t=performance.now()+100;
           const draw=()=>{opt03Step(t+=34);return {calls:r.info.render.calls,frame:r.info.render.frame,policy:dev.receiverPolicy()}};
+          // Qualify this fixture's sparse clock before stepping single submissions.
+          for(let i=0;i<9;i++)opt03Step(t+=34);
           dev.setReceiverPolicy(true);
           const reference=draw();
           dev.benchmark.stop();
