@@ -434,6 +434,7 @@ function syncHeroFocusHUD(){
  $('stage').classList.toggle('hero-focus-touch',touch);
  $('focusTouch').hidden=!touch;
  $('focusExit').hidden=!session;
+ $('focusSignal').hidden=!(session?.viewStale||session?.inputSuspended);
  $('focusEnter').hidden=!!session||!canEnterViewerFocus()||!focusEligible(state.squads[selected],net.slot);
  if(!touch)return;
  $('focusTargetState').textContent=!session.attackArmed?'Ready':session.targetId===null?'Seeking':'Locked';
@@ -684,7 +685,9 @@ $('receiverPolicyBtn').onclick=()=>{
  notify(selectiveShadowReceiversEnabled?'Fast sphere rendering active':'Original sphere receiver shading restored',1.8);
 };
 updateReceiverPolicyToggle();
-$('pauseBtn').onclick=()=>{if(net.mode==='guest'||battlefieldRecoveryPaused()||state.phase!=='combat')return;state.paused=!state.paused;dirty=true;syncHUD()};
+$('pauseBtn').onclick=()=>{if(net.mode==='guest'||battlefieldRecoveryPaused()||state.phase!=='combat')return;state.paused=!state.paused;if(state.paused){
+ resetViewerFocusInput();for(const session of heroFocusSessions.values())clearHeroFocusInput(session);
+ }dirty=true;syncHUD()};
 $('speedBtn').onclick=()=>{if(net.mode==='guest'||battlefieldRecoveryPaused()||state.phase!=='combat')return;state.speed=state.speed===1?2:1;syncHUD()};
 $('resetBtn').onclick=()=>{if(net.mode==='guest')leaveLocal();else if(net.mode==='host')leaveLocal();else reset()};
 $('playAgain').onclick=()=>{if(net.mode==='guest')leaveLocal();else if(net.mode==='host')leaveLocal();else reset()};

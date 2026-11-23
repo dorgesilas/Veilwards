@@ -170,7 +170,7 @@ function useGuestState(packet){
   state.run?.id===packet.run?.id&&state.run?.encounterIndex===packet.run?.encounterIndex;
  if(typeof benchmarkWaveStart!=='undefined'&&!sameBattle&&packet.phase==='combat')
   benchmarkWaveStart={run:packet.run?.id??null,encounter:packet.run?.encounterIndex??null,wave:packet.wave,time:packet.time,source:'first guest snapshot'};
- if(!sameBattle){stopViewerFocus();disarmTacticalCommand();net.pendingMoves.clear();net.pendingTargets.clear();localMoveTargets.clear();guestMoveAuthority.clear();}
+ if(!sameBattle){stopViewerFocus(true,true,'battlefield-transition');disarmTacticalCommand();net.pendingMoves.clear();net.pendingTargets.clear();localMoveTargets.clear();guestMoveAuthority.clear();}
  const castSerial=Number.isSafeInteger(packet.loneCastSerial)?packet.loneCastSerial:0;
  net.lastLoneCastSerial=Math.max(net.lastLoneCastSerial,castSerial);
  const previousSquads=sameBattle?new Map(state.squads.map(s=>[s.id,s])):new Map();
@@ -243,7 +243,7 @@ function useGuestState(packet){
   }
   targets.set('s'+s.id,correctVisual(s,{x:s.x,z:s.z},previousSquads.get(s.id)));
  }
- if(focusView.session&&!state.squads[focusView.session.squad.id])stopViewerFocus(false,false);
+ if(focusView.session&&!state.squads[focusView.session.squad.id])stopViewerFocus(false,false,'squad-removed');
  for(const e of state.enemies){
   const previous=previousEnemies.get(e.id);
   e.targetHeading=e.heading;
@@ -348,7 +348,7 @@ function updateGuestPresentation(dt){
  }
 }
 function updateRosterAfterDeparture(slot){
- const focus=heroFocusSessions.get(slot);if(focus)endHeroFocus(focus);
+ const focus=heroFocusSessions.get(slot);if(focus)endHeroFocus(focus,'peer-departure');
  net.members=net.members.filter(m=>m.slot!==slot);
  if(net.mode==='host'&&state.phase!=='menu'&&state.phase!=='lobby'){
   state.players=state.players.filter(p=>net.members.some(m=>m.slot===p));
@@ -589,7 +589,7 @@ async function room(mode){
 }
 function leaveLocal(){
  stopViewerFocus();
- for(const focus of heroFocusSessions.values())endHeroFocus(focus);
+ for(const focus of heroFocusSessions.values())endHeroFocus(focus,'room-closed');
  net.focusPeers.clear();net.focusEpoch=null;net.focusSeq=0;net.lastFocusSerial=0;net.lastLoneCastSerial=0;
  guestImpactClock.clear();guestMoveAuthority.clear();
  net.session++;const channel=net.channel;

@@ -98,10 +98,21 @@ window.__VEILWARDS_DEV__={read:()=>state,selection:()=>({ids:selectedCommandable
  performance:()=>({...frameMetrics.last}),companionAI:()=>({owners:[...state.aiOwners],nextThink:state.aiNextThink,time:state.time,phase:state.phase,mode:net.mode,squads:state.squads.filter(s=>state.aiOwners.includes(s.owner)).map(s=>({id:s.id,alive:s.alive,retired:s.retired,routeLength:s.route?.length||0,aiGoalX:s.aiGoalX,aiGoalZ:s.aiGoalZ,x:s.x,z:s.z}))}),
  renderer:'Three.js r180',threeRevision:THREE.REVISION,scene,rendererInstance:renderer,shadowsEnabled:()=>shadowsEnabled,setShadows:on=>{shadowsEnabled=!!on;updateShadowToggle()},
  receiverPolicy:()=>({selectiveEnabled:selectiveShadowReceiversEnabled,effectiveVariant:activeShadowMeshVariant(),benchmarkOverride:!!benchmarkRun}),
- setReceiverPolicy:on=>setSelectiveReceiverPolicy(on),benchmark:benchmarkDev};
+ setReceiverPolicy:on=>setSelectiveReceiverPolicy(on),benchmark:benchmarkDev,
+ focusAttackTrace:{start:startFocusAttackTrace,report:focusAttackTraceReport}};
+
 reset();lobbyButtons();
 for(const id of ['menuPerformanceLab','lobbyPerformanceLab','battlePerformanceLab'])$(id).onclick=benchmarkOpen;
 const bootParams=new URLSearchParams(window.location.search);
+if(bootParams.get('focusTrace')==='1'){
+ startFocusAttackTrace();
+ const button=$('focusTraceExport');button.hidden=false;
+ button.onclick=()=>{
+  const url=URL.createObjectURL(new Blob([JSON.stringify(focusAttackTraceReport())],{type:'application/json'}));
+  const link=document.createElement('a');link.href=url;link.download='veilwards-focus-attack-log.json';link.click();
+  setTimeout(()=>URL.revokeObjectURL(url),0);
+ };
+}
 const inviteCode=bootParams.get('room');
 if(bootParams.get('benchmark')==='1')benchmarkOpen();
 if(BUILD_MODE==='online'&&inviteCode&&/^[A-F0-9]{6}$/i.test(inviteCode)){

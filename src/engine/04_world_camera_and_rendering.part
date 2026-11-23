@@ -644,6 +644,7 @@ function drawSquad(s,t){
  }
  if(s.archetype!=='regiment'){
   const off=formationMemberOffset(s,hero,5,true),lunge=lungeWave(s.attackPulse||0,.12,.11,.34);
+  if(focusAttackTrace&&s.archetype==='lone')traceBasicAnimation(s);
   const cast=s.archetype==='lone'&&(s.skillCast||s.loneCastPose);
   const pose=cast&&(cast.which===0||cast.which===1)?loneCastFigurePose(cast,cast.extraSpin):null;
   const heading=cast?.heading??body;

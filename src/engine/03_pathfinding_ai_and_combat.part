@@ -1029,8 +1029,10 @@ function updateCombatInterval(dt,uncappedDelta=dt,frameRespawns){if(net.mode==='
   }
   stepStanceTransition(s,dt);
   const marked=manualOrderTarget(s);
-  const wantsAttack=!focus||(focus.profile==='touch'?
-   focus.attackArmed&&!!focusTarget&&!focus.skillAiming:focus.attackHeld||focus.attackTap);
+  const attackReason=!focus?'rts-auto':focus.inputSuspended?null:focus.profile==='touch'?
+   (focus.attackArmed&&focusTarget&&!focus.skillAiming?'touch-armed-lock':null):
+   focus.attackHeld?'pc-held':focus.attackTap?'pc-tap':null;
+  const tap=focus?.attackTap;
   if(focus)focus.attackTap=false;
   if(s.skillCast){s.bodyHeading=s.skillCast.heading;s.aimHeading=s.skillCast.heading;}
   if(s.archetype==='hero'&&s.type==='lancer'&&upgradeLevel(s.owner,'kael-coordinated-attack')>0&&s.coordinationDue===undefined)s.coordinationDue=state.time+5;
@@ -1042,7 +1044,7 @@ function updateCombatInterval(dt,uncappedDelta=dt,frameRespawns){if(net.mode==='
    const heal=beginCombatAction(s,'skill',{source:'healer-basic'});scheduleOrdinaryAction(s,heal);heal.primaryHealPower=heal.offense.combinedATK;
    recordCombatHeal(heal,t,heal.primaryHealPower);strike(s,t,'heal');effect(t.x,t.z,'#99d6bf',.35,.65);
   }else deferOrdinaryAction(s,'no-healing-target');}continue}
-  if(!wantsAttack){deferOrdinaryAction(s,'focus-manual-input');continue;}
+  if(!attackReason){deferOrdinaryAction(s,'focus-manual-input');continue;}
   if(s.attack<=0&&!s.skillCast&&hasOffensiveAttackCapability(s)&&!(phase2RegimentHasBackup(s)&&s.soldiers<=1)){
    let enemies=focusTarget?[focusTarget]:state.enemies.filter(e=>e.hp>0&&dist(s,e)<=s.range+.001).sort((a,b)=>dist(s,a)-dist(s,b));
    if(focus?.profile==='pc')enemies=focusBasicTargets(s,focus,enemies);
@@ -1057,6 +1059,7 @@ function updateCombatInterval(dt,uncappedDelta=dt,frameRespawns){if(net.mode==='
       upgradeLevel(s.owner,'wren-piercing-strike')>0&&((s.mainActionCount||0)+1)%5===0;
     const basicAction=beginCombatAction(s,'main',{source:wrenPierce?'wren-piercing-strike':'basic'});
     scheduleOrdinaryAction(s,basicAction);
+    if(focusAttackTrace&&s.archetype==='lone')traceBasicStart(s,focus,attackReason,basicAction.id,enemies[0].id,tap);
     const power=basicAction.offense.combinedATK;
     if(kaelReady)basicAction.kaelCoordinationReady=true;
     if(wrenPierce){phase2WrenPiercingStrike(s,enemies[0],basicAction);}

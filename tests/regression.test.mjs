@@ -34,7 +34,7 @@ function makeHarness(){
   fillText(label){draws.push({kind:'label',label})},
  };
  const browser={
-  performance:{now:()=>1000},console,
+  performance:{now:()=>1000},console,BENCHMARK_BUILD:{commit:'test'},
   fxCtx,draws,keys,sent,
   window:{matchMedia:()=>({matches:false}),addEventListener(event,callback){if(event==='keydown')keys.push(callback);else globalHandlers.set(event,callback)}},
   canvas:{clientWidth:800,clientHeight:500,getBoundingClientRect:()=>({left:0,top:0}),addEventListener(event,callback){pointerHandlers.set(event,callback)},setPointerCapture(){}},
@@ -6876,13 +6876,12 @@ test('Hero Focus remote input times out, disconnecting releases control, and dea
  h.toHost({kind:'input',epoch:begin.epoch,seq:begin.seq+1,generation:remote.generation,dx:1,dz:0,aim:0,aiming:false});
  host.step();assert.ok(unit.x>8);
  h.advance(450);host.step();assert.equal(remote.dx,0);
- h.advance(1600);host.step();assert.equal(h.remote(),undefined);
- h.toGuest(host.sent.at(-1).payload);
- runInContext('net.focusSeq+=1',h.guest.ctx);
- h.begin();runInContext('enterArmyDBNO(state.squads[2])',host.ctx);
+ h.advance(1600);host.step();assert.equal(h.remote(),remote);assert.equal(remote.inputSuspended,true);
+ runInContext('enterArmyDBNO(state.squads[2])',host.ctx);
  h.snapshot();assert.equal(h.guest.api.viewerFocusSession(),null);
  host.step();assert.equal(h.remote(),undefined);
  Object.assign(unit,{hp:100,alive:true,lifecycle:'active'});h.snapshot();
+ runInContext('net.focusSeq+=1',h.guest.ctx);
  h.begin();h.host.ctx.focusRoom.onPeerLeave('guest');assert.equal(h.remote(),undefined);
  assert.equal(runInContext("net.focusPeers.has('guest')",host.ctx),false);
 });
@@ -7152,4 +7151,114 @@ test('Hero Focus guest never restarts a recovered skill from a duplicate or an o
  assert.equal(guest.api.getUnit(unit.id).loneCastPose,undefined);
  h.toGuest(start);guest.deliver('state',earlier,'host');
  assert.equal(guest.api.getUnit(unit.id).loneCastPose,undefined);
+});
+
+test('Focus Pass 02 held PC session never falls through to RTS during silent input timeout',()=>{
+ const h=focusNetworkHarness(), {host,guest,unit}=h;
+ h.begin('pc');unit.attack=0;
+ h.advance(2100);host.step();
+ const status={guestProfile:guest.api.viewerFocusSession()?.profile,hostHasFocus:!!h.remote(),newAttacks:unit.mainActionCount};
+ assert.equal(unit.mainActionCount,0,JSON.stringify(status));
+ assert.equal(h.remote().inputSuspended,true);
+});
+test('Focus Pass 02 unarmed touch session never falls through to RTS during silent input timeout',()=>{
+ const h=focusNetworkHarness(), {host,guest,unit}=h;
+ h.begin('touch');unit.attack=0;
+ h.advance(2100);host.step();
+ const status={guestProfile:guest.api.viewerFocusSession()?.profile,guestArmed:guest.api.viewerFocusSession()?.attackArmed,hostHasFocus:!!h.remote(),newAttacks:unit.mainActionCount};
+ assert.equal(unit.mainActionCount,0,JSON.stringify(status));
+ assert.equal(h.remote().inputSuspended,true);
+});
+
+test('Focus Pass 02 guest missing snapshots pauses its display without sending an implicit RTS exit',()=>{
+ const h=focusNetworkHarness(),{host,guest,unit}=h;h.begin('touch');
+ const session=guest.api.viewerFocusSession();
+ guest.api.requestFocusTarget(session,'tap');h.toHost(guest.sent.at(-1).payload);
+ h.snapshot();h.advance(2100);h.guestStep();
+ const signal=guest.sent.at(-1).payload;
+ assert.equal(signal.kind,'input');assert.equal(signal.receiving,false);
+ assert.equal(session.viewStale,true);assert.equal(guest.api.viewerFocusSession(),session);
+ h.toHost(signal);host.step();assert.equal(unit.mainActionCount,0);assert.equal(h.remote().inputSuspended,true);
+ assert.equal(guest.api.requestFocusTarget(session,'tap'),false);
+ h.snapshot();h.advance(50);h.guestStep();h.toHost(guest.sent.at(-1).payload);
+ assert.equal(h.remote().inputSuspended,false);assert.equal(h.remote().attackArmed,true);
+ host.step();assert.equal(unit.mainActionCount,1,'an armed touch lock resumes only after the fresh heartbeat');
+ guest.api.stopViewerFocus();h.toHost(guest.sent.at(-1).payload);
+ assert.equal(h.remote(),undefined,'the deliberate X exit still releases the hero');
+});
+
+test('Focus Pass 02 late PC press cannot revive held intent until a fresh movement heartbeat',()=>{
+ const h=focusNetworkHarness(),{host,guest,unit}=h;h.begin('pc');const session=guest.api.viewerFocusSession();
+ h.advance(800);
+ guest.api.requestPCFocusAttack(session,'press');h.toHost(guest.sent.at(-1).payload);
+ host.step();assert.equal(unit.mainActionCount,0);assert.equal(h.remote().inputSuspended,true);
+ h.guestStep();h.toHost(guest.sent.at(-1).payload);host.step();
+ assert.equal(h.remote().attackHeld,false);assert.equal(unit.mainActionCount,0);
+ guest.api.requestPCFocusAttack(session,'press');h.toHost(guest.sent.at(-1).payload);
+ host.step();assert.equal(unit.mainActionCount,1);
+});
+
+test('Focus Pass 02 attack JSON distinguishes initiation, visual playback, held commitment and RTS after X',()=>{
+ const h=pcFocusHarness(),{a,state,hero}=h;state.enemies=[h.enemy(99,8,7)];
+ let trace=()=>runInContext('focusAttackTraceReport()',h.ctx);
+ assert.equal(trace(),null);
+ runInContext('startFocusAttackTrace()',h.ctx);a.enterViewerFocus();
+ const session=a.viewerFocusSession();session.aim=0;
+ a.requestPCFocusAttack(session,'press');h.step();a.drawSquad(hero,state.time);
+ a.requestPCFocusAttack(session,'release');h.step(40);
+ a.stopViewerFocus();h.step();
+ const events=trace().events.filter(e=>e.squadId===0);
+ const initiated=events.filter(e=>e.event==='attack-initiated');
+ assert.deepEqual(plain(initiated.map(e=>[e.reason,e.focusValid,e.profile,e.attackHeld,e.attackTap])),[
+  ['pc-held',true,'pc',true,true],['rts-auto',false,'none',false,false]
+ ]);
+ const first=initiated[0];
+ for(const event of ['attack-animation','commitment-continues','commitment-finished']){
+  const row=events.find(e=>e.event===event);assert.equal(row.actionId,first.actionId);
+  assert.ok(row.time>=first.time);
+ }
+ assert.equal(events.filter(e=>e.event==='attack-animation').length,1);
+ runInContext("for(let i=0;i<600;i++)recordFocusAttackTrace('probe',state.squads[0],null,'bounded',{i})",h.ctx);
+ const bounded=trace();
+ assert.equal(bounded.events.length,512);assert.ok(bounded.discarded>=88);
+ assert.equal(bounded.events[0].i,88);assert.equal(bounded.events.at(-1).i,599);
+});
+
+test('Focus Pass 02 diagnostic shows the host suspension reason without recording a new attack',()=>{
+ const h=focusNetworkHarness(),{host,unit}=h;
+ runInContext('startFocusAttackTrace()',host.ctx);h.begin('pc');
+ h.advance(2100);host.step();
+ const record=runInContext('focusAttackTraceReport()',host.ctx).events.filter(e=>e.squadId===unit.id);
+ assert.equal(record[0].event,'entry');assert.equal(record[1].event,'timeout');
+ assert.equal(record[1].focusValid,true);assert.equal(record[1].reason,'input-timeout');
+ assert.ok(!record.some(e=>e.event==='attack-initiated'));
+});
+
+test('Focus Pass 02 repeated PC pauses, blur, rapid movement and reentry never keep a prior attack edge',()=>{
+ const h=pcFocusHarness(),{a,state,hero,globalHandlers,pointerHandlers}=h;
+ state.enemies=[h.enemy(99,8,7)];a.enterViewerFocus();
+ const cursor={button:0,buttons:1,pointerType:'mouse',pointerId:9,clientX:-1,clientY:2};
+ pointerHandlers.get('pointerdown')(cursor);
+ globalHandlers.get('blur')();
+ for(const key of ['w','a','s','d','d','w']){
+  a.setPaused(true);a.updateViewerFocusInput();h.step();a.setPaused(false);
+  press(h,key);a.updateViewerFocusInput();h.step();
+  globalHandlers.get('keyup')({key});
+ }
+ assert.equal(hero.mainActionCount,0);
+ const x=hero.x,z=hero.z;
+ a.stopViewerFocus();a.enterViewerFocus();a.updateViewerFocusInput();h.step();
+ assert.equal(hero.mainActionCount,0);assert.equal(hero.x,x);assert.equal(hero.z,z);
+});
+
+test('Focus Pass 02 an RTS attack already in progress can animate after F without a new Focus attack',()=>{
+ const h=pcFocusHarness(),{a,state,hero}=h;state.enemies=[h.enemy(93,8,7)];
+ runInContext('startFocusAttackTrace()',h.ctx);
+ h.step();assert.equal(hero.mainActionCount,1);
+ a.enterViewerFocus();press(h,'w');a.updateViewerFocusInput();h.step();a.drawSquad(hero,state.time);
+ assert.equal(hero.mainActionCount,1);
+ const events=runInContext('focusAttackTraceReport()',h.ctx).events.filter(e=>e.squadId===0);
+ const start=events.find(e=>e.event==='attack-initiated'),visual=events.find(e=>e.event==='attack-animation');
+ assert.equal(start.reason,'rts-auto');assert.equal(start.focusValid,false);
+ assert.equal(visual.focusValid,true);assert.equal(visual.actionId,start.actionId);
 });
