@@ -33,7 +33,7 @@ A repeatable 120 Hz CPU model charged 2 ms for each update and used per-render w
 
 ## Matched Chromium captures
 
-The harness ran Training 200 Active with shadows on in Chromium 156, Three.js r180, and ANGLE/SwiftShader. Each case used exactly one-third of a second of scripted callbacks within a 334 ms Lab window. The shorter window gives integer render totals, so its counts can round differently from the four-second rates above. The paired Lab exports identify the accepted baseline and the candidate containing implementation commit `d73eb3d2fd6912ef0ee3a415e468e5d00e0fa3cf`.
+The harness ran Training 200 Active with shadows on in Chromium 156, Three.js r180, and ANGLE/SwiftShader. Each case used exactly one-third of a second of scripted callbacks within a 334 ms Lab window. The shorter window gives integer render totals, so its counts can round differently from the four-second rates above. The paired Lab exports identify the accepted baseline and candidate build commit `4a208db79ea4271f87febc42350fc8dc39195152`. The scheduler implementation is commit `d73eb3d2fd6912ef0ee3a415e468e5d00e0fa3cf`.
 
 | Callback Hz | Sphere mode | Callbacks | Baseline → candidate renders | Median render interval, ms | P95 render interval, ms |
 | ---: | --- | ---: | ---: | ---: | ---: |
@@ -76,4 +76,4 @@ OPT03C_BASELINE_DIR=/tmp/veilwards-opt03e-base OPT03C_VISUAL_DIR=/tmp/veilwards-
 node tools/opt-03e-lab.mjs /tmp/veilwards-opt03e-base . /tmp/veilwards-opt03e-captures
 ```
 
-For hardware rollback, reopen the supplied build from `7ce4cc16129f9d19c77155488c10d15f685560c2`. For a checkout where the scheduler has been applied, revert implementation commit `d73eb3d2fd6912ef0ee3a415e468e5d00e0fa3cf` on the integration branch in use. This restores the former gate and its test expectation while retaining OPT-03C.
+For hardware rollback, reopen the supplied OPT-03C baseline build. To reproduce the source rollback, run `git switch --detach 7ce4cc16129f9d19c77155488c10d15f685560c2` from a clean checkout and rebuild. If this draft is later integrated, revert the integration commit on the target branch. Use `git revert -m 1 <merge-commit>` for a merge commit or `git revert <squash-commit>` for a squash merge. These procedures restore the former gate while retaining OPT-03C.
