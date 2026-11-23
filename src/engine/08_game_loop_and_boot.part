@@ -1,7 +1,64 @@
 // Lightweight profiler for sustained 4-player slowdown. Browser wall-clock
 // CPU time is NOT GPU time; compare these with shadows ON vs OFF.
-let hudLast=0,drawLast=0,perfSampleAt=0,perfFrames=0,recvSample=0;
+let hudLast=0,drawLast=-Infinity,perfSampleAt=0,perfFrames=0,recvSample=0;
 const frameMetrics={simMs:0,drawMs:0,draws:0,casters:0,samples:0,frames:0,last:{}};
+const RENDER_SAMPLE_MS=250,RENDER_PROMOTION_MS=2500,RENDER_STALL_MS=100;
+const RENDER_ADMIT_HZ=84,RENDER_BUDGET_HZ=92,RENDER_MIN_GAP_MS=10;
+const RENDER_SPACING_EVIDENCE_MS=1000;
+let renderCallbackAt=-Infinity,renderSampleAt=0,renderSampleCallbacks=0;
+let shortestRenderGap=Infinity,secondShortestRenderGap=Infinity;
+let renderDivisor=2,callbacksSinceDraw=0;
+let renderCadenceMeasured=false,renderPromotionAt=0,pendingRenderDivisor=0;
+let renderGuardDivisor=1,lastRenderSpacingMiss=-Infinity,renderSpacingUnstable=false;
+function resetRenderSample(t){
+ renderSampleAt=t;renderSampleCallbacks=0;
+ shortestRenderGap=secondShortestRenderGap=Infinity;
+}
+function shouldSubmitRender(t){
+ const gap=t-renderCallbackAt;renderCallbackAt=t;
+ // A stall gets one fresh frame. Retain the divisor and discard the interrupted evidence.
+ if(gap>=RENDER_STALL_MS){
+  resetRenderSample(t);pendingRenderDivisor=0;
+  lastRenderSpacingMiss=-Infinity;renderSpacingUnstable=false;
+  return true;
+ }
+ renderSampleCallbacks++;
+ secondShortestRenderGap=Math.min(secondShortestRenderGap,Math.max(shortestRenderGap,gap));
+ shortestRenderGap=Math.min(shortestRenderGap,gap);
+ const elapsed=t-renderSampleAt;
+ if(elapsed>=RENDER_SAMPLE_MS){
+  const hz=renderSampleCallbacks*1000/elapsed;
+  const cadenceDivisor=Math.ceil(hz/RENDER_BUDGET_HZ);
+  // A recurring spacing miss calls for a slower stride even on an in-budget average.
+  const budgetDivisor=Math.max(cadenceDivisor,renderDivisor+(renderSpacingUnstable?1:0));
+  if(renderSpacingUnstable)renderGuardDivisor=renderDivisor+1;
+  // Re-admit a stride that hit the guard only with evidence its spacing is safe.
+  const spacingDivisor=Math.min(renderGuardDivisor,Math.ceil(RENDER_MIN_GAP_MS/secondShortestRenderGap));
+  const admittedDivisor=Math.max(Math.ceil(hz/RENDER_ADMIT_HZ),spacingDivisor);
+  if(budgetDivisor>renderDivisor){
+   renderDivisor=budgetDivisor;pendingRenderDivisor=0;
+   lastRenderSpacingMiss=-Infinity;renderSpacingUnstable=false;
+  }else if(admittedDivisor>=renderDivisor){
+   pendingRenderDivisor=0;
+  }else if(!renderCadenceMeasured){
+   renderDivisor=admittedDivisor;
+  }else{
+   // All consecutive windows must support the new divisor with headroom.
+   if(!pendingRenderDivisor)renderPromotionAt=renderSampleAt;
+   pendingRenderDivisor=Math.max(pendingRenderDivisor,admittedDivisor);
+   if(t-renderPromotionAt>=RENDER_PROMOTION_MS){
+    renderDivisor=pendingRenderDivisor;pendingRenderDivisor=0;
+   }
+  }
+  renderCadenceMeasured=true;resetRenderSample(t);
+ }
+ callbacksSinceDraw++;
+ if(callbacksSinceDraw<renderDivisor)return false;
+ if(t-drawLast>=RENDER_MIN_GAP_MS)return true;
+ if(t-lastRenderSpacingMiss<RENDER_SPACING_EVIDENCE_MS)renderSpacingUnstable=true;
+ lastRenderSpacingMiss=t;
+ return false;
+}
 function frame(t){
  if(!benchmarkRun)return drawFrame(t);
  try{return drawFrame(t);}
@@ -33,10 +90,10 @@ function drawFrame(t){const frameDelta=Math.max(0,(t-lastTime)/1000),dt=Math.min
  }
  frameMetrics.frames++;
  perfFrames++;
- if(t-drawLast>14){
+ if(shouldSubmitRender(t)){
   const drawBegin=performance.now(),renderCapture=capture?.includes(drawBegin)?capture:null;
   if(renderCapture)renderCapture.renders.record(drawBegin);
-  render(renderCapture);drawLast=t;
+  render(renderCapture);drawLast=t;callbacksSinceDraw=0;
   frameMetrics.drawMs+=performance.now()-drawBegin;
   frameMetrics.draws+=renderer.info.render.calls;
   frameMetrics.casters+=lastShadowCasterCount;

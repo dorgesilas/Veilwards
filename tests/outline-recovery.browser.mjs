@@ -33,6 +33,8 @@ async function openGame(page,html=solo){
  });
  await page.goto(url);
  await page.waitForFunction(()=>!!window.__VEILWARDS_DEV__,null,{polling:50,timeout:15000});
+ // Qualify the fixture's 50 Hz clock before assertions that step one frame at a time.
+ await page.evaluate(()=>{for(let i=0;i<14;i++)stepFrame();});
 }
 
 async function exerciseOutline(fault,offscreen,reference){

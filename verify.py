@@ -33,6 +33,7 @@ def main():
         else:
             subprocess.run(command, cwd=ROOT, check=True)
             subprocess.run(["node", "--test-reporter=tap", str(tests / "benchmark.test.mjs")], cwd=ROOT, check=True)
+            subprocess.run(["node", "--test-reporter=tap", str(tests / "scheduler.test.mjs")], cwd=ROOT, check=True)
             baseline = tests / "fixtures" / "v4451"
             comparison = subprocess.run(
                 ["node", str(tests / "compare_batch1.mjs"), str(baseline)],
