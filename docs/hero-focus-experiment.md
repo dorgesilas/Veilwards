@@ -2,7 +2,7 @@
 
 The experimental branch starts from accepted development commit `729e71aeba429898f2ac97d37362fe1561b1080c`. That merge includes OPT-02C and Combat Foundations I–III. The first work window ended at PC Solo checkpoint `5d6b4de89fcddabe4ec640da5de8fd40206b46f0`. The accepted branch advanced during the second window, so the final builds incorporate its OPT-03B merge `d3bc1108f6c033e14d8b06af41efaf21d4325760`. OPT-03A remains experimental.
 
-The controls correction continued from the delivered animation build at `873cf6a0b8d026842d03e474be5682d1c6779d8f`.
+The first controls correction continued from the delivered animation build at `873cf6a0b8d026842d03e474be5682d1c6779d8f`. Correction Pass 02 continued from `7a3882c5320a6329a93f75109b8ecaede1e4c251`.
 
 ## Play
 
@@ -18,15 +18,29 @@ For a quick Solo test, open Training Ground, select Lone Swordsman in the spawne
 
 ## Authority and performance
 
-Focus v2 is negotiated at room join and requires matching corrected builds. The host checks peer identity, epoch, generation, input sequence, selected hero, and command values. Movement updates run at most once every 50 ms. PC mouse presses, releases, and cancellations travel separately on the ordered Focus channel, so movement updates carry no attack request. Touch commands change arming, cone preference, and target under host authority. The 260 ms snapshot carries those fields alongside position and acknowledgement state. After 425 ms without input, the host clears movement and transient input. It ends the session after two seconds.
+Focus v2 is negotiated at room join and requires matching corrected builds. The host checks peer identity, epoch, generation, input sequence, selected hero, and command values. Movement updates run at most once every 50 ms. PC mouse presses, releases, and cancellations travel separately on the ordered Focus channel, so movement updates carry no attack request. Touch commands change arming, cone preference, and target under host authority. The 260 ms snapshot carries those fields alongside position and acknowledgement state.
 
-On the previous build, Chromium reproduced a held attack after releasing LMB with RMB still down. The browser provided a pointer move with the primary bit cleared while the pointer remained active. Chromium also reproduced a mouse click entering touch Focus on a coarse primary-pointer device. Ordinary PC movement alone produced zero attacks. Touch started a basic attack from proximity on that build.
+After 425 ms without guest input, the host suspends Focus input, clears movement and pending PC attack input, and leaves the Focus session and any committed swing active. After two seconds without host snapshots, the guest freezes prediction and reports the missing connection state to the host. The interface shows **Focus input paused**. A fresh validated heartbeat resumes input after snapshots return. The touch Attack arming and target preference survive a temporary interruption. An explicit exit, peer departure, or ineligible hero still ends the authoritative session.
+
+## Correction Pass 02 attack reproduction
+
+Join a room as a guest, enter Focus with an attack-ready Lone Hero in enemy range, and withhold guest input from the host for 2.1 seconds while the guest still displays **×**. In the Pass 01 regression fixture, both a PC guest with no click and an unarmed touch guest produced one new basic attack. The host had deleted the Focus session in `pruneHeroFocus()`. The same simulation tick then permitted the attack through ordinary RTS auto-combat (`rts-auto`). Both fixtures now preserve the host session, with neutral input and zero new basic attacks. The Chromium two-page fixture also reproduced the interruption and verified fresh input could resume the same session.
+
+An RTS attack committed immediately before entry can still finish and animate after entry. A deliberately armed touch hero can also keep attacking while moving. The trace distinguishes both cases. Separate Solo movement tests produced zero new unsolicited initiations in the scenarios run. The earlier controls pass corrected the mouse chord release, entry with a mouse on a coarse-pointer device, and automatic touch arming from proximity.
+
+### Export an attack log
+
+Open either experimental build with `?focusTrace=1` in the URL, or append `&focusTrace=1` if the URL already has a query. Use **Export attack log** after reproducing the behavior. For multiplayer, capture the host's JSON for authoritative attack reasons and the guest's JSON for local input and connection events. The export contains the most recent 512 events, ordered from oldest to newest, and reports how many have rolled out of the buffer. It includes the source commit, simulation timestamps, owner and squad, session profile and generation, input state, target and skill aiming, new attacks, continued commitments, and visual-only events. The `actionId` connects entries for the same basic attack when available. The trace also records session rejections, invalidations, timeouts, and resumptions. It is disabled by default.
+
+## Performance
 
 In a four-seat simulation with 16 allied squads or detachments and 96 enemy records, the median of seven run averages was about 0.63 ms per update with Focus off and 0.55 ms with four touch Focus sessions. This is a CPU-only Training simulation. It does not measure transport or browser pacing. Before the OPT-03B integration, a Performance Lab pair used Chromium SwiftShader with 101 character figures and shadows off. Mean draw submissions per rendered frame were about 3,455 off and 3,453 on. The Focus camera changed the view and the software renderer delivered too few frames for a reliable FPS comparison.
 
 ## Skill animation feedback
 
-Wide Slash loads the torso back over a planted lead foot and draws the sword back before sweeping through the impact. Whirlwind compresses the figure, pulls the sword inward, then accelerates into the spin. Both poses use the existing cast clock and settle by the original recovery boundary. The multiplayer host sends cast start and impact poses on the negotiated Focus channel. Ordinary snapshots fill in missed events and continue to carry combat results. Cast serials keep delayed messages and snapshots from restarting a swing after recovery. Holding a touch preview creates no cast event. Queued Focus casts retain the release heading and session generation.
+Wide Slash retains its approved pose curve. It loads the torso back over a planted lead foot and draws the sword back before sweeping through the impact. The previous Whirlwind kept the sword close to a nearly symmetric silhouette, which made the rotation hard to see at RTS zoom. Whirlwind now coils lower, extends the sword into the release, and settles back over the original recovery. An impact-confirmed 145 ms curved blade trail follows the first sweep and provides a separate accent for the optional bonus spin. The gameplay ripple, 420 ms first impact, optional 680 ms second impact, and 1.01 s duration are preserved.
+
+Both poses use the existing cast clock. The multiplayer host sends cast start and impact poses on the negotiated Focus channel. Ordinary snapshots fill in missed events and carry combat results. Cast serials keep delayed messages and snapshots from restarting a swing after recovery. Holding a touch preview creates no cast event. Queued Focus casts retain the release heading and session generation.
 
 | Chromium with controlled 60 Hz frames | Input to request acceptance | Acceptance to actual cast start | Cast start to first visible pose | First visible pose to impact |
 |---|---:|---:|---:|---:|
@@ -36,8 +50,20 @@ Wide Slash loads the torso back over a planted lead foot and draws the sword bac
 
 The simulation still checks the original 370 ms and 420 ms windups. The impact is processed on the first simulation frame that reaches that threshold. The queue delay is the existing basic commitment rounded to a simulation frame. These measurements describe the controlled local renderer test.
 
+### Whirlwind before and after
+
+Chromium with SwiftShader at 640 × 360, shadows off. Each case used 16 warmed frame submissions sampling anticipation, the sweeps, and recovery. The table lists mean CPU times in milliseconds. The eight-hero case assigns two Lone Heroes to each of four owners, the supported maximum.
+
+| Animated heroes | Allied Warbands / enemies | Simulation per update | Scene preparation per frame | Canvas effects per frame | Three.js draws / meshes |
+|---:|---:|---:|---:|---:|---:|
+| 1 | 3 / 12 | 0.16 → 0.26 | 1.61 → 1.24 | 0.42 → 0.29 | 763 / 757 |
+| 4 | 4 / 24 | 0.11 → 0.21 | 3.84 → 2.94 | 0.43 → 0.81 | 1,107 / 1,101 |
+| 8 | 0 / 40 | 0.12 → 0.18 | 1.31 → 1.82 | 0.28 → 0.68 | 1,123 / 1,117 |
+
+The trail reuses the existing canvas and samples eight blade positions while visible. It uses short-lived pose and projection values and adds zero Three.js draw calls, meshes, materials, or persistent effect objects. The short software-rendered samples show CPU cost for these scenes. Reliable hardware FPS measurements are pending. The verification archive includes the raw samples and Chromium captures at RTS zoom, close zoom, and a landscape touch viewport.
+
 ## Verify and continue
 
 Run `python3 verify.py` to rebuild and verify the regression suite, benchmark tests, and Batch 1 numerical comparison. With Chromium and `playwright-core` available, run `node --test tests/outline-recovery.browser.mjs` for WebGL and two-page browser tests. The two-page suite uses a local in-browser transport for repeatability.
 
-The next acceptance pass is to open the experimental Multiplayer ZIP in two physical browsers on a WebRTC-capable network, join the same room, and replay host and guest Focus, target and cooldown agreement, DBNO and respawn, and same-peer reconnect. Then run the four-player Performance Lab scenarios and test the landscape controls on physical Android. A cloud attempt with the stock transport reached peer negotiation and failed to connect. Chromium verified the mouse chord release, the coarse-pointer mouse entry, movement without Attack, directional locking, and the hold, drag-to-cancel, and release paths. The controls and animation checks use local browser transport for host and guest. Test touch ergonomics and peer-to-peer timing on physical devices.
+Physical Android and live WebRTC acceptance are pending. Chromium covers emulated touch, interruption and resumption, and host and guest impact-trail rendering over local browser transport. On physical devices, check touch ergonomics, Whirlwind at normal gameplay zoom, and Focus continuity during intermittent network loss. Use the host's opt-in attack log if an unexpected swing recurs.
