@@ -447,7 +447,7 @@
 <div class="modalBG" id="endOverlay" hidden><div class="modal"><div style="font-size:35px">◇</div><h2 id="endTitle">Outpost secure</h2><p id="endText"></p><button id="playAgain">Play again</button></div></div>
 </main></div><script>window.VEILWARDS_BUILD_MODE='solo';</script>
 <script type="module">
-const BENCHMARK_BUILD={"commit":"0f7817bdbf92734a7208acd52f2709a9df76acc3","dirty":false};
+const BENCHMARK_BUILD={"commit":"a6a8436e32f5a3e5d62918aec0f6a37eb2295ce2","dirty":false};
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js';
 (()=>{'use strict';
 // v4.4: BOTH distributions load this same source. Only the entrypoint changes this flag.
@@ -776,8 +776,8 @@ selectedOutlineScreenQuad.frustumCulled=false;
 selectedOutlineScreenScene.add(selectedOutlineScreenQuad);
 const selectedOutlineDrawSize=new THREE.Vector2();
 function resetSelectedOutline(){selectedOutlineParts=0}
-function addSelectedOutlinePart(shape,x,y,z,sx,sy,sz,rot){
- if(![x,y,z,sx,sy,sz,rot].every(Number.isFinite))return;
+function addSelectedOutlinePart(shape,x,y,z,sx,sy,sz,rot,pitch=0,roll=0){
+ if(![x,y,z,sx,sy,sz,rot,pitch,roll].every(Number.isFinite))return;
  let obj=selectedOutlineMaskMeshes[selectedOutlineParts];
  if(!obj){
   obj=new THREE.Mesh(shape.geometry,selectedOutlineMaskMaterial);
@@ -785,7 +785,7 @@ function addSelectedOutlinePart(shape,x,y,z,sx,sy,sz,rot){
   obj.castShadow=false;obj.receiveShadow=false;
   selectedOutlineMaskScene.add(obj);selectedOutlineMaskMeshes.push(obj);
  }
- obj.geometry=shape.geometry;obj.position.set(x,y,z);obj.rotation.set(0,rot,0);
+ obj.geometry=shape.geometry;obj.position.set(x,y,z);obj.rotation.set(pitch,rot,roll,'YXZ');
  obj.scale.set(sx,sy,sz);obj.visible=true;selectedOutlineParts++;
 }
 function renderSelectedOutline(capture=null){
@@ -822,9 +822,9 @@ function renderSelectedOutline(capture=null){
   if(capture)capture.stat('outlineCompositeCalls',renderer.info.render.calls-compositeBefore);
  }finally{renderer.autoClear=oldAutoClear;}
 }
-function draw(shape,x,y,z,sx,sy,sz,color,rot=0,paintUnit=false,opacity=1){
+function draw(shape,x,y,z,sx,sy,sz,color,rot=0,paintUnit=false,opacity=1,pitch=0,roll=0){
  // Reject invalid transforms before they reach Three.js or the shadow map.
- if(![x,y,z,sx,sy,sz,rot].every(Number.isFinite))return;
+ if(![x,y,z,sx,sy,sz,rot,pitch,roll].every(Number.isFinite))return;
  const isSeam=color==='#fff0b1';
  const isEffect=shape===shadowDisk||shape===shadowWedge||shape===shadowStrip||shape===slashArc;
  const unlit=isSeam||isEffect;
@@ -842,7 +842,7 @@ function draw(shape,x,y,z,sx,sy,sz,color,rot=0,paintUnit=false,opacity=1){
   obj.frustumCulled=false;obj.userData.baseMaterial=mat;scene.add(obj);pool.push(obj);
  }
  if(paintUnit)obj.geometry=paintedUnitGeometry(shape,rot);
- usedPools.set(key,index+1);obj.visible=true;obj.position.set(x,y,z);obj.rotation.set(0,rot,0);obj.scale.set(sx,sy,sz);
+ usedPools.set(key,index+1);obj.visible=true;obj.position.set(x,y,z);obj.rotation.set(pitch,rot,roll,'YXZ');obj.scale.set(sx,sy,sz);
  // Camera-only occlusion fades on individual terrain objects. Never mutate
  // the globally shared painted materials (other walls would fade too).
  if(opacity<.995){
@@ -963,7 +963,7 @@ const KIND_NAMES={vanguard:'Swords',lancer:'Spears',archer:'Bows',knight:'Knight
 // v4.3 P2P: the peer who presses CREATE is the authoritative host.
 // Trystero only uses public signaling relays to discover peers; gameplay uses WebRTC.
 const net={mode:'solo',room:'',slot:0,members:[],channel:null,actions:null,hostPeer:null,
- focusPeers:new Map(),focusEpoch:null,focusSeq:0,lastFocusSerial:0,
+ focusPeers:new Map(),focusEpoch:null,focusSeq:0,lastFocusSerial:0,lastLoneCastSerial:0,
  peers:new Map(),disconnectedRunPeers:new Map(),sending:false,lastSend:0,session:0,waitingSince:0,waitingNotified:false,
  lastReceive:0,recvCount:0,txBytes:0,rxBytes:0,remoteTargets:new Map(),
  pendingMoves:new Map(),pendingTargets:new Map(),navigationVersion:1,manualTargetSupported:false,tacticalSupported:false,hostTacticalConfig:null,nextMoveSeq:0,moveAckMs:null,lastMoveAck:0,
@@ -1703,6 +1703,16 @@ const WIDE_SLASH_RADIUS=3; // Three transverse grid tiles, one row ahead.
 const WHIRLWIND_RADIUS=2.3;
 const PHASE2_SKILL_TIMINGS={0:{windup:.37,duration:.77,cooldown:8},1:{windup:.42,duration:1.01,cooldown:12,bonusDelay:.26}};
 const PHASE2_ATTACK_ANIMATION=.34;
+let loneCastSerial=0;
+function wireLoneCast(cast){
+ return {serial:cast.serial,which:cast.which,elapsed:cast.elapsed,heading:cast.heading,
+  firstHit:cast.firstHit,secondHit:cast.secondHit,extraSpin:cast.extraSpin};
+}
+function announceLoneCast(s,cast){
+ if(net.mode!=='host'||!net.focusPeers.size)return;
+ const packet={kind:'loneCast',id:s.id,battle:focusBattleKey(),cast:wireLoneCast(cast)};
+ for(const [peer,auth] of net.focusPeers)p2pSend('focus',{...packet,epoch:auth.epoch},peer);
+}
 // A training-only ACTIVE cooldown override. Passive timers, main attack rate,
 // Kael coordination and autonomous Archer Backup stay unchanged.
 function activeSkillCooldown(base){return state.training&&state.trainingFastActives?1:base;}
@@ -1730,10 +1740,11 @@ function phase2StartLoneSkill(s,which,fromQueue=false,directedHeading){
  if(!phase2SkillTargets(s,which,heading).length){notify('No enemy in that skill area.',1.2);return false;}
  const timing=PHASE2_SKILL_TIMINGS[which];
  cancelRespawnProtection(s,'offensive-action');deferOrdinaryAction(s,'active-skill');
- s.skillCast={which,elapsed:0,heading,initialTargetId:directedHeading===undefined?(phase2MarkedTarget(s)?.id??null):null,firstHit:false,secondHit:false};
+ s.skillCast={serial:++loneCastSerial,which,elapsed:0,heading,extraSpin:which===1&&upgradeLevel(s.owner,'hero-extra-whirlwind-spin')>0,initialTargetId:directedHeading===undefined?(phase2MarkedTarget(s)?.id??null):null,firstHit:false,secondHit:false};
  s[which===0?'cooldown':'cooldown2']=activeSkillCooldown(timing.cooldown);
  s.moveVelocity=0;
  s.aimHeading=heading;s.bodyHeading=heading;s.combatFaceTime=timing.duration;
+ announceLoneCast(s,s.skillCast);
  notify(`${s.name} · ${which===0?'Wide Slash':'Whirlwind'}!`,1.2);
  dirty=true;return true;
 }
@@ -1774,11 +1785,13 @@ function phase2UpdateLoneCast(s,dt){
  s.aimHeading=cast.heading;s.bodyHeading=cast.heading;
  if(!cast.firstHit&&cast.elapsed>=timing.windup){
   cast.firstHit=true;phase2ResolveLoneSpin(s,cast);
+  announceLoneCast(s,cast);
  }
  if(cast.which===1&&cast.firstHit&&!cast.secondHit&&
     upgradeLevel(s.owner,'hero-extra-whirlwind-spin')>0&&
     cast.elapsed>=timing.windup+timing.bonusDelay){
   cast.secondHit=true;phase2ResolveLoneSpin(s,cast,true);
+  announceLoneCast(s,cast);
  }
  if(cast.elapsed>=timing.duration){
   if(cast.which===1&&!cast.finalRippleQueued){
@@ -3715,7 +3728,7 @@ function acceptGuestFocusSnapshot(s,metadata,serial,sameBattle){
  const acknowledged=metadata.inputSeq||0;
  session.history=session.history.filter(step=>step.seq>acknowledged);
  const predicted={x:s.x,z:s.z,moveVelocity:s.moveVelocity||0};
- if(!session.casting)for(const step of session.history)stepFocusMovement(predicted,step.dt,step,s);
+ if(!session.casting&&!s.loneCastPose)for(const step of session.history)stepFocusMovement(predicted,step.dt,step,s);
  session.predicted=predicted;
  return true;
 }
@@ -3730,7 +3743,7 @@ function stepGuestHeroFocus(dt){
  focusRequestInput(session,now);
  if(state.paused)return;
  const s=session.squad;
- if(!session.casting){
+ if(!session.casting&&!s.loneCastPose){
   const {dx,dz}=session,submitted=dx===session.lastDx&&dz===session.lastDz;
   const input={seq:submitted?session.lastInputSeq:Infinity,at:now,dt,dx,dz};
   session.history.push(input);
@@ -3740,7 +3753,7 @@ function stepGuestHeroFocus(dt){
  const desired=session.predicted,dx=desired.x-s.x,dz=desired.z-s.z;
  const blend=Math.hypot(dx,dz)>1.25?1:1-Math.exp(-30*dt);
  s.x+=dx*blend;s.z+=dz*blend;s.moveVelocity=desired.moveVelocity;
- if(!session.busy&&!(s.attackPulse>0))faceFocusedHero(s,dt,session,lockedFocusTarget(s,session));
+ if(!session.busy&&!s.loneCastPose&&!(s.attackPulse>0))faceFocusedHero(s,dt,session,lockedFocusTarget(s,session));
 }
 // -------- 3D presentation --------
 // Camera pose is presentation-only. All pathfinding, input orders and P2P
@@ -4125,18 +4138,20 @@ function drawTerrain(){
 // The v0.7 ceramic mesh profiles are restored, with a subtle 6% width increase to the body only.
 // Faces remain blank, hats remain open kettle hats, and class colors stay on robes/capes for readability.
 // Weapons are now class-specific in the actual game build rather than placeholders.
-function soldier(x,y,z,color,heading,hero,type,t,motion,enemy=false,scale=1,outlineBoost=.08,banner=false,allyTint=null,turnHop=0,walkPhase=0){
+function soldier(x,y,z,color,heading,hero,type,t,motion,enemy=false,scale=1,outlineBoost=.08,banner=false,allyTint=null,turnHop=0,walkPhase=0,pose=null){
  const k=(hero?1.00:.515)*scale;
- const bob=motion?Math.sin(walkPhase)*.018:Math.sin(t*2+walkPhase)*.004;
+ const bob=(motion?Math.sin(walkPhase)*.018:Math.sin(t*2+walkPhase)*.004)*(1-(pose?.plant||0));
  const porcelain=enemy?'#df8c92':'#ddd4c7', robe=allyTint?allyTint:color;
  const mantle=enemy?'#d55b70':blendHex('#eadfce',robe,.88), trim=enemy?'#a43e51':blendHex('#70828a',robe,.87);
- const angle=heading,co=Math.cos(angle),si=Math.sin(angle);
- const part=(m,px,py,pz,sx,sy,sz,c)=>{
-  const wx=x+(px*co+pz*si)*k, wy=y+py*k+bob+turnHop, wz=z+(-px*si+pz*co)*k;
+ const angle=heading+(pose?.turn||0),co=Math.cos(angle),si=Math.sin(angle);
+ const pitch=pose?.pitch||0,height=pose?.height??1,ct=pose?Math.cos(pitch):1,st=pose?Math.sin(pitch):0;
+ const part=(m,px,py,pz,sx,sy,sz,c,yaw=0,roll=0)=>{
+  const localY=py*height*ct-pz*st,localZ=py*height*st+pz*ct;
+  const wx=x+(px*co+localZ*si)*k, wy=y+localY*k+bob+turnHop, wz=z+(-px*si+localZ*co)*k;
   const painted=allyTint?teamTint(c,allyTint,c===robe||m===ceramicBody||m===ceramicHeroCape):c;
-  draw(m,wx,wy,wz,sx*k,sy*k,sz*k,painted,angle,true);
+  draw(m,wx,wy,wz,sx*k,sy*height*k,sz*k,painted,angle+yaw,true,1,pitch,roll);
   if(outlineBoost>0 && (m===ceramicBody||m===ceramicHeroCape||m===ceramicHead||m===ceramicHat||m===ceramicShoulder)){
-   addSelectedOutlinePart(m,wx,wy,wz,sx*k,sy*k,sz*k,angle);
+   addSelectedOutlinePart(m,wx,wy,wz,sx*k,sy*height*k,sz*k,angle+yaw,pitch,roll);
   }
  };
  // The selected outline is created in a separate silhouette mask. No changes
@@ -4152,8 +4167,10 @@ function soldier(x,y,z,color,heading,hero,type,t,motion,enemy=false,scale=1,outl
  // Readable uniform front even at normal RTS zoom; ceramic head/helmet remain pale.
  part(cube,0,.32,.169,.105,.28,.028,enemy?'#e9798b':blendHex('#e6dbc8',color,.82));
  for(const side of [-1,1]){
-  part(ball,side*.132,.575,.025,.074,.112,.075,robe);
-  part(ball,side*.157,.512,.065,.059,.063,.063,porcelain);
+  const weaponArm=side===1&&pose;
+  const dx=weaponArm?pose.gripX:0,dy=weaponArm?pose.gripY:0,dz=weaponArm?pose.gripZ:0;
+  part(ball,side*.132+dx*.35,.575+dy*.35,.025+dz*.35,.074,.112,.075,robe);
+  part(ball,side*.157+dx*.72,.512+dy*.72,.065+dz*.72,.059,.063,.063,porcelain);
  }
  part(ceramicHead,0,0,.015,headW,headH,headW,porcelain);
  part(ceramicHat,0,0,0,hatW,hatH,hatW,enemy?'#d77987':'#e2d8c9');
@@ -4162,11 +4179,19 @@ function soldier(x,y,z,color,heading,hero,type,t,motion,enemy=false,scale=1,outl
  // class-specific weapons in the actual game mesh
  if(type==='vanguard'){
   const wx=hero?.075:.165,wz=hero?.195:.105;
-  part(swordBlade,wx,.065,wz,hero?1.95:1.32,hero?1.25:1.00,hero?1.42:1.18,'#f4efe6');
-  part(cube,wx,.565,wz,.33,.042,.078,'#e8dac5');
-  part(cube,wx,.655,wz,.072,.17,.07,'#cdbba4');
-  part(ball,wx,.742,wz,.050,.054,.050,'#eadccc');
-  part(ball,wx,.600,wz,.080,.063,.073,porcelain);
+  const yaw=pose?.weaponYaw||0,roll=pose?.weaponRoll||0;
+  const cy=pose?Math.cos(yaw):1,sy=pose?Math.sin(yaw):0,cr=pose?Math.cos(roll):1,sr=pose?Math.sin(roll):0;
+  const gx=wx+(pose?.gripX||0),gy=.600+(pose?.gripY||0),gz=wz+(pose?.gripZ||0);
+  // The pommel, blade and hand pivot around the same grip.
+  const sword=(mesh,y,sx,syScale,sz,tint)=>{
+   const along=y-.600;
+   part(mesh,gx-along*sr*cy,gy+along*cr,gz+along*sr*sy,sx,syScale,sz,tint,yaw,roll);
+  };
+  sword(swordBlade,.065,hero?1.95:1.32,hero?1.25:1.00,hero?1.42:1.18,'#f4efe6');
+  sword(cube,.565,.33,.042,.078,'#e8dac5');
+  sword(cube,.655,.072,.17,.07,'#cdbba4');
+  sword(ball,.742,.050,.054,.050,'#eadccc');
+  sword(ball,.600,.080,.063,.073,porcelain);
  }else if(type==='lancer'){
   const wx=hero?.145:.218,wz=hero?.13:.095;
   part(cube,wx,.690,wz,.038,hero?1.62:1.46,.038,enemy?'#b64b5b':'#e0d3c0');
@@ -4331,6 +4356,33 @@ function walkingVisual(entity,enemy=false){
  }
  return v;
 }
+function loneCastFigurePose(cast,extraSpin=false){
+ const {windup,duration}=PHASE2_SKILL_TIMINGS[cast.which],elapsed=cast.elapsed;
+ if(cast.which===0){
+  const load=easeTurn(Math.sqrt(elapsed/(windup*.72)));
+  const sweep=easeTurn((elapsed-windup+.095)/.218);
+  const recovery=1-easeTurn((elapsed-windup-.15)/(duration-windup-.15));
+  return {
+   turn:(.67*load-1.45*sweep)*recovery,pitch:(-.19*load+.26*sweep)*recovery,
+   height:1-(.075*load-.038*sweep)*recovery,plant:easeTurn(elapsed/.115)*recovery,
+   gripX:(.21*load-.38*sweep)*recovery,gripY:(.08*load-.06*sweep)*recovery,
+   gripZ:(-.26*load+.37*sweep)*recovery,weaponYaw:(-.56*load+.66*sweep)*recovery,
+   weaponRoll:(1.43*load+.16*sweep)*recovery
+  };
+ }
+ const coil=easeTurn(Math.sqrt(elapsed/(windup*.80)));
+ const spin=easeTurn((elapsed-windup+.105)/(extraSpin?.57:.39));
+ const uncoil=easeTurn(spin/.42);
+ const settleAt=extraSpin?.81:.69;
+ const recovery=1-easeTurn((elapsed-settleAt)/(duration-settleAt));
+ return {
+  turn:(extraSpin?4:2)*Math.PI*spin-.69*coil*(1-uncoil),pitch:.21*coil*recovery,
+  height:1-.245*coil*recovery,plant:coil*recovery,
+  gripX:(-.085*coil+.24*uncoil)*recovery,gripY:-.115*coil*recovery,
+  gripZ:-.13*coil*recovery,weaponYaw:.61*coil*(1-uncoil),
+  weaponRoll:(.87*coil+.65*uncoil)*recovery
+ };
+}
 function drawSquad(s,t){
  if(s.retired)return;const baseY=terrain(s.x,s.z),groundY=baseY-tileCompressionAt(Math.round(s.x),Math.round(s.z),t),co=s.type==='knight'?'#91b9b3':colors[s.type],allyTint=otherAllyColor(s.owner);
  const layout=formationLayout(s),soldiers=layout.soldiers,hero=layout.hero;
@@ -4349,7 +4401,16 @@ function drawSquad(s,t){
  }
  if(s.archetype!=='regiment'){
   const off=formationMemberOffset(s,hero,5,true),lunge=lungeWave(s.attackPulse||0,.12,.11,.34);
-  soldier(x+off.x+vd.x*lunge,baseY-.85*tileCompressionAt(Math.round(s.x+off.x),Math.round(s.z+off.z),t),z+off.z+vd.z*lunge,s.flash>0?'#ffffff':co,body,true,s.type,t,moving,false,s.archetype==='lone'?1.22:1,isSquadSelected(s.id)&&owns(s.id)?.82:0,false,allyTint,turnHopHeight(s,4,true),walk.phase+5.5);
+  const cast=s.archetype==='lone'&&(s.skillCast||s.loneCastPose);
+  const pose=cast&&(cast.which===0||cast.which===1)?loneCastFigurePose(cast,cast.extraSpin):null;
+  const heading=cast?.heading??body;
+  const y=baseY-.85*tileCompressionAt(Math.round(s.x+off.x),Math.round(s.z+off.z),t);
+  if(cast?.which===0&&pose.plant>0){
+   // Keep the lead foot on the same patch of ground while the torso loads and swings.
+   const foot=localOff(-.10,.225,heading),size=pose.plant;
+   draw(ball,x+off.x+foot.x,y+.055*size,z+off.z+foot.z,.077*size,.055*size,.13*size,'#6a5a50',heading,true);
+  }
+  soldier(x+off.x+vd.x*lunge,y,z+off.z+vd.z*lunge,s.flash>0?'#ffffff':co,heading,true,s.type,t,pose?false:moving,false,s.archetype==='lone'?1.22:1,isSquadSelected(s.id)&&owns(s.id)?.82:0,false,allyTint,turnHopHeight(s,4,true)*(1-(pose?.plant||0)),walk.phase+5.5,pose);
  }
  // Regiment detachments no longer receive an always-on glowing ground disk.
  // The selected owner gets a low-opacity circular ring in renderVectorFX().
@@ -5944,8 +6005,14 @@ function unpackRecord(raw,keys){
 }
 function packSquad(s){return packRecord(s,SQUAD_WIRE_KEYS)}
 function packEnemy(e){return packRecord(e,ENEMY_WIRE_KEYS)}
+function loneCastSnapshot(){
+ const loneCasts={};
+ if(loneCastSerial)for(const s of state.squads)if(s.alive&&!s.retired&&s.skillCast?.serial)
+  loneCasts[s.id]=wireLoneCast(s.skillCast);
+ return {loneCastSerial,loneCasts};
+}
 function packState(){
- return {...(net.mode==='host'?focusSnapshot():{}),cadenceVersion:1,ordinaryById:Object.fromEntries(state.squads.map(u=>[u.id,ordinaryActionStats(u)])),expeditionRecoveryVersion:1,expeditionRecovery:{...expeditionRecovery()},lifecycleVersion:1,recoveryById:Object.fromEntries(state.squads.map(u=>[u.id,{lifecycle:armyLifecycle(u),dbnoRemaining:u.dbnoRemaining,resurrectionProgress:u.resurrectionProgress,respawnRemaining:u.respawnRemaining,rescueHelperCount:u.rescueHelperCount,assistTargetId:u.assistTargetId,pendingAssistTargetId:u.pendingAssistTargetId,respawnProtectionRemaining:u.respawnProtectionRemaining}])),wireVersion:10,navigationVersion:2,manualTargetVersion:1,tacticalVersion:1,defensiveConfig:{...TACTICAL_CONFIG},
+ return {...(net.mode==='host'?{...focusSnapshot(),...loneCastSnapshot()}:{}),cadenceVersion:1,ordinaryById:Object.fromEntries(state.squads.map(u=>[u.id,ordinaryActionStats(u)])),expeditionRecoveryVersion:1,expeditionRecovery:{...expeditionRecovery()},lifecycleVersion:1,recoveryById:Object.fromEntries(state.squads.map(u=>[u.id,{lifecycle:armyLifecycle(u),dbnoRemaining:u.dbnoRemaining,resurrectionProgress:u.resurrectionProgress,respawnRemaining:u.respawnRemaining,rescueHelperCount:u.rescueHelperCount,assistTargetId:u.assistTargetId,pendingAssistTargetId:u.pendingAssistTargetId,respawnProtectionRemaining:u.respawnProtectionRemaining}])),wireVersion:10,navigationVersion:2,manualTargetVersion:1,tacticalVersion:1,defensiveConfig:{...TACTICAL_CONFIG},
   tacticalModesById:Object.fromEntries(state.squads.filter(s=>s.alive&&!s.retired).map(s=>[s.id,squadTacticalMode(s)])),
   tacticalOrdersById:Object.fromEntries(state.squads.filter(s=>s.alive&&!s.retired&&s.tacticalOrder).map(s=>[s.id,{kind:s.tacticalOrder.kind,targetId:s.tacticalOrder.targetId,destination:{...s.tacticalOrder.destination},anchor:s.tacticalOrder.anchor?{...s.tacticalOrder.anchor}:undefined,engagementTargetId:s.tacticalOrder.engagementTargetId,stage:s.tacticalOrder.stage}])),
   run:publicRunState(state.run),phase:state.phase,time:state.time,wave:state.wave,beacon:state.beacon,maxBeacon:state.maxBeacon,
@@ -6016,6 +6083,30 @@ function correctVisual(entity,target,oldVisual){
  entity.x=oldVisual.x;entity.z=oldVisual.z;
  return {entity,x:target.x,z:target.z};
 }
+function validLoneCastPose(s,cast){
+ return s?.alive&&!s.retired&&s.archetype==='lone'&&(cast?.which===0||cast?.which===1)&&
+  Number.isSafeInteger(cast.serial)&&cast.serial>0&&Number.isFinite(cast.heading)&&
+  Number.isFinite(cast.elapsed)&&cast.elapsed>=0&&cast.elapsed<PHASE2_SKILL_TIMINGS[cast.which].duration;
+}
+function mergeGuestLoneCast(s,cast,previous){
+ // An earlier snapshot can arrive after a phase event. Keep the newer pose.
+ if(previous?.serial===cast.serial&&previous.elapsed>=cast.elapsed){
+  s.loneCastPose={...previous,firstHit:previous.firstHit||cast.firstHit,secondHit:previous.secondHit||cast.secondHit};
+ }else s.loneCastPose={...cast};
+}
+function receiveGuestLoneCast(msg,peerId){
+ if(net.mode!=='guest'||peerId!==net.hostPeer||!net.focusEpoch||msg.epoch!==net.focusEpoch||
+    state.phase!=='combat'||msg.battle!==focusBattleKey())return;
+ const s=state.squads[msg.id],cast=msg.cast,old=s?.loneCastPose;
+ if(!validLoneCastPose(s,cast)||
+    (cast.serial!==old?.serial&&cast.serial<=Math.max(net.lastLoneCastSerial,old?.serial||0)))return;
+ mergeGuestLoneCast(s,cast,old);
+ const session=viewerFocusSession();
+ if(session?.squad===s&&cast.serial!==old?.serial){
+  session.predicted={x:s.x,z:s.z,moveVelocity:0};
+  session.history.length=0;
+ }
+}
 function useGuestState(packet){
  if(net.mode!=='guest'||!packet||typeof packet!=='object'||!Array.isArray(packet.squads)||!Array.isArray(packet.players))return;
  const capture=typeof benchmarkCapture==='undefined'?null:benchmarkCapture;
@@ -6040,6 +6131,8 @@ function useGuestState(packet){
  if(typeof benchmarkWaveStart!=='undefined'&&!sameBattle&&packet.phase==='combat')
   benchmarkWaveStart={run:packet.run?.id??null,encounter:packet.run?.encounterIndex??null,wave:packet.wave,time:packet.time,source:'first guest snapshot'};
  if(!sameBattle){stopViewerFocus();disarmTacticalCommand();net.pendingMoves.clear();net.pendingTargets.clear();localMoveTargets.clear();guestMoveAuthority.clear();}
+ const castSerial=Number.isSafeInteger(packet.loneCastSerial)?packet.loneCastSerial:0;
+ net.lastLoneCastSerial=Math.max(net.lastLoneCastSerial,castSerial);
  const previousSquads=sameBattle?new Map(state.squads.map(s=>[s.id,s])):new Map();
  const previousEnemies=sameBattle?new Map(state.enemies.map(e=>[e.id,e])):new Map();
  const targets=new Map();
@@ -6077,6 +6170,11 @@ function useGuestState(packet){
    if(s.stanceStart&&previous.formation===s.formation&&previous.stanceStart)
     s.stanceProgress=Math.max(s.stanceProgress??0,previous.stanceProgress??0);
    s.bodyHeading=previous.bodyHeading??s.bodyHeading;
+  }
+  const previousCast=previous?.loneCastPose,cast=packet.loneCasts?.[s.id];
+  if(state.phase==='combat'&&s.alive&&!s.retired){
+   if(previousCast?.serial>castSerial)s.loneCastPose=previousCast;
+   else if(validLoneCastPose(s,cast))mergeGuestLoneCast(s,cast,previousCast);
   }
   if(acceptGuestFocusSnapshot(s,packet.focusById?.[s.id],packet.focusSerial,sameBattle)){
    if(previous){s.x=previous.x;s.z=previous.z;}
@@ -6123,7 +6221,7 @@ function useGuestState(packet){
  }
 }
 function advanceRouteVisual(position,entity,dt){
- if(!entity.route?.length)return;
+ if(entity.loneCastPose||!entity.route?.length)return;
  if((entity.turnProgress??1)<1)return;
  let remaining=Math.min(.09,dt)*(entity.archetype?marchMaxSpeed(entity):Math.max(0,entity.moveVelocity||0));
  while(remaining>.0001&&entity.route.length){
@@ -6164,6 +6262,14 @@ function updateGuestPresentation(dt){
   }
   s.bodyHeading=stepAngle(s.bodyHeading??s.heading,s.targetBodyHeading??s.heading,19*step);
   stepStanceTransition(s,step);
+  if(s.loneCastPose){
+   const cast=s.loneCastPose,timing=PHASE2_SKILL_TIMINGS[cast.which];
+   // Let the windup advance locally. The authority releases impact poses.
+   const next=cast.elapsed+step;
+   const gate=!cast.firstHit?timing.windup:cast.extraSpin&&!cast.secondHit?timing.windup+timing.bonusDelay:timing.duration;
+   if(next>=timing.duration&&gate===timing.duration)delete s.loneCastPose;
+   else cast.elapsed=Math.min(next,gate-.000001);
+  }
   for(const key of ['cooldown','cooldown2','cooldown3','cooldown4'])s[key]=Math.max(0,(s[key]||0)-step);
   s.flash=Math.max(0,(s.flash||0)-step);s.attackPulse=Math.max(0,(s.attackPulse||0)-step);
  }
@@ -6280,6 +6386,7 @@ function configureActions(room){
  acts.focus.onMessage=(msg,{peerId})=>{
   if(net.actions!==acts)return;
   if(net.mode==='host')receiveHostFocus(msg,peerId);
+  else if(msg?.kind==='loneCast')receiveGuestLoneCast(msg,peerId);
   else syncGuestFocusAck(msg,peerId);
  };
  acts.hello.onMessage=(msg,{peerId})=>registerHostPeer(peerId,msg);
@@ -6289,7 +6396,7 @@ function configureActions(room){
   if(!Array.isArray(msg.members)||!msg.members.some(m=>m.slot===0&&m.peerId===peerId))return;
   net.mode='guest';net.hostPeer=peerId;net.slot=msg.slot;net.members=msg.members;
   net.focusEpoch=msg.focusVersion===HERO_FOCUS_VERSION&&Number.isSafeInteger(msg.focusEpoch)&&msg.focusEpoch>0?msg.focusEpoch:null;
-  net.lastFocusSerial=0;net.focusSeq=0;
+  net.lastFocusSerial=0;net.lastLoneCastSerial=0;net.focusSeq=0;
   net.navigationVersion=msg.navigationVersion===2?2:1;
   net.manualTargetSupported=msg.manualTargetVersion===1;net.tacticalSupported=msg.tacticalVersion===1;
   net.waitingNotified=false;net.lastNetError=null;net.candidates.clear();
@@ -6441,7 +6548,7 @@ async function room(mode){
 function leaveLocal(){
  stopViewerFocus();
  for(const focus of heroFocusSessions.values())endHeroFocus(focus);
- net.focusPeers.clear();net.focusEpoch=null;net.focusSeq=0;net.lastFocusSerial=0;
+ net.focusPeers.clear();net.focusEpoch=null;net.focusSeq=0;net.lastFocusSerial=0;net.lastLoneCastSerial=0;
  guestImpactClock.clear();guestMoveAuthority.clear();
  net.session++;const channel=net.channel;
  if(net.mode==='host')p2pSend('bye',{reason:'Host ended room'});
