@@ -2,7 +2,7 @@
 
 The experimental branch starts from accepted development commit `729e71aeba429898f2ac97d37362fe1561b1080c`. That merge includes OPT-02C and Combat Foundations I–III. The first work window ended at PC Solo checkpoint `5d6b4de89fcddabe4ec640da5de8fd40206b46f0`. The accepted branch advanced during the second window, so the final builds incorporate its OPT-03B merge `d3bc1108f6c033e14d8b06af41efaf21d4325760`. OPT-03A remains experimental.
 
-The first controls correction continued from the delivered animation build at `873cf6a0b8d026842d03e474be5682d1c6779d8f`. Correction Pass 02 continued from `7a3882c5320a6329a93f75109b8ecaede1e4c251`. Correction Pass 03 and its mobile targeting addendum continued from `fef434263e0a081c9f28012cac9ebabd4982686f`.
+The first controls correction continued from the delivered animation build at `873cf6a0b8d026842d03e474be5682d1c6779d8f`. Correction Pass 02 continued from `7a3882c5320a6329a93f75109b8ecaede1e4c251`. Correction Pass 03 and its mobile targeting addendum continued from `fef434263e0a081c9f28012cac9ebabd4982686f`. Pass 03.1 started at `94385beaa0cbb0de04fa91716f2773d86006597c`.
 
 ## Play
 
@@ -19,7 +19,7 @@ For a quick Solo test, open Training Ground, select Lone Swordsman in the spawne
 
 ## Authority and performance
 
-Focus v2 is negotiated at room join and requires matching corrected builds. The host checks peer identity, epoch, generation, input sequence, selected hero, and command values. Movement updates run at most once every 50 ms. PC mouse presses, releases, and cancellations travel separately on the ordered Focus channel, so movement updates carry no attack request. Touch commands change arming, cone preference, and target under host authority. The 260 ms snapshot carries those fields alongside position, acknowledgement state, and the ordinary-action commitment clock. Guests keep sending input during an attack, hold the displayed position once a snapshot confirms the attack, and resume from the next released host position with the latest input. The guest view follows snapshot arrival, so the stop and resume can be received later than on the host.
+Focus v2 is negotiated at room join. The host checks peer identity, epoch, generation, input sequence, selected hero, and command values. Movement updates run at most once every 50 ms. PC mouse presses, releases, and cancellations travel separately on the ordered Focus channel, so movement updates carry no attack request. Touch commands change arming, cone preference, and target under host authority. The 260 ms snapshot carries those fields alongside position, acknowledgement state, and the ordinary-action commitment clock. Pass 03.1 hosts also notify the affected guest immediately at the start and end of a basic attack over the existing Focus channel. Guests keep sending held input, clear predicted movement history at the transition, and resume from the authoritative release position with current input. Use matching Pass 03.1 builds for the early notifications.
 
 After 425 ms without guest input, the host suspends Focus input, clears movement and pending PC attack input, and leaves the Focus session and any committed swing active. After two seconds without host snapshots, the guest freezes prediction and reports the missing connection state to the host. The interface shows **Focus input paused**. A fresh validated heartbeat resumes input after snapshots return. The touch Attack arming and target preference survive a temporary interruption. An explicit exit, peer departure, or ineligible hero still ends the authoritative session.
 
@@ -38,6 +38,20 @@ Open either experimental build with `?focusTrace=1` in the URL, or append `&focu
 The Pass 02 simulation advanced Focus movement before it checked range and started an attack. In a 50 ms test step, a PC attack moved the hero from x=8 to x=8.012 on the attack-start frame. In the touch range-edge test, an armed hero began in range and the held joystick moved it out before the attack check. With neutral input in that position, the hero stayed in range and attacked. The joystick release itself granted no attack permission.
 
 The host now validates an attack at the start position. If movement brings a hero into range, the attack becomes eligible at the next simulation step. From the attack-start frame until the ordinary commitment ends, the hero keeps its position and stops its walk animation. The existing strike pulse leans the figure from that stance. Damage, basic cooldown, skill timings, and movement outside Focus use their existing rules.
+
+## Pass 03.1 guest synchronization
+
+In Pass 03, the guest predicted movement until the next snapshot and then held the already-offset displayed position until release. Pass 03.1 uses small owner-only start and release messages with the host position and a transition revision. Prediction stops at the exact anchor on receipt. The displayed hero eases toward the anchor at up to its normal movement speed, and the existing camera continues to follow the display. The host's action clock controls both transitions. Snapshots recover missed notices, and older revisions cannot restart or release a newer commitment.
+
+The same fixed 10 ms simulation and presentation steps were used for PC and touch input. The host committed at 530 ms and released at 870 ms in every run. Movement was held throughout, with a direction change at 660 ms. Moderate latency used 80 ms one-way. The jitter case used 110 ms for the start notice, 40 ms for release, and 40–180 ms full-snapshot delay. The camera error compares the actual Focus camera to the same follow curve driven by host position. Distances are in map tiles.
+
+| Link | Host start to guest stop awareness | Host end to guest movement resume | Peak displayed position error during attack | Peak camera error during attack | Largest backward correction in one 10 ms step |
+|---|---:|---:|---:|---:|---:|
+| No artificial delay | 250 → 0 ms | 170 → 0 ms | 0.289 → 0.029 | 0.256 → 0.032 | 0.070 → 0.000 |
+| Moderate latency | 330 → 80 ms | 250 → 80 ms | 0.439 → 0.220 | 0.381 → 0.127 | 0.101 → 0.023 |
+| Jitter | 290 → 110 ms | 330 → 40 ms | 0.358 → 0.279 | 0.309 → 0.175 | 0.076 → 0.023 |
+
+The predicted position error at notice receipt fell to zero in all three cases. The displayed position can lead the host while the notice is in flight. These are controlled measurements. Physical multiplayer acceptance remains required to judge how the correction feels on a mobile device.
 
 ## Performance
 

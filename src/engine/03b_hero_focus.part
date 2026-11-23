@@ -292,8 +292,48 @@ function focusSnapshot(){
   focusById[s.id]={generation:session.generation,inputSeq:session.inputSeq,targetId:session.targetId,range:s.range,
    attackArmed:session.attackArmed,attackHeading:session.attackHeading,inputSuspended:session.inputSuspended,
    casting:!!s.skillCast,busy:!!s.skillCast||s.ordinaryBusyRemaining>0||s.activeSkillBusyRemaining>0};
+  if(session.ordinaryRevision)focusById[s.id].ordinaryRevision=session.ordinaryRevision;
  }
  return {focusSerial:++focusSnapshotSerial,focusById};
+}
+// Report only transitions of the existing action clock to this hero's owner.
+function publishFocusOrdinaryTransition(session){
+ const s=session.squad,remaining=s.ordinaryBusyRemaining||0;
+ const committed=remaining>0;
+ if(committed===!!session.ordinaryCommitted)return;
+ session.ordinaryCommitted=committed;
+ const revision=session.ordinaryRevision=(session.ordinaryRevision||0)+1;
+ p2pSend('focus',{kind:'ordinaryCommitment',epoch:session.epoch,generation:session.generation,revision,
+  at:state.time,remaining,x:s.x,z:s.z,velocity:s.moveVelocity||0,heading:s.bodyHeading??s.heading,
+  casting:!!s.skillCast},session.peerId);
+}
+function receiveGuestOrdinaryCommitment(msg,peerId){
+ if(net.mode!=='guest'||peerId!==net.hostPeer)return;
+ const session=viewerFocusSession();
+ if(!session||session.generation===null||msg.epoch!==session.epoch||msg.generation!==session.generation||
+    !Number.isSafeInteger(msg.revision)||msg.revision<=(session.ordinaryRevision||0)||
+    ![msg.at,msg.remaining,msg.x,msg.z,msg.velocity].every(Number.isFinite)||
+    msg.remaining<0||msg.remaining>ORDINARY_ACTION_CONFIG.executionDuration||msg.velocity<0||
+    !Number.isFinite(msg.heading)||typeof msg.casting!=='boolean')return;
+ const s=session.squad;
+ session.ordinaryRevision=msg.revision;
+ session.ordinaryCommitted=msg.remaining>0;
+ session.casting=msg.casting;
+ session.busy=session.ordinaryCommitted||session.casting;
+ // Roll prediction back once. The displayed figure and its camera can ease to the anchor.
+ const moveVelocity=session.ordinaryCommitted?0:msg.velocity;
+ session.predicted={x:msg.x,z:msg.z,moveVelocity};
+ session.history.length=0;
+ const host=guestMoveAuthority.get(s.id);
+ if(host)Object.assign(host,{x:msg.x,z:msg.z,moveVelocity,bodyHeading:msg.heading});
+ s.ordinaryBusyRemaining=msg.remaining;
+ s.moveVelocity=moveVelocity;
+ s.targetBodyHeading=msg.heading;
+ // The local animation clock can age the pose but only the host releases movement.
+ s.attackPulse=Math.max(0,msg.remaining-Math.max(0,state.time-msg.at));
+}
+function olderFocusOrdinary(session,metadata){
+ return (metadata.ordinaryRevision||0)<(session.ordinaryRevision||0);
 }
 function sendGuestFocus(session,kind,payload={}){
  if(!net.focusEpoch||session.epoch!==net.focusEpoch||!net.hostPeer)return false;
@@ -415,6 +455,7 @@ function restoreGuestFocusPosition(session){
 function acceptGuestFocusSnapshot(s,metadata,serial,sameBattle){
  const session=focusView.session;
  if(!session?.epoch||session.squad.id!==s.id)return false;
+ const previous=session.squad;
  session.squad=s;
  if(!sameBattle||!focusEligible(s,net.slot)){
   stopViewerFocus(false,false,'snapshot-invalidated');return false;
@@ -424,14 +465,26 @@ function acceptGuestFocusSnapshot(s,metadata,serial,sameBattle){
   stopViewerFocus(false,false,'snapshot-invalidated');return false;
  }
  if(Number.isFinite(metadata.range))s.range=metadata.range;
- session.targetId=metadata.targetId??null;session.casting=metadata.casting;session.busy=metadata.busy;
+ session.targetId=metadata.targetId??null;
  session.attackArmed=metadata.attackArmed===true;session.attackHeading=metadata.attackHeading??null;
  session.inputSuspended=metadata.inputSuspended===true;
+ // Snapshots and Focus messages can arrive in either order.
+ if(olderFocusOrdinary(session,metadata)){
+  for(const key of ['ordinaryBusyRemaining','attackPulse','targetBodyHeading','moveVelocity'])s[key]=previous[key];
+  return true;
+ }
+ session.casting=metadata.casting;session.busy=metadata.busy;
+ const revision=metadata.ordinaryRevision||0,oldRevision=session.ordinaryRevision||0;
  const wasCommitted=session.ordinaryCommitted;
  session.ordinaryCommitted=s.ordinaryBusyRemaining>0;
+ session.ordinaryRevision=revision;
+ if(revision&&revision===oldRevision&&session.ordinaryCommitted){
+  s.attackPulse=Math.min(previous.attackPulse||0,s.attackPulse||0);
+  return true; // The notice already gave us the exact stationary position.
+ }
  const acknowledged=metadata.inputSeq||0;
  // Inputs sampled during the stop are intent for resume, never motion to replay.
- if(wasCommitted||session.ordinaryCommitted)session.history.length=0;
+ if(wasCommitted||session.ordinaryCommitted||revision>oldRevision)session.history.length=0;
  else session.history=session.history.filter(step=>step.seq>acknowledged);
  const predicted={x:s.x,z:s.z,moveVelocity:s.moveVelocity||0};
  if(!session.casting&&!s.loneCastPose)for(const step of session.history)stepFocusMovement(predicted,step.dt,step,s);
@@ -449,7 +502,7 @@ function stepGuestHeroFocus(dt){
  if(stale!==!!session.viewStale){
   resetViewerFocusInput();
   session.viewStale=stale;
-  if(stale)session.predicted={x:session.squad.x,z:session.squad.z,moveVelocity:0};
+  if(stale&&!session.ordinaryCommitted)session.predicted={x:session.squad.x,z:session.squad.z,moveVelocity:0};
   session.history.length=0;
   session.lastSend=-Infinity;
   recordFocusAttackTrace(stale?'viewer-timeout':'viewer-resumed',session.squad,session,stale?'snapshot-timeout':'fresh-snapshot');
@@ -458,17 +511,20 @@ function stepGuestHeroFocus(dt){
  focusRequestInput(session,now);
  if(state.paused||stale)return;
  const s=session.squad;
- if(session.ordinaryCommitted){s.moveVelocity=0;return;}
- if(!session.casting&&!s.loneCastPose){
+ if(!session.ordinaryCommitted&&!session.casting&&!s.loneCastPose){
   const {dx,dz}=session,submitted=dx===session.lastDx&&dz===session.lastDz;
   const input={seq:submitted?session.lastInputSeq:Infinity,at:now,dt,dx,dz};
   session.history.push(input);
   while(session.history.length>32||now-session.history[0].at>350)session.history.shift();
   stepFocusMovement(session.predicted,dt,input,s);
  }
- const desired=session.predicted,dx=desired.x-s.x,dz=desired.z-s.z;
- const blend=Math.hypot(dx,dz)>1.25?1:1-Math.exp(-30*dt);
- s.x+=dx*blend;s.z+=dz*blend;s.moveVelocity=desired.moveVelocity;
+ const desired=session.predicted,dx=desired.x-s.x,dz=desired.z-s.z,distance=Math.hypot(dx,dz);
+ let blend=1-Math.exp(-30*dt);
+ if(session.ordinaryCommitted){
+  // Corrections should never carry the planted figure faster than its normal march.
+  if(distance>0)blend=Math.min(blend,marchMaxSpeed(s)*dt/distance);
+ }else if(distance>1.25)blend=1;
+ s.x+=dx*blend;s.z+=dz*blend;s.moveVelocity=session.ordinaryCommitted?0:desired.moveVelocity;
  if(!session.busy&&!s.loneCastPose&&!(s.attackPulse>0))faceFocusedHero(s,dt,session,lockedFocusTarget(s,session));
 }
 

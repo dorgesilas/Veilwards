@@ -1077,6 +1077,7 @@ function updateCombatInterval(dt,uncappedDelta=dt,frameRespawns){if(net.mode==='
    stepFocusMovement(s,dt,focus);
    faceFocusedHero(s,dt,focus,focusTarget);
   }
+  if(focus?.peerId)publishFocusOrdinaryTransition(focus);
  }
  for(const e of state.enemies){if(e.hp<=0)continue;e.flash=Math.max(0,e.flash-dt);e.attack-=dt;e.attackPulse=Math.max(0,(e.attackPulse||0)-dt);e.motion+=dt*((e.moveVelocity||0)>.09?5.9:2.0);
  if(state.training&&e.trainingPatrol){trainingStepPatrolEnemy(e,dt);continue;}

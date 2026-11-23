@@ -662,7 +662,7 @@ function drawSquad(s,t){
    draw(ball,x+off.x+foot.x,y+.055*size,z+off.z+foot.z,.077*size,.055*size,.13*size,'#6a5a50',heading,true);
   }
   const planted=!cast&&s.archetype==='lone'&&s.ordinaryBusyRemaining>0&&
-   !!(net.mode==='guest'?state.focusById?.[s.id]:focusSessionFor(s));
+   !!(net.mode==='guest'?state.focusById?.[s.id]||focusView.session?.squad===s&&focusView.session.ordinaryCommitted:focusSessionFor(s));
   const shift=planted||cast?.which===1?0:lunge,plant=planted?1:pose?.plant||0;
   soldier(x+off.x+vd.x*shift,y,z+off.z+vd.z*shift,s.flash>0?'#ffffff':co,heading,true,s.type,t,!(pose||planted)&&moving,false,s.archetype==='lone'?1.22:1,isSquadSelected(s.id)&&owns(s.id)?.82:0,false,allyTint,turnHopHeight(s,4,true)*(1-plant),walk.phase+5.5,pose,plant,planted?lunge*1.85:0);
  }

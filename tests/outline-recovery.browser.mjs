@@ -430,8 +430,14 @@ test('Hero Focus drives both host and guest through the browser room flow',async
 window.setFocusTimeoutFixture=()=>{
  const s=state.squads[1];s.attack=0;
  spawn({kind:'brute',position:{x:s.x,z:s.z+1},trainingDummy:true,invulnerable:true});
+ window.focusDummyId=state.enemies.at(-1).id;
 };
 window.guestFocusInputSuspended=()=>focusSessionFor(state.squads[1])?.inputSuspended;
+window.guestOrdinary=()=>{
+ const session=viewerFocusSession();
+ return {revision:session.ordinaryRevision,committed:session.ordinaryCommitted,
+  x:session.predicted.x,z:session.predicted.z,visibleX:session.squad.x};
+};
 window.whirlStrokes=0;
 const originalFxStroke=fxCtx.stroke.bind(fxCtx);
 fxCtx.stroke=(...args)=>{
@@ -483,6 +489,28 @@ fxCtx.stroke=(...args)=>{
   await guest.waitForFunction(()=>__VEILWARDS_DEV__.read().enemies.length>0,null,{polling:50});
   await step(guest);
   await host.waitForFunction(()=>guestFocusInputSuspended()===false,null,{polling:50});
+  const dummyId=await host.evaluate(()=>focusDummyId);
+  const aim=await guest.evaluate(id=>{
+   const target=__VEILWARDS_DEV__.read().enemies.find(e=>e.id===id);
+   const {x,y}=__VEILWARDS_DEV__.project(target.x,0,target.z),rect=document.querySelector('#scene').getBoundingClientRect();
+   return [rect.left+x,rect.top+y];
+  },dummyId);
+  await guest.keyboard.down('d');await guest.mouse.move(...aim);await step(guest);
+  await guest.mouse.down({button:'left'});
+  const snapshotCount=()=>host.evaluate(()=>testMessages.filter(m=>m.type==='state').length);
+  const beforeAttack=await snapshotCount();
+  await step(host);
+  await guest.waitForFunction(()=>guestOrdinary().committed===true,null,{polling:50});
+  assert.equal(await snapshotCount(),beforeAttack,'attack stop arrives before the next full state packet');
+  const stop=await guest.evaluate(()=>guestOrdinary());
+  const anchor=await host.evaluate(()=>{const {x,z}=__VEILWARDS_DEV__.read().squads[1];return [x,z];});
+  assert.deepEqual([stop.x,stop.z],anchor);
+  await guest.mouse.up({button:'left'});
+  for(let i=0;i<7;i++){await step(guest);await step(host);}
+  await guest.waitForFunction(()=>guestOrdinary().committed===false,null,{polling:50});
+  await step(guest);
+  assert.ok((await guest.evaluate(()=>guestOrdinary())).x>stop.x,'held movement resumes after the host release');
+  await guest.keyboard.up('d');
   await guest.keyboard.press('e');
   await host.waitForFunction(()=>__VEILWARDS_DEV__.read().squads[1].skillCast?.which===1,null,{polling:50});
   await guest.waitForFunction(()=>__VEILWARDS_DEV__.read().squads[1].loneCastPose?.which===1,null,{polling:50});

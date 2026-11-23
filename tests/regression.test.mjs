@@ -7392,10 +7392,14 @@ for(const profile of ['pc','touch'])test(`Focus Pass 03 ${profile} guest sends l
  assert.equal(session.ordinaryCommitted,true);
  let visible=guest.api.getUnit(unit.id);const position=[visible.x,visible.z];
  session.dx=0;session.dz=-.55;
+ let offset=Math.abs(visible.x-8);
  for(let i=0;i<6;i++){
-  assert.equal(tick().dz,-.55);assert.deepEqual([visible.x,visible.z],position);
+  assert.equal(tick().dz,-.55);assert.equal(visible.z,position[1]);
+  assert.ok(Math.abs(visible.x-8)<=offset,'only the stop-position correction can move the displayed hero');
+  offset=Math.abs(visible.x-8);
   assert.deepEqual([unit.x,unit.z],[8,6]);assert.equal(session.history.length,0);
  }
+ assert.ok(offset<.001);assert.deepEqual([session.predicted.x,session.predicted.z],[8,6]);
  tick();assert.ok(unit.z<6);assert.equal(unit.mainActionCount,1);
  h.snapshot();visible=guest.api.getUnit(unit.id);assert.equal(session.ordinaryCommitted,false);
  guest.deliver('state',committed,'host');assert.equal(session.ordinaryCommitted,false);
@@ -7417,4 +7421,173 @@ test('Focus Pass 03 movement resumes against the same blocked corner without cre
  h.step(7);assert.equal(hero.mainActionCount,1);assert.deepEqual([hero.x,hero.z],[1.49,1.49]);
  h.step(5);assert.ok(hero.x>1.49);assert.ok(hero.z<1.5);assert.equal(hero.route.length,0);
  assert.equal(a.blocked(Math.round(hero.x),Math.round(hero.z)),false);
+});
+
+function measureFocusGuestStop(profile,link){
+ const h=focusNetworkHarness(),{host,guest,unit,enemy}=h;
+ h.begin(profile);
+ unit.attack=.53;enemy.x=8.85;enemy.z=6.55;
+ const session=guest.api.viewerFocusSession();
+ session.dx=.86;session.aim=.55;
+ if(profile==='pc')guest.api.requestPCFocusAttack(session,'press');
+ else guest.api.requestFocusTarget(session,'tap');
+ h.toHost(guest.sent.at(-1).payload);
+ guest.ctx.resize=()=>{};
+ runInContext(renderer.slice(renderer.indexOf('const cameraFollow='),renderer.indexOf('function stepCameraFollow(')),guest.ctx);
+ const queue=[];
+ const send=(at,kind,payload)=>queue.push({at,kind,payload});
+ const deliver=now=>{
+  for(let i=0;i<queue.length;){
+   if(queue[i].at>now){i++;continue;}
+   const {kind,payload}=queue.splice(i,1)[0];
+   if(kind==='state')guest.deliver('state',payload,'host');
+   else if(kind==='input')h.toHost(payload);
+   else h.toGuest(payload);
+  }
+ };
+ const point=s=>[s.x,s.z];
+ const distance=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
+ let sentGuest=guest.sent.length,sentHost=host.sent.length;
+ let start,end,position,aware,resume,errorAtAwareness,predictedAtAwareness,peakError=0,peakCameraError=0,largestCorrection=0;
+ let before,idealCamera;
+ const snapshots=link==='jitter'?[40,180,40,160,50]:null;
+ const latency=link==='moderate'?80:link==='jitter'?60:0;
+ for(let now=10;now<=1450;now+=10){
+  h.advance(10);
+  if(now===660){session.dx=0;session.dz=-.52;}
+  deliver(now);
+  host.a.update(.01);
+  if(start===undefined&&unit.ordinaryBusyRemaining>0){start=now;position=point(unit);}
+  if(start!==undefined&&end===undefined&&unit.ordinaryBusyRemaining===0)end=now;
+  if(now%260===0){
+   const packet=plain(host.a.packState());
+   send(now+(snapshots?snapshots[(now/260-1)%snapshots.length]:latency),'state',packet);
+  }
+  for(const message of host.sent.slice(sentHost))if(message.name==='focus'&&message.payload.kind==='ordinaryCommitment'){
+   const delay=link==='jitter'?(message.payload.revision%2?110:40):latency;
+   send(now+delay,'commit',message.payload);
+  }
+  sentHost=host.sent.length;
+  deliver(now);
+  const visible=guest.api.getUnit(unit.id);
+  if(session.ordinaryCommitted&&aware===undefined){
+   aware=now;errorAtAwareness=distance(point(visible),position);
+   predictedAtAwareness=distance(point(session.predicted),position);
+  }
+  runInContext('updateGuestPresentation(.01);stepHeroFocusCamera(.01)',guest.ctx);
+  if(aware!==undefined&&!session.ordinaryCommitted&&resume===undefined&&visible.moveVelocity>0)resume=now;
+  const camera=point(guest.ctx.cameraRig);
+  const authorityCameraTarget=runInContext('[MAP_CENTER.x,MAP_CENTER.z]',guest.ctx);
+  idealCamera??=camera.slice();
+  for(let i=0;i<2;i++)idealCamera[i]+=(point(unit)[i]-authorityCameraTarget[i]-idealCamera[i])*(1-Math.exp(-.1));
+  if(start!==undefined&&end===undefined){
+   peakError=Math.max(peakError,distance(point(visible),position));
+   peakCameraError=Math.max(peakCameraError,distance(camera,idealCamera));
+  }
+  // Held input is initially +x, then -z. Backwards x motion is visual correction.
+  if(aware!==undefined&&(resume===undefined||now<resume+100)&&before)
+   largestCorrection=Math.max(largestCorrection,before[0]-visible.x);
+  before=point(visible);
+  for(const message of guest.sent.slice(sentGuest))if(message.name==='focus'&&message.payload.kind==='input')send(now+latency,'input',message.payload);
+  sentGuest=guest.sent.length;
+  deliver(now);
+ }
+ return {profile,link,start,end,aware,resume,stopPosition:position,errorAtAwareness,predictedAtAwareness,
+  peakError,peakCameraError,largestCorrection};
+}
+
+test('Focus Pass 03.1 measures a held guest movement stop under delay and jitter',()=>{
+ const comparisons=[];
+ for(const profile of ['pc','touch'])for(const link of ['local','moderate','jitter'])comparisons.push(measureFocusGuestStop(profile,link));
+ console.log(JSON.stringify(comparisons));
+ for(const result of comparisons){
+  assert.equal(result.start,530);assert.equal(result.end-result.start,340);
+  assert.equal(result.aware-result.start,{local:0,moderate:80,jitter:110}[result.link]);
+  assert.equal(result.resume-result.end,{local:0,moderate:80,jitter:40}[result.link]);
+  assert.equal(result.predictedAtAwareness,0);
+  assert.ok(result.peakCameraError<.19&&result.largestCorrection<.04);
+ }
+});
+
+function focusOrdinaryMessages(host){
+ return host.sent.filter(m=>m.name==='focus'&&m.payload.kind==='ordinaryCommitment').map(m=>m.payload);
+}
+
+test('Focus Pass 03.1 only advances authenticated transitions and prevents late snapshots from undoing a stop or release',()=>{
+ const h=focusNetworkHarness(),{host,guest,unit}=h;
+ h.begin('pc');const session=guest.api.viewerFocusSession();
+ const before=plain(host.a.packState());
+ session.aim=0;guest.api.requestPCFocusAttack(session,'press');h.toHost(guest.sent.at(-1).payload);host.step();
+ const [start]=focusOrdinaryMessages(host);
+ assert.equal(start.remaining,.34);assert.equal(start.revision,1);
+ assert.equal(host.sent.find(m=>m.payload===start).peer,'guest');
+ assert.ok(JSON.stringify(start).length<240);
+ guest.deliver('focus',start,'impostor');
+ for(const wrong of [{epoch:start.epoch+1},{generation:start.generation+1},{remaining:1}])h.toGuest({...start,...wrong});
+ assert.equal(session.ordinaryCommitted,undefined);
+ h.toGuest(start);
+ assert.equal(session.ordinaryCommitted,true);
+ const anchor=session.predicted;
+ assert.deepEqual([anchor.x,anchor.z],[start.x,start.z]);
+ const lastPulse=session.squad.attackPulse;
+ h.advance();h.guestStep();
+ assert.ok(session.squad.attackPulse<lastPulse);
+ const pulse=session.squad.attackPulse;
+ h.toGuest(start);
+ guest.deliver('state',before,'host');
+ assert.equal(session.ordinaryCommitted,true);assert.equal(session.squad.attackPulse,pulse);
+ assert.equal(session.predicted,anchor);
+ const during=plain(host.a.packState());
+ h.snapshot();assert.equal(session.predicted,anchor,'a committed snapshot keeps the original full-precision anchor');
+ host.step(7);const [,release]=focusOrdinaryMessages(host);
+ h.toGuest(release);
+ assert.equal(session.ordinaryCommitted,false);assert.equal(session.history.length,0);
+ const late={...during,focusSerial:during.focusSerial+2};
+ guest.deliver('state',late,'host');
+ h.toGuest(start);h.toGuest(release);
+ assert.equal(session.ordinaryCommitted,false);assert.equal(session.squad.attackPulse,0);assert.equal(unit.mainActionCount,1);
+});
+
+test('Focus Pass 03.1 snapshots recover dropped transitions and released attacks never restart',()=>{
+ const h=focusNetworkHarness(),{host,guest,unit}=h;
+ h.begin('touch');const session=guest.api.viewerFocusSession();
+ guest.api.requestFocusTarget(session,'tap');h.toHost(guest.sent.at(-1).payload);host.step();
+ const [start]=focusOrdinaryMessages(host);
+ h.snapshot();assert.equal(session.ordinaryCommitted,true);assert.equal(session.ordinaryRevision,start.revision);
+ host.step(7);const [,release]=focusOrdinaryMessages(host);
+ h.snapshot();assert.equal(session.ordinaryCommitted,false);assert.equal(session.ordinaryRevision,release.revision);
+ h.toGuest(release);h.toGuest(start);
+ assert.equal(session.ordinaryCommitted,false);assert.equal(unit.mainActionCount,1);
+});
+
+test('Focus Pass 03.1 held touch reacquires and completes repeated swings without replay across an interruption',()=>{
+ const h=focusNetworkHarness(),{host,guest,unit,enemy}=h;
+ h.begin('touch');const session=guest.api.viewerFocusSession();
+ guest.api.requestFocusTarget(session,'tap');h.toHost(guest.sent.at(-1).payload);host.step();
+ const [start]=focusOrdinaryMessages(host);
+ guest.api.getState().time=start.at+.5;
+ h.toGuest(start);
+ assert.equal(session.squad.attackPulse,0,'expired pose is not played on arrival');
+ assert.equal(session.ordinaryCommitted,true,'only host state releases the established stop');
+ const anchor=session.predicted;
+ enemy.hp=0;
+ const replacement=host.enemy(504,8,7);host.state.enemies.push(replacement);
+ h.advance(2100);h.guestStep();host.step(7);
+ assert.equal(session.viewStale,true);assert.equal(h.remote().inputSuspended,true);
+ assert.equal(session.predicted,anchor);assert.equal(session.history.length,0);assert.equal(unit.mainActionCount,1);
+ h.snapshot();h.advance();h.guestStep();h.toHost(guest.sent.at(-1).payload);
+ assert.equal(session.viewStale,false);assert.equal(session.ordinaryCommitted,false);assert.equal(session.targetId,replacement.id);
+ assert.equal(h.remote().inputSuspended,false);
+ for(let i=0;i<35;i++){
+  session.dx=i<13?.10:-.04;h.advance();h.guestStep();h.toHost(guest.sent.at(-1).payload);host.step();
+ }
+ const notices=focusOrdinaryMessages(host);
+ assert.equal(unit.mainActionCount,2);assert.equal(notices.length,3);
+ h.toGuest(notices[2]);assert.equal(session.ordinaryCommitted,true);
+ assert.equal(session.history.length,0);
+ assert.deepEqual([session.predicted.x,session.predicted.z],[unit.x,unit.z]);
+ runInContext('enterArmyDBNO(state.squads[2])',host.ctx);host.step();
+ const ended=host.sent.filter(m=>m.payload.kind==='ended').at(-1).payload;
+ h.toGuest(ended);h.toGuest({...notices[2],revision:99});
+ assert.equal(guest.api.viewerFocusSession(),null);
 });
