@@ -7251,6 +7251,25 @@ test('Focus Pass 02 repeated PC pauses, blur, rapid movement and reentry never k
  assert.equal(hero.mainActionCount,0);assert.equal(hero.x,x);assert.equal(hero.z,z);
 });
 
+test('Focus Pass 02 Whirlwind extends the sword into each timed swing and draws one grounded trail per confirmed hit',()=>{
+ const h=pcFocusHarness(),{hero,draws}=h;
+ const pose=elapsed=>runInContext(`loneCastFigurePose({which:1,elapsed:${elapsed}},true)`,h.ctx);
+ const coil=pose(.25),first=pose(.42),gather=pose(.58),second=pose(.68),rest=pose(1.01);
+ assert.ok(coil.height<.75&&coil.turn<-.9&&coil.gripX<-.1&&coil.gripZ<-.15);
+ assert.ok(first.gripX>.35&&first.weaponRoll>1.35&&first.spinReach>.83);
+ assert.ok(gather.spinReach<first.spinReach&&second.spinReach>.94,'the upgraded second swing has its own outward accent');
+ assert.ok(second.turn>first.turn+Math.PI);
+ assertNear(rest.turn,4*Math.PI);assert.equal(rest.height,1);assert.equal(rest.spinReach,0);
+ const cast={which:1,heading:0,elapsed:.42,extraSpin:true,firstHit:false,secondHit:false};hero.skillCast=cast;
+ const renderTrail=()=>{draws.length=0;runInContext('drawWhirlwindSwordTrail(1)',h.ctx);return draws;};
+ assert.equal(renderTrail().length,0,'an unconfirmed hit cannot create a trail');
+ cast.firstHit=true;assert.equal(renderTrail().filter(d=>d.color==='#ffdd9d').length,1);
+ cast.elapsed=.62;assert.equal(renderTrail().length,0);
+ cast.elapsed=.69;cast.secondHit=true;assert.equal(renderTrail().filter(d=>d.color==='#fff1d1').length,1);
+ cast.elapsed=.99;assert.equal(renderTrail().length,0);
+ cast.which=0;cast.elapsed=.41;assert.equal(renderTrail().length,0,'Wide Slash keeps its existing effects');
+});
+
 test('Focus Pass 02 an RTS attack already in progress can animate after F without a new Focus attack',()=>{
  const h=pcFocusHarness(),{a,state,hero}=h;state.enemies=[h.enemy(93,8,7)];
  runInContext('startFocusAttackTrace()',h.ctx);
@@ -7261,4 +7280,22 @@ test('Focus Pass 02 an RTS attack already in progress can animate after F withou
  const start=events.find(e=>e.event==='attack-initiated'),visual=events.find(e=>e.event==='attack-animation');
  assert.equal(start.reason,'rts-auto');assert.equal(start.focusValid,false);
  assert.equal(visual.focusValid,true);assert.equal(visual.actionId,start.actionId);
+});
+
+test('Focus Pass 02 host and guest Whirlwind show two distinct impact cues at the existing committed phases',()=>{
+ const h=focusNetworkHarness(),{host,guest,unit,enemy}=h;unit.attack=100;host.hero.attack=100;
+ host.a.gainGeneralUpgrade(1,'hero-extra-whirlwind-spin');h.begin('touch');
+ const render=()=>{guest.draws.length=0;runInContext('drawWhirlwindSwordTrail(1)',guest.ctx);return guest.draws.filter(d=>d.color==='#ffdd9d'||d.color==='#fff1d1');};
+ guest.api.requestFocusSkill(guest.api.viewerFocusSession(),1);h.toHost(guest.sent.at(-1).payload);
+ const start=host.sent.at(-1).payload;h.toGuest(start);assert.ok(start.cast.extraSpin);
+ assert.equal(render().length,0);
+ host.step(8);assert.equal(enemy.hp,1000);host.step();
+ const first=host.sent.at(-1).payload;assert.ok(first.cast.firstHit);assert.equal(first.cast.secondHit,false);
+ h.toGuest(first);assert.equal(render()[0].color,'#ffdd9d');
+ const firstHP=enemy.hp;
+ host.step(4);assert.equal(enemy.hp,firstHP);host.step();
+ const second=host.sent.at(-1).payload;assert.ok(second.cast.secondHit);assert.ok(enemy.hp<firstHP);
+ h.toGuest(second);h.toGuest(first);assert.equal(render()[0].color,'#fff1d1');
+ for(let i=0;i<8;i++)h.guestStep();
+ assert.equal(render().length,0);h.toGuest(start);assert.equal(guest.api.getUnit(unit.id).loneCastPose,undefined);
 });
