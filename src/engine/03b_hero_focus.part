@@ -192,14 +192,8 @@ function applyFocusTarget(session,mode,value){
   session.attackArmed=true;session.attackHeading=value;session.targetId=null;
   acquireFocusTarget(s,session);
  }else if(mode==='tap'){
-  const lock=session.attackArmed&&lockedFocusTarget(s,session);
-  session.attackArmed=true;session.attackHeading=null;
-  if(lock){
-   const targets=state.enemies.filter(e=>validFocusTarget(s,e)).sort((a,b)=>compareFocusTargets(s,a,b));
-   session.targetId=targets[(targets.indexOf(lock)+1)%targets.length].id;
-  }else{
-   session.targetId=null;acquireFocusTarget(s,session);
-  }
+  session.attackArmed=true;
+  acquireFocusTarget(s,session);
  }else return false;
  dirty=true;
  return true;
@@ -433,8 +427,12 @@ function acceptGuestFocusSnapshot(s,metadata,serial,sameBattle){
  session.targetId=metadata.targetId??null;session.casting=metadata.casting;session.busy=metadata.busy;
  session.attackArmed=metadata.attackArmed===true;session.attackHeading=metadata.attackHeading??null;
  session.inputSuspended=metadata.inputSuspended===true;
+ const wasCommitted=session.ordinaryCommitted;
+ session.ordinaryCommitted=s.ordinaryBusyRemaining>0;
  const acknowledged=metadata.inputSeq||0;
- session.history=session.history.filter(step=>step.seq>acknowledged);
+ // Inputs sampled during the stop are intent for resume, never motion to replay.
+ if(wasCommitted||session.ordinaryCommitted)session.history.length=0;
+ else session.history=session.history.filter(step=>step.seq>acknowledged);
  const predicted={x:s.x,z:s.z,moveVelocity:s.moveVelocity||0};
  if(!session.casting&&!s.loneCastPose)for(const step of session.history)stepFocusMovement(predicted,step.dt,step,s);
  session.predicted=predicted;
@@ -451,7 +449,7 @@ function stepGuestHeroFocus(dt){
  if(stale!==!!session.viewStale){
   resetViewerFocusInput();
   session.viewStale=stale;
-  session.predicted={x:session.squad.x,z:session.squad.z,moveVelocity:0};
+  if(stale)session.predicted={x:session.squad.x,z:session.squad.z,moveVelocity:0};
   session.history.length=0;
   session.lastSend=-Infinity;
   recordFocusAttackTrace(stale?'viewer-timeout':'viewer-resumed',session.squad,session,stale?'snapshot-timeout':'fresh-snapshot');
@@ -460,6 +458,7 @@ function stepGuestHeroFocus(dt){
  focusRequestInput(session,now);
  if(state.paused||stale)return;
  const s=session.squad;
+ if(session.ordinaryCommitted){s.moveVelocity=0;return;}
  if(!session.casting&&!s.loneCastPose){
   const {dx,dz}=session,submitted=dx===session.lastDx&&dz===session.lastDz;
   const input={seq:submitted?session.lastInputSeq:Infinity,at:now,dt,dx,dz};

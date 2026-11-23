@@ -381,13 +381,13 @@ function drawTerrain(){
 // The v0.7 ceramic mesh profiles are restored, with a subtle 6% width increase to the body only.
 // Faces remain blank, hats remain open kettle hats, and class colors stay on robes/capes for readability.
 // Weapons are now class-specific in the actual game build rather than placeholders.
-function soldier(x,y,z,color,heading,hero,type,t,motion,enemy=false,scale=1,outlineBoost=.08,banner=false,allyTint=null,turnHop=0,walkPhase=0,pose=null){
+function soldier(x,y,z,color,heading,hero,type,t,motion,enemy=false,scale=1,outlineBoost=.08,banner=false,allyTint=null,turnHop=0,walkPhase=0,pose=null,plant=pose?.plant||0,strikeLean=0){
  const k=(hero?1.00:.515)*scale;
- const bob=(motion?Math.sin(walkPhase)*.018:Math.sin(t*2+walkPhase)*.004)*(1-(pose?.plant||0));
+ const bob=(motion?Math.sin(walkPhase)*.018:Math.sin(t*2+walkPhase)*.004)*(1-plant);
  const porcelain=enemy?'#df8c92':'#ddd4c7', robe=allyTint?allyTint:color;
  const mantle=enemy?'#d55b70':blendHex('#eadfce',robe,.88), trim=enemy?'#a43e51':blendHex('#70828a',robe,.87);
  const angle=heading+(pose?.turn||0),co=Math.cos(angle),si=Math.sin(angle);
- const pitch=pose?.pitch||0,height=pose?.height??1,ct=pose?Math.cos(pitch):1,st=pose?Math.sin(pitch):0;
+ const pitch=pose?.pitch||strikeLean,height=pose?.height??1,ct=pitch?Math.cos(pitch):1,st=pitch?Math.sin(pitch):0;
  const part=(m,px,py,pz,sx,sy,sz,c,yaw=0,roll=0)=>{
   const localY=py*height*ct-pz*st,localZ=py*height*st+pz*ct;
   const wx=x+(px*co+localZ*si)*k, wy=y+localY*k+bob+turnHop, wz=z+(-px*si+localZ*co)*k;
@@ -661,9 +661,10 @@ function drawSquad(s,t){
    const foot=localOff(-.10,.225,heading),size=pose.plant;
    draw(ball,x+off.x+foot.x,y+.055*size,z+off.z+foot.z,.077*size,.055*size,.13*size,'#6a5a50',heading,true);
   }
-  // Whirlwind rotates on its axis. Preserve the existing lunge for other attacks.
-  const shift=cast?.which===1?0:lunge;
-  soldier(x+off.x+vd.x*shift,y,z+off.z+vd.z*shift,s.flash>0?'#ffffff':co,heading,true,s.type,t,pose?false:moving,false,s.archetype==='lone'?1.22:1,isSquadSelected(s.id)&&owns(s.id)?.82:0,false,allyTint,turnHopHeight(s,4,true)*(1-(pose?.plant||0)),walk.phase+5.5,pose);
+  const planted=!cast&&s.archetype==='lone'&&s.ordinaryBusyRemaining>0&&
+   !!(net.mode==='guest'?state.focusById?.[s.id]:focusSessionFor(s));
+  const shift=planted||cast?.which===1?0:lunge,plant=planted?1:pose?.plant||0;
+  soldier(x+off.x+vd.x*shift,y,z+off.z+vd.z*shift,s.flash>0?'#ffffff':co,heading,true,s.type,t,!(pose||planted)&&moving,false,s.archetype==='lone'?1.22:1,isSquadSelected(s.id)&&owns(s.id)?.82:0,false,allyTint,turnHopHeight(s,4,true)*(1-plant),walk.phase+5.5,pose,plant,planted?lunge*1.85:0);
  }
  // Regiment detachments no longer receive an always-on glowing ground disk.
  // The selected owner gets a low-opacity circular ring in renderVectorFX().

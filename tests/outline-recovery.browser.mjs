@@ -517,7 +517,8 @@ window.focusControlsFrame=(ms=50)=>{
 window.focusControlsState=()=>{
  const s=state.squads[0],focus=viewerFocusSession();
  return {profile:focus?.profile,held:focus?.attackHeld,armed:focus?.attackArmed,target:focus?.targetId,
-  hits:s.mainActionCount,x:s.x,z:s.z,cast:s.skillCast?.which,cooldown:s.cooldown,aiming:focus?.skillAiming};
+  hits:s.mainActionCount,x:s.x,z:s.z,busy:s.ordinaryBusyRemaining,attack:s.attack,
+  cast:s.skillCast?.which,cooldown:s.cooldown,aiming:focus?.skillAiming};
 };
 const observedTileTint=tintGroundTile;
 tintGroundTile=(x,z,color,...rest)=>{
@@ -571,12 +572,20 @@ test('Hero Focus PC input stays quiet through movement and an actual mouse chord
   const moved=await page.evaluate(()=>focusControlsState());
   assert.equal(moved.profile,'pc');assert.equal(moved.hits,0);assert.ok(moved.x>8);
   await page.mouse.move(...await aim());
+  await page.keyboard.down('d');
   await page.mouse.down({button:'left'});
   await page.evaluate(()=>focusControlsFrame());
-  assert.equal((await page.evaluate(()=>focusControlsState())).hits,1);
+  const committed=await page.evaluate(()=>focusControlsState());
+  assert.equal(committed.hits,1);assert.equal(committed.busy,.34);
+  assert.deepEqual([committed.x,committed.z],[moved.x,moved.z]);
   await page.mouse.down({button:'right'});
   await page.mouse.up({button:'left'});
   assert.equal((await page.evaluate(()=>focusControlsState())).held,false);
+  await page.evaluate(()=>{for(let i=0;i<6;i++)focusControlsFrame();});
+  assert.equal((await page.evaluate(()=>focusControlsState())).x,committed.x);
+  await page.evaluate(()=>focusControlsFrame());
+  assert.ok((await page.evaluate(()=>focusControlsState())).x>committed.x);
+  await page.keyboard.up('d');
   await page.evaluate(()=>{
    const hero=__VEILWARDS_DEV__.read().squads[0];
    hero.attack=0;hero.ordinaryBusyRemaining=0;
@@ -624,6 +633,8 @@ test('Touch Focus requires Attack interaction and projects directional and skill
   await send('touchEnd');
   let view=await page.evaluate(()=>focusControlsState());
   assert.equal(view.armed,true);assert.equal(view.target,enemyId);
+  for(let i=0;i<3;i++)await page.touchscreen.tap(ax,ay);
+  assert.equal((await page.evaluate(()=>focusControlsState())).target,enemyId);
   const [sx,sy]=await point('#focusSkill0');
   await send('touchStart',[1,sx,sy]);
   const tiles=(await frame()).tiles;
@@ -641,6 +652,36 @@ test('Touch Focus requires Attack interaction and projects directional and skill
   await send('touchStart',[1,sx,sy]);await send('touchEnd');await frame();
   view=await page.evaluate(()=>focusControlsState());
   assert.equal(view.aiming,false);assert.equal(view.cast,0);assert.ok(view.cooldown>0);assert.equal(view.hits,0);
+ }finally{await page.close();}
+});
+
+test('Touch Focus stops on attack and resumes with the same held joystick during cooldown',async()=>{
+ const page=await browser.newPage({viewport:{width:860,height:440},isMobile:true,hasTouch:true,ignoreHTTPSErrors:true});
+ try{
+  await openGame(page,controlsProbe);
+  await page.evaluate(()=>{prepareFocusControls();focusControlsFrame(200);});
+  await page.locator('#focusEnter').tap();
+  await page.locator('#focusTarget').tap();
+  const start=await page.evaluate(()=>focusControlsState());
+  assert.equal(start.armed,true);assert.equal(start.hits,0);
+  const {x,y,width,height}=await page.locator('#focusStick').boundingBox();
+  const jx=Math.round(x+width/2),jy=Math.round(y+height/2);
+  const cdp=await page.context().newCDPSession(page);
+  const send=(type,dx)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints:dx===undefined?[]:[{id:1,x:jx+dx,y:jy}]});
+  const frames=count=>page.evaluate(n=>{for(let i=0;i<n;i++)focusControlsFrame();return focusControlsState();},count);
+  await send('touchStart',0);await send('touchMove',7);
+  const moving=await frames(3);
+  assert.ok(moving.x>start.x);
+  await page.evaluate(()=>{__VEILWARDS_DEV__.read().squads[0].attack=0;});
+  const committed=await frames(1);
+  assert.equal(committed.hits,1);assert.equal(committed.busy,.34);
+  assert.deepEqual([committed.x,committed.z],[moving.x,moving.z]);
+  await send('touchMove',-7);
+  const still=await frames(6);
+  assert.deepEqual([still.x,still.z],[moving.x,moving.z]);
+  const resumed=await frames(1);
+  assert.ok(resumed.x<moving.x);assert.ok(resumed.attack>1.5);assert.equal(resumed.hits,1);
+  await send('touchEnd');
  }finally{await page.close();}
 });
 
