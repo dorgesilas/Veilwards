@@ -436,7 +436,8 @@ function syncHeroFocusHUD(){
  $('focusExit').hidden=!session;
  $('focusEnter').hidden=!!session||!canEnterViewerFocus()||!focusEligible(state.squads[selected],net.slot);
  if(!touch)return;
- $('focusTargetState').textContent=session.targetId===null?'Auto':'Locked';
+ $('focusTargetState').textContent=!session.attackArmed?'Ready':session.targetId===null?'Seeking':'Locked';
+ $('focusTarget').setAttribute('aria-pressed',String(session.attackArmed));
  for(let i=0;i<4;i++){
   const button=$('focusSkill'+i),cd=session.squad[i===0?'cooldown':`cooldown${i+1}`]||0;
   button.hidden=i>=session.squad.cost;
@@ -456,16 +457,18 @@ canvas.addEventListener('pointerdown',e=>{
  if(focus){
   if(state.paused)return;
   if(focus.profile==='touch'){
-   if(e.button===0)setFocusTarget(focus,findEnemy(canvasPos(e))?.id);
+   const target=e.button===0&&findEnemy(canvasPos(e));
+   if(target)requestFocusTarget(focus,'manual',target.id);
    return;
   }
-  if(e.button===0&&e.pointerType!=='touch'){
+  if(e.button===0&&e.pointerType==='mouse'&&(e.buttons&1)&&focusView.attackPointer===null){
    if(e.cancelable)e.preventDefault();
    focusView.pointer=canvasPos(e);
    updateViewerFocusInput();
-   focusView.attackPointer=e.pointerId;
-   focus.attackHeld=true;focus.attackTap=true;
-   try{canvas.setPointerCapture(e.pointerId)}catch{}
+   if(requestPCFocusAttack(focus,'press')){
+    focusView.attackPointer=e.pointerId;
+    try{canvas.setPointerCapture(e.pointerId)}catch{}
+   }
   }
   return;
  }
@@ -489,6 +492,7 @@ canvas.addEventListener('pointermove',e=>{
  if(e.pointerType!=='touch')focusView.lastMouse=p;
  if(viewerFocusSession()){
   if(e.pointerType!=='touch')focusView.pointer=p;
+  if(focusView.attackPointer===e.pointerId&&Number.isInteger(e.buttons)&&!(e.buttons&1))releaseFocusMouse('release');
   return;
  }
  if(!activeCanvasPointers.has(e.pointerId)){
@@ -518,11 +522,14 @@ canvas.addEventListener('pointermove',e=>{
  }else hover=pickTile(p);
  cameraGesture.last=p;
 });
+function releaseFocusMouse(edge){
+ if(focusView.attackPointer===null)return;
+ focusView.attackPointer=null;
+ requestPCFocusAttack(viewerFocusSession(),edge);
+}
 function finishCanvasPointer(e,cancelled=false){
  if(focusView.attackPointer===e.pointerId){
-  focusView.attackPointer=null;
-  const focus=viewerFocusSession();
-  if(focus){focus.attackHeld=false;if(cancelled)focus.attackTap=false;}
+  releaseFocusMouse(cancelled?'cancel':'release');
   return;
  }
  const known=activeCanvasPointers.has(e.pointerId),p=canvasPos(e);
@@ -541,6 +548,10 @@ function finishCanvasPointer(e,cancelled=false){
 canvas.addEventListener('pointerup',e=>finishCanvasPointer(e));
 canvas.addEventListener('pointercancel',e=>finishCanvasPointer(e,true));
 canvas.addEventListener('lostpointercapture',e=>{if(focusView.attackPointer===e.pointerId)finishCanvasPointer(e,true);});
+// MouseEvent is delivered for each button release. PointerEvent is only
+// delivered when the final button in a mouse chord is released.
+window.addEventListener('mouseup',e=>{if(e.button===0)releaseFocusMouse('release');},true);
+window.addEventListener('pointercancel',e=>{if(e.pointerId===focusView.attackPointer)releaseFocusMouse('cancel');},true);
 canvas.addEventListener('pointerleave',()=>{hover=null});
 canvas.addEventListener('wheel',e=>{
  if(e.cancelable)e.preventDefault();
@@ -554,7 +565,7 @@ $('cameraOut').onclick=()=>zoomCameraAt(1.2,{x:canvas.clientWidth/2,y:canvas.cli
 $('cameraRotate').onclick=()=>turnCamera(Math.PI/4);
 $('cameraHome').onclick=()=>{resetCameraView();resize()};
 $('cameraFollow').onclick=()=>toggleCameraFollow();
-$('focusEnter').onclick=e=>activateHeroFocus(e.pointerType==='touch'||window.matchMedia('(pointer: coarse)').matches?'touch':'pc');
+$('focusEnter').onclick=e=>activateHeroFocus(e.pointerType==='touch'||(!e.pointerType&&window.matchMedia('(pointer: coarse)').matches)?'touch':'pc');
 $('focusExit').onclick=()=>{stopViewerFocus();syncHeroFocusHUD();canvas.focus({preventScroll:true});};
 const focusStick=$('focusStick');
 function moveFocusStick(e){
@@ -576,36 +587,69 @@ focusStick.onpointerup=focusStick.onpointercancel=focusStick.onlostpointercaptur
  if(focusView.stick?.id!==e.pointerId)return;
  focusView.stick=null;$('focusThumb').style.transform='';
 };
-$('focusTarget').onclick=()=>cycleFocusTarget(viewerFocusSession());
+function focusDragHeading(gesture,e){
+ const x=e.clientX-gesture.x,y=e.clientY-gesture.y;
+ if(Math.hypot(x,y)<12)return gesture.heading;
+ const {dx,dz}=focusWorldDirection(x,-y);
+ return Math.atan2(dx,dz);
+}
+const focusAttackButton=$('focusTarget');
+focusAttackButton.onclick=e=>{if(e.detail===0)requestFocusTarget(viewerFocusSession(),'tap');};
+focusAttackButton.onpointerdown=e=>{
+ const session=viewerFocusSession();
+ if(e.button!==0||session?.profile!=='touch'||state.paused||focusView.attackDrag)return;
+ e.preventDefault();
+ focusView.attackDrag={id:e.pointerId,x:e.clientX,y:e.clientY,heading:null};
+ focusAttackButton.setPointerCapture(e.pointerId);
+};
+focusAttackButton.onpointermove=e=>{
+ const drag=focusView.attackDrag;
+ if(drag?.id===e.pointerId)drag.heading=focusDragHeading(drag,e);
+};
+focusAttackButton.onpointerup=e=>{
+ const drag=focusView.attackDrag;
+ if(drag?.id!==e.pointerId)return;
+ focusView.attackDrag=null;
+ const heading=focusDragHeading(drag,e);
+ requestFocusTarget(viewerFocusSession(),heading===null?'tap':'cone',heading);
+};
+focusAttackButton.onpointercancel=focusAttackButton.onlostpointercapture=e=>{
+ if(focusView.attackDrag?.id===e.pointerId)focusView.attackDrag=null;
+};
+
+const focusCancelZone=$('focusCancel');
+function overFocusCancel(e){
+ const box=focusCancelZone.getBoundingClientRect();
+ return e.clientX>=box.left&&e.clientX<=box.right&&e.clientY>=box.top&&e.clientY<=box.bottom;
+}
 for(let i=0;i<4;i++){
  const button=$('focusSkill'+i);
  button.onclick=e=>{if(e.detail===0)requestFocusSkill(viewerFocusSession(),i);};
  button.onpointerdown=e=>{
-  if(e.button!==0||focusView.skillDrag||viewerFocusSession()?.profile!=='touch')return;
+  const session=viewerFocusSession();
+  if(e.button!==0||focusView.skillDrag||session?.profile!=='touch'||state.paused||!setFocusSkillAiming(session,true))return;
   e.preventDefault();
-  focusView.skillDrag={id:e.pointerId,x:e.clientX,y:e.clientY,heading:null};
+  focusView.skillDrag={id:e.pointerId,which:i,x:e.clientX,y:e.clientY,heading:null,cancelled:false};
   button.setPointerCapture(e.pointerId);
-  $('focusCancel').hidden=false;
+  focusCancelZone.hidden=false;
  };
  button.onpointermove=e=>{
   const drag=focusView.skillDrag;
-  if(drag?.id!==e.pointerId||i!==0)return;
-  const x=e.clientX-drag.x,y=e.clientY-drag.y;
-  if(Math.hypot(x,y)<12)return;
-  const direction=focusWorldDirection(x,-y);
-  drag.heading=Math.atan2(direction.dx,direction.dz);
+  if(drag?.id!==e.pointerId)return;
+  drag.cancelled=overFocusCancel(e);
+  if(i===0&&!drag.cancelled)drag.heading=focusDragHeading(drag,e);
  };
  button.onpointerup=e=>{
   const drag=focusView.skillDrag;
   if(drag?.id!==e.pointerId)return;
-  const cancel=$('focusCancel'),box=cancel.getBoundingClientRect();
-  focusView.skillDrag=null;cancel.hidden=true;
-  const insideCancel=e.clientX>=box.left&&e.clientX<=box.right&&e.clientY>=box.top&&e.clientY<=box.bottom;
-  if(!insideCancel)requestFocusSkill(viewerFocusSession(),i,drag.heading);
+  const cancelled=overFocusCancel(e),session=viewerFocusSession();
+  focusView.skillDrag=null;focusCancelZone.hidden=true;
+  if(cancelled||!requestFocusSkill(session,i,i===0?focusDragHeading(drag,e):null))setFocusSkillAiming(session,false);
  };
  button.onpointercancel=button.onlostpointercapture=e=>{
   if(focusView.skillDrag?.id!==e.pointerId)return;
-  focusView.skillDrag=null;$('focusCancel').hidden=true;
+  focusView.skillDrag=null;focusCancelZone.hidden=true;
+  setFocusSkillAiming(viewerFocusSession(),false);
  };
 }
 
@@ -646,6 +690,7 @@ $('resetBtn').onclick=()=>{if(net.mode==='guest')leaveLocal();else if(net.mode==
 $('playAgain').onclick=()=>{if(net.mode==='guest')leaveLocal();else if(net.mode==='host')leaveLocal();else reset()};
 window.addEventListener('keyup',e=>focusView.keys.delete(e.key.toLowerCase()));
 window.addEventListener('blur',()=>{focusView.lastMouse=null;resetViewerFocusInput();});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)resetViewerFocusInput();});
 window.addEventListener('keydown',e=>{
  if(e.key.toLowerCase()==='escape'&&state?.phase==='shop'&&pendingShopPurchase){e.preventDefault();cancelShopPurchase();return}
  const active=document.activeElement,choiceInput=active?.tagName==='INPUT'&&['checkbox','radio','button'].includes(active.type);

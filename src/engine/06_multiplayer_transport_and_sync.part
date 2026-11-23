@@ -132,13 +132,14 @@ function mergeGuestLoneCast(s,cast,previous){
  if(previous?.serial===cast.serial&&previous.elapsed>=cast.elapsed){
   s.loneCastPose={...previous,firstHit:previous.firstHit||cast.firstHit,secondHit:previous.secondHit||cast.secondHit};
  }else s.loneCastPose={...cast};
+ s.loneCastSeen=cast.serial;
 }
 function receiveGuestLoneCast(msg,peerId){
  if(net.mode!=='guest'||peerId!==net.hostPeer||!net.focusEpoch||msg.epoch!==net.focusEpoch||
     state.phase!=='combat'||msg.battle!==focusBattleKey())return;
  const s=state.squads[msg.id],cast=msg.cast,old=s?.loneCastPose;
  if(!validLoneCastPose(s,cast)||
-    (cast.serial!==old?.serial&&cast.serial<=Math.max(net.lastLoneCastSerial,old?.serial||0)))return;
+    (cast.serial!==old?.serial&&cast.serial<=Math.max(net.lastLoneCastSerial,s.loneCastSeen||0)))return;
  mergeGuestLoneCast(s,cast,old);
  const session=viewerFocusSession();
  if(session?.squad===s&&cast.serial!==old?.serial){
@@ -212,8 +213,10 @@ function useGuestState(packet){
   }
   const previousCast=previous?.loneCastPose,cast=packet.loneCasts?.[s.id];
   if(state.phase==='combat'&&s.alive&&!s.retired){
+   s.loneCastSeen=previous?.loneCastSeen||0;
    if(previousCast?.serial>castSerial)s.loneCastPose=previousCast;
-   else if(validLoneCastPose(s,cast))mergeGuestLoneCast(s,cast,previousCast);
+   else if(validLoneCastPose(s,cast)&&
+      (cast.serial===previousCast?.serial||cast.serial>s.loneCastSeen))mergeGuestLoneCast(s,cast,previousCast);
   }
   if(acceptGuestFocusSnapshot(s,packet.focusById?.[s.id],packet.focusSerial,sameBattle)){
    if(previous){s.x=previous.x;s.z=previous.z;}

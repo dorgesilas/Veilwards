@@ -468,6 +468,128 @@ test('Hero Focus drives both host and guest through the browser room flow',async
  }finally{await context.close();}
 });
 
+const controlsProbeClock='requestAnimationFrame(frame);\n})();';
+const controlsProbe=solo.replace(controlsProbeClock,`
+window.prepareFocusControls=()=>{
+ startTrainingGround();shadowsEnabled=false;updateShadowToggle();
+ recruit(0,'lone','vanguard',{position:{x:8,z:6},select:true});
+ spawn({kind:'brute',position:{x:8,z:7},trainingDummy:true,invulnerable:true});
+ spawn({kind:'wisp',position:{x:7,z:6},trainingDummy:true,invulnerable:true});
+ state.enemies[0].hp=1;state.squads[0].attack=99;
+ if(!$('trainingControls').hidden)$('trainingCollapse').click();
+};
+window.focusControlsFrame=(ms=50)=>{
+ const frame={tiles:[],sectors:[]};window.focusPreviewFrame=frame;stepFrame(ms);return frame;
+};
+window.focusControlsState=()=>{
+ const s=state.squads[0],focus=viewerFocusSession();
+ return {profile:focus?.profile,held:focus?.attackHeld,armed:focus?.attackArmed,target:focus?.targetId,
+  hits:s.mainActionCount,x:s.x,z:s.z,cast:s.skillCast?.which,cooldown:s.cooldown,aiming:focus?.skillAiming};
+};
+const observedTileTint=tintGroundTile;
+tintGroundTile=(x,z,color,...rest)=>{
+ if(color==='#a4e5d7')window.focusPreviewFrame?.tiles.push([x,z]);
+ return observedTileTint(x,z,color,...rest);
+};
+const observedSector=drawFocusGroundSector;
+drawFocusGroundSector=(unit,radius,heading,color)=>{
+ window.focusPreviewFrame?.sectors.push({radius,heading,color});
+ return observedSector(unit,radius,heading,color);
+};
+`+controlsProbeClock);
+
+test('Hero Focus PC input stays quiet through movement and an actual mouse chord release',async()=>{
+ const page=await browser.newPage({viewport:{width:860,height:460},ignoreHTTPSErrors:true});
+ try{
+  await openGame(page,controlsProbe);
+  await page.evaluate(()=>{prepareFocusControls();focusControlsFrame(200);});
+  await page.keyboard.press('f');
+  const aim=()=>page.evaluate(()=>{
+   const hero=__VEILWARDS_DEV__.read().squads[0],enemy=__VEILWARDS_DEV__.read().enemies[0];
+   hero.attack=0;
+   const p=__VEILWARDS_DEV__.project(enemy.x,0,enemy.z),rect=document.querySelector('#scene').getBoundingClientRect();
+   return [rect.left+p.x,rect.top+p.y];
+  });
+  await page.mouse.move(...await aim());
+  await page.keyboard.down('d');
+  await page.evaluate(()=>{for(let i=0;i<3;i++)focusControlsFrame();});
+  await page.keyboard.up('d');
+  const moved=await page.evaluate(()=>focusControlsState());
+  assert.equal(moved.profile,'pc');assert.equal(moved.hits,0);assert.ok(moved.x>8);
+  await page.mouse.move(...await aim());
+  await page.mouse.down({button:'left'});
+  await page.evaluate(()=>focusControlsFrame());
+  assert.equal((await page.evaluate(()=>focusControlsState())).hits,1);
+  await page.mouse.down({button:'right'});
+  await page.mouse.up({button:'left'});
+  assert.equal((await page.evaluate(()=>focusControlsState())).held,false);
+  await page.evaluate(()=>{
+   const hero=__VEILWARDS_DEV__.read().squads[0];
+   hero.attack=0;hero.ordinaryBusyRemaining=0;
+   focusControlsFrame();
+  });
+  assert.equal((await page.evaluate(()=>focusControlsState())).hits,1);
+  await page.mouse.up({button:'right'});
+ }finally{await page.close();}
+});
+
+test('Touch Focus requires Attack interaction and projects directional and skill footprints',async()=>{
+ const page=await browser.newPage({viewport:{width:860,height:440},isMobile:true,hasTouch:true,ignoreHTTPSErrors:true});
+ try{
+  await openGame(page,controlsProbe);
+  await page.evaluate(()=>{prepareFocusControls();focusControlsFrame(200);});
+  const point=async selector=>{
+   const box=await page.locator(selector).boundingBox();
+   return [Math.round(box.x+box.width/2),Math.round(box.y+box.height/2)];
+  };
+  await page.mouse.click(...await point('#focusEnter'));
+  assert.equal((await page.evaluate(()=>focusControlsState())).profile,'pc','real mouse wins over coarse capability');
+  await page.mouse.click(...await point('#focusExit'));
+  await page.touchscreen.tap(...await point('#focusEnter'));
+  assert.equal((await page.evaluate(()=>focusControlsState())).profile,'touch');
+  const cdp=await page.context().newCDPSession(page),frame=()=>page.evaluate(()=>focusControlsFrame());
+  const send=(type,...points)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints:points.map(([id,x,y])=>({id,x,y}))});
+  const [jx,jy]=await point('#focusStick');
+  await send('touchStart',[1,jx,jy]);await send('touchMove',[1,jx+32,jy]);
+  await page.evaluate(()=>{
+   __VEILWARDS_DEV__.read().squads[0].attack=0;
+   for(let i=0;i<5;i++)focusControlsFrame();
+  });
+  await send('touchEnd');
+  const moved=await page.evaluate(()=>focusControlsState());
+  assert.ok(moved.x>8);assert.equal(moved.hits,0);assert.equal(moved.armed,false);
+  const enemyId=await page.evaluate(()=>{
+   const {squads,enemies}=__VEILWARDS_DEV__.read();
+   Object.assign(squads[0],{x:8,z:6,attack:99});return enemies[1].id;
+  });
+  const [ax,ay]=await point('#focusTarget');
+  await send('touchStart',[1,ax,ay]);await send('touchMove',[1,ax-37,ay-30]);
+  const cone=(await frame()).sectors[0];
+  assert.ok(cone&&Math.abs(cone.heading+Math.PI/2)<.12);
+  assert.equal((await page.evaluate(()=>focusControlsState())).armed,false);
+  await send('touchEnd');
+  let view=await page.evaluate(()=>focusControlsState());
+  assert.equal(view.armed,true);assert.equal(view.target,enemyId);
+  const [sx,sy]=await point('#focusSkill0');
+  await send('touchStart',[1,sx,sy]);
+  const tiles=(await frame()).tiles;
+  assert.deepEqual(tiles,[[7,5],[7,6],[7,7]]);
+  view=await page.evaluate(()=>focusControlsState());
+  assert.equal(view.aiming,true);assert.equal(view.cast,undefined);assert.equal(view.cooldown,0);
+  const [cx,cy]=await point('#focusCancel');
+  await send('touchMove',[1,cx,cy]);assert.deepEqual((await frame()).tiles,[]);
+  await send('touchEnd');
+  assert.equal((await page.evaluate(()=>focusControlsState())).cooldown,0);
+  const [wx,wy]=await point('#focusSkill1');
+  await send('touchStart',[1,wx,wy]);
+  assert.deepEqual((await frame()).sectors,[{radius:2.3,heading:null,color:'#a4e5d7'}]);
+  await send('touchCancel');assert.deepEqual((await frame()).sectors,[]);
+  await send('touchStart',[1,sx,sy]);await send('touchEnd');await frame();
+  view=await page.evaluate(()=>focusControlsState());
+  assert.equal(view.aiming,false);assert.equal(view.cast,0);assert.ok(view.cooldown>0);assert.equal(view.hits,0);
+ }finally{await page.close();}
+});
+
 test('Hero Focus preparation is rendered within one frame and uses the original impact clock',async t=>{
  const clock='requestAnimationFrame(frame);\n})();';
  const instrumented=solo.replace(clock,`

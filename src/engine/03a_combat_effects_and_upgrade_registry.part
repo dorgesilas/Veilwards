@@ -1009,7 +1009,9 @@ function updateQueuedActiveSkill(u){
  if(u.pendingAssistTargetId!==undefined||u.skillRequested===undefined||u.skillCast||u.activeSkillBusyRemaining>0||u.ordinaryBusyRemaining>0)return;
  const request=u.skillRequested;delete u.skillRequested;
  if(typeof request==='number')skill(u.id,request);
- else skill(u.id,request.which,request.heading);
+ else if(request.focusGeneration===undefined||focusSessionFor(u)?.generation===request.focusGeneration){
+  skill(u.id,request.which,request.heading,request.focusGeneration);
+ }
 }
 function setTrainingAttackSpeed(u,bonus){
  if(!state.training||net.mode!=='solo'||net.slot!==0||u?.owner!==0||!state.squads.includes(u)||

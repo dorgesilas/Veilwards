@@ -419,6 +419,7 @@ function queueSkillArea(caster,area){
 // body facing, strikes, timed terrain, and area presentation.
 const WIDE_SLASH_RADIUS=3; // Three transverse grid tiles, one row ahead.
 const WHIRLWIND_RADIUS=2.3;
+const LONE_RADIAL_SKILL_RADIUS={1:WHIRLWIND_RADIUS,2:2.45,3:3.2};
 const PHASE2_SKILL_TIMINGS={0:{windup:.37,duration:.77,cooldown:8},1:{windup:.42,duration:1.01,cooldown:12,bonusDelay:.26}};
 const PHASE2_ATTACK_ANIMATION=.34;
 let loneCastSerial=0;
@@ -651,14 +652,15 @@ function phase2UpdateBackupArcher(s,dt){
  strike(s,target,'bow');
 }
 
-function skill(id,which=0,directedHeading){
+function skill(id,which=0,directedHeading,focusGeneration){
  const s=state.squads[id];if(net.mode==='guest'||battlefieldRecoveryPaused()||state.ended||!s||!s.alive||s.assistTargetId!==undefined||s.pendingAssistTargetId!==undefined||state.phase!=='combat')return;
  const cdKey=which===0?'cooldown':`cooldown${which+1}`;
  if((s[cdKey]||0)>0||s.archetype==='regiment'||s.skillCast||s.activeSkillBusyRemaining>0)return;
  if(s.archetype!=='lone'&&which!==0)return;
  if(s.archetype==='lone'&&which>=s.cost)return;
  if(s.ordinaryBusyRemaining>0){
-  if(s.skillRequested===undefined)s.skillRequested=directedHeading===undefined?which:{which,heading:directedHeading};
+  if(s.skillRequested===undefined)s.skillRequested=focusGeneration===undefined&&directedHeading===undefined?
+   which:{which,heading:directedHeading,focusGeneration};
   return;
  }
  if(s.archetype==='lone'&&which<=1){phase2StartLoneSkill(s,which,false,directedHeading);return;}
@@ -667,8 +669,8 @@ function skill(id,which=0,directedHeading){
  let skillAttack=null;const skillDamage=(target,amount)=>{if(!skillAttack)skillAttack=beginCombatAction(s,'skill',{source:'skill-'+which,offense});return resolveCombatEnemyHit(skillAttack,target,amount)};
  const strikeEnemies=(range,dmg,impactKind='radial')=>{const near=state.enemies.filter(e=>e.hp>0&&dist(s,e)<=range);for(const e of near)skillDamage(e,dmg);if(near.length){strike(s,near[0],'skill');queueTerrainImpact(s,impactKind,range);areaPlan={x:s.x,z:s.z,radius:range,kind:'aoe'}}return !!near.length};
  if(s.archetype==='lone'){
-  if(which===2){used=strikeEnemies(2.45,120+16*s.level,'radial');skillName='Champion Whirl';}
-  if(which===3){used=strikeEnemies(3.2,220+24*s.level,'radial');skillName='Legendfall';}
+  if(which===2){used=strikeEnemies(LONE_RADIAL_SKILL_RADIUS[which],120+16*s.level,'radial');skillName='Champion Whirl';}
+  if(which===3){used=strikeEnemies(LONE_RADIAL_SKILL_RADIUS[which],220+24*s.level,'radial');skillName='Legendfall';}
  }else{
   const mult=offense.formationMultiplier;
   if(s.type==='vanguard'){used=strikeEnemies(1.9,48*mult,'radial');skillName='Roundhouse';}
@@ -1027,7 +1029,8 @@ function updateCombatInterval(dt,uncappedDelta=dt,frameRespawns){if(net.mode==='
   }
   stepStanceTransition(s,dt);
   const marked=manualOrderTarget(s);
-  const wantsAttack=!focus||focusTarget||focus.attackHeld||focus.attackTap;
+  const wantsAttack=!focus||(focus.profile==='touch'?
+   focus.attackArmed&&!!focusTarget&&!focus.skillAiming:focus.attackHeld||focus.attackTap);
   if(focus)focus.attackTap=false;
   if(s.skillCast){s.bodyHeading=s.skillCast.heading;s.aimHeading=s.skillCast.heading;}
   if(s.archetype==='hero'&&s.type==='lancer'&&upgradeLevel(s.owner,'kael-coordinated-attack')>0&&s.coordinationDue===undefined)s.coordinationDue=state.time+5;

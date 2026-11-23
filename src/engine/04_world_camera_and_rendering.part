@@ -1013,21 +1013,52 @@ function drawBattlefieldControlCues(scale){
   fxCtx.lineWidth=1.5*scale;fxCtx.beginPath();fxCtx.arc(p.x,p.y,13*scale,0,Math.PI*2);fxCtx.stroke();fxCtx.restore();
  }
 }
+function focusGroundPoint(x,z){
+ return project(x,terrain(x,z)+.079,z);
+}
+function drawFocusGroundSector(s,radius,heading,color){
+ if(!Number.isFinite(radius))return;
+ const cone=heading!==null,steps=cone?16:64;
+ fxCtx.save();fxCtx.beginPath();
+ if(cone){const origin=focusGroundPoint(s.x,s.z);fxCtx.moveTo(origin.x,origin.y);}
+ for(let i=0;i<=steps;i++){
+  const angle=cone?heading+(i/steps-.5)*(Math.PI/2):0;
+  const dx=cone?Math.sin(angle):DEFENSIVE_CIRCLE_SAMPLES[i].x;
+  const dz=cone?Math.cos(angle):DEFENSIVE_CIRCLE_SAMPLES[i].z;
+  const p=focusGroundPoint(s.x+dx*radius,s.z+dz*radius);
+  if(i===0&&!cone)fxCtx.moveTo(p.x,p.y);else fxCtx.lineTo(p.x,p.y);
+ }
+ fxCtx.closePath();fxCtx.fillStyle=color;fxCtx.strokeStyle=color;
+ fxCtx.globalAlpha=.23;fxCtx.fill();fxCtx.globalAlpha=.82;fxCtx.lineWidth=1.4;fxCtx.stroke();fxCtx.restore();
+}
+function drawFocusSlashPreview(s,heading){
+ const cells=wideSlashSweepCells(s.x,s.z,heading);
+ for(const {x,z} of cells)if(!blocked(x,z))tintGroundTile(x,z,'#a4e5d7',.31,.93);
+ const middle=cells[1];
+ const from=focusGroundPoint(s.x,s.z),to=focusGroundPoint(middle.x,middle.z);
+ const length=Math.hypot(to.x-from.x,to.y-from.y)||1;
+ const dx=(to.x-from.x)/length,dz=(to.y-from.y)/length;
+ const x=to.x-dx*4,z=to.y-dz*4;
+ fxCtx.save();fxCtx.strokeStyle='#e6fff8';fxCtx.lineWidth=1.8;fxCtx.beginPath();
+ fxCtx.moveTo(from.x+dx*7,from.y+dz*7);fxCtx.lineTo(x,z);
+ fxCtx.moveTo(x-dx*9-dz*4,z-dz*9+dx*4);fxCtx.lineTo(x,z);
+ fxCtx.lineTo(x-dx*9+dz*4,z-dz*9-dx*4);
+ fxCtx.stroke();fxCtx.restore();
+}
 function drawHeroFocusAim(){
  const session=viewerFocusSession();
- if(session?.profile!=='touch')return;
+ if(session?.profile!=='touch'||state.paused)return;
  const s=session.squad,target=lockedFocusTarget(s,session);
  if(target){
   const tile=project(target.x,terrain(target.x,target.z)+.12,target.z);
   fxCtx.save();fxCtx.strokeStyle='#f3d098';fxCtx.lineWidth=2;
   fxCtx.beginPath();fxCtx.ellipse(tile.x,tile.y,17,10,0,0,Math.PI*2);fxCtx.stroke();fxCtx.restore();
  }
- const heading=focusView.skillDrag?.heading;
- if(!Number.isFinite(heading))return;
- const y=terrain(s.x,s.z)+.12,from=project(s.x,y,s.z);
- const to=project(s.x+Math.sin(heading)*2,y,s.z+Math.cos(heading)*2);
- fxCtx.save();fxCtx.strokeStyle='#a4e5d7';fxCtx.lineWidth=4;fxCtx.lineCap='round';
- fxCtx.beginPath();fxCtx.moveTo(from.x,from.y);fxCtx.lineTo(to.x,to.y);fxCtx.stroke();fxCtx.restore();
+ const attack=focusView.attackDrag,skill=focusView.skillDrag;
+ if(Number.isFinite(attack?.heading))drawFocusGroundSector(s,s.range,attack.heading,'#f3d098');
+ if(!skill||skill.cancelled)return;
+ if(skill.which===0)drawFocusSlashPreview(s,skill.heading??focusWideSlashHeading(session));
+ else drawFocusGroundSector(s,LONE_RADIAL_SKILL_RADIUS[skill.which],null,'#a4e5d7');
 }
 function renderVectorFX(){
  const w=canvas.clientWidth,h=canvas.clientHeight;fxCtx.clearRect(0,0,w,h);
