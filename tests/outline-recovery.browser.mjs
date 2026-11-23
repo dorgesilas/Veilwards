@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
+import {mkdir,readFile,writeFile} from 'node:fs/promises';
 import {createRequire} from 'node:module';
+import {join} from 'node:path';
 import {after, before, test} from 'node:test';
 
 const {chromium}=createRequire(import.meta.url)('playwright-core');
@@ -30,6 +31,10 @@ async function openGame(page,html=solo){
    time+=ms;
    frames.shift()(time);
   };
+  // A figure sphere has 6 bands × 10 segments × 2 triangles × 3 vertices.
+  window.isFigureSphere=mesh=>mesh.userData.shadowReceiver&&mesh.userData.baseMaterial?.vertexColors&&
+   mesh.geometry.getAttribute('position').count===360;
+  window.isFigureSphereBatch=mesh=>mesh.isInstancedMesh&&mesh.name==='Figure sphere instances';
  });
  await page.goto(url);
  await page.waitForFunction(()=>!!window.__VEILWARDS_DEV__,null,{polling:50,timeout:15000});
@@ -82,7 +87,9 @@ async function exerciseOutline(fault,offscreen,reference){
     passes.push(entry);
     if(pass==='battlefield'){
      const meshes=scene.children.filter(mesh=>mesh.visible);
-     entry.casters=meshes.filter(mesh=>mesh.castShadow).map(mesh=>mesh.id);
+     const casters=meshes.filter(mesh=>mesh.castShadow);
+     entry.sphereCasters=casters.reduce((count,mesh)=>count+(isFigureSphereBatch(mesh)?mesh.count:isFigureSphere(mesh)?1:0),0);
+     entry.casters=casters.filter(mesh=>!isFigureSphereBatch(mesh)&&!isFigureSphere(mesh)).map(mesh=>mesh.id);
      entry.receivers=meshes.filter(mesh=>mesh.userData.shadowReceiver?.visible).map(mesh=>mesh.id);
     }
     if(pass===armed){
@@ -141,18 +148,26 @@ async function exerciseOutline(fault,offscreen,reference){
 async function renderedMeshes(page){
  return page.evaluate(()=>{
   const {scene,rendererInstance:renderer,receiverPolicy}=window.__VEILWARDS_DEV__;
-  // sphereMesh has 6 bands × 10 segments × 2 triangles × 3 vertices.
-  const figureSphere=mesh=>mesh.userData.baseMaterial?.vertexColors&&mesh.geometry.getAttribute('position').count===360;
   const visible=scene.children.filter(mesh=>mesh.visible);
   const receivers=visible.filter(mesh=>mesh.userData.shadowReceiver?.visible);
+  const casters=visible.filter(mesh=>mesh.castShadow);
+  const batches=visible.filter(isFigureSphereBatch);
+  const spheres=visible.filter(isFigureSphere);
+  const sphereColors=new Set(spheres.map(mesh=>mesh.material.color.getHexString()));
+  for(const batch of batches){
+   const color=batch.material.color.clone();
+   for(let i=0;i<batch.count;i++){batch.getColorAt(i,color);sphereColors.add(color.getHexString());}
+  }
   return {
    policy:receiverPolicy(),shadows:renderer.shadowMap.enabled,pixelRatio:renderer.getPixelRatio(),
    mapSize:scene.children.find(object=>object.isDirectionalLight&&object.shadow.map)?.shadow.mapSize.toArray(),
-   calls:renderer.info.render.calls,receivers:receivers.map(mesh=>mesh.id),
-   spheres:visible.filter(mesh=>mesh.userData.shadowReceiver&&figureSphere(mesh)).map(mesh=>mesh.id),
-   sphereReceivers:receivers.filter(figureSphere).map(mesh=>mesh.id),
+   calls:renderer.info.render.calls,triangles:renderer.info.render.triangles,receivers:receivers.map(mesh=>mesh.id),
+   spheres:spheres.map(mesh=>mesh.id),sphereColors:[...sphereColors].sort(),
+   sphereBatches:batches.map(mesh=>({id:mesh.id,count:mesh.count})),
+   sphereCasters:casters.reduce((count,mesh)=>count+(isFigureSphereBatch(mesh)?mesh.count:isFigureSphere(mesh)?1:0),0),
+   sphereReceivers:receivers.filter(isFigureSphere).map(mesh=>mesh.id),
    terrainReceivers:receivers.filter(mesh=>mesh.geometry.getAttribute('position').count===36).map(mesh=>mesh.id),
-   casters:visible.filter(mesh=>mesh.castShadow).map(mesh=>mesh.id),
+   casters:casters.filter(mesh=>!isFigureSphereBatch(mesh)&&!isFigureSphere(mesh)).map(mesh=>mesh.id),
    glError:renderer.getContext().getError()
   };
  });
@@ -169,15 +184,21 @@ function assertFastAndFull(fast,full){
  assert.ok(full.terrainReceivers.length>0);
  assert.ok(full.casters.length>0);
  assert.deepEqual(fast.sphereReceivers,[]);
- assert.deepEqual(fast.spheres,full.spheres);
+ assert.deepEqual(fast.spheres,[]);
+ assert.deepEqual(full.sphereBatches,[]);
+ assert.equal(fast.sphereBatches.reduce((count,batch)=>count+batch.count,0),full.spheres.length);
+ assert.deepEqual(fast.sphereColors,full.sphereColors);
+ assert.equal(fast.sphereCasters,full.sphereCasters);
+ assert.equal(full.sphereCasters,full.spheres.length);
  assert.deepEqual(fast.terrainReceivers,full.terrainReceivers);
  assert.deepEqual(fast.casters,full.casters);
  assert.deepEqual(fast.mapSize,full.mapSize);
  assert.equal(fast.pixelRatio,full.pixelRatio);
  const omitted=new Set(full.sphereReceivers);
  assert.deepEqual(fast.receivers,full.receivers.filter(id=>!omitted.has(id)));
- // Three.js submits the transparent, double-sided ShadowMaterial twice.
- assert.equal(full.calls-fast.calls,2*omitted.size);
+ // Full submits two receiver draws per sphere. Each opaque draw and depth draw is batched in Fast.
+ assert.equal(full.calls-fast.calls,2*omitted.size+2*(full.spheres.length-fast.sphereBatches.length));
+ assert.equal(full.triangles-fast.triangles,2*120*omitted.size);
 }
 
 test('checkerboard tiles submit one opaque draw and retain their double-sided shadow overlays',async()=>{
@@ -240,7 +261,7 @@ test('ordinary Solo defaults to fast and supports keyboard rollback, camera rota
   await page.evaluate(()=>stepFrame());
   const full=await renderedMeshes(page);
   assertFastAndFull(fast,full);
-  t.diagnostic(`Solo draw calls ${fast.calls} fast, ${full.calls} full. ${full.casters.length} casters and ${full.terrainReceivers.length} terrain receivers in both modes.`);
+  t.diagnostic(`Solo draw calls ${fast.calls} fast, ${full.calls} full. ${full.sphereCasters} sphere casters and ${full.terrainReceivers.length} terrain receivers in both modes.`);
 
   await page.locator('#cameraRotate').click();
   await page.evaluate(()=>stepFrame());
@@ -258,7 +279,9 @@ test('ordinary Solo defaults to fast and supports keyboard rollback, camera rota
   assert.equal(offFast.policy.selectiveEnabled,true);
   assert.equal(offFast.policy.effectiveVariant,null);
   assert.equal(offFast.shadows,false);
-  assert.equal(offFast.calls,off.calls);
+  assert.equal(offFast.sphereCasters,0);
+  assert.equal(off.calls-offFast.calls,off.spheres.length-offFast.sphereBatches.length);
+  assert.equal(offFast.triangles,off.triangles);
   await page.locator('#shadowBtn').click();
   await page.evaluate(()=>stepFrame());
   assertFastAndFull(await renderedMeshes(page),rotatedFull);
@@ -282,7 +305,9 @@ test('touch controls stay reachable and recycled Training meshes use the current
   await page.evaluate(()=>stepFrame());
   assertFastAndFull(fast,await renderedMeshes(page));
   await page.evaluate(()=>{document.getElementById('trainingClearAll').click();stepFrame();});
-  assert.deepEqual((await renderedMeshes(page)).spheres,[]);
+  const cleared=await renderedMeshes(page);
+  assert.deepEqual(cleared.spheres,[]);
+  assert.deepEqual(cleared.sphereBatches,[]);
   await seed();
   assertFastAndFull(fast,await renderedMeshes(page));
 
@@ -300,6 +325,170 @@ test('touch controls stay reachable and recycled Training meshes use the current
   await page.evaluate(()=>stepFrame());
   assert.equal(await toggle.getAttribute('aria-pressed'),'true');
  }finally{await page.close();}
+});
+
+async function sphereLifecycle(page,html,visual){
+ // Seed gameplay independently of Three.js, whose UUID allocation varies with batching.
+ const seeded=html.replaceAll('Math.random','seededGameRandom').replace("(()=>{'use strict';",`(()=>{'use strict';
+let gameSeed=593548;
+function seededGameRandom(){return (gameSeed=(Math.imul(gameSeed,1664525)+1013904223)>>>0)/2**32;}`);
+ await openGame(page,seeded);
+ return page.evaluate(async visual=>{
+  const {Color,Matrix4}=await import('https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js');
+  const dev=window.__VEILWARDS_DEV__,{benchmark,rendererInstance:renderer,scene}=dev;
+  const gl=renderer.getContext();
+  const matrix=new Matrix4(),color=new Color(),geometryKeys=new Map(),frames={};
+  const click=id=>document.getElementById(id).click();
+  function seed(scenario){
+   benchmark.start({scenario});benchmark.stop();
+   const state=dev.read();
+   state.paused=true;dev.select(state.squads[0].id);
+   return state;
+  }
+  function frame(label){
+   const main=[0,0],shadow=[0,0];
+   let pass=main;
+   const originalDraw=renderer.renderBufferDirect,originalShadow=renderer.shadowMap.render;
+   renderer.shadowMap.render=function(...args){
+    pass=shadow;
+    try{return originalShadow.apply(this,args);}finally{pass=main;}
+   };
+   renderer.renderBufferDirect=function(...args){
+    const {calls,triangles}=renderer.info.render;
+    originalDraw.apply(this,args);
+    if(isFigureSphere(args[4])||isFigureSphereBatch(args[4])){
+     pass[0]+=renderer.info.render.calls-calls;
+     pass[1]+=renderer.info.render.triangles-triangles;
+    }
+   };
+   try{stepFrame();}
+   finally{renderer.renderBufferDirect=originalDraw;renderer.shadowMap.render=originalShadow;}
+   const parts=[];
+   function part(geometry,transform,tint){
+    if(!geometryKeys.has(geometry)){
+     const shades=geometry.getAttribute('color').array;
+     let hash=2166136261;
+     for(let i=0;i<shades.length;i+=3)hash=Math.imul(hash^Math.round(shades[i]*100),16777619);
+     geometryKeys.set(geometry,hash>>>0);
+    }
+    parts.push(JSON.stringify([geometryKeys.get(geometry),...transform.elements.map(Math.fround),...tint.toArray().map(Math.fround)]));
+   }
+   let batches=0,ordinary=0;
+   for(const mesh of scene.children){
+    if(!mesh.visible)continue;
+    if(isFigureSphereBatch(mesh)){
+     batches++;
+     for(let i=0;i<mesh.count;i++){
+      mesh.getMatrixAt(i,matrix);mesh.getColorAt(i,color);part(mesh.geometry,matrix,color);
+     }
+    }else if(isFigureSphere(mesh)){
+     ordinary++;part(mesh.geometry,mesh.matrixWorld,mesh.material.color);
+    }
+   }
+   let pixels=null,png=null;
+   if(visual){
+    const rgba=new Uint8Array(gl.drawingBufferWidth*gl.drawingBufferHeight*4);
+    gl.readPixels(0,0,gl.drawingBufferWidth,gl.drawingBufferHeight,gl.RGBA,gl.UNSIGNED_BYTE,rgba);
+    pixels=rgba.toBase64();
+    png=renderer.domElement.toDataURL().split(',')[1];
+   }
+   frames[label]={parts:parts.sort(),batches,ordinary,main,shadow,glError:gl.getError(),pixels,png,
+    totalCalls:renderer.info.render.calls,totalTriangles:renderer.info.render.triangles};
+  }
+  const state=seed('training-50-idle'),first=state.squads[0];
+  frame('selected-fast');
+  const startingBatches=scene.children.filter(isFigureSphereBatch);
+  let disposed=0;
+  for(const batch of startingBatches)batch.addEventListener('dispose',()=>disposed++);
+  document.querySelector(`.selectionCheck[data-select-id="${first.id}"]`).click();
+  frame('unselected-fast');dev.select(first.id);
+  dev.setReceiverPolicy(false);frame('selected-full');
+  dev.setReceiverPolicy(true);dev.setShadows(false);frame('shadows-off-fast');
+  first.owner=1;frame('visitor-tint');
+  first.owner=0;first.flash=1;frame('hit-flash');
+  first.bodyHeading=Math.PI*.43;first.x+=.33;
+  click('cameraRotate');click('cameraIn');frame('turned-and-moved');
+  dev.setReceiverPolicy(false);frame('turned-full');
+  dev.setReceiverPolicy(true);dev.setShadows(true);
+  first.alive=false;first.soldiers=0;state.enemies[0].hp=0;frame('defeated');
+  click('trainingResetCombat');state.paused=true;frame('resurrected');
+  click('trainingClearAll');frame('cleared');
+  seed('training-200-active');frame('stress-spawned');
+  const stress=dev.read();
+  stress.paused=false;
+  for(let i=0;i<8;i++)stepFrame(60);
+  frame('stress-moving');
+  click('trainingClearAll');frame('stress-cleared');
+  return {frames,disposed,retainedBatches:scene.children.filter(isFigureSphereBatch).length};
+ },visual);
+}
+
+test('figure spheres preserve transforms, tint and actual shadow submissions through pool changes',async t=>{
+ const context=await browser.newContext({viewport:{width:640,height:400},ignoreHTTPSErrors:true});
+ try{
+  const baselineDir=process.env.OPT03C_BASELINE_DIR,visualDir=process.env.OPT03C_VISUAL_DIR;
+  const candidate=await sphereLifecycle(await context.newPage(),solo,!!visualDir);
+  const {frames}=candidate;
+  assert.ok(candidate.disposed>0,'growing a live facing batch disposes its previous GPU buffers');
+  assert.ok(candidate.retainedBatches<=16,'at most one batch per baked-facing geometry');
+  for(const [name,shot] of Object.entries(frames)){
+   assert.equal(shot.glError,0,name);
+   assert.equal(shot.main[0],shot.batches+shot.ordinary,name);
+   assert.equal(shot.main[1],120*shot.parts.length,name);
+   if(shot.shadow[0]){
+    assert.equal(shot.shadow[0],shot.main[0],name);
+    assert.deepEqual(shot.shadow,shot.main,name);
+   }
+  }
+  for(const [fast,full] of [['selected-fast','selected-full'],['turned-and-moved','turned-full']]){
+   assert.ok(frames[fast].batches>0&&frames[full].ordinary>0);
+   assert.equal(frames[fast].ordinary,0);
+   assert.equal(frames[full].batches,0);
+   assert.deepEqual(frames[fast].parts,frames[full].parts);
+  }
+  assert.deepEqual(frames['shadows-off-fast'].shadow,[0,0]);
+  assert.deepEqual(frames['selected-fast'].parts,frames['shadows-off-fast'].parts);
+  assert.deepEqual(frames['selected-fast'].parts,frames['unselected-fast'].parts);
+  assert.ok(frames['unselected-fast'].totalCalls<frames['selected-fast'].totalCalls);
+  const untreated=frames['shadows-off-fast'].parts,untouched=new Set(untreated);
+  for(const name of ['visitor-tint','hit-flash']){
+   const {parts}=frames[name];
+   assert.equal(parts.length,untreated.length,name);
+   const recolored=parts.filter(part=>!untouched.has(part)).length;
+   assert.ok(recolored>0&&recolored<parts.length,name);
+  }
+  assert.ok(frames['turned-and-moved'].batches>frames['selected-fast'].batches);
+  assert.ok(frames.defeated.parts.length<frames.resurrected.parts.length);
+  assert.equal(frames.resurrected.parts.length,frames['selected-fast'].parts.length);
+  assert.ok(frames['stress-spawned'].parts.length>=1400);
+  assert.notDeepEqual(frames['stress-moving'].parts,frames['stress-spawned'].parts);
+  assert.equal(frames.cleared.parts.length+frames['stress-cleared'].parts.length,0);
+
+  if(baselineDir){
+   const baseline=await readFile(join(baselineDir,'dist','Veilwards_opt-02c_Solo.html'),'utf8');
+   const reference=await sphereLifecycle(await context.newPage(),baseline,!!visualDir);
+   if(visualDir)await mkdir(visualDir,{recursive:true});
+   for(const [name,after] of Object.entries(frames)){
+    const before=reference.frames[name];
+    assert.equal(before.glError,0,name);
+    assert.deepEqual(after.parts,before.parts,name);
+    assert.equal(after.totalTriangles,before.totalTriangles,name);
+    assert.equal(before.totalCalls-after.totalCalls,before.main[0]-after.main[0]+before.shadow[0]-after.shadow[0],name);
+    if(!visualDir)continue;
+    const a=Buffer.from(before.pixels,'base64'),b=Buffer.from(after.pixels,'base64');
+    assert.equal(a.length,b.length,name);
+    let changed=0,overTwo=0,max=0;
+    for(let i=0;i<a.length;i+=4){
+     const delta=Math.max(Math.abs(a[i]-b[i]),Math.abs(a[i+1]-b[i+1]),Math.abs(a[i+2]-b[i+2]));
+     changed+=Number(delta>0);overTwo+=Number(delta>2);max=Math.max(max,delta);
+    }
+    t.diagnostic(`${name}: ${before.totalCalls} → ${after.totalCalls} calls, ${changed} pixels changed, ${overTwo} differ by >2, max ${max}`);
+    await Promise.all([['baseline',before],['candidate',after]].map(([side,frame])=>
+     writeFile(join(visualDir,`${name}-${side}.png`),Buffer.from(frame.png,'base64'))));
+    assert.ok(overTwo<a.length/4*.001,`${name}: ${overTwo} pixels differ by >2`);
+   }
+  }
+ }finally{await context.close();}
 });
 
 test('Reference completion and menu interruption restore the local fast policy',async()=>{
@@ -391,6 +580,13 @@ test('multiplayer host and guest apply their own rendering policy across real ga
   };
   await sync();
   const [hostFast,guestFast]=await Promise.all([renderedMeshes(host),renderedMeshes(guest)]);
+  const remoteRobe=page=>page.evaluate(()=>{
+   const dev=window.__VEILWARDS_DEV__;
+   const other=dev.read().players.find(owner=>owner!==dev.p2p().slot);
+   return dev.viewerPalette().viewedOwner(other).robe.slice(1);
+  });
+  assert.ok(hostFast.sphereColors.includes(await remoteRobe(host)));
+  assert.ok(guestFast.sphereColors.includes(await remoteRobe(guest)));
   const latestSnapshot=()=>host.evaluate(()=>window.testMessages.filter(message=>message.type==='state').at(-1).data);
   const before=await latestSnapshot();
   const sentGuest=()=>guest.evaluate(()=>window.testMessages.length);
@@ -464,12 +660,15 @@ for(const [name,fault,offscreen,reference=false] of [
   assert.ok(fast.receivers.length>0&&fast.receivers.length<full.receivers.length);
   assert.ok(fast.receivers.every(id=>full.receivers.includes(id)));
   assert.deepEqual(capture.casters,local.casters);
+  assert.equal(capture.sphereCasters,local.sphereCasters);
   assert.deepEqual(restored.receivers,local.receivers);
   assert.deepEqual(restored.casters,local.casters);
+  assert.equal(restored.sphereCasters,local.sphereCasters);
   const stats=report.captures[0].renderer;
   if(reference)assert.ok(stats.activeFigureSphereReceiverOverlays.min>0);
   else assert.equal(stats.activeFigureSphereReceiverOverlays.max,0);
   assert.ok(stats.activeFigureSphereCasters.min>0);
+  assert.equal(stats.activeFigureSphereInstances.min,reference?0:stats.activeFigureSphereCasters.min);
   assert.ok(stats.outlineMaskCalls.min>0&&stats.outlineCompositeCalls.min>0);
   if(!offscreen){
    assert.deepEqual(recovery.map(entry=>entry.hash),baseline.map(entry=>entry.hash),'recovery reproduces the normal frame');

@@ -1044,27 +1044,31 @@ function render(capture=null){
  const resizeStarted=capture?performance.now():0;
  resize();
  if(capture)capture.add('renderResizeAndCamera',performance.now()-resizeStarted);
- updateTerrainOcclusion();resetSelectedOutline();startDraw();drawTerrain();
+ const useFigureSphereInstances=benchmarkRun?benchmarkRun.renderVariant===BENCHMARK_SELECTIVE_RECEIVERS:selectiveShadowReceiversEnabled;
+ updateTerrainOcclusion();resetSelectedOutline();startDraw(useFigureSphereInstances);drawTerrain();
  const outlined=state.squads.find(s=>s.id===selected&&s.alive&&!s.retired&&owns(s.id));
  if(outlined)selectedOutlineColor=colors[outlined.type]||'#a9e7f1';
  const pieces=[...state.enemies.map(e=>({d:e.x+e.z,e,type:'enemy'})),...state.squads.map(s=>({d:s.x+s.z,e:s,type:'squad'}))];
  for(const p of pieces){p.type==='squad'?drawSquad(p.e,state.time):drawEnemy(p.e,state.time)}
  for(const cache of WALK_VISUAL_CACHES)for(const [id,v] of cache)if(v.frame!==walkVisualFrame)cache.delete(id);
  for(const e of state.effects){let [x,,z]=world(e.x,0,e.z),r=e.size*(1-e.life/e.max+.45);draw(cone,x,terrain(e.x,e.z)+.05,z,r,.09,r,e.c)}
- finishDraw();
+ const sphereInstances=finishDraw();
  const shadowMeshVariant=activeShadowMeshVariant();
  if(shadowMeshVariant){
   const variantStarted=capture?performance.now():0;
   applyBenchmarkShadowMeshVariant(shadowMeshVariant);
   if(capture)capture.add('diagnosticMeshPolicy',performance.now()-variantStarted);
  }
- lastShadowCasterCount=0;
+ const sphereInstanceCasters=shadowsEnabled?sphereInstances:0;
+ lastShadowCasterCount=sphereInstanceCasters;
  if(shadowsEnabled)for(const [key,pool] of dynamicPools){const used=usedPools.get(key)||0;
   for(let i=0;i<used;i++)if(pool[i].castShadow)lastShadowCasterCount++;
  }
  if(!capture){renderer.render(scene,camera);renderSelectedOutline();renderVectorFX();return;}
  capture.add('scenePreparation',performance.now()-sceneStarted);
- capture.countShadowMeshes();
+ capture.countShadowMeshes(sphereInstanceCasters);
+ capture.stat('activeFigureSphereInstances',sphereInstances);
+ capture.stat('figureSphereInstanceCapacity',figureSphereInstanceCapacity);
  capture.shadowDraws=0;capture.shadowTimings=0;
  const now=performance.now();
  capture.gpu.begin(now);

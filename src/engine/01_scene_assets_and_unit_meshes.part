@@ -273,6 +273,49 @@ function paintedUnitGeometry(shape,rotation){
  return geo;
 }
 
+// Sphere Fast packs the parts emitted this frame into one batch per baked facing.
+// No slot belongs to a unit beyond the frame that wrote it.
+const figureSphereBatches=new Map();
+const figureSphereMatrix=new THREE.Matrix4(),figureSphereRotation=new THREE.Quaternion();
+const figureSpherePosition=new THREE.Vector3(),figureSphereScale=new THREE.Vector3();
+let instanceFigureSpheres=false,figureSphereInstanceCapacity=0;
+function growFigureSphereBatch(geometry,previous){
+ const capacity=previous?previous.instanceMatrix.count*2:32;
+ const batch=new THREE.InstancedMesh(geometry,paintedVertexMaterial('#ffffff'),capacity);
+ batch.name='Figure sphere instances';
+ // Match the individual meshes in both the camera and light views.
+ batch.frustumCulled=false;
+ batch.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+ batch.instanceColor=new THREE.InstancedBufferAttribute(new Float32Array(capacity*3),3)
+  .setUsage(THREE.DynamicDrawUsage);
+ batch.count=previous?.count??0;
+ if(previous){
+  batch.instanceMatrix.array.set(previous.instanceMatrix.array);
+  batch.instanceColor.array.set(previous.instanceColor.array);
+  scene.remove(previous);
+  previous.dispose(); // Release the instance buffers, keeping the shared geometry and material.
+ }
+ figureSphereInstanceCapacity+=capacity-(previous?.instanceMatrix.count??0);
+ scene.add(batch);
+ figureSphereBatches.set(geometry,batch);
+ return batch;
+}
+function drawFigureSphereInstance(x,y,z,sx,sy,sz,color,rot){
+ const geometry=paintedUnitGeometry(ball,rot);
+ let batch=figureSphereBatches.get(geometry);
+ if(!batch||batch.count===batch.instanceMatrix.count)batch=growFigureSphereBatch(geometry,batch);
+ const index=batch.count++;
+ figureSphereRotation.set(0,Math.sin(rot*.5),0,Math.cos(rot*.5));
+ figureSphereMatrix.compose(figureSpherePosition.set(x,y,z),figureSphereRotation,figureSphereScale.set(sx,sy,sz));
+ batch.setMatrixAt(index,figureSphereMatrix);
+ batch.setColorAt(index,paintedVertexMaterial(color).color);
+}
+function uploadFigureSphereAttribute(attribute,count){
+ attribute.clearUpdateRanges();
+ attribute.addUpdateRange(0,count*attribute.itemSize);
+ attribute.needsUpdate=true;
+}
+
 // Selection is rendered as a true SCREEN-SPACE silhouette border, not as
 // enlarged luminous geometry. Selected figure parts are drawn into a separate
 // transparent mask, then an edge-only shader composites outside that mask.
@@ -375,6 +418,10 @@ function renderSelectedOutline(capture=null){
 function draw(shape,x,y,z,sx,sy,sz,color,rot=0,paintUnit=false,opacity=1){
  // Reject invalid transforms before they reach Three.js or the shadow map.
  if(![x,y,z,sx,sy,sz,rot].every(Number.isFinite))return;
+ if(shape===ball&&paintUnit&&instanceFigureSpheres&&opacity>=.995&&sx>0&&sy>0&&sz>0){
+  drawFigureSphereInstance(x,y,z,sx,sy,sz,color,rot);
+  return;
+ }
  const isSeam=color==='#fff0b1';
  const isEffect=shape===shadowDisk||shape===shadowWedge||shape===shadowStrip||shape===slashArc;
  const unlit=isSeam||isEffect;
@@ -431,5 +478,25 @@ function draw(shape,x,y,z,sx,sy,sz,color,rot=0,paintUnit=false,opacity=1){
  }else if(obj.userData.shadowReceiver){obj.userData.shadowReceiver.visible=false;}
 
 }
-function startDraw(){usedPools.clear()}
-function finishDraw(){for(const [key,pool] of dynamicPools){const n=usedPools.get(key)||0;for(let i=n;i<pool.length;i++)pool[i].visible=false}}
+function startDraw(useFigureSphereInstances){
+ usedPools.clear();
+ instanceFigureSpheres=useFigureSphereInstances;
+ for(const batch of figureSphereBatches.values())batch.count=0;
+}
+function finishDraw(){
+ for(const [key,pool] of dynamicPools){
+  const n=usedPools.get(key)||0;
+  for(let i=n;i<pool.length;i++)pool[i].visible=false;
+ }
+ let sphereInstances=0;
+ for(const batch of figureSphereBatches.values()){
+  const count=batch.count;
+  batch.visible=count>0;
+  batch.castShadow=batch.visible&&shadowsEnabled;
+  if(!count)continue;
+  sphereInstances+=count;
+  uploadFigureSphereAttribute(batch.instanceMatrix,count);
+  uploadFigureSphereAttribute(batch.instanceColor,count);
+ }
+ return sphereInstances;
+}
