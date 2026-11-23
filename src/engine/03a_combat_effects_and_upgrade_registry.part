@@ -735,7 +735,7 @@ function armyRescueExecutionFree(h){return !h.skillCast&&!(h.ordinaryBusyRemaini
 function canAssistArmy(h,t){return canRequestArmyAssist(h,t)&&armyRescueExecutionFree(h);}
 function commandArmyAssist(id,targetId,owner){
  const h=state.squads[id],t=state.squads[targetId];
- if(net.mode==='guest'||battlefieldRecoveryPaused()||state.phase!=='combat'||state.ended||!h||h.owner!==owner||!canRequestArmyAssist(h,t))return false;
+ if(net.mode==='guest'||battlefieldRecoveryPaused()||state.phase!=='combat'||state.ended||!h||h.owner!==owner||focusSessionFor(h)||!canRequestArmyAssist(h,t))return false;
  if(h.assistTargetId===t.id||h.pendingAssistTargetId===t.id)return false;
  overrideArmyAssist(h);clearRescueCancellation(t,h.id);
  clearTacticalOrder(h);h.route=[];

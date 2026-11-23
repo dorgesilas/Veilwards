@@ -333,3 +333,20 @@
 .hero-focus-active #scene{cursor:crosshair}
 @media(pointer:coarse){#focusEnter{top:calc(38% + 120px)}}
 @media(pointer:coarse) and (orientation:portrait){#focusEnter{top:calc(27% + 120px)}}
+
+#focusTouch[hidden],#focusTouch [hidden]{display:none}
+.hero-focus-touch .bar,.hero-focus-touch .footer,.hero-focus-touch .notice{display:none}
+#focusStick,#focusActions{position:absolute;z-index:12;bottom:calc(15px + env(safe-area-inset-bottom));user-select:none}
+#focusStick{left:calc(18px + env(safe-area-inset-left));width:clamp(85px,24dvh,134px);aspect-ratio:1;display:grid;place-items:center;border:2px solid #92bfbba0;border-radius:50%;background:#102739a8;touch-action:none}
+#focusThumb{width:42%;aspect-ratio:1;border-radius:50%;border:2px solid #a4e5d7;background:#3a7b83;pointer-events:none}
+#focusActions{right:calc(18px + env(safe-area-inset-right));display:grid;grid-template-columns:repeat(3,clamp(45px,13dvh,63px));gap:5px;align-items:end}
+#focusActions button{display:grid;align-content:center;justify-items:center;min-height:45px;aspect-ratio:1;padding:2px;border:1px solid #8dccc6;border-radius:50%;background:#173144ed;color:#effff9;font-size:clamp(8px,2.45dvh,13px);font-weight:800;touch-action:none;cursor:pointer}
+#focusActions button:disabled{opacity:.56}
+#focusActions small{font-size:9px;color:#ade4d2}
+#focusActions #focusTarget{grid-column:3;grid-row:2;transform:scale(1.12);border-color:#f3d098}
+#focusSkill0{grid-column:2;grid-row:2}
+#focusSkill1{grid-column:3;grid-row:1}
+#focusSkill2{grid-column:2;grid-row:1}
+#focusSkill3{grid-column:1;grid-row:1}
+#focusCancel{position:absolute;bottom:calc(100% + 22px);right:0;min-width:120px;padding:14px 8px;border:2px dashed #f6afa4;border-radius:8px;background:#4b2024df;color:#fff3ef;text-align:center;font-size:12px;pointer-events:none}
+.hero-focus-touch .trainingPanel{max-height:32dvh}

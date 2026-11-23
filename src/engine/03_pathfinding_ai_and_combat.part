@@ -1000,9 +1000,11 @@ function updateCombatInterval(dt,uncappedDelta=dt,frameRespawns){if(net.mode==='
   if(s.archetype==='lone')phase2UpdateLoneCast(s,dt);
   updateQueuedActiveSkill(s);
   const focus=focusSessionFor(s);
+  let focusTarget=null;
   if(focus){
    if(!s.skillCast)stepFocusMovement(s,dt,focus);
-   faceFocusedHero(s,dt,focus);
+   if(focus.profile==='touch')focusTarget=acquireFocusTarget(s,focus);
+   faceFocusedHero(s,dt,focus,focusTarget);
   }else{
    updateManualTargetOrder(s);
    if(!s.skillCast)stepSquadMovement(s,dt);
@@ -1012,7 +1014,7 @@ function updateCombatInterval(dt,uncappedDelta=dt,frameRespawns){if(net.mode==='
   }
   stepStanceTransition(s,dt);
   const marked=manualOrderTarget(s);
-  const wantsAttack=!focus||focus.attackHeld||focus.attackTap;
+  const wantsAttack=!focus||focusTarget||focus.attackHeld||focus.attackTap;
   if(focus)focus.attackTap=false;
   if(s.skillCast){s.bodyHeading=s.skillCast.heading;s.aimHeading=s.skillCast.heading;}
   if(s.archetype==='hero'&&s.type==='lancer'&&upgradeLevel(s.owner,'kael-coordinated-attack')>0&&s.coordinationDue===undefined)s.coordinationDue=state.time+5;
@@ -1026,8 +1028,8 @@ function updateCombatInterval(dt,uncappedDelta=dt,frameRespawns){if(net.mode==='
   }else deferOrdinaryAction(s,'no-healing-target');}continue}
   if(!wantsAttack){deferOrdinaryAction(s,'focus-manual-input');continue;}
   if(s.attack<=0&&!s.skillCast&&hasOffensiveAttackCapability(s)&&!(phase2RegimentHasBackup(s)&&s.soldiers<=1)){
-   let enemies=state.enemies.filter(e=>e.hp>0&&dist(s,e)<=s.range+.001).sort((a,b)=>dist(s,a)-dist(s,b));
-   if(focus)enemies=focusBasicTargets(s,focus,enemies);
+   let enemies=focusTarget?[focusTarget]:state.enemies.filter(e=>e.hp>0&&dist(s,e)<=s.range+.001).sort((a,b)=>dist(s,a)-dist(s,b));
+   if(focus?.profile==='pc')enemies=focusBasicTargets(s,focus,enemies);
    const kaelReady=s.archetype==='hero'&&s.type==='lancer'&&upgradeLevel(s.owner,'kael-coordinated-attack')>0&&state.time>=s.coordinationDue;
    if(kaelReady)enemies.reverse();
    // Explicit basic-attack priority only; skills, Backup and hit math are unchanged.

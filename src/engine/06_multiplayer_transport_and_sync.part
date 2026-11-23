@@ -45,7 +45,7 @@ function unpackRecord(raw,keys){
 function packSquad(s){return packRecord(s,SQUAD_WIRE_KEYS)}
 function packEnemy(e){return packRecord(e,ENEMY_WIRE_KEYS)}
 function packState(){
- return {cadenceVersion:1,ordinaryById:Object.fromEntries(state.squads.map(u=>[u.id,ordinaryActionStats(u)])),expeditionRecoveryVersion:1,expeditionRecovery:{...expeditionRecovery()},lifecycleVersion:1,recoveryById:Object.fromEntries(state.squads.map(u=>[u.id,{lifecycle:armyLifecycle(u),dbnoRemaining:u.dbnoRemaining,resurrectionProgress:u.resurrectionProgress,respawnRemaining:u.respawnRemaining,rescueHelperCount:u.rescueHelperCount,assistTargetId:u.assistTargetId,pendingAssistTargetId:u.pendingAssistTargetId,respawnProtectionRemaining:u.respawnProtectionRemaining}])),wireVersion:10,navigationVersion:2,manualTargetVersion:1,tacticalVersion:1,defensiveConfig:{...TACTICAL_CONFIG},
+ return {...(net.mode==='host'?focusSnapshot():{}),cadenceVersion:1,ordinaryById:Object.fromEntries(state.squads.map(u=>[u.id,ordinaryActionStats(u)])),expeditionRecoveryVersion:1,expeditionRecovery:{...expeditionRecovery()},lifecycleVersion:1,recoveryById:Object.fromEntries(state.squads.map(u=>[u.id,{lifecycle:armyLifecycle(u),dbnoRemaining:u.dbnoRemaining,resurrectionProgress:u.resurrectionProgress,respawnRemaining:u.respawnRemaining,rescueHelperCount:u.rescueHelperCount,assistTargetId:u.assistTargetId,pendingAssistTargetId:u.pendingAssistTargetId,respawnProtectionRemaining:u.respawnProtectionRemaining}])),wireVersion:10,navigationVersion:2,manualTargetVersion:1,tacticalVersion:1,defensiveConfig:{...TACTICAL_CONFIG},
   tacticalModesById:Object.fromEntries(state.squads.filter(s=>s.alive&&!s.retired).map(s=>[s.id,squadTacticalMode(s)])),
   tacticalOrdersById:Object.fromEntries(state.squads.filter(s=>s.alive&&!s.retired&&s.tacticalOrder).map(s=>[s.id,{kind:s.tacticalOrder.kind,targetId:s.tacticalOrder.targetId,destination:{...s.tacticalOrder.destination},anchor:s.tacticalOrder.anchor?{...s.tacticalOrder.anchor}:undefined,engagementTargetId:s.tacticalOrder.engagementTargetId,stage:s.tacticalOrder.stage}])),
   run:publicRunState(state.run),phase:state.phase,time:state.time,wave:state.wave,beacon:state.beacon,maxBeacon:state.maxBeacon,
@@ -122,6 +122,10 @@ function useGuestState(packet){
  const receiveStarted=capture?performance.now():0,previousTime=capture?state.time:0;
  const wireBytes=JSON.stringify(packet).length;
  if(packet.wireVersion!==10)return;
+ if(net.focusEpoch){
+  if(!Number.isSafeInteger(packet.focusSerial)||packet.focusSerial<=net.lastFocusSerial)return;
+  net.lastFocusSerial=packet.focusSerial;
+ }
  if(capture&&capture.includes(receiveStarted))capture.add('guestJsonSizeEstimation',performance.now()-receiveStarted);
  net.navigationVersion=packet.navigationVersion===2?2:1;
  net.manualTargetSupported=packet.manualTargetVersion===1;
@@ -135,7 +139,7 @@ function useGuestState(packet){
   state.run?.id===packet.run?.id&&state.run?.encounterIndex===packet.run?.encounterIndex;
  if(typeof benchmarkWaveStart!=='undefined'&&!sameBattle&&packet.phase==='combat')
   benchmarkWaveStart={run:packet.run?.id??null,encounter:packet.run?.encounterIndex??null,wave:packet.wave,time:packet.time,source:'first guest snapshot'};
- if(!sameBattle){disarmTacticalCommand();net.pendingMoves.clear();net.pendingTargets.clear();localMoveTargets.clear();guestMoveAuthority.clear();}
+ if(!sameBattle){stopViewerFocus();disarmTacticalCommand();net.pendingMoves.clear();net.pendingTargets.clear();localMoveTargets.clear();guestMoveAuthority.clear();}
  const previousSquads=sameBattle?new Map(state.squads.map(s=>[s.id,s])):new Map();
  const previousEnemies=sameBattle?new Map(state.enemies.map(e=>[e.id,e])):new Map();
  const targets=new Map();
@@ -158,7 +162,10 @@ function useGuestState(packet){
    s.tacticalOrder={kind:order.kind,targetId:order.targetId,destination:{...order.destination},stage:order.stage,engagementTargetId:order.engagementTargetId};
    if(squadTacticalMode(s)==='defend')s.tacticalOrder.anchor={...order.destination};
   }else delete s.tacticalOrder;
-  if(activeIds.has(s.id))rememberGuestMoveAuthority(s); // BEFORE interpolation/prediction mutates the packet.
+  if(activeIds.has(s.id)){
+   rememberGuestMoveAuthority(s); // BEFORE interpolation/prediction mutates the packet.
+   if(net.focusEpoch&&Number.isSafeInteger(s.lastMoveSeq))net.nextMoveSeq=Math.max(net.nextMoveSeq,s.lastMoveSeq);
+  }
   const previous=previousSquads.get(s.id);
   s.targetBodyHeading=s.bodyHeading??s.heading;
   if(previous){
@@ -170,6 +177,11 @@ function useGuestState(packet){
    if(s.stanceStart&&previous.formation===s.formation&&previous.stanceStart)
     s.stanceProgress=Math.max(s.stanceProgress??0,previous.stanceProgress??0);
    s.bodyHeading=previous.bodyHeading??s.bodyHeading;
+  }
+  if(acceptGuestFocusSnapshot(s,packet.focusById?.[s.id],packet.focusSerial,sameBattle)){
+   if(previous){s.x=previous.x;s.z=previous.z;}
+   s.route=[];
+   continue;
   }
   const pending=net.pendingMoves.get(s.id);
   if(pending){
@@ -191,6 +203,7 @@ function useGuestState(packet){
   }
   targets.set('s'+s.id,correctVisual(s,{x:s.x,z:s.z},previousSquads.get(s.id)));
  }
+ if(focusView.session&&!state.squads[focusView.session.squad.id])stopViewerFocus(false,false);
  for(const e of state.enemies){
   const previous=previousEnemies.get(e.id);
   e.targetHeading=e.heading;
@@ -239,7 +252,8 @@ function updateGuestPresentation(dt){
   const squad=state.squads[id];
   if(state.phase!=='combat'||!squad?.alive||squad.retired)localMoveTargets.delete(id);
  }
- if(state.phase!=='combat'||state.paused||battlefieldRecoveryPaused())return;
+ if(state.phase!=='combat'||battlefieldRecoveryPaused())return;
+ if(state.paused){stepGuestHeroFocus(0);return;}
  const step=Math.min(dt,.06)*state.speed;
  state.time+=step;
  for(const s of state.squads){
@@ -274,6 +288,7 @@ function updateGuestPresentation(dt){
    pending[key]=visual[key];s[key]=visual[key];
   }
  }
+ stepGuestHeroFocus(step);
  for(const target of net.remoteTargets.values()){
   const entity=target.entity;
   if(entity&&net.pendingMoves.has(entity.id)&&entity.archetype)continue;
@@ -285,6 +300,7 @@ function updateGuestPresentation(dt){
  }
 }
 function updateRosterAfterDeparture(slot){
+ const focus=heroFocusSessions.get(slot);if(focus)endHeroFocus(focus);
  net.members=net.members.filter(m=>m.slot!==slot);
  if(net.mode==='host'&&state.phase!=='menu'&&state.phase!=='lobby'){
   state.players=state.players.filter(p=>net.members.some(m=>m.slot===p));
@@ -300,7 +316,7 @@ function updateRosterAfterDeparture(slot){
 function registerHostPeer(peerId,msg){
  if(net.mode!=='host'||!msg||msg.protocol!==PROTOCOL)return;
  if(net.peers.has(peerId)){
-  p2pSend('welcome',{slot:net.peers.get(peerId),members:net.members,protocol:PROTOCOL,manualTargetVersion:1,tacticalVersion:1,navigationVersion:2},peerId);
+  p2pSend('welcome',{slot:net.peers.get(peerId),members:net.members,protocol:PROTOCOL,manualTargetVersion:1,tacticalVersion:1,navigationVersion:2,...focusWelcome(peerId,msg)},peerId);
   return;
  }
  // Re-admit only a previously authenticated transport peer for this same run.
@@ -311,7 +327,7 @@ function registerHostPeer(peerId,msg){
   net.disconnectedRunPeers.delete(peerId);net.peers.set(peerId,saved.slot);
   net.members.push({...saved.member,peerId});net.members.sort((a,b)=>a.slot-b.slot);
   if(!state.players.includes(saved.slot)){state.players.push(saved.slot);state.players.sort((a,b)=>a-b);}
-  p2pSend('welcome',{protocol:PROTOCOL,slot:saved.slot,members:net.members,hostId:net.localPeer,manualTargetVersion:1,tacticalVersion:1,navigationVersion:2},peerId);
+  p2pSend('welcome',{protocol:PROTOCOL,slot:saved.slot,members:net.members,hostId:net.localPeer,manualTargetVersion:1,tacticalVersion:1,navigationVersion:2,...focusWelcome(peerId,msg)},peerId);
   sendTargetedSnapshot(peerId);p2pSend('roster',{members:net.members});
   lobbyButtons();dirty=true;return;
  }
@@ -339,7 +355,7 @@ function registerHostPeer(peerId,msg){
   state.shopConsolationClaimed[slot]=false;rollShopOffers(slot);
   state.rewardDone[slot]=true;uiStamp='';dirty=true;
  }
- p2pSend('welcome',{protocol:PROTOCOL,slot,members:net.members,hostId:net.localPeer,manualTargetVersion:1,tacticalVersion:1,navigationVersion:2},peerId);
+ p2pSend('welcome',{protocol:PROTOCOL,slot,members:net.members,hostId:net.localPeer,manualTargetVersion:1,tacticalVersion:1,navigationVersion:2,...focusWelcome(peerId,msg)},peerId);
  p2pSend('roster',{members:net.members});
  lobbyButtons();notify(name+' joined the room.',2);
 }
@@ -358,15 +374,22 @@ function sendTargetedSnapshot(peerId){
  return sent;
 }
 function configureActions(room){
- const keys=['hello','welcome','roster','cmd','state','reject','bye','orderAck','ping','pong'];
+ const keys=['hello','welcome','roster','cmd','state','reject','bye','orderAck','ping','pong','focus'];
  const acts={};for(const key of keys)acts[key]=room.makeAction(key);
  net.actions=acts;
+ acts.focus.onMessage=(msg,{peerId})=>{
+  if(net.actions!==acts)return;
+  if(net.mode==='host')receiveHostFocus(msg,peerId);
+  else syncGuestFocusAck(msg,peerId);
+ };
  acts.hello.onMessage=(msg,{peerId})=>registerHostPeer(peerId,msg);
  acts.welcome.onMessage=(msg,{peerId})=>{
   if(net.mode!=='connecting'||msg?.protocol!==PROTOCOL||!Number.isInteger(msg.slot)||msg.slot<1||msg.slot>3)return;
   // Only accept a host that is identified as the original room creator (slot 0).
   if(!Array.isArray(msg.members)||!msg.members.some(m=>m.slot===0&&m.peerId===peerId))return;
   net.mode='guest';net.hostPeer=peerId;net.slot=msg.slot;net.members=msg.members;
+  net.focusEpoch=msg.focusVersion===HERO_FOCUS_VERSION&&Number.isSafeInteger(msg.focusEpoch)&&msg.focusEpoch>0?msg.focusEpoch:null;
+  net.lastFocusSerial=0;net.focusSeq=0;
   net.navigationVersion=msg.navigationVersion===2?2:1;
   net.manualTargetSupported=msg.manualTargetVersion===1;net.tacticalSupported=msg.tacticalVersion===1;
   net.waitingNotified=false;net.lastNetError=null;net.candidates.clear();
@@ -403,7 +426,7 @@ function configureActions(room){
    const s=state.squads[msg.squadId];
    const moveOrder=['move','hold','attack','tactical'].includes(a.type);
    const seq=Number.isSafeInteger(msg.seq)&&msg.seq>0?msg.seq:null;
-   const accepted=state.phase==='combat'&&!state.ended&&!battlefieldRecoveryPaused()&&!!s?.alive&&!s.retired&&
+   const accepted=state.phase==='combat'&&!state.ended&&!battlefieldRecoveryPaused()&&!!s?.alive&&!s.retired&&!focusSessionFor(s)&&
     (!moveOrder||seq===null||seq>(s.lastMoveSeq||0))&&
     (a.type!=='attack'||(seq!==null&&validManualTarget(s,a,owner)))&&
     (a.type!=='tactical'||(seq!==null&&validTacticalDestination(s,a,owner)))&&
@@ -458,7 +481,7 @@ function configureActions(room){
   if(net.mode==='connecting'&&net.intent==='guest'){
    net.candidates.add(peerId);net.lastHello=performance.now();
    netLabel('Peer discovered. Negotiating WebRTC and joining the host…');
-   p2pSend('hello',{protocol:PROTOCOL,name:net.myName},peerId);
+   p2pSend('hello',{protocol:PROTOCOL,name:net.myName,focusVersion:HERO_FOCUS_VERSION},peerId);
   }
   // The host does not assume new connections are players until they introduce themselves.
  };
@@ -468,7 +491,7 @@ function configureActions(room){
   else if(net.mode==='host'&&net.peers.has(peerId)){
    const slot=net.peers.get(peerId);
    if(state.run?.owners.includes(slot))net.disconnectedRunPeers.set(peerId,{slot,runId:state.run.id,member:net.members.find(m=>m.slot===slot)||{slot,name:'Commander'}});
-   net.peers.delete(peerId);
+   net.peers.delete(peerId);net.focusPeers.delete(peerId);
    updateRosterAfterDeparture(slot);p2pSend('roster',{members:net.members});
    notify('Player '+(slot+1)+' disconnected.',2);
   }
@@ -516,6 +539,9 @@ async function room(mode){
   netLabel('Could not start WebRTC: '+e.message+'. Check Internet access to esm.sh and public signaling relays.');}
 }
 function leaveLocal(){
+ stopViewerFocus();
+ for(const focus of heroFocusSessions.values())endHeroFocus(focus);
+ net.focusPeers.clear();net.focusEpoch=null;net.focusSeq=0;net.lastFocusSerial=0;
  guestImpactClock.clear();guestMoveAuthority.clear();
  net.session++;const channel=net.channel;
  if(net.mode==='host')p2pSend('bye',{reason:'Host ended room'});

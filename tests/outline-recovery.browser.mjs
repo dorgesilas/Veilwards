@@ -355,7 +355,7 @@ test('multiplayer host and guest apply their own rendering policy across real ga
   await sync();
   const [hostFast,guestFast]=await Promise.all([renderedMeshes(host),renderedMeshes(guest)]);
   const latestSnapshot=()=>host.evaluate(()=>window.testMessages.filter(message=>message.type==='state').at(-1).data);
-  const before=await latestSnapshot();
+  const {focusSerial:beforeSerial,...before}=await latestSnapshot();
   const sentGuest=()=>guest.evaluate(()=>window.testMessages.length);
   const sentHost=()=>host.evaluate(()=>window.testMessages.length);
   const [hostCount,guestCount]=await Promise.all([sentHost(),sentGuest()]);
@@ -376,8 +376,58 @@ test('multiplayer host and guest apply their own rendering policy across real ga
   await sync();
   assertFastAndFull(guestFast,await renderedMeshes(guest));
   assert.deepEqual((await renderedMeshes(host)).sphereReceivers,[]);
-  assert.deepEqual(await latestSnapshot(),before);
+  const {focusSerial:afterSerial,...after}=await latestSnapshot();
+  assert.ok(afterSerial>beforeSerial);
+  assert.deepEqual(after,before);
   assert.ok(guestCount>0,'the guest participated in the actual game handshake');
+ }finally{await context.close();}
+});
+
+test('Hero Focus drives both host and guest through the browser room flow',async()=>{
+ const context=await browser.newContext({viewport:{width:640,height:390},ignoreHTTPSErrors:true});
+ try{
+  const [html,engine]=await Promise.all([readBuild('index.html'),readBuild('game3d.mjs')]);
+  await context.route(url+'game3d.mjs',route=>route.fulfill({contentType:'text/javascript',body:engine}));
+  await context.route(url+'p2p_transport.mjs',route=>route.fulfill({contentType:'text/javascript',body:localTransport}));
+  const host=await context.newPage(),guest=await context.newPage();
+  await Promise.all([openGame(host,html),openGame(guest,html)]);
+  await Promise.all([host,guest].map(page=>page.evaluate(()=>__VEILWARDS_DEV__.setShadows(false))));
+  await host.locator('#startMultiplayer').click();
+  await host.locator('#hostRoom').click();
+  await host.waitForFunction(()=>__VEILWARDS_DEV__.p2p().mode==='host',null,{polling:50});
+  const room=await host.locator('#roomCode').inputValue();
+  await guest.locator('#startMultiplayer').click();
+  await guest.locator('#roomCode').fill(room);
+  await guest.locator('#joinRoom').click();
+  await guest.waitForFunction(()=>__VEILWARDS_DEV__.p2p().mode==='guest',null,{polling:50});
+  await host.locator('#beginOnline').click();
+  await guest.waitForFunction(()=>__VEILWARDS_DEV__.read().phase==='draft',null,{polling:50});
+  const step=(page,ms=50)=>page.evaluate(delay=>stepFrame(delay),ms);
+  await step(guest,300);
+  for(const page of [host,guest])await page.locator('#draftChoices button').filter({hasText:'Lone'}).click();
+  await host.waitForFunction(()=>__VEILWARDS_DEV__.read().phase==='combat',null,{polling:50});
+  await host.evaluate(()=>{
+   for(const s of __VEILWARDS_DEV__.read().squads){s.x=8+2*s.owner;s.z=6;}
+  });
+  await step(host,300);
+  await guest.waitForFunction(()=>__VEILWARDS_DEV__.read().phase==='combat',null,{polling:50});
+  await step(guest,300);
+  await host.keyboard.press('f');
+  await guest.keyboard.press('f');
+  for(const page of [host,guest])await page.locator('#focusExit').waitFor();
+  await host.waitForFunction(()=>testMessages.some(m=>m.type==='focus'&&m.data.kind==='begun'),null,{polling:50});
+  await guest.keyboard.down('d');
+  await step(guest);
+  await guest.waitForFunction(()=>__VEILWARDS_DEV__.read().squads[1].x>10,null,{polling:50});
+  assert.equal(await host.evaluate(()=>__VEILWARDS_DEV__.read().squads[1].x),10);
+  for(let i=0;i<4;i++){await step(guest);await step(host);}
+  assert.ok(await host.evaluate(()=>__VEILWARDS_DEV__.read().squads[1].x)>10.05);
+  await guest.keyboard.up('d');
+  await guest.locator('#focusExit').click();
+  assert.ok(await host.locator('#focusExit').isVisible());
+  await host.waitForFunction(()=>testMessages.some(m=>m.type==='focus'&&m.data.kind==='ended'),null,{polling:50});
+  await host.locator('#focusExit').click();
+  assert.equal(await guest.locator('#focusExit').isVisible(),false);
  }finally{await context.close();}
 });
 

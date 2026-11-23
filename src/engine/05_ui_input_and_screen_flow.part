@@ -429,19 +429,36 @@ function gesturePair(){
 }
 function wrapGestureAngle(a){return Math.atan2(Math.sin(a),Math.cos(a))}
 function syncHeroFocusHUD(){
- const session=viewerFocusSession();
+ const session=viewerFocusSession(),touch=session?.profile==='touch';
  $('stage').classList.toggle('hero-focus-active',!!session);
+ $('stage').classList.toggle('hero-focus-touch',touch);
+ $('focusTouch').hidden=!touch;
  $('focusExit').hidden=!session;
- $('focusEnter').hidden=!!session||net.mode!=='solo'||!focusEligible(state.squads[selected],net.slot);
+ $('focusEnter').hidden=!!session||!canEnterViewerFocus()||!focusEligible(state.squads[selected],net.slot);
+ if(!touch)return;
+ $('focusTargetState').textContent=session.targetId===null?'Auto':'Locked';
+ for(let i=0;i<4;i++){
+  const button=$('focusSkill'+i),cd=session.squad[i===0?'cooldown':`cooldown${i+1}`]||0;
+  button.hidden=i>=session.squad.cost;
+  button.disabled=cd>.05;
+  $('focusCD'+i).textContent=cd>.05?Math.ceil(cd)+'s':'';
+ }
+ if(!focusView.stick)$('focusThumb').style.transform='';
+ if(!focusView.skillDrag)$('focusCancel').hidden=true;
 }
-function activateHeroFocus(){
- if(!enterViewerFocus())return false;
+function activateHeroFocus(profile='pc'){
+ if(!enterViewerFocus(profile))return false;
  activeCanvasPointers.clear();cameraGesture=null;hover=null;syncHeroFocusHUD();
  return true;
 }
 canvas.addEventListener('pointerdown',e=>{
  const focus=viewerFocusSession();
  if(focus){
+  if(state.paused)return;
+  if(focus.profile==='touch'){
+   if(e.button===0)setFocusTarget(focus,findEnemy(canvasPos(e))?.id);
+   return;
+  }
   if(e.button===0&&e.pointerType!=='touch'){
    if(e.cancelable)e.preventDefault();
    focusView.pointer=canvasPos(e);
@@ -469,6 +486,7 @@ canvas.addEventListener('pointerdown',e=>{
 });
 canvas.addEventListener('pointermove',e=>{
  const p=canvasPos(e);
+ if(e.pointerType!=='touch')focusView.lastMouse=p;
  if(viewerFocusSession()){
   if(e.pointerType!=='touch')focusView.pointer=p;
   return;
@@ -536,8 +554,61 @@ $('cameraOut').onclick=()=>zoomCameraAt(1.2,{x:canvas.clientWidth/2,y:canvas.cli
 $('cameraRotate').onclick=()=>turnCamera(Math.PI/4);
 $('cameraHome').onclick=()=>{resetCameraView();resize()};
 $('cameraFollow').onclick=()=>toggleCameraFollow();
-$('focusEnter').onclick=activateHeroFocus;
+$('focusEnter').onclick=e=>activateHeroFocus(e.pointerType==='touch'||window.matchMedia('(pointer: coarse)').matches?'touch':'pc');
 $('focusExit').onclick=()=>{stopViewerFocus();syncHeroFocusHUD();canvas.focus({preventScroll:true});};
+const focusStick=$('focusStick');
+function moveFocusStick(e){
+ const stick=focusView.stick;
+ if(stick?.id!==e.pointerId)return;
+ const rect=focusStick.getBoundingClientRect();
+ const x=e.clientX-rect.left-rect.width/2,y=e.clientY-rect.top-rect.height/2;
+ const scale=Math.max(rect.width*.36,Math.hypot(x,y));
+ stick.right=x/scale;stick.forward=-y/scale;
+ $('focusThumb').style.transform=`translate(${stick.right*rect.width*.29}px,${-stick.forward*rect.width*.29}px)`;
+}
+focusStick.onpointerdown=e=>{
+ if(focusView.stick||viewerFocusSession()?.profile!=='touch')return;
+ e.preventDefault();focusView.stick={id:e.pointerId,right:0,forward:0};
+ focusStick.setPointerCapture(e.pointerId);moveFocusStick(e);
+};
+focusStick.onpointermove=moveFocusStick;
+focusStick.onpointerup=focusStick.onpointercancel=focusStick.onlostpointercapture=e=>{
+ if(focusView.stick?.id!==e.pointerId)return;
+ focusView.stick=null;$('focusThumb').style.transform='';
+};
+$('focusTarget').onclick=()=>cycleFocusTarget(viewerFocusSession());
+for(let i=0;i<4;i++){
+ const button=$('focusSkill'+i);
+ button.onclick=e=>{if(e.detail===0)requestFocusSkill(viewerFocusSession(),i);};
+ button.onpointerdown=e=>{
+  if(e.button!==0||focusView.skillDrag||viewerFocusSession()?.profile!=='touch')return;
+  e.preventDefault();
+  focusView.skillDrag={id:e.pointerId,x:e.clientX,y:e.clientY,heading:null};
+  button.setPointerCapture(e.pointerId);
+  $('focusCancel').hidden=false;
+ };
+ button.onpointermove=e=>{
+  const drag=focusView.skillDrag;
+  if(drag?.id!==e.pointerId||i!==0)return;
+  const x=e.clientX-drag.x,y=e.clientY-drag.y;
+  if(Math.hypot(x,y)<12)return;
+  const direction=focusWorldDirection(x,-y);
+  drag.heading=Math.atan2(direction.dx,direction.dz);
+ };
+ button.onpointerup=e=>{
+  const drag=focusView.skillDrag;
+  if(drag?.id!==e.pointerId)return;
+  const cancel=$('focusCancel'),box=cancel.getBoundingClientRect();
+  focusView.skillDrag=null;cancel.hidden=true;
+  const insideCancel=e.clientX>=box.left&&e.clientX<=box.right&&e.clientY>=box.top&&e.clientY<=box.bottom;
+  if(!insideCancel)requestFocusSkill(viewerFocusSession(),i,drag.heading);
+ };
+ button.onpointercancel=button.onlostpointercapture=e=>{
+  if(focusView.skillDrag?.id!==e.pointerId)return;
+  focusView.skillDrag=null;$('focusCancel').hidden=true;
+ };
+}
+
 // User-controlled A/B test: return instantly to the exact Clean Slate appearance.
 function updateShadowToggle(){
  renderer.shadowMap.enabled=shadowsEnabled;
@@ -574,7 +645,7 @@ $('speedBtn').onclick=()=>{if(net.mode==='guest'||battlefieldRecoveryPaused()||s
 $('resetBtn').onclick=()=>{if(net.mode==='guest')leaveLocal();else if(net.mode==='host')leaveLocal();else reset()};
 $('playAgain').onclick=()=>{if(net.mode==='guest')leaveLocal();else if(net.mode==='host')leaveLocal();else reset()};
 window.addEventListener('keyup',e=>focusView.keys.delete(e.key.toLowerCase()));
-window.addEventListener('blur',resetViewerFocusInput);
+window.addEventListener('blur',()=>{focusView.lastMouse=null;resetViewerFocusInput();});
 window.addEventListener('keydown',e=>{
  if(e.key.toLowerCase()==='escape'&&state?.phase==='shop'&&pendingShopPurchase){e.preventDefault();cancelShopPurchase();return}
  const active=document.activeElement,choiceInput=active?.tagName==='INPUT'&&['checkbox','radio','button'].includes(active.type);
@@ -593,7 +664,7 @@ window.addEventListener('keydown',e=>{
   }
   if(e.ctrlKey||e.metaKey||e.altKey)return;
   if(['w','a','s','d','q','e','r','f'].includes(k))e.preventDefault();
-  if(FOCUS_MOVE_KEYS.has(k)&&!state.paused)focusView.keys.add(k);
+  if(focus.profile==='pc'&&FOCUS_MOVE_KEYS.has(k)&&!state.paused)focusView.keys.add(k);
   if(!e.repeat&&['q','e','r','f'].includes(k)&&(k!=='f'||e.shiftKey)){
    updateViewerFocusInput();
    requestFocusSkill(focus,['q','e','r','f'].indexOf(k));

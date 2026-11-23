@@ -78,7 +78,7 @@ function drawFrame(t){const frameDelta=Math.max(0,(t-lastTime)/1000),dt=Math.min
   // Guard against a missed hello/welcome exchange after a peer appears.
   if(net.candidates.size&&t-net.lastHello>1800){
    net.lastHello=t;
-   for(const peerId of net.candidates)p2pSend('hello',{protocol:PROTOCOL,name:net.myName},peerId);
+   for(const peerId of net.candidates)p2pSend('hello',{protocol:PROTOCOL,name:net.myName,focusVersion:HERO_FOCUS_VERSION},peerId);
   }
   // An empty room doesn't always trigger onJoinError. Show a useful next step.
   if(!net.waitingNotified&&t-net.waitingSince>15000){
