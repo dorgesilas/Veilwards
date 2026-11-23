@@ -63,7 +63,7 @@ test('callback statistics use wall duration and bounded numeric percentiles',()=
  assert.equal(run('new BenchmarkEvents(.245,4,30000).report(.245+300000).windows.length'),10);
 });
 
-test('actual game-render gate, delta clamp and disabled clock reads match the reference',()=>{
+test('the render budget, delta clamp and disabled clock reads are reflected in the HUD',()=>{
  const h=harness(),{run,context}=h;
  let draws=0,sim=0;
  Object.assign(context,{lastTime:0,dirty:false,stepCameraFollow(){},update(dt){sim+=dt;},
@@ -71,15 +71,114 @@ test('actual game-render gate, delta clamp and disabled clock reads match the re
   toastEl:{classList:{contains:()=>false}},requestAnimationFrame(){}});
  run(loopSource);
  for(let i=1;i<=144;i++){h.setTime(i*1000/144);run('frame(performance.now())');}
- assert.equal(draws,48);
- assert.equal(h.reads(),144*3+48*2);
- assert.deepEqual(plain(run('({callbacks:frameMetrics.last.callbackFps,renders:frameMetrics.last.renderFps})')),{callbacks:144,renders:48});
+ assert.equal(draws,60);
+ assert.equal(h.reads(),144*3+60*2);
+ assert.deepEqual(plain(run('({callbacks:frameMetrics.last.callbackFps,renders:frameMetrics.last.renderFps})')),{callbacks:144,renders:60});
  assert.equal(run('frameMetrics.last.receiverPolicy'),'selective');
  context.shadowsEnabled=false;
  h.setTime(2000);run('frame(2000)');
  assert.ok(Math.abs(sim-1.06)<1e-8);
  assert.equal(run('benchmarkCapture'),null);
  assert.equal(run('frameMetrics.last.receiverPolicy'),'off');
+});
+
+function replayScheduler(mode='host'){
+ const {run,context,setTime}=harness();
+ const frames=[],snapshots=[],pings=[];
+ let frame;
+ Object.assign(context.net,{mode,lastSend:0,lastPing:0,pingSequence:0,hostPeer:'host'});
+ Object.assign(context,{lastTime:0,dirty:false,lastShadowCasterCount:0,$:()=>({}),
+  toastEl:{classList:{contains:()=>false}},
+  update(dt,raw){frame.updates.push({dt,raw});},
+  updateGuestPresentation(dt){frame.guestUpdates.push(dt);},
+  stepCameraFollow(dt){frame.cameraUpdates.push(dt);},
+  render(){frame.renders++;},
+  requestAnimationFrame(){frame.scheduled++;},
+  sendSnapshot(){snapshots.push(frame.ms);},
+  p2pSend(type,message){pings.push([frame.ms,type,message.seq]);}
+ });
+ run(loopSource);
+ return {frames,snapshots,pings,at(ms,enteredAt=ms){
+  frame={ms,renders:0,scheduled:0,updates:[],guestUpdates:[],cameraUpdates:[]};
+  frames.push(frame);
+  setTime(enteredAt);
+  run(`frame(${ms})`);
+  return frame;
+ }};
+}
+
+for(const hz of [60,75,90,120,144,165]){
+ test(`a rounded ${hz} Hz callback stream uses the 60 Hz budget with bounded render intervals`,()=>{
+  const {at,frames,snapshots}=replayScheduler();
+  const seconds=4;
+  for(let i=1;i<=seconds*hz;i++){
+   const timestamp=Math.round(i*10000/hz)/10;
+   at(timestamp,timestamp+(i%4)*.2);
+  }
+  const rendered=frames.flatMap((frame,i)=>frame.renders?[i]:[]);
+  assert.equal(rendered.length,seconds*60);
+  assert.equal(frames.filter(frame=>frame.renders===0).length,seconds*(hz-60));
+  for(let i=1;i<rendered.length;i++){
+   const callbacks=rendered[i]-rendered[i-1];
+   assert.ok(callbacks===Math.floor(hz/60)||callbacks===Math.ceil(hz/60),
+    `${callbacks} callbacks between renders at index ${i}`);
+  }
+  let expectedSend=0;
+  const expectedSnapshots=[];
+  for(const frame of frames){
+   assert.equal(frame.scheduled,1);
+   assert.ok(frame.renders<=1);
+   assert.equal(frame.updates.length,1);
+   assert.deepEqual(frame.cameraUpdates,[frame.updates[0].dt]);
+   if(frame.ms-expectedSend>260){expectedSend=frame.ms;expectedSnapshots.push(frame.ms);}
+  }
+  assert.deepEqual(snapshots,expectedSnapshots);
+  assert.ok(Math.abs(frames.reduce((sum,frame)=>sum+frame.updates[0].dt,0)-seconds)<1e-9);
+ });
+}
+
+test('the render deadline tolerates jitter and drops overdue renders after a long gap',()=>{
+ const {at,frames,pings}=replayScheduler('guest');
+ const jitter=[-.47,.8,-.3,1.1,-.55,.15];
+ for(let i=1;i<=180;i++)at(i*1000/60+jitter[i%jitter.length]);
+ const draws=frames.reduce((count,frame)=>count+frame.renders,0);
+ assert.ok(draws>=179&&draws<=180);
+ assert.deepEqual(pings,[[frames.find(frame=>frame.ms>2100).ms,'ping',1]]);
+ const resume=frames.at(-1).ms+250;
+ const resumed=at(resume);
+ assert.equal(resumed.renders,1);
+ assert.deepEqual(resumed.guestUpdates,[.06]);
+ assert.deepEqual(resumed.cameraUpdates,[.06]);
+ assert.deepEqual(resumed.updates,[]);
+ assert.equal(at(resume+1000/120).renders,0);
+ assert.equal(at(resume+1000/60).renders,1);
+ assert.ok(frames.every(frame=>frame.scheduled===1&&frame.guestUpdates.length===1));
+});
+
+test('missed callbacks under CPU load never duplicate updates or cause a render backlog',()=>{
+ const {at,frames}=replayScheduler();
+ const refreshInterval=1000/120;
+ const renderCosts=[4,19,41,4];
+ const stages=renderCosts.map(()=>({callbacks:0,renders:0}));
+ for(let slot=1;slot<=480;){
+  const stage=Math.floor((slot-1)/120);
+  const timestamp=slot*refreshInterval;
+  const {renders}=at(timestamp,timestamp+1);
+  const cost=2+renders*renderCosts[stage];
+  stages[stage].callbacks++;
+  stages[stage].renders+=renders;
+  slot+=Math.ceil(cost/refreshInterval);
+ }
+ assert.equal(stages[0].renders,60);
+ assert.ok(stages[1].renders>=37&&stages[1].renders<=41);
+ assert.ok(stages[2].renders>=18&&stages[2].renders<=21);
+ assert.ok(stages[3].renders>=58&&stages[3].renders<=61);
+ for(const frame of frames){
+  assert.equal(frame.updates.length,1);
+  assert.ok(frame.renders<=1);
+ }
+ const elapsed=frames.reduce((sum,frame)=>sum+frame.updates[0].dt,0);
+ assert.ok(Math.abs(elapsed-frames.at(-1).ms/1000)<1e-9);
 });
 
 test('enabled frame metrics count game submissions once and compare clamped progression',()=>{
