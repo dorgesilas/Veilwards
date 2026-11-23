@@ -1,0 +1,471 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="generator" content="pandoc" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
+  <title>Veilwards hardware acceptance</title>
+  <style>
+    html {
+      color: #1a1a1a;
+      background-color: #fdfdfd;
+    }
+    body {
+      margin: 0 auto;
+      max-width: 36em;
+      padding-left: 50px;
+      padding-right: 50px;
+      padding-top: 50px;
+      padding-bottom: 50px;
+      hyphens: auto;
+      overflow-wrap: break-word;
+      text-rendering: optimizeLegibility;
+      font-kerning: normal;
+    }
+    @media (max-width: 600px) {
+      body {
+        font-size: 0.9em;
+        padding: 12px;
+      }
+      h1 {
+        font-size: 1.8em;
+      }
+    }
+    @media print {
+      html {
+        background-color: white;
+      }
+      body {
+        background-color: transparent;
+        color: black;
+        font-size: 12pt;
+      }
+      p, h2, h3 {
+        orphans: 3;
+        widows: 3;
+      }
+      h2, h3, h4 {
+        page-break-after: avoid;
+      }
+    }
+    p {
+      margin: 1em 0;
+    }
+    a {
+      color: #1a1a1a;
+    }
+    a:visited {
+      color: #1a1a1a;
+    }
+    img {
+      max-width: 100%;
+    }
+    svg {
+      height: auto;
+      max-width: 100%;
+    }
+    h1, h2, h3, h4, h5, h6 {
+      margin-top: 1.4em;
+    }
+    h5, h6 {
+      font-size: 1em;
+      font-style: italic;
+    }
+    h6 {
+      font-weight: normal;
+    }
+    ol, ul {
+      padding-left: 1.7em;
+      margin-top: 1em;
+    }
+    li > ol, li > ul {
+      margin-top: 0;
+    }
+    blockquote {
+      margin: 1em 0 1em 1.7em;
+      padding-left: 1em;
+      border-left: 2px solid #e6e6e6;
+      color: #606060;
+    }
+    code {
+      font-family: Menlo, Monaco, Consolas, 'Lucida Console', monospace;
+      font-size: 85%;
+      margin: 0;
+      hyphens: manual;
+    }
+    pre {
+      margin: 1em 0;
+      overflow: auto;
+    }
+    pre code {
+      padding: 0;
+      overflow: visible;
+      overflow-wrap: normal;
+    }
+    .sourceCode {
+     background-color: transparent;
+     overflow: visible;
+    }
+    hr {
+      background-color: #1a1a1a;
+      border: none;
+      height: 1px;
+      margin: 1em 0;
+    }
+    table {
+      margin: 1em 0;
+      border-collapse: collapse;
+      width: 100%;
+      overflow-x: auto;
+      display: block;
+      font-variant-numeric: lining-nums tabular-nums;
+    }
+    table caption {
+      margin-bottom: 0.75em;
+    }
+    tbody {
+      margin-top: 0.5em;
+      border-top: 1px solid #1a1a1a;
+      border-bottom: 1px solid #1a1a1a;
+    }
+    th {
+      border-top: 1px solid #1a1a1a;
+      padding: 0.25em 0.5em 0.25em 0.5em;
+    }
+    td {
+      padding: 0.125em 0.5em 0.25em 0.5em;
+    }
+    header {
+      margin-bottom: 4em;
+      text-align: center;
+    }
+    #TOC li {
+      list-style: none;
+    }
+    #TOC ul {
+      padding-left: 1.3em;
+    }
+    #TOC > ul {
+      padding-left: 0;
+    }
+    #TOC a:not(:hover) {
+      text-decoration: none;
+    }
+    code{white-space: pre-wrap;}
+    span.smallcaps{font-variant: small-caps;}
+    div.columns{display: flex; gap: min(4vw, 1.5em);}
+    div.column{flex: auto; overflow-x: auto;}
+    div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+    /* The extra [class] is a hack that increases specificity enough to
+       override a similar rule in reveal.js */
+    ul.task-list[class]{list-style: none;}
+    ul.task-list li input[type="checkbox"] {
+      font-size: inherit;
+      width: 0.8em;
+      margin: 0 0.8em 0.2em -1.6em;
+      vertical-align: middle;
+    }
+    .display.math{display: block; text-align: center; margin: 0.5rem auto;}
+  </style>
+  <style>
+  body { max-width: 70rem; font-family: system-ui, sans-serif; line-height: 1.55; }
+  h1, h2, h3 { line-height: 1.2; }
+  table { display: block; overflow-x: auto; }
+  td, th { vertical-align: top; }
+  code { overflow-wrap: anywhere; }
+  </style>
+</head>
+<body>
+<header id="title-block-header">
+<h1 class="title">Veilwards hardware acceptance</h1>
+<p class="subtitle">Development builds · OPT-03B baseline and OPT-03C
+candidate</p>
+</header>
+<nav id="TOC" role="doc-toc">
+<ul>
+<li><a href="#start-here" id="toc-start-here">Start here</a></li>
+<li><a href="#set-up-a-fair-comparison"
+id="toc-set-up-a-fair-comparison">Set up a fair comparison</a></li>
+<li><a href="#run-the-scenario-matrix"
+id="toc-run-the-scenario-matrix">Run the scenario matrix</a>
+<ul>
+<li><a href="#sphere-mode-and-shadow-controls"
+id="toc-sphere-mode-and-shadow-controls">Sphere mode and shadow
+controls</a></li>
+<li><a href="#host-and-join-a-cross-device-room"
+id="toc-host-and-join-a-cross-device-room">Host and join a cross-device
+room</a></li>
+</ul></li>
+<li><a href="#read-and-return-the-results"
+id="toc-read-and-return-the-results">Read and return the
+results</a></li>
+</ul>
+</nav>
+<h2 id="start-here">Start here</h2>
+<ol type="1">
+<li><strong>Windows PC</strong> — Download the two Solo HTML files. Open
+each one in Chrome or Chromium with <strong>Ctrl+O</strong>. Keep one
+game tab open at a time during timed runs. If your browser policy blocks
+local HTML, use the restricted HTTPS test page described below.</li>
+<li><strong>Android</strong> — Try the Solo HTML in Chrome from
+Downloads. If Android opens it as text or blocks the page, open the
+corresponding Multiplayer build on a restricted HTTPS test page in
+Chrome. <strong>Training Ground</strong> and <strong>Single
+player</strong> work from that build too.</li>
+<li><strong>Two-device multiplayer</strong> — Use matching Multiplayer
+builds on the PC and Android for each run. Follow the room setup
+below.</li>
+<li><strong>Record a first run</strong> — Select <strong>Performance
+Lab</strong> on the main menu. Choose <strong>Training · 50
+idle</strong>, <strong>Quick</strong> and <strong>Selective
+figure-sphere receiver suppression</strong> under <strong>OPT-02
+rendering</strong>. Tap <strong>Start</strong> and leave the tab
+foregrounded until it finishes. Reopen <strong>Lab</strong> from the
+battlefield camera dock and select <strong>Export JSON</strong>.</li>
+</ol>
+<p>Chrome needs internet access for the pinned Three.js module.
+Multiplayer also needs the pinned Trystero module and WebRTC
+connectivity. The files are ready to play as supplied.</p>
+<table>
+<colgroup>
+<col style="width: 33%" />
+<col style="width: 33%" />
+<col style="width: 33%" />
+</colgroup>
+<thead>
+<tr class="header">
+<th>Build</th>
+<th>Solo</th>
+<th>Multiplayer</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Accepted OPT-03B</td>
+<td><a href="Veilwards-OPT-03B-Baseline-Solo.html">Baseline Solo
+HTML</a></td>
+<td><a href="Veilwards-OPT-03B-Baseline-Multiplayer.zip">Baseline
+Multiplayer ZIP</a></td>
+</tr>
+<tr class="even">
+<td>OPT-03C</td>
+<td><a href="Veilwards-OPT-03C-Candidate-Solo.html">Candidate Solo
+HTML</a></td>
+<td><a href="Veilwards-OPT-03C-Candidate-Multiplayer.zip">Candidate
+Multiplayer ZIP</a></td>
+</tr>
+</tbody>
+</table>
+<p>Keep the guide and build files in the same folder after extraction.
+Use <a href="SHA256SUMS.txt">SHA-256 receipts</a> and <a
+href="SOURCE-REVISIONS.txt">source revisions</a> to identify the files.
+On Windows, PowerShell’s
+<code>Get-FileHash -Algorithm SHA256 &lt;path&gt;</code> prints a file’s
+digest for comparison.</p>
+<h2 id="set-up-a-fair-comparison">Set up a fair comparison</h2>
+<ul>
+<li>Use Windows Chrome or Chromium on the RTX 4060-class PC and Chrome
+on the Snapdragon 7s Gen 2-class Android device. Record model, OS,
+browser build, hardware acceleration, display resolution, refresh rate,
+battery or power mode, and Android charging or temperature conditions.
+Check the exported renderer backend for hardware acceleration.</li>
+<li>Keep device, browser, game zoom and camera orientation, selection,
+viewport, framebuffer, display mode and game speed the same in each A/B
+pair. Keep the page foregrounded and other workloads quiet. Record
+changes in <strong>Device and session details</strong> and in the <a
+href="Acceptance-Checklist.csv">run checklist</a>.</li>
+<li>Run baseline then candidate for the first pair and reverse the order
+for a repeat. Use a fresh page for each build. Let Android return to a
+comparable starting temperature before the next thermal run.</li>
+<li><strong>Quick</strong> warms up for 10 seconds and records 30
+seconds. <strong>Formal</strong> warms up for 15 seconds and records 60
+seconds per repetition, three repetitions per condition. Use Quick to
+qualify each setup. Repeat the priority Training 200 or highest feasible
+case in Formal on each device.</li>
+<li>Open <strong>Lab</strong> and export after each case. Rename the
+JSON with the device, build, scenario, sphere mode, shadow setting and
+run number. For paired multiplayer exports use the same session label
+with host or guest in the filename.</li>
+</ul>
+<h2 id="run-the-scenario-matrix">Run the scenario matrix</h2>
+<table>
+<colgroup>
+<col style="width: 33%" />
+<col style="width: 33%" />
+<col style="width: 33%" />
+</colgroup>
+<thead>
+<tr class="header">
+<th>Scenario</th>
+<th>What to run on both builds</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Training 50 Idle, 100 Active and 200 Active</td>
+<td>Select each corresponding Training scenario. Run <strong>Selective
+figure-sphere receiver suppression</strong>, then <strong>Reference
+rendering</strong> with shadows <strong>On</strong>. Use
+<strong>Reference rendering</strong> with shadows <strong>Off</strong>
+as the shadow-off control.</td>
+<td>Training 200 is required on PC. Try it on Android after 50 and 100.
+If it is too slow or the tab fails, record the failure and continue with
+Training 100 on both Android builds.</td>
+</tr>
+<tr class="even">
+<td>Training 200 matched shadows</td>
+<td>Select <strong>Training · 200 active, shadow comparison</strong>
+with <strong>Reference rendering</strong>.</td>
+<td>The preset rebuilds the layout and captures On and Off. Formal
+alternates order. Use Training 100 separately with On and Off if 200 is
+infeasible.</td>
+</tr>
+<tr class="odd">
+<td>Companions opening</td>
+<td>Select <strong>Companions · fixed opening roster</strong> and
+<strong>Reference rendering</strong>. Compare shadows On and Off.</td>
+<td>The Lab resets to its fixed opening roster. For a live Sphere Fast
+check, start Single player with three AI teammates and draft the same
+option on each build. Repeat the opening, change the battlefield Sphere
+and Shadows buttons, and note enemy spawn variation.</td>
+</tr>
+<tr class="even">
+<td>Normal combat encounter</td>
+<td>Start the same roster in Single player. In combat, open
+<strong>Lab</strong>, choose <strong>Normal map · active
+encounter</strong>, and use <strong>Wait for next wave</strong> to match
+the wave when practical. Record Reference On and Off on matched
+runs.</td>
+<td>The Lab waits for at least six live enemies. Record wave and
+population. Use the battlefield controls outside the Lab to repeat the
+same encounter in live Fast.</td>
+</tr>
+<tr class="odd">
+<td>Sustained thermal</td>
+<td>On Android select <strong>Android thermal · 5 min capture</strong>
+with Training 200 Active, selective rendering and shadows On. Use
+Training 100 Active on both builds if 200 is infeasible.</td>
+<td>Compare the first and last 30-second windows, temperature if
+available, and any browser exits or throttling. Repeat on PC if
+useful.</td>
+</tr>
+<tr class="even">
+<td>PC host and Android guest, then Android host and PC guest</td>
+<td>In each direction record the <strong>Multiplayer · PC host / Android
+guest</strong> or <strong>Multiplayer · Android host / PC guest</strong>
+preset on both clients. Repeat both roles on the other build.</td>
+<td>Capture matching wave and settings with a shared session label. Use
+Reference for Lab captures and check local Fast/Full behavior during a
+separate live run.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="sphere-mode-and-shadow-controls">Sphere mode and shadow
+controls</h3>
+<p>The top-bar <strong>Sphere fast / Sphere full</strong> button
+controls ordinary rendering per viewer. Use it during live checks with
+shadows both On and Off. Check selection outlines, turning units, hit
+flashes and terrain shadows. On the candidate, Sphere Full restores the
+original figure-sphere path on the next render.</p>
+<p>During a Lab capture, <strong>Reference rendering</strong> selects
+Sphere Full. <strong>Selective figure-sphere receiver
+suppression</strong> selects Sphere Fast for individual Training
+scenarios with shadows On. The Lab restricts that variant to those
+cases. Companions, normal-map, multiplayer and shadow-off Lab exports
+are Reference controls. Record live Fast observations separately for
+those cases. Use the game render FPS in the HUD where it appears, or a
+separate browser trace, and label the measurement method.</p>
+<h3 id="host-and-join-a-cross-device-room">Host and join a cross-device
+room</h3>
+<ol type="1">
+<li>Upload a Multiplayer ZIP as an HTML game to an authorized
+<strong>restricted HTTPS</strong> test page. On itch.io, mark the ZIP
+<strong>This file will be played in the browser</strong>, enable
+<strong>Mobile friendly</strong>, and launch fullscreen. Use separate
+restricted test pages or switch the ZIP between build pairs. <a
+href="https://itch.io/docs/creators/html5">itch.io HTML5
+hosting</a></li>
+<li>Open the same build on PC and Android. Tap
+<strong>Multiplayer</strong>, host a new room on the intended host
+device, and enter the displayed six-character code on the guest. Keep
+the host tab open.</li>
+<li>When both clients appear in the room, start the battle, draft the
+same choices on each build and wait for synchronization. Check movement
+and HP agreement, owner colors, independent Sphere toggles, and any
+disconnects or resyncs.</li>
+<li>Export both Lab JSON reports with the same session label. Create a
+fresh room and swap roles. Save the failure and device or network
+details if room discovery, signaling, or reconnection fails.</li>
+</ol>
+<h2 id="read-and-return-the-results">Read and return the results</h2>
+<table>
+<colgroup>
+<col style="width: 50%" />
+<col style="width: 50%" />
+</colgroup>
+<thead>
+<tr class="header">
+<th>Record</th>
+<th>Where to find it in each JSON capture</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Game FPS and render-frame intervals</td>
+<td><code>gameRenderSubmissions.hz</code> and
+<code>gameRenderSubmissions.intervalMs</code> median, p95 and p99. Game
+FPS counts actual game render invocations per wall second. For displayed
+cadence, record a separate browser presentation trace.</td>
+</tr>
+<tr class="even">
+<td>CPU render and shadow cost</td>
+<td><code>cpuWallMs.threeSubmission.mean</code> and
+<code>cpuWallMs.shadowMapSubmission.mean</code>. Shadow submission is
+included in Three.js time. Track
+<code>cpuWallMs.scenePreparation.mean</code> for the instance-writing
+cost.</td>
+</tr>
+<tr class="odd">
+<td>Draws, triangles and instance pressure</td>
+<td><code>renderer.calls</code>,
+<code>renderer.mainSceneCallsIncludingReceivers</code>,
+<code>renderer.shadowMapCalls</code>, <code>renderer.triangles</code>,
+and the candidate’s <code>activeFigureSphereInstances</code> and
+<code>figureSphereInstanceCapacity</code>.</td>
+</tr>
+<tr class="even">
+<td>Population and consistency</td>
+<td><code>populationTrajectory[].characterFigures</code>,
+<code>battleWindows</code>, and <code>changedConditions</code>. Compare
+windows with the same population and battle phase.</td>
+</tr>
+<tr class="odd">
+<td>GPU timer</td>
+<td><code>gpu.executionMs</code> and its sample count. If it is null,
+record <code>gpu.unavailableReason</code>.</td>
+</tr>
+<tr class="even">
+<td>Device and session</td>
+<td><code>environment</code>, <code>settings</code>, top-level
+<code>sourceCommit</code> and <code>sourceDirty</code>, plus your power,
+temperature and hardware notes.</td>
+</tr>
+</tbody>
+</table>
+<p>Return the JSON exports, the completed checklist, and any separate
+trace or screenshots. The goals are <strong>60 rendered FPS on RTX
+4060-class hardware at about 200 figures</strong> and <strong>30 on
+Snapdragon 7s Gen 2-class hardware</strong>. Record what the devices
+actually sustain, including p95 and p99 and the population.</p>
+<p>The earlier fixed-step SwiftShader result was <strong>6,504 → 3,636
+draws per frame</strong> in Training 200 Active with shadows on, a
+<strong>44.1% reduction</strong>. Retest GPU upload overhead and
+retained batch capacity on hardware. The earlier 200-active run wrote
+109,288 bytes per frame to active instance attributes and retained about
+646 KiB of CPU typed arrays plus corresponding GPU buffer capacity.
+Review Android thermal drift and live WebRTC in this acceptance round.
+<a href="Veilwards-OPT-03C-Verification-Evidence.zip">Software
+verification and reference data</a></p>
+</body>
+</html>
