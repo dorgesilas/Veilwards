@@ -3,9 +3,10 @@ import {readFile,writeFile} from 'node:fs/promises';
 import {createRequire} from 'node:module';
 import {dirname,join} from 'node:path';
 
-const [checkout,mode,destination]=process.argv.slice(2);
-if(!checkout||!destination||!['inventory','offstep','wall'].includes(mode)){
- throw Error('Usage: node tools/opt-03b-lab.mjs CHECKOUT inventory|offstep|wall OUTPUT.json');
+const [checkout,mode,destination,experiment]=process.argv.slice(2);
+const spheres=experiment==='--figure-instances';
+if(!checkout||!destination||!['inventory','offstep','wall'].includes(mode)||(experiment&&!spheres)){
+ throw Error('Usage: node tools/opt-03b-lab.mjs CHECKOUT inventory|offstep|wall OUTPUT.json [--figure-instances]');
 }
 const require=createRequire(import.meta.url);
 const {chromium}=require('playwright-core');
@@ -16,12 +17,24 @@ const instrument=`
 window.opt03b={
  shorten:(warmupMs,durationMs)=>Object.assign(BENCHMARK_PRESETS.quick,{warmupMs,durationMs}),
  localFast:()=>{benchmarkRun.renderVariant=BENCHMARK_SELECTIVE_RECEIVERS},
- inventory(){
+ fastDuringRender(){
+  // The Lab requires shadows on for its diagnostics. Apply the same local
+  // render policy during the submission without changing the capture's plan.
+  const original=render;
+  render=function(...args){
+   const run=benchmarkRun;
+   if(!run)return original(...args);
+   const variant=run.renderVariant;
+   run.renderVariant=BENCHMARK_SELECTIVE_RECEIVERS;
+   try{return original(...args);}finally{run.renderVariant=variant;}
+  };
+ },
+ inventory(detail){
   const names=new Map(Object.entries({cube,ball,cone,plumbob,ceramicBody,ceramicSkirtBand,
    ceramicHeroCape,ceramicShoulder,ceramicHead,ceramicHat,ceramicRidge,swordBlade,curvedBow,spearTip})
    .map(([label,shape])=>[shape.id,label]));
   const original=renderer.renderBufferDirect, shadowOriginal=renderer.shadowMap.render, renderOriginal=renderer.render;
-  const counts={},labels=new Map();
+  const counts={},objects={},triangles={},labels=new Map(),mainMaterials=new Set();
   let pass;
   renderer.render=function(currentScene,...args){
    pass=currentScene===scene?'main':currentScene===selectedOutlineMaskScene?'mask':'composite';
@@ -47,9 +60,17 @@ window.opt03b={
   };
   renderer.renderBufferDirect=function(cam,sc,geo,mat,obj,group){
    const before=renderer.info.render.calls;
+   const trianglesBefore=renderer.info.render.triangles;
    original.call(this,cam,sc,geo,mat,obj,group);
-   const key=pass+' | '+(pass==='mask'?namesByGeometry.get(geo)||'other':pass==='composite'?'quad':labels.get(obj)||'scenery');
-   counts[key]=(counts[key]||0)+renderer.info.render.calls-before;
+   const draws=renderer.info.render.calls-before;
+   const label=obj.name==='Figure sphere instances'?'figure ball':labels.get(obj)||'scenery';
+   const key=pass+' | '+(pass==='mask'?namesByGeometry.get(geo)||'other':pass==='composite'?'quad':label);
+   counts[key]=(counts[key]||0)+draws;
+   if(detail&&draws){
+    if(pass==='main')mainMaterials.add(mat);
+    objects[key]=(objects[key]||0)+(obj.isInstancedMesh?obj.count:1);
+    triangles[key]=(triangles[key]||0)+renderer.info.render.triangles-trianglesBefore;
+   }
   };
   const namesByGeometry=new Map([[ceramicBody,'body'],[ceramicHead,'head'],[ceramicHat,'hat'],
    [ceramicShoulder,'shoulder'],[ceramicHeroCape,'cape']].map(([s,v])=>[s.geometry,v]));
@@ -57,12 +78,16 @@ window.opt03b={
    renderer.renderBufferDirect=original;
    renderer.render=renderOriginal;
    renderer.shadowMap.render=shadowOriginal;
-   return counts;
+   return detail?{counts,objects,triangles,mainMaterials:mainMaterials.size}:counts;
   };
  }
 };
 `;
-const html=solo.replace('requestAnimationFrame(frame);\n})();','requestAnimationFrame(frame);\n'+instrument+'\n})();');
+// Keep renderer UUID allocation out of the deterministic gameplay random stream.
+const source=spheres?solo.replaceAll('Math.random','seededGameRandom').replace("(()=>{'use strict';",`(()=>{'use strict';
+let gameSeed=593548;
+function seededGameRandom(){return (gameSeed=(Math.imul(gameSeed,1664525)+1013904223)>>>0)/2**32;}`):solo;
+const html=source.replace('requestAnimationFrame(frame);\n})();','requestAnimationFrame(frame);\n'+instrument+'\n})();');
 assert.notEqual(html,solo);
 const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium',args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
 const url='http://veilwards.test/';
@@ -102,38 +127,43 @@ try{
   if(mode==='inventory'&&!config.shadows)continue;
   if(mode==='offstep'&&config.shadows)continue;
   const page=await openPage(context);
-  await page.evaluate(({config,mode})=>{
+  await page.evaluate(({config,mode,spheres})=>{
    const {benchmark,read,select,setReceiverPolicy}=window.__VEILWARDS_DEV__;
    setReceiverPolicy(config.sphere==='fast');
-   opt03b.shorten(mode==='wall'?1800:100,mode==='wall'?4500:320);
+   opt03b.shorten(mode==='wall'?1800:spheres?40:100,mode==='wall'?4500:spheres?180:320);
    benchmark.start({scenario:config.scenario,shadows:config.shadows?'on':'off',renderVariant:
     config.sphere==='fast'&&config.shadows&&config.scenario.startsWith('training')?'figure-sphere-receivers-off':'reference'});
    // The Lab UI only offers the selective diagnostic in Training. Exercise the same policy during the normal-map capture.
-   if(config.scenario==='companion-ai'&&config.sphere==='fast'&&config.shadows)opt03b.localFast();
+   if(config.sphere==='fast'){
+    if(spheres&&(!config.shadows||config.scenario==='companion-ai'))opt03b.fastDuringRender();
+    else if(config.scenario==='companion-ai'&&config.shadows)opt03b.localFast();
+   }
    const units=read().squads;
    if(units.length&&config.scenario.startsWith('training'))select(units[0].id);
-  },{config,mode});
+  },{config,mode,spheres});
   let families=null;
   if(mode==='wall'){
    await page.waitForFunction(()=>window.__VEILWARDS_DEV__.benchmark.status().phase==='complete',null,{timeout:25000,polling:250});
   }else{
-   families=await page.evaluate(({mode})=>{
-    for(let i=0;i<7;i++)stepFrame();
-    const finish=mode==='inventory'?opt03b.inventory():null;
+   families=await page.evaluate(({mode,spheres})=>{
+    for(let i=0;i<(spheres?3:7);i++)stepFrame();
+    const finish=mode==='inventory'||spheres?opt03b.inventory(spheres):null;
     stepFrame();
     const calls=finish?.()||null;
     if(calls){
-     const total=Object.values(calls).reduce((a,b)=>a+b,0), actual=window.__VEILWARDS_DEV__.rendererInstance.info.render.calls;
+     const total=Object.values(spheres?calls.counts:calls).reduce((a,b)=>a+b,0), actual=window.__VEILWARDS_DEV__.rendererInstance.info.render.calls;
      if(total!==actual)throw Error('Inventory total '+total+' differs from counter '+actual);
     }
-    for(let i=0;i<16;i++)stepFrame();
+    for(let i=0;i<(spheres?8:16);i++)stepFrame();
     return calls;
-   },{mode});
+   },{mode,spheres});
   }
   const report=await page.evaluate(()=>JSON.parse(window.__VEILWARDS_DEV__.benchmark.exportJson()));
   assert.equal(report.status,'complete');
   assert.equal(report.captures.length,1);
   const {renderer,gameRenderSubmissions,cpuWallMs}=report.captures[0];
+  const glError=await page.evaluate(()=>window.__VEILWARDS_DEV__.rendererInstance.getContext().getError());
+  assert.equal(glError,0);
   results.push({...config,report,families});
   await writeFile(destination,JSON.stringify(results,null,2)+'\n');
   console.log(idx,config.scenario,config.shadows,config.sphere,renderer.calls.mean,renderer.triangles.mean,cpuWallMs.threeSubmission.mean,gameRenderSubmissions.hz);

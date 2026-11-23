@@ -714,7 +714,7 @@ test('all formation stances and immediate reversals have nonoverlapping characte
 test('occluder fade uses separate per-instance materials and restores the original shared material',()=>{
  const assets=read('01_scene_assets_and_unit_meshes.part');
  const start=assets.indexOf('function draw(shape,x,y,z,sx,sy,sz,color,rot=0,paintUnit=false,opacity=1){');
- const end=assets.indexOf('function startDraw(){',start);
+ const end=assets.indexOf('function startDraw(',start);
  assert.ok(start>=0&&end>start);
  const sharedMaterial={opacity:1,transparent:false,clone(){return {...this}}};
  const cube={id:'cube',geometry:'box-geometry'};
@@ -823,7 +823,7 @@ test('outline is restricted to selected local units; enemies and other units kee
  const runRules=read('07_run_controller_and_encounters.part');
 const upgrades=read('03a_combat_effects_and_upgrade_registry.part');
 const renderer=read('04_world_camera_and_rendering.part');
- assert.match(renderer,/resetSelectedOutline\(\);startDraw\(\)/,'begin each frame with an empty outline mask');
+ assert.match(renderer,/resetSelectedOutline\(\);startDraw\([^)]*\)/,'begin each frame with an empty outline mask');
  assert.match(renderer,/selected&&s\.alive&&!s\.retired&&owns\(s\.id\)/,'restrict outline owner to a living selected squad');
  assert.match(renderer,/addSelectedOutlinePart\(m,wx,wy,wz,sx\*k,sy\*k,sz\*k,angle\)/);
  assert.match(renderer,/renderer\.render\(scene,camera\);renderSelectedOutline\(\);renderVectorFX\(\)/,

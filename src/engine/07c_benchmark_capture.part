@@ -232,11 +232,12 @@ class BenchmarkCapture{
   this.progress.frameAdvanceSec+=Math.max(0,after-before);
   if(after<before)this.progress.clockResets++;
  }
- countShadowMeshes(){
+ countShadowMeshes(sphereInstanceCasters=0){
   for(const label in this.shapeCounts){
    const counts=this.shapeCounts[label];counts[0]=counts[1]=0;
   }
-  let casters=0,receivers=0,figureSphereCasters=0,figureSphereReceivers=0;
+  let casters=sphereInstanceCasters,receivers=0,figureSphereCasters=sphereInstanceCasters,figureSphereReceivers=0;
+  this.shapeCounts.sphere[0]=sphereInstanceCasters;
   for(const [key,used] of usedPools){
    const label=this.shapes.get(key.slice(0,key.indexOf('|')))||'other';
    const counts=this.shapeCounts[label],pool=dynamicPools.get(key);
