@@ -717,7 +717,7 @@ test('all formation stances and immediate reversals have nonoverlapping characte
 
 test('occluder fade uses separate per-instance materials and restores the original shared material',()=>{
  const assets=read('01_scene_assets_and_unit_meshes.part');
- const start=assets.indexOf('function draw(shape,x,y,z,sx,sy,sz,color,rot=0,paintUnit=false,opacity=1){');
+ const start=assets.indexOf('function draw(shape,x,y,z,sx,sy,sz,color,');
  const end=assets.indexOf('function startDraw(){',start);
  assert.ok(start>=0&&end>start);
  const sharedMaterial={opacity:1,transparent:false,clone(){return {...this}}};
@@ -767,7 +767,7 @@ test('repeated stance commands during a 180 march turn do not collapse the group
 test('selected unit uses a screen-space edge mask; no body enlargement or recoloring',()=>{
  const assets=read('01_scene_assets_and_unit_meshes.part');
  const start=assets.indexOf('const selectedOutlineMaskScene=');
- const end=assets.indexOf('function draw(shape,x,y,z,sx,sy,sz,color,rot=0,paintUnit=false,opacity=1){',start);
+ const end=assets.indexOf('function draw(shape,x,y,z,sx,sy,sz,color,',start);
  assert.ok(start>=0&&end>start,'screen-space selection renderer exists');
  assert.ok(!assets.includes('UNIT_OUTLINE_WIDTH_SCALE')&&!assets.includes('drawUnitOutline('),'old enlarged mesh shell is gone');
  const draws=[];
@@ -829,7 +829,7 @@ const upgrades=read('03a_combat_effects_and_upgrade_registry.part');
 const renderer=read('04_world_camera_and_rendering.part');
  assert.match(renderer,/resetSelectedOutline\(\);startDraw\(\)/,'begin each frame with an empty outline mask');
  assert.match(renderer,/selected&&s\.alive&&!s\.retired&&owns\(s\.id\)/,'restrict outline owner to a living selected squad');
- assert.match(renderer,/addSelectedOutlinePart\(m,wx,wy,wz,sx\*k,sy\*k,sz\*k,angle\)/);
+ assert.match(renderer,/addSelectedOutlinePart\(m,wx,wy,wz,sx\*k,sy\*height\*k,sz\*k,angle\+yaw,pitch,roll\)/);
  assert.match(renderer,/renderer\.render\(scene,camera\);renderSelectedOutline\(\);renderVectorFX\(\)/,
   'screen-space border must be composited after the normal 3D scene');
  const enemies=renderer.slice(renderer.indexOf('function drawEnemy(e,t){'),renderer.indexOf('let hudLast='));
@@ -6934,4 +6934,69 @@ test('Hero Focus negotiates a fresh epoch for the same authenticated peer on rec
  h.toHost({...before,seq:before.seq+8});
  assert.equal(h.remote(),undefined);
  h.begin();assert.equal(h.remote().squad,unit);
+});
+
+test('Hero Focus cast poses load before impact, pass through impact smoothly, and settle at the original recovery boundary',()=>{
+ const h=pcFocusHarness();actualSoldier(h);
+ const poses=(which,elapsed,extraSpin=false)=>runInContext(`loneCastFigurePose({which:${which},elapsed:${elapsed}},${extraSpin})`,h.ctx);
+ const slash=poses(0,.24),whirl=poses(1,.24);
+ assert.ok(slash.pitch<-.12&&slash.turn>.45&&slash.gripZ<-.17&&slash.plant===1);
+ assert.ok(whirl.height<.82&&whirl.gripX<0&&whirl.gripZ<0&&whirl.pitch>0);
+ for(const [which,windup,duration] of [[0,.37,.77],[1,.42,1.01]]){
+  const idle=poses(which,0),loaded=poses(which,.035),at=poses(which,windup),later=poses(which,windup+.08),end=poses(which,duration);
+  assert.equal(idle.height,1);assert.equal(idle.weaponRoll,0);
+  assert.ok(loaded.weaponRoll>0&&loaded.weaponRoll<1,'weapon begins easing on the first few frames');
+  assert.ok(Math.abs(at.turn-later.turn)>.1,'the swing continues through the original impact');
+  assert.ok(Math.abs(poses(which,windup+.001).turn-poses(which,windup-.001).turn)<.11);
+  assert.equal(end.height,1);assert.equal(end.weaponRoll,0);assert.equal(end.plant,0);
+  assertNear(Math.sin(end.turn),0);
+  if(which===1)assertNear(poses(1,duration,true).turn,4*Math.PI);
+ }
+ // The leading foot stays fixed as the existing post-hit lunge moves the torso.
+ const {a,hero}=h;Object.assign(hero,{bodyHeading:0,attackPulse:0});
+ h.ctx.draw=(mesh,x,y,z,sx,sy,sz,tint,rot,paintUnit,opacity,pitch,roll)=>
+  h.draws.push({mesh,x,y,z,tint,rot,pitch,roll});
+ hero.skillCast={which:0,heading:0,elapsed:.23};
+ a.drawSquad(hero,0);
+ const leadingFoot=h.draws.find(part=>part.tint==='#6a5a50');
+ const drawnSword=h.draws.find(part=>part.mesh==='swordBlade');
+ assert.ok(leadingFoot&&drawnSword.roll>1);
+ h.draws.length=0;hero.skillCast.elapsed=.49;hero.attackPulse=.12;hero.strikeDir={x:0,z:1};
+ a.drawSquad(hero,.49);const impactFoot=h.draws.find(part=>part.tint==='#6a5a50');
+ assertNear(impactFoot.x,leadingFoot.x);assertNear(impactFoot.z,leadingFoot.z);
+});
+test('Hero Focus guests receive confirmed preparation before snapshots and wait for the authoritative impact',()=>{
+ const h=focusNetworkHarness(),{host,guest,unit,enemy}=h;unit.attack=100;
+ const begin=h.begin('touch');
+ guest.api.requestFocusSkill(guest.api.viewerFocusSession(),0);
+ const request=guest.sent.at(-1).payload;
+ const stale=plain(host.a.packState());
+ h.toHost(request);
+ const start=host.sent.at(-1).payload;
+ assert.equal(start.kind,'loneCast');assert.equal(start.cast.elapsed,0);assert.equal(start.cast.firstHit,false);
+ guest.deliver('focus',start,'impostor');assert.equal(guest.api.getUnit(unit.id).loneCastPose,undefined);
+ h.toGuest({...start,epoch:begin.epoch+1});assert.equal(guest.api.getUnit(unit.id).loneCastPose,undefined);
+ h.toGuest(start);
+ assert.equal(guest.api.getUnit(unit.id).loneCastPose.serial,start.cast.serial);
+ guest.deliver('state',stale,'host');
+ assert.equal(guest.api.getUnit(unit.id).loneCastPose.serial,start.cast.serial,'a snapshot produced before start cannot clear it');
+ for(let i=0;i<10;i++)h.guestStep();
+ assert.ok(guest.api.getUnit(unit.id).loneCastPose.elapsed<.37);
+ assert.equal(enemy.hp,1000,'guest presentation never deals damage');
+ host.step(8);
+ const impact=host.sent.at(-1).payload;
+ assert.equal(impact.cast.firstHit,true);assert.ok(enemy.hp<1000);
+ h.toGuest(impact);h.toGuest(start);
+ assert.ok(guest.api.getUnit(unit.id).loneCastPose.elapsed>=.37);
+ assert.equal(guest.api.getUnit(unit.id).loneCastPose.firstHit,true);
+ host.step(10);h.snapshot();h.toGuest(start);
+ assert.equal(guest.api.getUnit(unit.id).loneCastPose,undefined,'a completed cast cannot be resurrected');
+});
+test('Hero Focus guests recover a dropped start notice through the next snapshot',()=>{
+ const h=focusNetworkHarness(),{guest,unit,host}=h;unit.attack=100;
+ h.begin('touch');
+ guest.api.requestFocusSkill(guest.api.viewerFocusSession(),1);h.toHost(guest.sent.at(-1).payload);
+ host.step(2);h.snapshot();
+ const pose=guest.api.getUnit(unit.id).loneCastPose;
+ assert.equal(pose.which,1);assertNear(pose.elapsed,.1);assert.equal(pose.firstHit,false);
 });

@@ -326,8 +326,8 @@ selectedOutlineScreenQuad.frustumCulled=false;
 selectedOutlineScreenScene.add(selectedOutlineScreenQuad);
 const selectedOutlineDrawSize=new THREE.Vector2();
 function resetSelectedOutline(){selectedOutlineParts=0}
-function addSelectedOutlinePart(shape,x,y,z,sx,sy,sz,rot){
- if(![x,y,z,sx,sy,sz,rot].every(Number.isFinite))return;
+function addSelectedOutlinePart(shape,x,y,z,sx,sy,sz,rot,pitch=0,roll=0){
+ if(![x,y,z,sx,sy,sz,rot,pitch,roll].every(Number.isFinite))return;
  let obj=selectedOutlineMaskMeshes[selectedOutlineParts];
  if(!obj){
   obj=new THREE.Mesh(shape.geometry,selectedOutlineMaskMaterial);
@@ -335,7 +335,7 @@ function addSelectedOutlinePart(shape,x,y,z,sx,sy,sz,rot){
   obj.castShadow=false;obj.receiveShadow=false;
   selectedOutlineMaskScene.add(obj);selectedOutlineMaskMeshes.push(obj);
  }
- obj.geometry=shape.geometry;obj.position.set(x,y,z);obj.rotation.set(0,rot,0);
+ obj.geometry=shape.geometry;obj.position.set(x,y,z);obj.rotation.set(pitch,rot,roll,'YXZ');
  obj.scale.set(sx,sy,sz);obj.visible=true;selectedOutlineParts++;
 }
 function renderSelectedOutline(capture=null){
@@ -372,9 +372,9 @@ function renderSelectedOutline(capture=null){
   if(capture)capture.stat('outlineCompositeCalls',renderer.info.render.calls-compositeBefore);
  }finally{renderer.autoClear=oldAutoClear;}
 }
-function draw(shape,x,y,z,sx,sy,sz,color,rot=0,paintUnit=false,opacity=1){
+function draw(shape,x,y,z,sx,sy,sz,color,rot=0,paintUnit=false,opacity=1,pitch=0,roll=0){
  // Reject invalid transforms before they reach Three.js or the shadow map.
- if(![x,y,z,sx,sy,sz,rot].every(Number.isFinite))return;
+ if(![x,y,z,sx,sy,sz,rot,pitch,roll].every(Number.isFinite))return;
  const isSeam=color==='#fff0b1';
  const isEffect=shape===shadowDisk||shape===shadowWedge||shape===shadowStrip||shape===slashArc;
  const unlit=isSeam||isEffect;
@@ -392,7 +392,7 @@ function draw(shape,x,y,z,sx,sy,sz,color,rot=0,paintUnit=false,opacity=1){
   obj.frustumCulled=false;obj.userData.baseMaterial=mat;scene.add(obj);pool.push(obj);
  }
  if(paintUnit)obj.geometry=paintedUnitGeometry(shape,rot);
- usedPools.set(key,index+1);obj.visible=true;obj.position.set(x,y,z);obj.rotation.set(0,rot,0);obj.scale.set(sx,sy,sz);
+ usedPools.set(key,index+1);obj.visible=true;obj.position.set(x,y,z);obj.rotation.set(pitch,rot,roll,'YXZ');obj.scale.set(sx,sy,sz);
  // Camera-only occlusion fades on individual terrain objects. Never mutate
  // the globally shared painted materials (other walls would fade too).
  if(opacity<.995){

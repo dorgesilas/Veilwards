@@ -468,6 +468,89 @@ test('Hero Focus drives both host and guest through the browser room flow',async
  }finally{await context.close();}
 });
 
+test('Hero Focus preparation is rendered within one frame and uses the original impact clock',async t=>{
+ const clock='requestAnimationFrame(frame);\n})();';
+ const instrumented=solo.replace(clock,`
+let castProbe;
+window.prepareCastProbe=busy=>{
+ startTrainingGround();shadowsEnabled=false;updateShadowToggle();
+ recruit(0,'lone','vanguard',{position:{x:8,z:6},select:true});
+ spawn({kind:'brute',position:{x:8,z:7},trainingDummy:true});
+ state.squads[0].attack=100;state.squads[0].ordinaryBusyRemaining=busy;
+ state.squads[0].attackPulse=busy;
+ castProbe={};window.castProbe=castProbe;
+};
+window.addEventListener('keydown',event=>{
+ if(event.key==='q'||event.key==='e'){
+  castProbe.input=performance.now();
+ }
+},true);
+const observedSkill=skill;
+skill=(id,...args)=>{
+ const s=state.squads[id],queued=s.skillRequested,cast=s.skillCast;
+ const result=observedSkill(id,...args);
+ if(castProbe?.input!==undefined&&(s.skillRequested!==queued||s.skillCast!==cast)){
+  castProbe.accepted??=performance.now();
+ }
+ return result;
+};
+const observedStart=phase2StartLoneSkill;
+phase2StartLoneSkill=(...args)=>{
+ const started=observedStart(...args);
+ if(started){
+  castProbe.active=performance.now();castProbe.activeGame=state.time;
+ }
+ return started;
+};
+const observedImpact=phase2ResolveLoneSpin;
+phase2ResolveLoneSpin=(s,cast,bonus)=>{
+ const result=observedImpact(s,cast,bonus);
+ if(!bonus){castProbe.impact=performance.now();castProbe.impactGame=state.time;}
+ return result;
+};
+const observedDraw=draw;
+draw=(shape,...args)=>{
+ const result=observedDraw(shape,...args);
+ if(shape===swordBlade&&Math.abs(args[11])>.02){
+  castProbe.visible??=performance.now();
+ }
+ return result;
+};
+`+clock);
+ assert.notEqual(instrumented,solo);
+ const page=await browser.newPage({viewport:{width:720,height:480},ignoreHTTPSErrors:true});
+ try{
+  await openGame(page,instrumented);
+  for(const [key,windup,busy] of [['q',370,0],['e',420,0],['q',370,.34]]){
+   await page.evaluate(delay=>{prepareCastProbe(delay);stepFrame(1000/60);},busy);
+   // Reset the fixture commitment after the setup frame, then use the real key handlers.
+   await page.evaluate(delay=>{
+    __VEILWARDS_DEV__.read().squads[0].ordinaryBusyRemaining=delay;
+    __VEILWARDS_DEV__.read().squads[0].attackPulse=delay;
+   },busy);
+   await page.keyboard.press('f');
+   await page.keyboard.press(key);
+   const result=await page.evaluate(()=>{
+    for(let i=0;i<65&&castProbe.impact===undefined;i++)stepFrame(1000/60);
+    return castProbe;
+   });
+   const timings={
+    inputToAcceptance:result.accepted-result.input,
+    acceptanceToActive:result.active-result.accepted,
+    activeToFirstRenderedPose:result.visible-result.active,
+    firstRenderedPoseToImpact:result.impact-result.visible,
+    activeToImpactSimulation:(result.impactGame-result.activeGame)*1000
+   };
+   t.diagnostic(JSON.stringify({key,busy,...timings}));
+   assert.ok(timings.inputToAcceptance>=0&&timings.inputToAcceptance<1);
+   assert.ok(busy?timings.acceptanceToActive>=busy*1000:timings.acceptanceToActive===0);
+   assert.ok(timings.activeToFirstRenderedPose>=0&&timings.activeToFirstRenderedPose<17);
+   assert.ok(timings.firstRenderedPoseToImpact>=windup-17&&timings.firstRenderedPoseToImpact<windup+17);
+   assert.ok(timings.activeToImpactSimulation>=windup-1e-7&&timings.activeToImpactSimulation<windup+17);
+  }
+ }finally{await page.close();}
+});
+
 for(const [name,fault,offscreen,reference=false] of [
  ['normal outline and benchmark stop',null,false],
  ['mask render exception','mask',false],

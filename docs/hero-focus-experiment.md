@@ -19,6 +19,18 @@ Focus v1 is negotiated at room join. The peer identity, connection epoch, sessio
 
 In a four-seat simulation with 16 allied squads or detachments and 96 enemy records, the median of seven run averages was about 0.63 ms per update with Focus off and 0.55 ms with four touch Focus sessions. This is a CPU-only Training simulation. It does not measure transport or browser pacing. Before the OPT-03B integration, a Performance Lab pair used Chromium SwiftShader with 101 character figures and shadows off. Mean draw submissions per rendered frame were about 3,455 off and 3,453 on. The Focus camera changed the view and the software renderer delivered too few frames for a reliable FPS comparison.
 
+## Skill animation feedback
+
+Wide Slash loads the torso back over a planted lead foot and draws the sword back before sweeping through the impact. Whirlwind compresses the figure, pulls the sword inward, then accelerates into the spin. Both poses use the existing cast clock and settle by the original recovery boundary. The multiplayer host sends cast start and impact poses on the negotiated Focus channel. Ordinary snapshots fill in missed events and continue to carry combat results.
+
+| Chromium with controlled 60 Hz frames | Input to request acceptance | Acceptance to actual cast start | Cast start to first visible pose | First visible pose to impact |
+|---|---:|---:|---:|---:|
+| Wide Slash | Same callback | 0 ms | 16.7 ms | 366.7 ms |
+| Whirlwind | Same callback | 0 ms | 16.7 ms | 416.7 ms |
+| Wide Slash queued behind a 340 ms basic commitment | Same callback | 350.0 ms | 16.7 ms | 366.7 ms |
+
+The simulation still checks the original 370 ms and 420 ms windups. The impact is processed on the first simulation frame that reaches that threshold. The queue delay is the existing basic commitment rounded to a simulation frame. These measurements describe the controlled local renderer test.
+
 ## Verify and continue
 
 Run `python3 verify.py` to rebuild and verify the regression suite, benchmark tests, and Batch 1 numerical comparison. With Chromium and `playwright-core` available, run `node --test tests/outline-recovery.browser.mjs` for WebGL and two-page browser tests. The two-page suite uses a local in-browser transport for repeatability.

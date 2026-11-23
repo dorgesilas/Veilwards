@@ -44,8 +44,14 @@ function unpackRecord(raw,keys){
 }
 function packSquad(s){return packRecord(s,SQUAD_WIRE_KEYS)}
 function packEnemy(e){return packRecord(e,ENEMY_WIRE_KEYS)}
+function loneCastSnapshot(){
+ const loneCasts={};
+ if(loneCastSerial)for(const s of state.squads)if(s.alive&&!s.retired&&s.skillCast?.serial)
+  loneCasts[s.id]=wireLoneCast(s.skillCast);
+ return {loneCastSerial,loneCasts};
+}
 function packState(){
- return {...(net.mode==='host'?focusSnapshot():{}),cadenceVersion:1,ordinaryById:Object.fromEntries(state.squads.map(u=>[u.id,ordinaryActionStats(u)])),expeditionRecoveryVersion:1,expeditionRecovery:{...expeditionRecovery()},lifecycleVersion:1,recoveryById:Object.fromEntries(state.squads.map(u=>[u.id,{lifecycle:armyLifecycle(u),dbnoRemaining:u.dbnoRemaining,resurrectionProgress:u.resurrectionProgress,respawnRemaining:u.respawnRemaining,rescueHelperCount:u.rescueHelperCount,assistTargetId:u.assistTargetId,pendingAssistTargetId:u.pendingAssistTargetId,respawnProtectionRemaining:u.respawnProtectionRemaining}])),wireVersion:10,navigationVersion:2,manualTargetVersion:1,tacticalVersion:1,defensiveConfig:{...TACTICAL_CONFIG},
+ return {...(net.mode==='host'?{...focusSnapshot(),...loneCastSnapshot()}:{}),cadenceVersion:1,ordinaryById:Object.fromEntries(state.squads.map(u=>[u.id,ordinaryActionStats(u)])),expeditionRecoveryVersion:1,expeditionRecovery:{...expeditionRecovery()},lifecycleVersion:1,recoveryById:Object.fromEntries(state.squads.map(u=>[u.id,{lifecycle:armyLifecycle(u),dbnoRemaining:u.dbnoRemaining,resurrectionProgress:u.resurrectionProgress,respawnRemaining:u.respawnRemaining,rescueHelperCount:u.rescueHelperCount,assistTargetId:u.assistTargetId,pendingAssistTargetId:u.pendingAssistTargetId,respawnProtectionRemaining:u.respawnProtectionRemaining}])),wireVersion:10,navigationVersion:2,manualTargetVersion:1,tacticalVersion:1,defensiveConfig:{...TACTICAL_CONFIG},
   tacticalModesById:Object.fromEntries(state.squads.filter(s=>s.alive&&!s.retired).map(s=>[s.id,squadTacticalMode(s)])),
   tacticalOrdersById:Object.fromEntries(state.squads.filter(s=>s.alive&&!s.retired&&s.tacticalOrder).map(s=>[s.id,{kind:s.tacticalOrder.kind,targetId:s.tacticalOrder.targetId,destination:{...s.tacticalOrder.destination},anchor:s.tacticalOrder.anchor?{...s.tacticalOrder.anchor}:undefined,engagementTargetId:s.tacticalOrder.engagementTargetId,stage:s.tacticalOrder.stage}])),
   run:publicRunState(state.run),phase:state.phase,time:state.time,wave:state.wave,beacon:state.beacon,maxBeacon:state.maxBeacon,
@@ -116,6 +122,30 @@ function correctVisual(entity,target,oldVisual){
  entity.x=oldVisual.x;entity.z=oldVisual.z;
  return {entity,x:target.x,z:target.z};
 }
+function validLoneCastPose(s,cast){
+ return s?.alive&&!s.retired&&s.archetype==='lone'&&(cast?.which===0||cast?.which===1)&&
+  Number.isSafeInteger(cast.serial)&&cast.serial>0&&Number.isFinite(cast.heading)&&
+  Number.isFinite(cast.elapsed)&&cast.elapsed>=0&&cast.elapsed<PHASE2_SKILL_TIMINGS[cast.which].duration;
+}
+function mergeGuestLoneCast(s,cast,previous){
+ // An earlier snapshot can arrive after a phase event. Keep the newer pose.
+ if(previous?.serial===cast.serial&&previous.elapsed>=cast.elapsed){
+  s.loneCastPose={...previous,firstHit:previous.firstHit||cast.firstHit,secondHit:previous.secondHit||cast.secondHit};
+ }else s.loneCastPose={...cast};
+}
+function receiveGuestLoneCast(msg,peerId){
+ if(net.mode!=='guest'||peerId!==net.hostPeer||!net.focusEpoch||msg.epoch!==net.focusEpoch||
+    state.phase!=='combat'||msg.battle!==focusBattleKey())return;
+ const s=state.squads[msg.id],cast=msg.cast,old=s?.loneCastPose;
+ if(!validLoneCastPose(s,cast)||
+    (cast.serial!==old?.serial&&cast.serial<=Math.max(net.lastLoneCastSerial,old?.serial||0)))return;
+ mergeGuestLoneCast(s,cast,old);
+ const session=viewerFocusSession();
+ if(session?.squad===s&&cast.serial!==old?.serial){
+  session.predicted={x:s.x,z:s.z,moveVelocity:0};
+  session.history.length=0;
+ }
+}
 function useGuestState(packet){
  if(net.mode!=='guest'||!packet||typeof packet!=='object'||!Array.isArray(packet.squads)||!Array.isArray(packet.players))return;
  const capture=typeof benchmarkCapture==='undefined'?null:benchmarkCapture;
@@ -140,6 +170,8 @@ function useGuestState(packet){
  if(typeof benchmarkWaveStart!=='undefined'&&!sameBattle&&packet.phase==='combat')
   benchmarkWaveStart={run:packet.run?.id??null,encounter:packet.run?.encounterIndex??null,wave:packet.wave,time:packet.time,source:'first guest snapshot'};
  if(!sameBattle){stopViewerFocus();disarmTacticalCommand();net.pendingMoves.clear();net.pendingTargets.clear();localMoveTargets.clear();guestMoveAuthority.clear();}
+ const castSerial=Number.isSafeInteger(packet.loneCastSerial)?packet.loneCastSerial:0;
+ net.lastLoneCastSerial=Math.max(net.lastLoneCastSerial,castSerial);
  const previousSquads=sameBattle?new Map(state.squads.map(s=>[s.id,s])):new Map();
  const previousEnemies=sameBattle?new Map(state.enemies.map(e=>[e.id,e])):new Map();
  const targets=new Map();
@@ -177,6 +209,11 @@ function useGuestState(packet){
    if(s.stanceStart&&previous.formation===s.formation&&previous.stanceStart)
     s.stanceProgress=Math.max(s.stanceProgress??0,previous.stanceProgress??0);
    s.bodyHeading=previous.bodyHeading??s.bodyHeading;
+  }
+  const previousCast=previous?.loneCastPose,cast=packet.loneCasts?.[s.id];
+  if(state.phase==='combat'&&s.alive&&!s.retired){
+   if(previousCast?.serial>castSerial)s.loneCastPose=previousCast;
+   else if(validLoneCastPose(s,cast))mergeGuestLoneCast(s,cast,previousCast);
   }
   if(acceptGuestFocusSnapshot(s,packet.focusById?.[s.id],packet.focusSerial,sameBattle)){
    if(previous){s.x=previous.x;s.z=previous.z;}
@@ -223,7 +260,7 @@ function useGuestState(packet){
  }
 }
 function advanceRouteVisual(position,entity,dt){
- if(!entity.route?.length)return;
+ if(entity.loneCastPose||!entity.route?.length)return;
  if((entity.turnProgress??1)<1)return;
  let remaining=Math.min(.09,dt)*(entity.archetype?marchMaxSpeed(entity):Math.max(0,entity.moveVelocity||0));
  while(remaining>.0001&&entity.route.length){
@@ -264,6 +301,14 @@ function updateGuestPresentation(dt){
   }
   s.bodyHeading=stepAngle(s.bodyHeading??s.heading,s.targetBodyHeading??s.heading,19*step);
   stepStanceTransition(s,step);
+  if(s.loneCastPose){
+   const cast=s.loneCastPose,timing=PHASE2_SKILL_TIMINGS[cast.which];
+   // Let the windup advance locally. The authority releases impact poses.
+   const next=cast.elapsed+step;
+   const gate=!cast.firstHit?timing.windup:cast.extraSpin&&!cast.secondHit?timing.windup+timing.bonusDelay:timing.duration;
+   if(next>=timing.duration&&gate===timing.duration)delete s.loneCastPose;
+   else cast.elapsed=Math.min(next,gate-.000001);
+  }
   for(const key of ['cooldown','cooldown2','cooldown3','cooldown4'])s[key]=Math.max(0,(s[key]||0)-step);
   s.flash=Math.max(0,(s.flash||0)-step);s.attackPulse=Math.max(0,(s.attackPulse||0)-step);
  }
@@ -380,6 +425,7 @@ function configureActions(room){
  acts.focus.onMessage=(msg,{peerId})=>{
   if(net.actions!==acts)return;
   if(net.mode==='host')receiveHostFocus(msg,peerId);
+  else if(msg?.kind==='loneCast')receiveGuestLoneCast(msg,peerId);
   else syncGuestFocusAck(msg,peerId);
  };
  acts.hello.onMessage=(msg,{peerId})=>registerHostPeer(peerId,msg);
@@ -389,7 +435,7 @@ function configureActions(room){
   if(!Array.isArray(msg.members)||!msg.members.some(m=>m.slot===0&&m.peerId===peerId))return;
   net.mode='guest';net.hostPeer=peerId;net.slot=msg.slot;net.members=msg.members;
   net.focusEpoch=msg.focusVersion===HERO_FOCUS_VERSION&&Number.isSafeInteger(msg.focusEpoch)&&msg.focusEpoch>0?msg.focusEpoch:null;
-  net.lastFocusSerial=0;net.focusSeq=0;
+  net.lastFocusSerial=0;net.lastLoneCastSerial=0;net.focusSeq=0;
   net.navigationVersion=msg.navigationVersion===2?2:1;
   net.manualTargetSupported=msg.manualTargetVersion===1;net.tacticalSupported=msg.tacticalVersion===1;
   net.waitingNotified=false;net.lastNetError=null;net.candidates.clear();
@@ -541,7 +587,7 @@ async function room(mode){
 function leaveLocal(){
  stopViewerFocus();
  for(const focus of heroFocusSessions.values())endHeroFocus(focus);
- net.focusPeers.clear();net.focusEpoch=null;net.focusSeq=0;net.lastFocusSerial=0;
+ net.focusPeers.clear();net.focusEpoch=null;net.focusSeq=0;net.lastFocusSerial=0;net.lastLoneCastSerial=0;
  guestImpactClock.clear();guestMoveAuthority.clear();
  net.session++;const channel=net.channel;
  if(net.mode==='host')p2pSend('bye',{reason:'Host ended room'});

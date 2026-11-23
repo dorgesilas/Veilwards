@@ -421,6 +421,16 @@ const WIDE_SLASH_RADIUS=3; // Three transverse grid tiles, one row ahead.
 const WHIRLWIND_RADIUS=2.3;
 const PHASE2_SKILL_TIMINGS={0:{windup:.37,duration:.77,cooldown:8},1:{windup:.42,duration:1.01,cooldown:12,bonusDelay:.26}};
 const PHASE2_ATTACK_ANIMATION=.34;
+let loneCastSerial=0;
+function wireLoneCast(cast){
+ return {serial:cast.serial,which:cast.which,elapsed:cast.elapsed,heading:cast.heading,
+  firstHit:cast.firstHit,secondHit:cast.secondHit,extraSpin:cast.extraSpin};
+}
+function announceLoneCast(s,cast){
+ if(net.mode!=='host'||!net.focusPeers.size)return;
+ const packet={kind:'loneCast',id:s.id,battle:focusBattleKey(),cast:wireLoneCast(cast)};
+ for(const [peer,auth] of net.focusPeers)p2pSend('focus',{...packet,epoch:auth.epoch},peer);
+}
 // A training-only ACTIVE cooldown override. Passive timers, main attack rate,
 // Kael coordination and autonomous Archer Backup stay unchanged.
 function activeSkillCooldown(base){return state.training&&state.trainingFastActives?1:base;}
@@ -448,10 +458,11 @@ function phase2StartLoneSkill(s,which,fromQueue=false,directedHeading){
  if(!phase2SkillTargets(s,which,heading).length){notify('No enemy in that skill area.',1.2);return false;}
  const timing=PHASE2_SKILL_TIMINGS[which];
  cancelRespawnProtection(s,'offensive-action');deferOrdinaryAction(s,'active-skill');
- s.skillCast={which,elapsed:0,heading,initialTargetId:directedHeading===undefined?(phase2MarkedTarget(s)?.id??null):null,firstHit:false,secondHit:false};
+ s.skillCast={serial:++loneCastSerial,which,elapsed:0,heading,extraSpin:which===1&&upgradeLevel(s.owner,'hero-extra-whirlwind-spin')>0,initialTargetId:directedHeading===undefined?(phase2MarkedTarget(s)?.id??null):null,firstHit:false,secondHit:false};
  s[which===0?'cooldown':'cooldown2']=activeSkillCooldown(timing.cooldown);
  s.moveVelocity=0;
  s.aimHeading=heading;s.bodyHeading=heading;s.combatFaceTime=timing.duration;
+ announceLoneCast(s,s.skillCast);
  notify(`${s.name} · ${which===0?'Wide Slash':'Whirlwind'}!`,1.2);
  dirty=true;return true;
 }
@@ -492,11 +503,13 @@ function phase2UpdateLoneCast(s,dt){
  s.aimHeading=cast.heading;s.bodyHeading=cast.heading;
  if(!cast.firstHit&&cast.elapsed>=timing.windup){
   cast.firstHit=true;phase2ResolveLoneSpin(s,cast);
+  announceLoneCast(s,cast);
  }
  if(cast.which===1&&cast.firstHit&&!cast.secondHit&&
     upgradeLevel(s.owner,'hero-extra-whirlwind-spin')>0&&
     cast.elapsed>=timing.windup+timing.bonusDelay){
   cast.secondHit=true;phase2ResolveLoneSpin(s,cast,true);
+  announceLoneCast(s,cast);
  }
  if(cast.elapsed>=timing.duration){
   if(cast.which===1&&!cast.finalRippleQueued){

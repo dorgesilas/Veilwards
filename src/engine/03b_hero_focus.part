@@ -323,7 +323,7 @@ function acceptGuestFocusSnapshot(s,metadata,serial,sameBattle){
  const acknowledged=metadata.inputSeq||0;
  session.history=session.history.filter(step=>step.seq>acknowledged);
  const predicted={x:s.x,z:s.z,moveVelocity:s.moveVelocity||0};
- if(!session.casting)for(const step of session.history)stepFocusMovement(predicted,step.dt,step,s);
+ if(!session.casting&&!s.loneCastPose)for(const step of session.history)stepFocusMovement(predicted,step.dt,step,s);
  session.predicted=predicted;
  return true;
 }
@@ -338,7 +338,7 @@ function stepGuestHeroFocus(dt){
  focusRequestInput(session,now);
  if(state.paused)return;
  const s=session.squad;
- if(!session.casting){
+ if(!session.casting&&!s.loneCastPose){
   const {dx,dz}=session,submitted=dx===session.lastDx&&dz===session.lastDz;
   const input={seq:submitted?session.lastInputSeq:Infinity,at:now,dt,dx,dz};
   session.history.push(input);
@@ -348,5 +348,5 @@ function stepGuestHeroFocus(dt){
  const desired=session.predicted,dx=desired.x-s.x,dz=desired.z-s.z;
  const blend=Math.hypot(dx,dz)>1.25?1:1-Math.exp(-30*dt);
  s.x+=dx*blend;s.z+=dz*blend;s.moveVelocity=desired.moveVelocity;
- if(!session.busy&&!(s.attackPulse>0))faceFocusedHero(s,dt,session,lockedFocusTarget(s,session));
+ if(!session.busy&&!s.loneCastPose&&!(s.attackPulse>0))faceFocusedHero(s,dt,session,lockedFocusTarget(s,session));
 }
