@@ -771,6 +771,7 @@ function overrideArmyAssist(h){
 function automaticRescueOrderBlock(h){
  if(!h.alive||h.retired||!(h.hp>0))return 'inactive';
  if(h.assistTargetId!==undefined||h.pendingAssistTargetId!==undefined)return 'assigned-assistance';
+ if(focusSessionFor(h))return 'hero-focus';
  if(h.tacticalOrder)return 'tactical-order';
  if(h.route?.length)return 'movement-route';
  if(h.skillCast)return 'skill-cast';
@@ -1006,7 +1007,9 @@ function scheduleOrdinaryAction(u,action){
 }
 function updateQueuedActiveSkill(u){
  if(u.pendingAssistTargetId!==undefined||u.skillRequested===undefined||u.skillCast||u.activeSkillBusyRemaining>0||u.ordinaryBusyRemaining>0)return;
- const which=u.skillRequested;delete u.skillRequested;skill(u.id,which);
+ const request=u.skillRequested;delete u.skillRequested;
+ if(typeof request==='number')skill(u.id,request);
+ else skill(u.id,request.which,request.heading);
 }
 function setTrainingAttackSpeed(u,bonus){
  if(!state.training||net.mode!=='solo'||net.slot!==0||u?.owner!==0||!state.squads.includes(u)||

@@ -1,0 +1,118 @@
+// Focus sessions are transient battlefield input, outside saves and combat records.
+const heroFocusSessions=new Map();
+const focusView={session:null,keys:new Set(),pointer:null,attackPointer:null};
+const FOCUS_MOVE_KEYS=new Set(['w','a','s','d']);
+
+function focusEligible(s,owner){
+ return state.phase==='combat'&&!state.ended&&!battlefieldRecoveryPaused()&&
+  s?.owner===owner&&s.archetype==='lone'&&s.alive&&!s.retired&&s.hp>0&&armyLifecycle(s)==='active';
+}
+function focusSessionFor(s){
+ const session=heroFocusSessions.get(s?.owner);
+ return session?.battlefield===state&&session.squad===s&&focusEligible(s,s.owner)?session:null;
+}
+function beginHeroFocus(s,owner){
+ if(!focusEligible(s,owner)||heroFocusSessions.has(owner))return null;
+ clearTacticalOrder(s);overrideArmyAssist(s);
+ s.route=[];s.moveVelocity=0;s.turnProgress=1;s.turnTo=s.heading;
+ delete s.selectedEnemyId;delete s.skillRequested;
+ localMoveTargets.delete(s.id);
+ const session={battlefield:state,squad:s,dx:0,dz:0,aim:null,attackHeld:false,attackTap:false};
+ heroFocusSessions.set(owner,session);
+ dirty=true;
+ return session;
+}
+function clearHeroFocusInput(session){
+ session.dx=0;session.dz=0;session.aim=null;session.attackHeld=false;session.attackTap=false;
+}
+function endHeroFocus(session){
+ if(heroFocusSessions.get(session.squad.owner)!==session)return;
+ heroFocusSessions.delete(session.squad.owner);
+ clearHeroFocusInput(session);
+ if(session.battlefield===state){
+  const s=session.squad;
+  s.moveVelocity=0;s.turnTo=s.heading;s.combatFaceTime=0;
+ }
+ dirty=true;
+}
+function pruneHeroFocus(){
+ for(const session of heroFocusSessions.values()){
+  const s=session.squad;
+  if(session.battlefield!==state||state.squads[s.id]!==s||!focusEligible(s,s.owner))endHeroFocus(session);
+ }
+}
+function viewerFocusSession(){
+ const session=focusView.session;
+ return session&&focusSessionFor(session.squad)===session&&session.squad.owner===net.slot?session:null;
+}
+function resetViewerFocusInput(){
+ focusView.keys.clear();focusView.pointer=null;focusView.attackPointer=null;
+ if(focusView.session)clearHeroFocusInput(focusView.session);
+}
+function stopViewerFocus(){
+ if(!focusView.session)return;
+ resetViewerFocusInput();
+ endHeroFocus(focusView.session);focusView.session=null;
+ dirty=true;
+}
+function enterViewerFocus(){
+ if(net.mode!=='solo'||viewerFocusSession())return false;
+ const s=state.squads[selected],session=beginHeroFocus(s,net.slot);
+ if(!session)return false;
+ replaceViewerSelection([s.id],s.id);
+ focusView.session=session;
+ return true;
+}
+function updateViewerFocusInput(){
+ pruneHeroFocus();
+ const session=viewerFocusSession();
+ if(!session){stopViewerFocus();return;}
+ if(state.paused||!$('lobby').hidden){resetViewerFocusInput();return;}
+ const right=(focusView.keys.has('d')?1:0)-(focusView.keys.has('a')?1:0);
+ const forward=(focusView.keys.has('w')?1:0)-(focusView.keys.has('s')?1:0);
+ const yaw=cameraRig.yaw,cos=Math.cos(yaw),sin=Math.sin(yaw);
+ session.dx=right*cos-forward*sin;
+ session.dz=-right*sin-forward*cos;
+ if(focusView.pointer){
+  const s=session.squad,p=cameraScreenGround(focusView.pointer,terrain(s.x,s.z));
+  const dx=p.x-(s.x-MAP_CENTER.x),dz=p.z-(s.z-MAP_CENTER.z);
+  if(Math.hypot(dx,dz)>.03)session.aim=Math.atan2(dx,dz);
+ }
+ session.attackHeld=focusView.attackPointer!==null;
+}
+function requestFocusSkill(session,which){
+ if(!session||state.paused)return false;
+ const s=session.squad;
+ const heading=which===0?(session.aim??s.bodyHeading??s.heading):undefined;
+ skill(s.id,which,heading);
+ return true;
+}
+
+function stepFocusMovement(s,dt,input){
+ const length=Math.hypot(input.dx,input.dz);
+ const profile=marchProfile(s),speed=marchMaxSpeed(s),current=s.moveVelocity||0;
+ if(!length){s.moveVelocity=Math.max(0,current-profile.brake*dt);return;}
+ s.moveVelocity=Math.min(speed,current+profile.accel*dt);
+ const distance=s.moveVelocity*dt*Math.min(1,length);
+ const steps=Math.ceil(distance/.24);
+ const dx=input.dx/length*distance/steps,dz=input.dz/length*distance/steps;
+ for(let i=0;i<steps;i++){
+  const x=Math.round(s.x),z=Math.round(s.z),nx=Math.round(s.x+dx),nz=Math.round(s.z+dz);
+  if(!blocked(nx,nz)&&!blocked(nx,z)&&!blocked(x,nz)){s.x+=dx;s.z+=dz;continue;}
+  // Slide along a clear edge without crossing a blocked diagonal corner.
+  if(nx!==x&&!blocked(nx,z)){s.x+=dx;continue;}
+  if(nz!==z&&!blocked(x,nz)){s.z+=dz;continue;}
+  if(nx===x&&!blocked(x,z))s.x+=dx;
+  if(nz===z&&!blocked(x,z))s.z+=dz;
+ }
+}
+function faceFocusedHero(s,dt,session){
+ if(!Number.isFinite(session.aim)||s.skillCast||s.ordinaryBusyRemaining>0||s.activeSkillBusyRemaining>0)return;
+ s.heading=session.aim;s.aimHeading=session.aim;
+ s.bodyHeading=stepAngle(s.bodyHeading??s.heading,session.aim,19*dt);
+ s.combatFaceTime=0;
+}
+function focusBasicTargets(s,session,enemies){
+ const heading=session.aim??s.bodyHeading??s.heading;
+ return enemies.filter(e=>Math.abs(angleDelta(heading,Math.atan2(e.x-s.x,e.z-s.z)))<=Math.PI/4);
+}

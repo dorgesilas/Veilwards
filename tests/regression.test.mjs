@@ -14,6 +14,7 @@ const read=number=>readFileSync(join(root,'src','engine',number),'utf8');
 const rules=read('02_terrain_state_draft_and_shop.part')+'\n'+read('03_pathfinding_ai_and_combat.part');
 const runRules=read('07_run_controller_and_encounters.part');
 const upgrades=read('03a_combat_effects_and_upgrade_registry.part');
+const heroFocus=read('03b_hero_focus.part');
 const renderer=read('04_world_camera_and_rendering.part');
 const ui=read('05_ui_input_and_screen_flow.part');
 const network=read('06_multiplayer_transport_and_sync.part');
@@ -51,6 +52,7 @@ function makeHarness(){
  const ctx=createContext(browser);
  runInContext(rules,ctx);
  runInContext(upgrades,ctx);
+ runInContext(heroFocus,ctx);
  runInContext(runRules,ctx);
  const wireStart=network.indexOf('const SQUAD_WIRE_KEYS=');
  const wireEnd=network.indexOf('function correctVisual(',wireStart);
@@ -80,7 +82,7 @@ function makeHarness(){
  assert.ok(doubleStart>=0&&doubleEnd>doubleStart);
  runInContext(ui.slice(doubleStart,doubleEnd)+ '\nglobalThis.activateUnitSelection=activateUnitSelection;',ctx);
  runInContext("globalThis.centerCameraOnSquad=id=>{cameraOperations.push(['center',id]);return true};",ctx);
- const keyStart=ui.indexOf("window.addEventListener('keydown',e=>{");
+ const keyStart=ui.indexOf("window.addEventListener('keyup',e=>");
  const keyEnd=ui.indexOf('\n});',keyStart)+4;
  assert.ok(keyStart>=0&&keyEnd>keyStart,'keyboard handler must exist');
  runInContext(ui.slice(keyStart,keyEnd),ctx);
@@ -95,6 +97,7 @@ function makeHarness(){
  globalThis.resetCameraView=()=>cameraOperations.push(['reset']);
  globalThis.toggleCameraFollow=()=>cameraOperations.push(['follow']);
  globalThis.resize=()=>cameraOperations.push(['resize']);
+ globalThis.cameraScreenGround=p=>({x:p.x,z:p.y});
  `,ctx);
  runInContext('globalThis.pickTile=()=>({x:8,z:6})',ctx);
  const pickStart=ui.indexOf('function canvasPos(e){');
@@ -116,6 +119,7 @@ function makeHarness(){
   drawOwnedPaths,drawEnemyPaths,renderSkillTimelineFx,drawSelectedUnitCircle,drawSkillAreaHighlights,drawSkillAreaBoundary,enemyPreviewRoute,drawFieldSlotLabels,fieldIndicator,drawCrystalHealingZone,tintGroundTile,findSquad,squadHitScore,bodyPickEllipse,commandAt,
   occluderRayEntry,occlusionTargetsFor,occlusionSamples,terrainViewOpacity,
   select(id){replaceViewerSelection([id],id)},selected(){return selected},
+  enterViewerFocus,stopViewerFocus,viewerFocusSession,updateViewerFocusInput,stepFocusMovement,requestFocusSkill,
   run(){return state.run},getState(){return state},squads(){return state.squads},enemies(){return state.enemies},getUnit(id){return state.squads[id]},
   setMode(mode,slot=0){net.mode=mode;net.slot=slot;net.hostPeer=mode==='guest'?'fake-peer':null},
   getRoute(id){return state.squads[id].route},getIntent(id){return localMoveTargets.get(id)},
@@ -1061,7 +1065,7 @@ test('authenticated multiplayer guests can ready the next encounter without squa
 function followHarness(){
  const source=read('04_world_camera_and_rendering.part');
  const start=source.indexOf('const cameraFollow={');
- const end=source.indexOf('function cameraScreenGround(p){',start);
+ const end=source.indexOf('function cameraScreenGround(',start);
  assert.ok(start>=0&&end>start,'real follow controller located');
  const unit={id:7,x:12,z:9,alive:true,retired:false};
  const calls=[];const cameraRig={x:0,z:0,yaw:.675,span:16.6};
@@ -1070,7 +1074,7 @@ function followHarness(){
   CAMERA_MIN_SPAN:7.3,CAMERA_MAX_SPAN:27,
   clamp:(x,a,b)=>Math.max(a,Math.min(b,x)),
   state:{phase:'combat',squads:{7:unit}},selected:7,owns:id=>id===7,
-  document:{getElementById:()=>({setAttribute(){},title:''})},
+  document:{getElementById:()=>({setAttribute(){},title:''})},viewerFocusSession:()=>null,
   notify:message=>calls.push(['notify',message]),
   updateCameraPose:()=>{},resize:()=>calls.push(['resize']),
  });
@@ -1107,15 +1111,15 @@ test('follow cancels when selected squad dies and cannot track other owners',()=
  h.unit.alive=true;h.ctx.selected=8;
  assert.equal(h.api.cameraFollowTarget(),null);
 });
-test('F toggles view, while Shift+F still activates a four-slot Lone Hero fourth skill',()=>{
+test('F enters Lone Hero Focus and Shift+F activates the fourth skill',()=>{
  const h=makeHarness(),a=h.api;a.reset();a.recruit(0,'lone','vanguard');a.select(0);
  const unit=a.getUnit(0);unit.cost=4;
  a.setSkillStub();press(h,'f');
- assert.equal(h.ctx.cameraOperations.filter(x=>x[0]==='follow').length,1);
+ assert.equal(runInContext('viewerFocusSession().squad.id',h.ctx),0);
  assert.equal(h.ctx.lastSkill,undefined,'plain F cannot fire fourth skill');
  press(h,'F',true);assert.equal(h.ctx.lastSkill.which,3);
  assert.equal(h.ctx.lastSkill.id,0);
- assert.equal(h.ctx.cameraOperations.filter(x=>x[0]==='follow').length,1,'Shift+F is not a camera action');
+ assert.equal(h.ctx.cameraOperations.length,0,'Focus has its own camera');
 });
 test('follow is not networked, and the touch control and hint match the keyboard',()=>{
  const rendererSource=read('04_world_camera_and_rendering.part');
@@ -1123,11 +1127,11 @@ test('follow is not networked, and the touch control and hint match the keyboard
  const boot=read('08_game_loop_and_boot.part');
  const html=readFileSync(join(root,'src','index.template.html'),'utf8');
  assert.ok(rendererSource.includes('function panCameraPixels(previous,next){\n cancelCameraCenter();stopCameraFollow(false)'));
- assert.match(rendererSource,/function resetCameraView\(\)\{cancelCameraCenter\(\);stopCameraFollow\(false\)/);
+ assert.match(rendererSource,/function resetCameraView\(\)\{[^}]*cancelCameraCenter\(\);stopCameraFollow\(false\)/);
  assert.match(boot,/stepCameraFollow\(dt\)/);
  assert.match(uiSource,/\$\('cameraFollow'\)\.onclick=\(\)=>toggleCameraFollow\(\)/);
  assert.match(html,/id="cameraFollow"/);
- assert.match(html,/F FOLLOW/);
+ assert.match(html,/F HERO FOCUS \/ FOLLOW/);
  assert.doesNotMatch(network,/cameraFollow|cameraRig/,'viewer camera never enters P2P packets');
 });
 test('active camera focus follows a newly selected owned squad instead of the prior unit',()=>{
@@ -6662,4 +6666,84 @@ test('CF2-BUG-01 canceling one of two contributing helpers preserves progress',(
  assert.equal(h.a.action(wren.id,{type:'hold'}),true);
  assert.deepEqual(Array.from(checkpoint.squads[0].rescueCanceledHelperIds),[1]);
  assert.deepEqual(Array.from(h.bran.rescueCanceledHelperIds),[1,wren.id]);
+});
+
+function pcFocusHarness(){
+ const h=makeHarness(),a=h.api;a.reset([0,1]);a.recruit(0,'lone','vanguard');a.recruit(0,'hero','lancer');a.recruit(1,'lone','vanguard');
+ const state=a.getState(),hero=a.getUnit(0);
+ Object.assign(state,{training:true,trainingEnemyAttacks:false});
+ h.ctx.renderTrainingEventLog=()=>{};
+ Object.assign(hero,{x:8,z:6,attack:0,bodyHeading:0});
+ for(const ally of a.squads().slice(1))Object.assign(ally,{x:0,z:0,attack:100});
+ a.select(0);
+ const enemy=(id,x,z)=>({id,x,z,hp:1000,maxHp:1000,trainingDummy:true,route:[],attack:100});
+ return {...h,a,state,hero,enemy,step:(count=1)=>{for(let i=0;i<count;i++)a.update(.05);}};
+}
+test('Hero Focus entry clears only the Lone Hero orders and locks selection until explicit exit',()=>{
+ const h=pcFocusHarness(),{a,hero}=h;
+ a.select(1);assert.equal(a.enterViewerFocus(),false);
+ a.select(2);assert.equal(a.enterViewerFocus(),false);
+ a.replaceViewerSelection([0,1],0);
+ hero.route=[{x:8,z:5}];hero.tacticalMode='defend';hero.tacticalOrder={kind:'manualAttack',targetId:8};hero.selectedEnemyId=8;
+ const ally=a.getUnit(1);ally.route=[{x:2,z:3}];
+ press(h,'f');
+ assert.equal(a.viewerFocusSession().squad,hero);
+ assert.deepEqual(plain(a.selectedIds()),[0]);assert.equal(hero.route.length,0);assert.equal(hero.tacticalOrder,undefined);assert.equal(hero.selectedEnemyId,undefined);
+ assert.equal(ally.route.length,1);
+ a.select(1);a.selectAllSquads();press(h,'2');press(h,'f');
+ assert.deepEqual(plain(a.selectedIds()),[0]);assert.ok(a.viewerFocusSession());
+ a.stopViewerFocus();a.select(1);assert.equal(a.selected(),1);assert.equal(hero.route.length,0);
+});
+test('Hero Focus directional movement uses march speed, prevents diagonals and navigates blocked cells',()=>{
+ const h=pcFocusHarness(),{a,hero,state}=h;
+ const single={...hero},diagonal={...hero};
+ for(let i=0;i<15;i++){a.stepFocusMovement(single,.05,{dx:1,dz:0});a.stepFocusMovement(diagonal,.05,{dx:1,dz:1});}
+ assertNear(Math.hypot(single.x-hero.x,single.z-hero.z),Math.hypot(diagonal.x-hero.x,diagonal.z-hero.z));
+ assertNear(diagonal.moveVelocity,a.marchMaxSpeed(hero));
+ state.training=false;const corner={...hero,x:1.49,z:1.49,moveVelocity:1};
+ for(let i=0;i<10;i++)a.stepFocusMovement(corner,.05,{dx:1,dz:1});
+ assert.equal(a.blocked(Math.round(corner.x),Math.round(corner.z)),false);
+ assert.ok(corner.z<1.5,'the blocked side of the corner cannot be crossed');
+ a.enterViewerFocus();a.stopViewerFocus();assert.equal(hero.moveVelocity,0);
+});
+test('Hero Focus mouse facing stays independent of keyboard movement while strafing',()=>{
+ const h=pcFocusHarness(),{a,hero}=h;a.enterViewerFocus();
+ h.pointerHandlers.get('pointermove')({clientX:-6,clientY:-1,pointerType:'mouse',pointerId:1});
+ press(h,'d');a.updateViewerFocusInput();h.step();
+ assert.ok(hero.x>8&&hero.z<6,'camera-relative right strafe');
+ assertNear(hero.heading,-Math.PI/2);
+ a.stopViewerFocus();assert.equal(a.viewerFocusSession(),null);
+});
+test('Hero Focus manual basic attacks use the combat ledger and honor tap, hold and cadence',()=>{
+ const h=pcFocusHarness(),{a,hero,state}=h;a.enterViewerFocus();
+ const enemy=h.enemy(99,8,7);state.enemies=[enemy];const session=a.viewerFocusSession();
+ session.aim=0;h.step(4);assert.equal(enemy.hp,1000);
+ const pointer={button:0,pointerType:'mouse',pointerId:7,clientX:-1,clientY:2};
+ h.pointerHandlers.get('pointerdown')(pointer);h.pointerHandlers.get('pointerup')(pointer);
+ h.step();assert.ok(enemy.hp<1000);const first=enemy.hp;
+ for(let i=0;i<38;i++){session.attackTap=true;h.step();}
+ assert.equal(enemy.hp,first);
+ session.attackHeld=true;h.step(4);assert.ok(enemy.hp<first);
+ assert.equal(hero.mainActionCount,2);
+ a.stopViewerFocus();h.step(41);assert.equal(hero.mainActionCount,3,'ordinary auto combat returns');
+});
+test('Hero Focus Wide Slash preserves deliberate queued aim and the original windup and cooldown through exit',()=>{
+ const h=pcFocusHarness(),{a,hero,state}=h;a.enterViewerFocus();
+ const ahead=h.enemy(99,8,7),behind=h.enemy(100,8,5);state.enemies=[ahead,behind];
+ const session=a.viewerFocusSession();session.aim=0;
+ hero.selectedEnemyId=behind.id;hero.ordinaryBusyRemaining=.10;
+ a.requestFocusSkill(session,0);assert.equal(hero.cooldown,0);
+ session.aim=Math.PI;h.step(2);assert.equal(hero.skillCast.heading,0);assert.equal(hero.skillCast.initialTargetId,null);assert.equal(hero.cooldown,8);
+ const committed=hero.skillCast;
+ a.stopViewerFocus();assert.equal(hero.skillCast,committed);
+ h.step(6);assert.equal(ahead.hp,1000);
+ h.step(2);assert.ok(ahead.hp<1000);assert.equal(behind.hp,1000);
+});
+test('Hero Focus safely exits on DBNO, phases and battlefield replacement',()=>{
+ const h=pcFocusHarness(),{a,hero}=h;
+ assert.equal(a.enterViewerFocus(),true);runInContext('enterArmyDBNO(state.squads[0])',h.ctx);
+ h.step();assert.equal(a.viewerFocusSession(),null);
+ Object.assign(hero,{lifecycle:'active',alive:true,hp:500});a.select(0);assert.equal(a.enterViewerFocus(),true);
+ a.setPhase('shop');h.step();assert.equal(a.viewerFocusSession(),null);
+ a.reset();assert.equal(runInContext('heroFocusSessions.size',h.ctx),0);
 });

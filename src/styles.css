@@ -324,3 +324,12 @@
 #benchmarkForm label:has(input[type=checkbox]){justify-content:flex-start}
 #benchmarkForm select,#benchmarkForm input:not([type=checkbox]){box-sizing:border-box;width:58%;min-width:0}
 #benchmarkForm .benchmarkActions{display:flex;flex-wrap:wrap;gap:5px}
+
+#focusEnter,#focusExit{position:absolute;z-index:12;display:grid;place-items:center;min-height:44px;padding:0 12px;border:1px solid #95cbbf;border-radius:10px;background:#102739ec;color:#e7fff4;font:inherit;font-weight:800;cursor:pointer;touch-action:manipulation}
+#focusEnter[hidden],#focusExit[hidden]{display:none}
+#focusEnter{left:calc(9px + env(safe-area-inset-left));top:calc(40% + 111px)}
+#focusExit{left:50%;top:calc(52px + env(safe-area-inset-top));transform:translateX(-50%);width:48px;font-size:23px}
+.hero-focus-active .cameraDock,.hero-focus-active .tacticalDock,.hero-focus-active .selectionTools{display:none}
+.hero-focus-active #scene{cursor:crosshair}
+@media(pointer:coarse){#focusEnter{top:calc(38% + 120px)}}
+@media(pointer:coarse) and (orientation:portrait){#focusEnter{top:calc(27% + 120px)}}

@@ -12,12 +12,13 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 
 ROOT = Path(__file__).resolve().parent
-BUILD_ID = "opt-02c"
+BUILD_ID = "hero-focus-exp"
 ENGINE_ORDER = (
     "01_scene_assets_and_unit_meshes.part",
     "02_terrain_state_draft_and_shop.part",
     "03_pathfinding_ai_and_combat.part",
     "03a_combat_effects_and_upgrade_registry.part",
+    "03b_hero_focus.part",
     "04_world_camera_and_rendering.part",
     "05_ui_input_and_screen_flow.part",
     "06_multiplayer_transport_and_sync.part",

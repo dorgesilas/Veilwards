@@ -109,6 +109,7 @@ let controlRunId=null,controlOwner=0,initialSelectionPending=true;
 const GROUP_DESTINATION_GAP=1.25; // Center spacing at command time; no formation/stat change.
 function commandableSquad(s){return !!s?.alive&&!s.retired&&s.owner===net.slot;}
 function clearViewerControls(){
+ stopViewerFocus();
  selectedSquadIds.clear();for(const group of controlGroups)group.clear();knownControlSquads.clear();rosterOrder.length=0;
  controlRunId=state?.run?.id??null;controlOwner=net.slot;initialSelectionPending=true;selected=-1;disarmTacticalCommand();
 }
@@ -118,6 +119,8 @@ function controlGroupMembers(number){
 }
 function isSquadSelected(id){return selectedSquadIds.has(id);}
 function replaceViewerSelection(ids,focus=null){
+ const locked=viewerFocusSession();
+ if(locked){ids=[locked.squad.id];focus=locked.squad.id;}
  initialSelectionPending=false;
  const valid=[...new Set(ids)].filter(id=>commandableSquad(state?.squads?.[id])).sort((a,b)=>a-b);
  selectedSquadIds.clear();for(const id of valid)selectedSquadIds.add(id);

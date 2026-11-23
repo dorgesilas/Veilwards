@@ -66,7 +66,7 @@ test('callback statistics use wall duration and bounded numeric percentiles',()=
 test('actual game-render gate, delta clamp and disabled clock reads match the reference',()=>{
  const h=harness(),{run,context}=h;
  let draws=0,sim=0;
- Object.assign(context,{lastTime:0,dirty:false,stepCameraFollow(){},update(dt){sim+=dt;},
+ Object.assign(context,{lastTime:0,dirty:false,stepCameraFollow(){},updateViewerFocusInput(){},update(dt){sim+=dt;},
   render(){draws++;},lastShadowCasterCount:0,$:()=>({}),
   toastEl:{classList:{contains:()=>false}},requestAnimationFrame(){}});
  run(loopSource);
@@ -84,7 +84,7 @@ test('actual game-render gate, delta clamp and disabled clock reads match the re
 
 test('enabled frame metrics count game submissions once and compare clamped progression',()=>{
  const h=harness(),{run,context}=h;
- Object.assign(context,{lastTime:0,dirty:false,stepCameraFollow(){},update(dt){context.state.time+=dt;},
+ Object.assign(context,{lastTime:0,dirty:false,stepCameraFollow(){},updateViewerFocusInput(){},update(dt){context.state.time+=dt;},
   render(){},lastShadowCasterCount:0,$:()=>({}),toastEl:{classList:{contains:()=>false}},requestAnimationFrame(){}});
  run(loopSource+`
   benchmarkCapture=new BenchmarkCapture(0,200);
@@ -345,7 +345,7 @@ test('selective diagnostic overrides local full mode and restores it on finish, 
  for(const end of ['complete','page-hidden','context-lost','render-failed']){
   const h=harness(),{run,context,setTime,canvasEvents}=h;
   let scheduled=0;
-  Object.assign(context,{lastTime:0,dirty:false,stepCameraFollow(){},update(){},render(){throw Error('fixture renderer failed');},
+  Object.assign(context,{lastTime:0,dirty:false,stepCameraFollow(){},updateViewerFocusInput(){},update(){},render(){throw Error('fixture renderer failed');},
    lastShadowCasterCount:0,$:()=>({}),toastEl:{classList:{contains:()=>false}},requestAnimationFrame(){scheduled++;}});
   run(loopSource);
   context.selectiveShadowReceiversEnabled=false;

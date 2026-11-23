@@ -19,6 +19,7 @@ function drawFrame(t){const frameDelta=Math.max(0,(t-lastTime)/1000),dt=Math.min
  const advancing=capture&&state.phase==='combat'&&!state.ended&&!state.paused&&!battlefieldRecoveryPaused();
  if(capture){capture.callbacks.record(callbackAt);capture.pathScope=guest?null:'authoritativeSimulation';}
  const simBegin=performance.now();
+ updateViewerFocusInput();
  if(guest)updateGuestPresentation(dt);else update(dt,frameDelta);
  const cameraBegin=capture?performance.now():0;
  stepCameraFollow(dt);
@@ -110,7 +111,7 @@ if(BUILD_MODE==='online'&&inviteCode&&/^[A-F0-9]{6}$/i.test(inviteCode)){
 }
 if(BUILD_MODE==='solo'){
  $('startMultiplayer').hidden=true;$('lobbyBtn').hidden=true;$('lobby').hidden=true;
- const brand=document.querySelector('.brand small');if(brand)brand.textContent='SOLO · DEV CANDIDATE · OPT-02C';
+ const brand=document.querySelector('.brand small');if(brand)brand.textContent='SOLO · HERO FOCUS EXPERIMENT';
  // No menu marketing copy or dynamic replacement. Intermission copy remains untouched.
 }
 requestAnimationFrame(frame);
