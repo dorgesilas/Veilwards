@@ -731,8 +731,8 @@ test('occluder fade uses separate per-instance materials and restores the origin
   THREE:{Mesh},cube,dynamicPools:pools,usedPools:indices,scene:{add(){}},shadowReceivers:[],shadowInk:{},shadowsEnabled:false,
   shadowDisk:{},shadowWedge:{},shadowStrip:{},slashArc:{},rookBody:{},rookLip:{},rookTop:{},cone:{},ball:{},
   ceramicBody:{},ceramicHeroCape:{},ceramicHead:{},ceramicHat:{},ceramicShoulder:{},spearTip:{},swordBlade:{},curvedBow:{},
-  PAINTED_TERRAIN:new Set(['#6e8290']),paintedBlockMaterials:()=>Array(6).fill(sharedMaterial),materialFor:()=>sharedMaterial,
-  paintedUnitMaterial:()=>sharedMaterial,paintedUnitGeometry:()=>null,
+  PAINTED_TERRAIN:new Set(['#6e8290']),paintedBlockMaterial:()=>Array(6).fill(sharedMaterial),materialFor:()=>sharedMaterial,
+  paintedVertexMaterial:()=>sharedMaterial,paintedUnitGeometry:()=>null,
  });
  runInContext(assets.slice(start,end),ctx);
  runInContext(`draw(cube,0,0,0,1,3,1,'#6e8290',0,false,.33);draw(cube,1,0,0,1,3,1,'#6e8290',0,false,1)`,ctx);

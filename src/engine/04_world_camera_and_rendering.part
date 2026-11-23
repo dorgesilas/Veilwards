@@ -328,7 +328,7 @@ function pickTile(p){let best=null,minY=-Infinity;for(let z=0;z<H;z++)for(let x=
 function drawTerrain(){
  for(let z=0;z<H;z++)for(let x=0;x<W;x++){
   const top=terrain(x,z),high=!isTrainingGround()&&obstacles.has(`${x},${z}`);
-  const color=high?(['#6e8290','#607784','#79909d'][(x*3+z)%3]):((x+z)%2?'#46647a':'#3d5a70');
+  const color=high?(['#6e8290','#607784','#79909d'][(x*3+z)%3]):GROUND_TILE_COLORS[(x+z)%2];
   let [px,,pz]=world(x,0,z);
   const opacity=high?terrainViewOpacity(x,z):1;
   // Only the rendered column top compresses; its bottom, logical tile height,

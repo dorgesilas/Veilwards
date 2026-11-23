@@ -1,6 +1,6 @@
 # Advanced Hero Focus experiment
 
-The experimental branch starts from accepted development commit `729e71aeba429898f2ac97d37362fe1561b1080c`. That merge includes OPT-02C and Combat Foundations I–III. OPT-03A and OPT-03B are separate descendants of the baseline. The first work window ended at PC Solo checkpoint `5d6b4de89fcddabe4ec640da5de8fd40206b46f0`.
+The experimental branch starts from accepted development commit `729e71aeba429898f2ac97d37362fe1561b1080c`. That merge includes OPT-02C and Combat Foundations I–III. The first work window ended at PC Solo checkpoint `5d6b4de89fcddabe4ec640da5de8fd40206b46f0`. The accepted branch advanced during the second window, so the final builds incorporate its OPT-03B merge `d3bc1108f6c033e14d8b06af41efaf21d4325760`. OPT-03A remains experimental.
 
 ## Play
 
@@ -17,7 +17,7 @@ For a quick Solo test, open Training Ground, select Lone Swordsman in the spawne
 
 Focus v1 is negotiated at room join. The peer identity, connection epoch, session generation, input sequence, selected hero, and legal input are checked by the host. A guest sends directional state at most once every 50 ms. After 425 ms without valid input, the host clears remote movement and attack intent. After two seconds, it ends that session. The normal 260 ms snapshot schedule carries authoritative positions, target locks, and acknowledged input sequence. Guest prediction affects presentation, with corrections applied from the latest accepted snapshot. Existing combat actions, cooldowns, damage, and lifecycle rules remain with the host.
 
-In a four-seat simulation with 16 allied squads or detachments and 96 enemy records, the median of seven run averages was about 0.63 ms per update with Focus off and 0.55 ms with four touch Focus sessions. This is a CPU-only Training simulation. It does not measure transport or browser pacing. One separate Performance Lab pair used Chromium SwiftShader with 101 character figures and shadows off. Mean draw submissions per rendered frame were about 3,455 off and 3,453 on. The Focus camera changed the view and the software renderer delivered too few frames for a reliable FPS comparison.
+In a four-seat simulation with 16 allied squads or detachments and 96 enemy records, the median of seven run averages was about 0.63 ms per update with Focus off and 0.55 ms with four touch Focus sessions. This is a CPU-only Training simulation. It does not measure transport or browser pacing. Before the OPT-03B integration, a Performance Lab pair used Chromium SwiftShader with 101 character figures and shadows off. Mean draw submissions per rendered frame were about 3,455 off and 3,453 on. The Focus camera changed the view and the software renderer delivered too few frames for a reliable FPS comparison.
 
 ## Verify and continue
 

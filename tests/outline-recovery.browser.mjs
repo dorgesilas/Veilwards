@@ -151,7 +151,7 @@ async function renderedMeshes(page){
    calls:renderer.info.render.calls,receivers:receivers.map(mesh=>mesh.id),
    spheres:visible.filter(mesh=>mesh.userData.shadowReceiver&&figureSphere(mesh)).map(mesh=>mesh.id),
    sphereReceivers:receivers.filter(figureSphere).map(mesh=>mesh.id),
-   terrainReceivers:receivers.filter(mesh=>Array.isArray(mesh.userData.baseMaterial)).map(mesh=>mesh.id),
+   terrainReceivers:receivers.filter(mesh=>mesh.geometry.getAttribute('position').count===36).map(mesh=>mesh.id),
    casters:visible.filter(mesh=>mesh.castShadow).map(mesh=>mesh.id),
    glError:renderer.getContext().getError()
   };
@@ -179,6 +179,43 @@ function assertFastAndFull(fast,full){
  // Three.js submits the transparent, double-sided ShadowMaterial twice.
  assert.equal(full.calls-fast.calls,2*omitted.size);
 }
+
+test('checkerboard tiles submit one opaque draw and retain their double-sided shadow overlays',async()=>{
+ const page=await browser.newPage({viewport:{width:640,height:360},ignoreHTTPSErrors:true});
+ try{
+  await openGame(page);
+  const frames=await page.evaluate(()=>{
+   const {scene,rendererInstance:renderer,setShadows}=window.__VEILWARDS_DEV__;
+   document.getElementById('startTraining').click();
+   stepFrame();
+   const colors=new Set(['3d5a70','46647a']);
+   const tiles=scene.children.filter(mesh=>mesh.visible&&mesh.userData.shadowReceiver&&colors.has(mesh.material?.color?.getHexString()));
+   const receivers=tiles.map(mesh=>mesh.userData.shadowReceiver);
+   const draws=new Map([...tiles,...receivers].map(mesh=>[mesh,[0,0]]));
+   const original=renderer.renderBufferDirect;
+   renderer.renderBufferDirect=function(...args){
+    const counts=draws.get(args[4]);
+    const before=renderer.info.render;
+    const {calls,triangles}=before;
+    original.apply(this,args);
+    if(counts){counts[0]+=before.calls-calls;counts[1]+=before.triangles-triangles;}
+   };
+   try{
+    return [true,false].map(shadows=>{
+     setShadows(shadows);
+     for(const counts of draws.values())counts.fill(0);
+     stepFrame();
+     return {tiles:tiles.map(tile=>draws.get(tile).slice()),receivers:receivers.map(receiver=>draws.get(receiver).slice())};
+    });
+   }finally{renderer.renderBufferDirect=original;}
+  });
+  for(const [index,frame] of frames.entries()){
+   assert.equal(frame.tiles.length,19*15);
+   for(const counts of frame.tiles)assert.deepEqual(counts,[1,12]);
+   for(const counts of frame.receivers)assert.deepEqual(counts,index===0?[2,24]:[0,0]);
+  }
+ }finally{await page.close();}
+});
 
 test('ordinary Solo defaults to fast and supports keyboard rollback, camera rotation and independent shadows',async t=>{
  const page=await browser.newPage({viewport:{width:960,height:540},ignoreHTTPSErrors:true});
