@@ -17,8 +17,9 @@ before(async()=>{
 });
 after(()=>browser?.close());
 
-async function openGame(page,html=solo){
- await page.route(url,route=>route.fulfill({contentType:'text/html',body:html}));
+async function openGame(page,html=solo,query=''){
+ const address=url+query;
+ await page.route(address,route=>route.fulfill({contentType:'text/html',body:html}));
  await page.addInitScript(()=>{
   // Drive the real frame callback and its warmup deterministically.
   let time=0;
@@ -31,7 +32,7 @@ async function openGame(page,html=solo){
    frames.shift()(time);
   };
  });
- await page.goto(url);
+ await page.goto(address);
  await page.waitForFunction(()=>!!window.__VEILWARDS_DEV__,null,{polling:50,timeout:15000});
 }
 
@@ -424,7 +425,21 @@ test('Hero Focus drives both host and guest through the browser room flow',async
  const context=await browser.newContext({viewport:{width:640,height:390},ignoreHTTPSErrors:true});
  try{
   const [html,engine]=await Promise.all([readBuild('index.html'),readBuild('game3d.mjs')]);
-  await context.route(url+'game3d.mjs',route=>route.fulfill({contentType:'text/javascript',body:engine}));
+  const closing='requestAnimationFrame(frame);\n})();';
+  const probe=engine.replace(closing,`
+window.setFocusTimeoutFixture=()=>{
+ const s=state.squads[1];s.attack=0;
+ spawn({kind:'brute',position:{x:s.x,z:s.z+1},trainingDummy:true,invulnerable:true});
+};
+window.guestFocusInputSuspended=()=>focusSessionFor(state.squads[1])?.inputSuspended;
+window.whirlStrokes=0;
+const originalFxStroke=fxCtx.stroke.bind(fxCtx);
+fxCtx.stroke=(...args)=>{
+ if(fxCtx.strokeStyle==='#ffdd9d')window.whirlStrokes++;
+ return originalFxStroke(...args);
+};
+`+closing);
+  await context.route(url+'game3d.mjs',route=>route.fulfill({contentType:'text/javascript',body:probe}));
   await context.route(url+'p2p_transport.mjs',route=>route.fulfill({contentType:'text/javascript',body:localTransport}));
   const host=await context.newPage(),guest=await context.newPage();
   await Promise.all([openGame(host,html),openGame(guest,html)]);
@@ -460,6 +475,24 @@ test('Hero Focus drives both host and guest through the browser room flow',async
   for(let i=0;i<4;i++){await step(guest);await step(host);}
   assert.ok(await host.evaluate(()=>__VEILWARDS_DEV__.read().squads[1].x)>10.05);
   await guest.keyboard.up('d');
+  await host.evaluate(()=>setFocusTimeoutFixture());
+  await step(host,2100);
+  assert.equal(await host.evaluate(()=>guestFocusInputSuspended()),true);
+  assert.equal(await host.evaluate(()=>__VEILWARDS_DEV__.read().squads[1].mainActionCount),0);
+  assert.ok(await guest.locator('#focusExit').isVisible());
+  await guest.waitForFunction(()=>__VEILWARDS_DEV__.read().enemies.length>0,null,{polling:50});
+  await step(guest);
+  await host.waitForFunction(()=>guestFocusInputSuspended()===false,null,{polling:50});
+  await guest.keyboard.press('e');
+  await host.waitForFunction(()=>__VEILWARDS_DEV__.read().squads[1].skillCast?.which===1,null,{polling:50});
+  await guest.waitForFunction(()=>__VEILWARDS_DEV__.read().squads[1].loneCastPose?.which===1,null,{polling:50});
+  for(let i=0;i<8;i++)await step(host);
+  assert.equal(await host.evaluate(()=>whirlStrokes),0);
+  await step(host);
+  await guest.waitForFunction(()=>__VEILWARDS_DEV__.read().squads[1].loneCastPose?.firstHit,null,{polling:50});
+  await step(guest);
+  assert.ok(await host.evaluate(()=>whirlStrokes>0));
+  assert.ok(await guest.evaluate(()=>whirlStrokes>0));
   await guest.locator('#focusExit').click();
   assert.ok(await host.locator('#focusExit').isVisible());
   await host.waitForFunction(()=>testMessages.some(m=>m.type==='focus'&&m.data.kind==='ended'),null,{polling:50});
@@ -497,6 +530,27 @@ drawFocusGroundSector=(unit,radius,heading,color)=>{
  return observedSector(unit,radius,heading,color);
 };
 `+controlsProbeClock);
+
+test('Hero Focus opt-in trace downloads authoritative attack-origin JSON',async()=>{
+ const page=await browser.newPage({viewport:{width:860,height:460},acceptDownloads:true,ignoreHTTPSErrors:true});
+ try{
+  await openGame(page,controlsProbe,'?focusTrace=1');
+  await page.evaluate(()=>{
+   prepareFocusControls();focusControlsFrame(200);
+   __VEILWARDS_DEV__.read().squads[0].attack=0;
+   focusControlsFrame();
+  });
+  await page.keyboard.press('f');
+  const [download]=await Promise.all([
+   page.waitForEvent('download'),page.locator('#focusTraceExport').click()
+  ]);
+  const report=JSON.parse(await readFile(await download.path(),'utf8'));
+  assert.equal(download.suggestedFilename(),'veilwards-focus-attack-log.json');
+  const attack=report.events.find(e=>e.event==='attack-initiated');
+  assert.equal(attack.reason,'rts-auto');assert.equal(attack.authority,true);assert.equal(attack.focusValid,false);
+  assert.ok(report.events.some(e=>e.event==='entry'&&e.profile==='pc'));
+ }finally{await page.close();}
+});
 
 test('Hero Focus PC input stays quiet through movement and an actual mouse chord release',async()=>{
  const page=await browser.newPage({viewport:{width:860,height:460},ignoreHTTPSErrors:true});
