@@ -20,6 +20,10 @@ const figuresAt=(page,figures,banners)=>page.waitForFunction(([figures,banners])
 const unitsAtRest=squads=>squads.every(squad=>!squad.route.length&&!squad.moveVelocity);
 const coordinates=squads=>squads.map(({x,z})=>[x,z]);
 const unique=array=>[...new Set(array)].sort();
+const launch=()=>chromium.launch({
+ executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium',
+ args:['--no-sandbox','--enable-unsafe-swiftshader','--use-gl=angle','--use-angle=swiftshader']
+});
 
 async function openShowcase(browser,options={}){
  const page=await browser.newPage({viewport:{width:1440,height:900},acceptDownloads:true,...options});
@@ -45,10 +49,7 @@ test('standalone showcase renders the exact idle lineups and supports visual and
  assert.doesNotMatch(html,/function (beginWave|startTrainingGround|startSoloWithAI|startDraft|spawn|sendSnapshot|update)\(/);
  assert.doesNotMatch(html,/https:\/\/cdn\.jsdelivr\.net|id="(hud|pauseBtn|endOverlay|startMultiplayer)"/);
  if(output)await mkdir(output,{recursive:true});
- const browser=await chromium.launch({
-  executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium',
-  args:['--no-sandbox','--enable-unsafe-swiftshader','--use-gl=angle','--use-angle=swiftshader']
- });
+ const browser=await launch();
  try{
   const {page,errors,external}=await openShowcase(browser);
   for(const [population,deployments,banners] of cases){
@@ -159,46 +160,53 @@ test('standalone showcase renders the exact idle lineups and supports visual and
   assert.deepEqual(mobile.errors,[]);
   await mobile.page.close();
 
-  if(output){
-   const lab=await openShowcase(browser);
-   for(const [population,,banners] of cases){
-    await lab.page.click('#showcasePerformanceLab');
-    const options=await lab.page.locator('#benchmarkScenario option').evaluateAll(nodes=>nodes.map(node=>node.value));
-    assert.deepEqual(options,cases.map(([count])=>'showcase-'+count));
-    await lab.page.selectOption('#benchmarkScenario','showcase-'+population);
-    await lab.page.click('#benchmarkStart');
-    assert.equal(await lab.page.locator('#showcaseControls').isDisabled(),true);
-    await lab.page.waitForFunction(()=>window.__VEILWARDS_SHOWCASE__.benchmark.status().phase==='complete',
-     undefined,{polling:500,timeout:65000});
-    await lab.page.locator('#benchmarkPanel summary').click();
-    const downloadPromise=lab.page.waitForEvent('download');
-    await lab.page.click('#benchmarkExport');
-    const download=await downloadPromise;
-    const path=join(output,'benchmark-'+population+'.json');
-    await download.saveAs(path);
-    const report=JSON.parse(await readFile(path,'utf8')),capture=report.captures[0];
-    assert.equal(report.status,'complete');
-    assert.equal(report.captures.length,1);
-    assert.equal(capture.durationMs,30000);
-    assert.equal(capture.environment.buildMode,'showcase');
-    assert.equal(capture.changedConditions.length,0);
-    for(const [key,count] of [['renderedFriendlyFigures',population],['renderedRegimentBanners',banners]]){
-     const stat=capture.renderer[key];
-     assert.equal(stat.samples,capture.gameRenderSubmissions.events);
-     assert.equal(stat.min,count);
-     assert.equal(stat.max,count);
-    }
-    assert.ok(capture.populationTrajectory.every(sample=>sample.alliedFigures===population&&
-     sample.liveEnemies===0&&sample.queuedEnemies===0&&sample.ai===0));
-    assert.deepEqual(capture.battleWindows,[]);
-    assert.deepEqual(report.scenario.layout.enemies,[]);
-    assert.ok(unitsAtRest((await inspect(lab.page)).squads));
-    assert.equal(await lab.page.locator('#showcaseControls').isDisabled(),false);
-    await lab.page.click('#benchmarkHide');
+ }finally{
+  await browser.close();
+ }
+});
+
+test('Performance Lab downloads exact showcase render counts',{skip:!output},async()=>{
+ await mkdir(output,{recursive:true});
+ const browser=await launch();
+ try{
+  const lab=await openShowcase(browser);
+  for(const [population,,banners] of cases){
+   await lab.page.click('#showcasePerformanceLab');
+   const options=await lab.page.locator('#benchmarkScenario option').evaluateAll(nodes=>nodes.map(node=>node.value));
+   assert.deepEqual(options,cases.map(([count])=>'showcase-'+count));
+   await lab.page.selectOption('#benchmarkScenario','showcase-'+population);
+   await lab.page.click('#benchmarkStart');
+   assert.equal(await lab.page.locator('#population').isDisabled(),true);
+   await lab.page.waitForFunction(()=>window.__VEILWARDS_SHOWCASE__.benchmark.status().phase==='complete',
+    undefined,{polling:500,timeout:65000});
+   await lab.page.locator('#benchmarkPanel summary').click();
+   const downloadPromise=lab.page.waitForEvent('download');
+   await lab.page.click('#benchmarkExport');
+   const download=await downloadPromise;
+   const path=join(output,'benchmark-'+population+'.json');
+   await download.saveAs(path);
+   const report=JSON.parse(await readFile(path,'utf8')),capture=report.captures[0];
+   assert.equal(report.status,'complete');
+   assert.equal(report.captures.length,1);
+   assert.equal(capture.durationMs,30000);
+   assert.equal(capture.environment.buildMode,'showcase');
+   assert.equal(capture.changedConditions.length,0);
+   for(const [key,count] of [['renderedFriendlyFigures',population],['renderedRegimentBanners',banners]]){
+    const stat=capture.renderer[key];
+    assert.equal(stat.samples,capture.gameRenderSubmissions.events);
+    assert.equal(stat.min,count);
+    assert.equal(stat.max,count);
    }
-   assert.deepEqual(lab.errors,[]);
-   assert.deepEqual(lab.external,[]);
+   assert.ok(capture.populationTrajectory.every(sample=>sample.alliedFigures===population&&
+    sample.liveEnemies===0&&sample.queuedEnemies===0&&sample.ai===0));
+   assert.deepEqual(capture.battleWindows,[]);
+   assert.deepEqual(report.scenario.layout.enemies,[]);
+   assert.ok(unitsAtRest((await inspect(lab.page)).squads));
+   assert.equal(await lab.page.locator('#population').isDisabled(),false);
+   await lab.page.click('#benchmarkHide');
   }
+  assert.deepEqual(lab.errors,[]);
+  assert.deepEqual(lab.external,[]);
  }finally{
   await browser.close();
  }
