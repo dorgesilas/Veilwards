@@ -688,7 +688,7 @@ function drawSquad(s,t,visuals=null){
  }
  if(s.archetype!=='regiment'){
   const off=formationMemberOffset(s,hero,5,true),lunge=lungeWave(s.attackPulse||0,.12,.11,.34);
-  soldier(x+off.x+vd.x*lunge,baseY-.85*tileCompressionAt(Math.round(s.x+off.x),Math.round(s.z+off.z),t),z+off.z+vd.z*lunge,s.flash>0?'#ffffff':co,body,true,s.type,t,moving,false,s.archetype==='lone'?1.22:1,isSquadSelected(s.id)&&owns(s.id)?.82:0,false,allyTint,turnHopHeight(s,4,true),walk.phase+5.5,visuals);
+  soldier(x+off.x+vd.x*lunge,baseY-.85*tileCompressionAt(Math.round(s.x+off.x),Math.round(s.z+off.z),t),z+off.z+vd.z*lunge,s.flash>0?'#ffffff':co,body,true,s.type,t,moving,false,s.archetype==='lone'?1.22:1,isSquadSelected(s.id)&&owns(s.id)?.82:0,false,allyTint,turnHopHeight(s,4,true),walk.phase+5.5,visuals,s.id,s.archetype);
  }
  if(visuals)return;
  // Regiment detachments no longer receive an always-on glowing ground disk.
