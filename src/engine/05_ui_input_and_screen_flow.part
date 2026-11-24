@@ -428,6 +428,10 @@ function gesturePair(){
  return {x:(a.x+b.x)/2,y:(a.y+b.y)/2,dist:Math.max(1,Math.hypot(a.x-b.x,a.y-b.y)),angle:Math.atan2(b.y-a.y,b.x-a.x)};
 }
 function wrapGestureAngle(a){return Math.atan2(Math.sin(a),Math.cos(a))}
+function syncFocusAttackHUD(session){
+ $('focusTargetState').textContent=session.attackHeld?'Manual':session.attackArmed?(session.targetId===null?'Seeking':'Auto'):'Ready';
+ $('focusTarget').setAttribute('aria-pressed',String(session.attackArmed));
+}
 function syncHeroFocusHUD(){
  const session=viewerFocusSession(),touch=session?.profile==='touch';
  $('stage').classList.toggle('hero-focus-active',!!session);
@@ -437,8 +441,7 @@ function syncHeroFocusHUD(){
  $('focusSignal').hidden=!(session?.viewStale||session?.inputSuspended);
  $('focusEnter').hidden=!!session||!canEnterViewerFocus()||!focusEligible(state.squads[selected],net.slot);
  if(!touch)return;
- $('focusTargetState').textContent=!session.attackArmed?'Ready':session.targetId===null?'Seeking':'Locked';
- $('focusTarget').setAttribute('aria-pressed',String(session.attackArmed));
+ syncFocusAttackHUD(session);
  for(let i=0;i<4;i++){
   const button=$('focusSkill'+i),cd=session.squad[i===0?'cooldown':`cooldown${i+1}`]||0;
   button.hidden=i>=session.squad.cost;
@@ -570,16 +573,18 @@ $('focusEnter').onclick=e=>activateHeroFocus(e.pointerType==='touch'||(!e.pointe
 $('focusExit').onclick=()=>{stopViewerFocus();syncHeroFocusHUD();canvas.focus({preventScroll:true});};
 const focusStick=$('focusStick');
 function moveFocusStick(e){
- const stick=focusView.stick;
- if(stick?.id!==e.pointerId)return;
+ const stick=focusView.stick,session=viewerFocusSession();
+ if(stick?.id!==e.pointerId||!session||session.viewStale||state.paused)return;
  const rect=focusStick.getBoundingClientRect();
  const x=e.clientX-rect.left-rect.width/2,y=e.clientY-rect.top-rect.height/2;
  const scale=Math.max(rect.width*.36,Math.hypot(x,y));
  stick.right=x/scale;stick.forward=-y/scale;
+ updateViewerTouchMovement(session);
  $('focusThumb').style.transform=`translate(${stick.right*rect.width*.29}px,${-stick.forward*rect.width*.29}px)`;
 }
 focusStick.onpointerdown=e=>{
- if(focusView.stick||viewerFocusSession()?.profile!=='touch')return;
+ const session=viewerFocusSession();
+ if(focusView.stick||session?.profile!=='touch'||session.viewStale||state.paused)return;
  e.preventDefault();focusView.stick={id:e.pointerId,right:0,forward:0};
  focusStick.setPointerCapture(e.pointerId);moveFocusStick(e);
 };
@@ -587,6 +592,8 @@ focusStick.onpointermove=moveFocusStick;
 focusStick.onpointerup=focusStick.onpointercancel=focusStick.onlostpointercapture=e=>{
  if(focusView.stick?.id!==e.pointerId)return;
  focusView.stick=null;$('focusThumb').style.transform='';
+ const session=viewerFocusSession();
+ if(session?.profile==='touch')updateViewerTouchMovement(session);
 };
 function focusDragHeading(gesture,e){
  const x=e.clientX-gesture.x,y=e.clientY-gesture.y;
@@ -595,27 +602,41 @@ function focusDragHeading(gesture,e){
  return Math.atan2(dx,dz);
 }
 const focusAttackButton=$('focusTarget');
+const FOCUS_ATTACK_HOLD_MS=200;
+function updateTouchAttackGesture(session){
+ const drag=focusView.attackDrag;
+ if(!drag||drag.heading!==null||drag.held||!session.touchMoving)return;
+ drag.moved=true;
+ // After classification, these pointer streams never switch between hold and cone.
+ if(performance.now()-drag.startedAt>=FOCUS_ATTACK_HOLD_MS)drag.held=requestTouchFocusAttack(session,'press');
+}
 focusAttackButton.onclick=e=>{if(e.detail===0)requestFocusTarget(viewerFocusSession(),'tap');};
 focusAttackButton.onpointerdown=e=>{
  const session=viewerFocusSession();
- if(e.button!==0||session?.profile!=='touch'||state.paused||focusView.attackDrag)return;
+ if(e.button!==0||session?.profile!=='touch'||session.viewStale||state.paused||focusView.attackDrag)return;
  e.preventDefault();
- focusView.attackDrag={id:e.pointerId,x:e.clientX,y:e.clientY,heading:null};
+ focusView.attackDrag={id:e.pointerId,x:e.clientX,y:e.clientY,heading:null,
+  startedAt:performance.now(),held:false,moved:!!session.touchMoving};
  focusAttackButton.setPointerCapture(e.pointerId);
 };
 focusAttackButton.onpointermove=e=>{
  const drag=focusView.attackDrag;
- if(drag?.id===e.pointerId)drag.heading=focusDragHeading(drag,e);
+ if(drag?.id===e.pointerId&&!drag.held)drag.heading=focusDragHeading(drag,e);
 };
 focusAttackButton.onpointerup=e=>{
  const drag=focusView.attackDrag;
  if(drag?.id!==e.pointerId)return;
  focusView.attackDrag=null;
+ const session=viewerFocusSession();
+ if(drag.held){requestTouchFocusAttack(session,'release');return;}
  const heading=focusDragHeading(drag,e);
- requestFocusTarget(viewerFocusSession(),heading===null?'tap':'cone',heading);
+ requestFocusTarget(session,heading!==null?'cone':drag.moved?'strike':'tap',heading);
 };
 focusAttackButton.onpointercancel=focusAttackButton.onlostpointercapture=e=>{
- if(focusView.attackDrag?.id===e.pointerId)focusView.attackDrag=null;
+ const drag=focusView.attackDrag;
+ if(drag?.id!==e.pointerId)return;
+ focusView.attackDrag=null;
+ if(drag.held)requestTouchFocusAttack(viewerFocusSession(),'cancel');
 };
 
 const focusCancelZone=$('focusCancel');

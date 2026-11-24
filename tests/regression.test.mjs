@@ -7033,7 +7033,7 @@ test('Hero Focus PC movement and aim stay independent of the primary mouse butto
  h.step(42);assert.equal(hero.mainActionCount,3,'release over an overlay clears held input');
 });
 
-test('Touch Focus remains disarmed when the joystick enters range, then attacks while moving after arming',()=>{
+test('Touch Focus remains disarmed when the joystick enters range and when the player stops',()=>{
  const h=pcFocusHarness(),{a,state,hero}=h;
  const foe=h.enemy(90,8,8.3);state.enemies=[foe];assert.ok(a.enterViewerFocus('touch'));
  const session=a.viewerFocusSession();session.dz=1;h.step(18);
@@ -7041,10 +7041,8 @@ test('Touch Focus remains disarmed when the joystick enters range, then attacks 
  assert.equal(session.attackArmed,false);assert.equal(session.targetId,null);assert.equal(hero.mainActionCount,0);
  assert.ok(a.requestFocusTarget(session,'manual',foe.id));
  h.step();assert.equal(hero.mainActionCount,0,'direct selection can aim a skill without arming basic attacks');
- assert.ok(a.requestFocusTarget(session,'tap'));
- session.dz=0;session.dx=.12;const x=hero.x;h.step(40);
- assert.ok(hero.x>x);assert.equal(hero.mainActionCount,1);
- h.step(1);assert.equal(hero.mainActionCount,2);
+ session.dz=0;h.step(45);assert.equal(hero.mainActionCount,0);
+ assert.ok(a.requestFocusTarget(session,'tap'));h.step();assert.equal(hero.mainActionCount,1);
  a.stopViewerFocus();assert.equal(session.attackArmed,false);assert.equal(session.targetId,null);
  assert.ok(a.enterViewerFocus('touch'));assert.equal(a.viewerFocusSession().attackArmed,false);
 });
@@ -7061,7 +7059,7 @@ test('Touch Focus direction gates acquisition, preserves valid locks outside the
  assert.equal(session.targetId,70,'an existing in-range lock can leave the cone');
  stable.hp=0;h.step();assert.equal(session.targetId,71);
  a.requestFocusTarget(session,'cone',Math.PI);h.step();
- assert.equal(session.targetId,null);assert.equal(session.attackArmed,true);assert.equal(session.attackHeading,Math.PI);
+ assert.equal(session.targetId,null);assert.equal(session.attackArmed,false);assert.equal(session.attackHeading,Math.PI);
  h.step(8);assertNear(hero.x,8);assertNear(hero.z,6);
  const arrival=h.enemy(77,8,5);state.enemies.push(arrival);h.step();
  assert.equal(session.targetId,arrival.id);
@@ -7120,8 +7118,9 @@ test('Hero Focus host keeps targeting and aim suppression ordered, authenticated
  assert.equal(remote.attackArmed,false);
  runInContext('net.focusSeq++',guest.ctx);
  guest.api.requestFocusTarget(session,'cone',0);h.toHost(command());
- assert.equal(remote.attackArmed,true);assert.equal(remote.targetId,enemy.id);assert.equal(remote.attackHeading,0);
+ assert.equal(remote.attackArmed,false);assert.equal(remote.targetId,enemy.id);assert.equal(remote.attackHeading,0);
  guest.api.setFocusSkillAiming(session,true);h.toHost(command());host.step();
+ guest.api.requestFocusTarget(session,'tap');h.toHost(command());host.step();
  assert.equal(unit.mainActionCount,0);assert.equal(unit.skillCast,undefined);
  assert.ok(!host.sent.some(m=>m.payload?.kind==='loneCast'));
  const packet=h.snapshot();assert.equal(packet.focusById[unit.id].attackArmed,true);
@@ -7184,8 +7183,10 @@ test('Focus Pass 02 guest missing snapshots pauses its display without sending a
  h.toHost(signal);host.step();assert.equal(unit.mainActionCount,0);assert.equal(h.remote().inputSuspended,true);
  assert.equal(guest.api.requestFocusTarget(session,'tap'),false);
  h.snapshot();h.advance(50);h.guestStep();h.toHost(guest.sent.at(-1).payload);
- assert.equal(h.remote().inputSuspended,false);assert.equal(h.remote().attackArmed,true);
- host.step();assert.equal(unit.mainActionCount,1,'an armed touch lock resumes only after the fresh heartbeat');
+ assert.equal(h.remote().inputSuspended,false);assert.equal(h.remote().attackArmed,false);
+ host.step();assert.equal(unit.mainActionCount,0,'input recovery does not restore automatic authorization');
+ guest.api.requestFocusTarget(session,'tap');h.toHost(guest.sent.at(-1).payload);
+ host.step();assert.equal(unit.mainActionCount,1);
  guest.api.stopViewerFocus();h.toHost(guest.sent.at(-1).payload);
  assert.equal(h.remote(),undefined,'the deliberate X exit still releases the hero');
 });
@@ -7323,25 +7324,28 @@ test('Focus Pass 03 PC holds world position on the attack-start frame and follow
  assert.equal(state.enemies[0].hp,1000-2*hero.damage);
 });
 
-test('Focus Pass 03 armed touch can strike at the range edge with the joystick held away from the target',()=>{
+test('Focus Pass 03 manual touch can strike at the range edge with the joystick held away from the target',()=>{
  const h=pcFocusHarness(),{a,state,hero}=h;
  const enemy=h.enemy(90,hero.x,hero.z+hero.range-.001);state.enemies=[enemy];
  a.enterViewerFocus('touch');const focus=a.viewerFocusSession();
- a.requestFocusTarget(focus,'tap');assert.equal(focus.targetId,enemy.id);focus.dz=-1;
+ focus.dz=-1;focus.touchMoving=true;
+ a.requestFocusTarget(focus,'tap');assert.equal(focus.targetId,enemy.id);
  runInContext('startFocusAttackTrace()',h.ctx);
  h.step();assert.equal(hero.mainActionCount,1,'a pre-movement in-range target is eligible without releasing the stick');
  assert.equal(hero.z,6);
  const attack=runInContext("focusAttackTraceReport().events.find(e=>e.event==='attack-initiated')",h.ctx);
- assert.equal(attack.reason,'touch-armed-lock');assert.deepEqual(plain(attack.movement),[0,-1]);
+ assert.equal(attack.reason,'touch-tap');assert.deepEqual(plain(attack.movement),[0,-1]);
  focus.dz=1;h.step(6);assert.equal(hero.z,6);
  h.step();assert.ok(hero.z>6);assert.ok(hero.attack>1.5);
 });
 
-test('Focus Pass 03 armed touch advances into range and stops for each attack with the joystick held',()=>{
+test('Focus Pass 03 manual touch hold advances into range and stops for each attack with the joystick held',()=>{
  const h=pcFocusHarness(),{a,state,hero}=h;
  const enemy=h.enemy(90,8,6+hero.range+.04);state.enemies=[enemy];
  a.enterViewerFocus('touch');const focus=a.viewerFocusSession();
- a.requestFocusTarget(focus,'tap');assert.equal(focus.targetId,null);focus.dz=.20;
+ focus.dz=.20;focus.touchMoving=true;
+ assert.equal(runInContext("requestTouchFocusAttack(viewerFocusSession(),'press')",h.ctx),true);
+ assert.equal(focus.targetId,null);
  let stops=0,freeFrames=0;
  for(let i=0;i<67;i++){
   const z=hero.z,previousCount=hero.mainActionCount;
@@ -7383,7 +7387,7 @@ for(const profile of ['pc','touch'])test(`Focus Pass 03 ${profile} guest sends l
   host.step();return input;
  };
  if(profile==='pc')guest.api.requestPCFocusAttack(session,'press');
- else guest.api.requestFocusTarget(session,'tap');
+ else guest.api.requestFocusTarget(session,'strike');
  h.toHost(guest.sent.at(-1).payload);tick();
  assert.equal(unit.mainActionCount,1);assert.equal(unit.ordinaryBusyRemaining,.34);
  assert.deepEqual([unit.x,unit.z],[8,6]);
@@ -7429,9 +7433,9 @@ function measureFocusGuestStop(profile,link){
  unit.attack=.53;enemy.x=8.85;enemy.z=6.55;
  const session=guest.api.viewerFocusSession();
  session.dx=.86;session.aim=.55;
- if(profile==='pc')guest.api.requestPCFocusAttack(session,'press');
- else guest.api.requestFocusTarget(session,'tap');
- h.toHost(guest.sent.at(-1).payload);
+ if(profile==='pc'){
+  guest.api.requestPCFocusAttack(session,'press');h.toHost(guest.sent.at(-1).payload);
+ }else session.touchMoving=true;
  guest.ctx.resize=()=>{};
  runInContext(renderer.slice(renderer.indexOf('const cameraFollow='),renderer.indexOf('function stepCameraFollow(')),guest.ctx);
  const queue=[];
@@ -7456,6 +7460,10 @@ function measureFocusGuestStop(profile,link){
   h.advance(10);
   if(now===660){session.dx=0;session.dz=-.52;}
   deliver(now);
+  if(profile==='touch'&&now===160){
+   runInContext("requestTouchFocusAttack(viewerFocusSession(),'press')",guest.ctx);
+   send(now+latency,'input',guest.sent.at(-1).payload);
+  }
   host.a.update(.01);
   if(start===undefined&&unit.ordinaryBusyRemaining>0){start=now;position=point(unit);}
   if(start!==undefined&&end===undefined&&unit.ordinaryBusyRemaining===0)end=now;
@@ -7578,8 +7586,13 @@ test('Focus Pass 03.1 held touch reacquires and completes repeated swings withou
  h.snapshot();h.advance();h.guestStep();h.toHost(guest.sent.at(-1).payload);
  assert.equal(session.viewStale,false);assert.equal(session.ordinaryCommitted,false);assert.equal(session.targetId,replacement.id);
  assert.equal(h.remote().inputSuspended,false);
+ h.snapshot();
  for(let i=0;i<35;i++){
   session.dx=i<13?.10:-.04;h.advance();h.guestStep();h.toHost(guest.sent.at(-1).payload);host.step();
+  if(i===0){
+   session.touchMoving=true;
+   runInContext("requestTouchFocusAttack(viewerFocusSession(),'press')",guest.ctx);h.toHost(guest.sent.at(-1).payload);
+  }
  }
  const notices=focusOrdinaryMessages(host);
  assert.equal(unit.mainActionCount,2);assert.equal(notices.length,3);
@@ -7590,4 +7603,143 @@ test('Focus Pass 03.1 held touch reacquires and completes repeated swings withou
  const ended=host.sent.filter(m=>m.payload.kind==='ended').at(-1).payload;
  h.toGuest(ended);h.toGuest({...notices[2],revision:99});
  assert.equal(guest.api.viewerFocusSession(),null);
+});
+
+test('HF-04 a disconnected unarmed touch guest cannot fall into RTS autoattack',()=>{
+ const h=focusNetworkHarness(),{host,guest,unit,enemy}=h;
+ host.hero.attack=100;
+ runInContext('startFocusAttackTrace()',host.ctx);
+ host.state.run=host.a.createRun([0,1]);h.snapshot();
+ const begin=h.begin('touch');host.step();assert.equal(unit.mainActionCount,0);
+ assert.equal(enemy.hp,1000);
+ host.ctx.focusRoom.onPeerLeave('guest');host.step();
+ const attacks=plain(runInContext("focusAttackTraceReport().events.filter(e=>e.event==='attack-initiated'&&e.owner===1)",host.ctx));
+ assert.equal(unit.mainActionCount,0,JSON.stringify(attacks));
+ assert.equal(h.remote().detached,true);assert.equal(h.remote().inputSuspended,true);
+ guest.api.stopViewerFocus(false);guest.api.setMode('connecting');guest.api.setPhase('lobby');
+ host.deliver('hello',{protocol:438,focusVersion:2,name:'Guest'},'guest');
+ const welcome=host.sent.filter(m=>m.name==='welcome').at(-1).payload;
+ assert.notEqual(welcome.focusEpoch,begin.epoch);
+ guest.deliver('welcome',welcome,'host');h.snapshot();
+ h.toHost({...begin,seq:99,kind:'target',mode:'tap'});host.step();assert.equal(unit.mainActionCount,0);
+ h.begin('touch');host.step();
+ assert.equal(h.remote().attackArmed,false);assert.equal(unit.mainActionCount,0);
+});
+
+function touchInputFixture(h){
+ const stick=h.elements.get('focusStick'),attack=h.elements.get('focusTarget');
+ stick.getBoundingClientRect=()=>({left:0,top:0,width:100,height:100});
+ const pointer=(pointerId,clientX,clientY)=>({pointerId,clientX,clientY,button:0,preventDefault(){}});
+ return {stick,attack,stickAt:(x,y=50)=>pointer(10,x,y),attackAt:(x=120,y=70)=>pointer(11,x,y)};
+}
+
+for(const role of ['solo','host'])test(`HF-04 fresh ${role} touch Focus stays quiet near enemies without ever touching Attack`,()=>{
+ const h=pcFocusHarness(),{a,hero,state}=h;const input=touchInputFixture(h);
+ if(role==='host')a.setMode(role);
+ const {dx,dz}=runInContext('focusWorldDirection(1,0)',h.ctx);
+ const first=h.enemy(90,8+2*dx,6+2*dz),next=h.enemy(91,first.x,first.z-.1);
+ state.enemies=[first,next];runInContext('startFocusAttackTrace()',h.ctx);
+ a.enterViewerFocus('touch');
+ input.stick.onpointerdown(input.stickAt(50));input.stick.onpointermove(input.stickAt(79));h.step(16);
+ assert.ok(Math.hypot(hero.x-first.x,hero.z-first.z)<hero.range);
+ input.stick.onpointerup(input.stickAt(50));h.step(43);
+ const session=a.viewerFocusSession();assert.equal(session.attackArmed,false);
+ a.requestFocusTarget(session,'manual',first.id);first.hp=0;
+ input.stick.onpointerdown(input.stickAt(40));h.step(2);
+ input.stick.onpointermove(input.stickAt(57));h.step(3);
+ assert.equal(session.targetId,next.id,'reacquisition alone does not authorize a strike');
+ a.stopViewerFocus();a.enterViewerFocus('touch');
+ h.step(43);assert.equal(hero.mainActionCount,0);
+ assert.equal(runInContext("focusAttackTraceReport().events.filter(e=>e.event==='attack-initiated'&&e.squadId===0).length",h.ctx),0);
+});
+
+test('HF-04 joystick intent disarms mid-commitment and keeps the cone, target, and cooldown',()=>{
+ const h=pcFocusHarness(),{a,hero,state}=h;const {stick,stickAt}=touchInputFixture(h);
+ const foe=h.enemy(90,8,7);state.enemies=[foe];
+ a.enterViewerFocus('touch');const focus=a.viewerFocusSession();
+ a.requestFocusTarget(focus,'cone',0);a.requestFocusTarget(focus,'tap');h.step();
+ assert.equal(hero.mainActionCount,1);assert.equal(focus.attackArmed,true);
+ stick.onpointerdown(stickAt(50.5));assert.equal(focus.touchMoving,false);assert.equal(focus.attackArmed,true);
+ stick.onpointermove(stickAt(55));
+ assert.equal(focus.attackArmed,false);assert.equal(focus.targetId,foe.id);assert.equal(focus.attackHeading,0);
+ assert.equal(hero.ordinaryBusyRemaining,.34);assert.equal(hero.moveVelocity,0);
+ h.step(6);assert.deepEqual([hero.x,hero.z],[8,6]);h.step();assert.ok(hero.x>8);
+ stick.onpointerup(stickAt(50));h.step(41);
+ assert.equal(hero.mainActionCount,1);assert.equal(focus.attackArmed,false);
+ a.requestFocusTarget(focus,'tap');h.step();assert.equal(hero.mainActionCount,2);
+});
+
+test('HF-04 moving tap is one attempt, hold repeats at cadence, and cancellation only releases intent',()=>{
+ const h=pcFocusHarness(),{a,hero,state}=h;const {stick,stickAt,attack,attackAt}=touchInputFixture(h);
+ let now=1000;h.ctx.performance.now=()=>now;
+ a.enterViewerFocus('touch');const focus=a.viewerFocusSession();
+ stick.onpointerdown(stickAt(51.5));
+ attack.onpointerdown(attackAt());attack.onpointerup(attackAt());h.step();
+ const foe=h.enemy(90,8,7);state.enemies=[foe];h.step();assert.equal(hero.mainActionCount,0,'a missed tap cannot queue a later attack');
+ attack.onpointerdown(attackAt());attack.onpointerup(attackAt());h.step();
+ assert.equal(hero.mainActionCount,1);assert.equal(focus.attackArmed,false);
+ h.step(42);assert.equal(hero.mainActionCount,1);
+ attack.onpointerdown(attackAt());now+=201;a.updateViewerFocusInput();h.step();
+ assert.equal(focus.attackHeld,true);assert.equal(hero.mainActionCount,2);
+ h.step(39);assert.equal(hero.mainActionCount,2);h.step();assert.equal(hero.mainActionCount,3);
+ attack.onlostpointercapture(attackAt());assert.equal(focus.attackHeld,false);
+ assert.equal(hero.ordinaryBusyRemaining,.34);h.step(43);assert.equal(hero.mainActionCount,3);
+});
+
+test('HF-04 directional drag wins before hold classification and only changes the lock',()=>{
+ const h=pcFocusHarness(),{a,hero,state}=h;const {stick,stickAt,attack,attackAt}=touchInputFixture(h);
+ let now=1000;h.ctx.performance.now=()=>now;
+ const direction=runInContext('focusWorldDirection(1,0)',h.ctx);
+ const intended=h.enemy(90,8+direction.dx,6+direction.dz),wrong=h.enemy(91,8-direction.dx,6-direction.dz);
+ state.enemies=[wrong,intended];wrong.hp=850;
+ a.enterViewerFocus('touch');const focus=a.viewerFocusSession();
+ a.requestFocusTarget(focus,'manual',wrong.id);stick.onpointerdown(stickAt(51.5));
+ attack.onpointerdown(attackAt());attack.onpointermove(attackAt(146));
+ now+=300;a.updateViewerFocusInput();h.step();
+ assert.equal(focus.attackHeld,false);
+ attack.onpointerup(attackAt(146));h.step();
+ assert.equal(focus.targetId,intended.id);assert.equal(focus.attackArmed,false);assert.equal(hero.mainActionCount,0);
+ assertNear(focus.attackHeading,Math.atan2(direction.dx,direction.dz));
+});
+
+test('HF-04 guest disarm survives delayed armed snapshots and stale commands under an exhausted budget',()=>{
+ const h=focusNetworkHarness(),{host,guest,unit}=h;
+ const {stick,stickAt}=touchInputFixture(guest);
+ h.begin('touch');unit.attack=99;
+ const session=guest.api.viewerFocusSession();
+ guest.api.requestFocusTarget(session,'tap');const arm=guest.sent.at(-1).payload;h.toHost(arm);h.snapshot();
+ assert.equal(session.attackArmed,true);
+ const delayed=plain(host.a.packState());
+ runInContext("net.focusPeers.get('guest').tokens=0",host.ctx);
+ stick.onpointerdown(stickAt(55));const moving=guest.sent.at(-1).payload;
+ assert.equal(session.attackArmed,false);assert.equal(guest.elements.get('focusTargetState').textContent,'Ready');
+ stick.onpointerup(stickAt(50));const neutral=guest.sent.at(-1).payload;
+ guest.deliver('state',delayed,'host');assert.equal(session.attackArmed,false);
+ h.toHost(moving);h.toHost(neutral);h.toHost(arm);
+ assert.equal(h.remote().attackArmed,false);unit.attack=0;
+ h.snapshot();host.step();assert.equal(unit.mainActionCount,0);
+ h.advance(100);guest.api.requestFocusTarget(session,'tap');h.toHost(guest.sent.at(-1).payload);
+ host.step();assert.equal(unit.mainActionCount,1);h.snapshot();assert.equal(session.attackArmed,true);
+});
+
+test('HF-04 an unarmed guest can enter range, stop, and recover from delayed input without starting an attack',()=>{
+ const h=focusNetworkHarness(),{host,guest,unit,enemy}=h;
+ host.hero.attack=100;enemy.z=8.2;h.begin('touch');
+ runInContext('startFocusAttackTrace()',host.ctx);
+ const session=guest.api.viewerFocusSession();const inputs=[],snapshots=[];
+ for(let tick=0;tick<60;tick++){
+  session.dz=tick<22?.65:tick<28?-.35:0;
+  h.advance();h.guestStep();inputs.push(guest.sent.at(-1).payload);
+  if(inputs.length>(tick%2?2:1))h.toHost(inputs.shift());
+  if(tick%5===0)snapshots.push(plain(host.a.packState()));
+  if(tick%7===6&&snapshots.length)guest.deliver('state',snapshots.pop(),'host');
+  host.step();assert.equal(unit.mainActionCount,0);
+  if(tick===27)assert.ok(Math.hypot(unit.x-enemy.x,unit.z-enemy.z)<unit.range);
+  if(tick===34){enemy.hp=0;host.state.enemies.push(host.enemy(502,unit.x,unit.z+1));}
+ }
+ assert.equal(h.remote().attackArmed,false);assert.equal(session.attackArmed,false);
+ h.advance(500);host.step();assert.equal(h.remote().inputSuspended,true);
+ h.snapshot();h.advance();h.guestStep();h.toHost(guest.sent.at(-1).payload);host.step();
+ assert.equal(h.remote().inputSuspended,false);assert.equal(unit.mainActionCount,0);
+ assert.equal(runInContext("focusAttackTraceReport().events.filter(e=>e.event==='attack-initiated'&&e.owner===1).length",host.ctx),0);
 });

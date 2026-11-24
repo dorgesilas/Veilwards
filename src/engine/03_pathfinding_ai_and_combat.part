@@ -999,7 +999,8 @@ function update(dt,uncappedDelta=dt){
 function updateOrdinarySquadAction(s,dt,focus,focusTarget){
  const marked=manualOrderTarget(s);
  const attackReason=!focus?'rts-auto':focus.inputSuspended?null:focus.profile==='touch'?
-  (focus.attackArmed&&focusTarget&&!focus.skillAiming?'touch-armed-lock':null):
+  (focusTarget&&!focus.skillAiming?(focus.touchMoving&&focus.attackHeld?'touch-held':focus.attackTap?'touch-tap':
+   focus.attackArmed&&!focus.touchMoving?'touch-armed-lock':null):null):
   focus.attackHeld?'pc-held':focus.attackTap?'pc-tap':null;
  const tap=focus?.attackTap;
  if(focus)focus.attackTap=false;

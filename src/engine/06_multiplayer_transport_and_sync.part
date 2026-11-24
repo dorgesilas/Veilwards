@@ -351,7 +351,9 @@ function updateGuestPresentation(dt){
  }
 }
 function updateRosterAfterDeparture(slot){
- const focus=heroFocusSessions.get(slot);if(focus)endHeroFocus(focus,'peer-departure');
+ const focus=heroFocusSessions.get(slot);
+ if(focus?.profile==='touch')detachTouchFocus(focus);
+ else if(focus)endHeroFocus(focus,'peer-departure');
  net.members=net.members.filter(m=>m.slot!==slot);
  if(net.mode==='host'&&state.phase!=='menu'&&state.phase!=='lobby'){
   state.players=state.players.filter(p=>net.members.some(m=>m.slot===p));
@@ -477,9 +479,10 @@ function configureActions(room){
    if(a.type==='assist')commandArmyAssist(msg.squadId,a.targetId,owner);else skipArmyDBNO(msg.squadId,owner);
   }else if(['move','hold','attack','tactical','formation','skill'].includes(a.type)&&Number.isInteger(msg.squadId)&&state.squads[msg.squadId]?.owner===owner){
    const s=state.squads[msg.squadId];
+   const focus=focusSessionFor(s);
    const moveOrder=['move','hold','attack','tactical'].includes(a.type);
    const seq=Number.isSafeInteger(msg.seq)&&msg.seq>0?msg.seq:null;
-   const accepted=state.phase==='combat'&&!state.ended&&!battlefieldRecoveryPaused()&&!!s?.alive&&!s.retired&&!focusSessionFor(s)&&
+   const accepted=state.phase==='combat'&&!state.ended&&!battlefieldRecoveryPaused()&&!!s?.alive&&!s.retired&&(!focus||focus.detached)&&
     (!moveOrder||seq===null||seq>(s.lastMoveSeq||0))&&
     (a.type!=='attack'||(seq!==null&&validManualTarget(s,a,owner)))&&
     (a.type!=='tactical'||(seq!==null&&validTacticalDestination(s,a,owner)))&&
@@ -487,6 +490,7 @@ function configureActions(room){
     (a.type!=='move'||(Number.isInteger(a.x)&&Number.isInteger(a.z)&&a.x>=0&&a.x<W&&a.z>=0&&a.z<H&&!blocked(a.x,a.z)&&
        (pf(s,{x:a.x,z:a.z}).length>0||dist(s,{x:a.x,z:a.z})<=.65)));
    if(accepted){
+    if(focus?.detached)endHeroFocus(focus,'peer-resumed-rts');
     applyAction(msg.squadId,a,owner);
     if(moveOrder&&seq!==null)s.lastMoveSeq=seq;
    }

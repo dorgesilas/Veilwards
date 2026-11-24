@@ -660,9 +660,10 @@ test('Touch Focus requires Attack interaction and projects directional and skill
   assert.equal((await page.evaluate(()=>focusControlsState())).armed,false);
   await send('touchEnd');
   let view=await page.evaluate(()=>focusControlsState());
-  assert.equal(view.armed,true);assert.equal(view.target,enemyId);
+  assert.equal(view.armed,false);assert.equal(view.target,enemyId);
   for(let i=0;i<3;i++)await page.touchscreen.tap(ax,ay);
-  assert.equal((await page.evaluate(()=>focusControlsState())).target,enemyId);
+  view=await page.evaluate(()=>focusControlsState());
+  assert.equal(view.target,enemyId);assert.equal(view.armed,true);
   const [sx,sy]=await point('#focusSkill0');
   await send('touchStart',[1,sx,sy]);
   const tiles=(await frame()).tiles;
@@ -683,7 +684,7 @@ test('Touch Focus requires Attack interaction and projects directional and skill
  }finally{await page.close();}
 });
 
-test('Touch Focus stops on attack and resumes with the same held joystick during cooldown',async()=>{
+test('Touch Focus disengages on movement and stops for deliberate multitouch attacks',async()=>{
  const page=await browser.newPage({viewport:{width:860,height:440},isMobile:true,hasTouch:true,ignoreHTTPSErrors:true});
  try{
   await openGame(page,controlsProbe);
@@ -694,22 +695,30 @@ test('Touch Focus stops on attack and resumes with the same held joystick during
   assert.equal(start.armed,true);assert.equal(start.hits,0);
   const {x,y,width,height}=await page.locator('#focusStick').boundingBox();
   const jx=Math.round(x+width/2),jy=Math.round(y+height/2);
+  const attackButton=await page.locator('#focusTarget').boundingBox();
+  const ax=Math.round(attackButton.x+attackButton.width/2),ay=Math.round(attackButton.y+attackButton.height/2);
   const cdp=await page.context().newCDPSession(page);
-  const send=(type,dx)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints:dx===undefined?[]:[{id:1,x:jx+dx,y:jy}]});
+  const send=(type,...points)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints:points.map(([id,x,y])=>({id,x,y}))});
   const frames=count=>page.evaluate(n=>{for(let i=0;i<n;i++)focusControlsFrame();return focusControlsState();},count);
-  await send('touchStart',0);await send('touchMove',7);
+  await send('touchStart',[1,jx,jy]);await send('touchMove',[1,jx+7,jy]);
+  assert.equal((await page.evaluate(()=>focusControlsState())).armed,false);
   const moving=await frames(3);
-  assert.ok(moving.x>start.x);
+  assert.ok(moving.x>start.x);assert.equal(moving.target,start.target);
+  await send('touchStart',[1,jx+7,jy],[2,ax,ay]);
+  const held=await frames(4);
+  assert.equal(held.held,true);assert.equal(held.armed,false);
   await page.evaluate(()=>{__VEILWARDS_DEV__.read().squads[0].attack=0;});
   const committed=await frames(1);
   assert.equal(committed.hits,1);assert.equal(committed.busy,.34);
-  assert.deepEqual([committed.x,committed.z],[moving.x,moving.z]);
-  await send('touchMove',-7);
+  assert.deepEqual([committed.x,committed.z],[held.x,held.z]);
+  await send('touchMove',[1,jx-7,jy],[2,ax,ay]);
   const still=await frames(6);
-  assert.deepEqual([still.x,still.z],[moving.x,moving.z]);
+  assert.deepEqual([still.x,still.z],[held.x,held.z]);
   const resumed=await frames(1);
-  assert.ok(resumed.x<moving.x);assert.ok(resumed.attack>1.5);assert.equal(resumed.hits,1);
-  await send('touchEnd');
+  assert.ok(resumed.x<held.x);assert.ok(resumed.attack>1.5);assert.equal(resumed.hits,1);
+  await send('touchCancel');
+  const released=await frames(1);
+  assert.equal(released.held,false);assert.equal(released.armed,false);
  }finally{await page.close();}
 });
 
