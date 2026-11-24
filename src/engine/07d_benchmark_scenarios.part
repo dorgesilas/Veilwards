@@ -179,7 +179,7 @@ function benchmarkPrepare(run,now){
  run.armedWave=benchmarkWaveIdentity();
  run.layout=null;run.held=null;
  if(scenario.population){
-  run.layout=showcasePrepareBenchmark(scenario.population);
+  run.layout=showcasePrepareBenchmark(scenario.population,run.plan[run.index].bannerCondition);
  }else if(scenario.armies){
   run.layout=benchmarkPrepareTraining(scenario);
  }else if(scenario.companion){
@@ -238,6 +238,9 @@ function benchmarkStart(options={}){
   throw Error('Rendering diagnostics require an individual Training or Showcase scenario with shadows on.');
  const shadowMode=diagnostic?'on':scenario.matched?'compare':options.shadows||'current';
  if(!['current','on','off','compare'].includes(shadowMode))throw Error('Choose a valid shadow condition.');
+ const matchBanners=!!(scenario.population&&options.matchBanners);
+ const basePlan=benchmarkPlan(preset,shadowMode,shadowsEnabled);
+ const plan=matchBanners?basePlan.flatMap(entry=>SHOWCASE_BANNER_COMPARISONS.map(bannerCondition=>({...entry,bannerCondition}))):basePlan;
  const rawManual=options.manual||{},hz=Number(rawManual.displayHz);
  const manual={device:benchmarkText(rawManual.device),os:benchmarkText(rawManual.os),
   displayHz:Number.isFinite(hz)&&hz>0&&hz<=1000?hz:null,session:benchmarkText(rawManual.session),notes:benchmarkText(rawManual.notes)};
@@ -245,10 +248,12 @@ function benchmarkStart(options={}){
   sourceDirty:BENCHMARK_BUILD.dirty,referenceCommit:BENCHMARK_REFERENCE,scenario:{id:scenarioId,label:scenario.label,
    syntheticStress:!!(scenario.population||(scenario.armies&&scenario.armies>MAX_SLOTS)),automatic,layout:null},
   renderingExperiment:{id:renderVariant,label:BENCHMARK_RENDER_VARIANTS[renderVariant],baselineCommit:BENCHMARK_SHADOW_BASELINE},
+  ...(matchBanners?{bannerComparison:'matched'}:{}),
   preset:{id:presetId,...preset},startedUtc:new Date().toISOString(),status:'running',captures:[]};
  const originalGraphics=diagnostic?{mapWidth:sun.shadow.mapSize.x,mapHeight:sun.shadow.mapSize.y,pixelRatio:renderer.getPixelRatio()}:null;
  const run={scenario,preset,manual,report,automatic,renderVariant,sphereMode,sphereReceivers,terrainMode,originalGraphics,originalShadows:shadowsEnabled,
-  nextWave:!automatic&&!!options.nextWave,plan:benchmarkPlan(preset,shadowMode,shadowsEnabled),index:0,phase:'setup'};
+  nextWave:!automatic&&!!options.nextWave,plan,index:0,phase:'setup',
+  originalAppearance:matchBanners?readShowcaseControls():null};
  benchmarkReport=report;benchmarkRun=run;
  run.onVisibility=()=>{if(document.hidden)benchmarkFinishRun('page-hidden');};
  document.addEventListener('visibilitychange',run.onVisibility);
@@ -267,8 +272,9 @@ function benchmarkCloseCapture(now,status){
  benchmarkCheckConditions(capture);
  capture.observe(end,true);
  const report=capture.close(end,benchmarkUpdatePanel);
- run.report.captures.push({repetition:run.plan[run.index].rep,shadowCondition:run.plan[run.index].shadows,renderVariant:run.renderVariant,
-  status,environment:run.environment,settings:run.settings,rosterAtStart:run.roster,...report});
+ const {rep,shadows,bannerCondition}=run.plan[run.index];
+ run.report.captures.push({repetition:rep,shadowCondition:shadows,renderVariant:run.renderVariant,
+  ...(bannerCondition?{bannerCondition}:{}),status,environment:run.environment,settings:run.settings,rosterAtStart:run.roster,...report});
 }
 
 function benchmarkFinishRun(status){
@@ -284,6 +290,7 @@ function benchmarkFinishRun(status){
   canvas.removeEventListener('webglcontextlost',benchmarkFailRender);
   run.report.status=status;run.report.endedUtc=new Date().toISOString();
   benchmarkRun=null;
+  if(run.originalAppearance)writeShowcaseControls(run.originalAppearance);
   benchmarkUpdatePanel();
  }
 }
@@ -313,8 +320,11 @@ function benchmarkCheckConditions(capture){
 function benchmarkCompareCases(run,capture){
  const first=run.report.captures[0];
  if(!first)return;
- for(const key of ['camera','selection','viewport','framebuffer','devicePixelRatio','renderPixelRatio','terrainMode','sphereMode','showcase'])
+ for(const key of ['camera','selection','viewport','framebuffer','devicePixelRatio','renderPixelRatio','terrainMode','sphereMode'])
   if(JSON.stringify(first.settings[key])!==JSON.stringify(run.settings[key]))capture.changed.add('betweenCases.'+key);
+ const appearanceFingerprint=run.originalAppearance?showcaseMatchFingerprint:value=>value;
+ if(JSON.stringify(appearanceFingerprint(first.settings.showcase))!==JSON.stringify(appearanceFingerprint(run.settings.showcase)))
+  capture.changed.add('betweenCases.showcase');
  const rosterKey=roster=>JSON.stringify(roster.map(({owner,archetype,type,cost,level})=>[owner,archetype,type,cost,level]).sort());
  if(rosterKey(first.rosterAtStart)!==rosterKey(run.roster))capture.changed.add('betweenCases.roster');
  const a=first.populationTrajectory[0],b=capture.trajectory[0];
@@ -378,7 +388,7 @@ function benchmarkStatus(){
  const run=benchmarkRun,capture=benchmarkCapture,now=performance.now();
  if(!run)return {phase:benchmarkReport?.status||'idle',captures:benchmarkReport?.captures.length||0};
  return {phase:run.phase,case:run.index+1,cases:run.plan.length,shadows:run.plan[run.index]?.shadows,renderVariant:run.renderVariant,
-  remainingMs:Math.max(0,(capture?.until??run.warmedAt??now)-now),captures:run.report.captures.length};
+  bannerCondition:run.plan[run.index]?.bannerCondition,remainingMs:Math.max(0,(capture?.until??run.warmedAt??now)-now),captures:run.report.captures.length};
 }
 
 function benchmarkJson(){
@@ -402,9 +412,10 @@ function benchmarkUpdatePanel(message){
  const state=benchmarkStatus();
  const times=state.remainingMs===undefined?'':' · '+Math.ceil(state.remainingMs/1000)+' s left';
  const condition=state.shadows===undefined?'':' · shadows '+(state.shadows?'on':'off');
+ const bannerLabel=state.bannerCondition?' · '+({vis01:'VIS-01 original',static:'New static',animated:'New animated'}[state.bannerCondition]):'';
  const label=state.phase==='between'?(benchmarkRun?.automatic?'Preparing next case':'Prepare a fresh run and continue'):
   state.phase==='warmup'&&!state.remainingMs?'Waiting for the selected combat condition':state.phase;
- $('benchmarkProgress').textContent=message||label+(state.cases?' · '+state.case+'/'+state.cases:'')+condition+times;
+ $('benchmarkProgress').textContent=message||label+(state.cases?' · '+state.case+'/'+state.cases:'')+bannerLabel+condition+times;
  $('benchmarkStart').disabled=!!benchmarkRun;
  $('benchmarkStop').disabled=!benchmarkRun;
  $('benchmarkContinue').hidden=state.phase!=='between'||!!benchmarkRun?.automatic;
@@ -436,7 +447,10 @@ function benchmarkOpen(){
    </form>`;
   document.body.append(benchmarkPanel);
   if(BUILD_MODE==='showcase'){
-   $('benchmarkNextWave').parentElement.remove();
+   const nextWave=$('benchmarkNextWave').parentElement;
+   const label=document.createElement('label');
+   label.innerHTML='<input type="checkbox" id="benchmarkMatchBanners"> Match VIS-01, static and animated';
+   nextWave.replaceWith(label);
   }
   for(const [id,scenario] of Object.entries(benchmarkScenarioCatalog()))$('benchmarkScenario').add(new Option(scenario.label,id));
   const variants=$('benchmarkRenderVariant'),shadowSelect=$('benchmarkShadows');
@@ -449,7 +463,7 @@ function benchmarkOpen(){
   $('benchmarkForm').onsubmit=event=>{
    event.preventDefault();
    perform(()=>benchmarkStart({scenario:$('benchmarkScenario').value,preset:$('benchmarkPreset').value,
-    shadows:shadowSelect.value,renderVariant:variants.value,sphereMode:$('benchmarkSpheres').value||undefined,
+    shadows:shadowSelect.value,matchBanners:$('benchmarkMatchBanners')?.checked,renderVariant:variants.value,sphereMode:$('benchmarkSpheres').value||undefined,
     sphereReceivers:$('benchmarkSphereReceivers').value||undefined,terrainMode:$('benchmarkTerrain').value,nextWave:$('benchmarkNextWave')?.checked,
     manual:{device:$('benchmarkDevice').value,os:$('benchmarkOS').value,displayHz:$('benchmarkHz').value,
      session:$('benchmarkSession').value,notes:$('benchmarkNotes').value}}))();

@@ -455,16 +455,17 @@ function drawTerrain(shadowVariant,layout=terrainRenderLayout(isTrainingGround()
 // The v0.7 ceramic mesh profiles are restored, with a subtle 6% width increase to the body only.
 // Faces remain blank, hats remain open kettle hats, and class colors stay on robes/capes for readability.
 // Weapons are now class-specific in the actual game build rather than placeholders.
-function soldier(x,y,z,color,heading,hero,type,t,motion,enemy=false,scale=1,outlineBoost=.08,banner=false,allyTint=null,turnHop=0,walkPhase=0,visuals=null){
+function soldier(x,y,z,color,heading,hero,type,t,motion,enemy=false,scale=1,outlineBoost=.08,banner=false,allyTint=null,turnHop=0,walkPhase=0,visuals=null,squadId=null){
  const k=(hero?1.00:.515)*scale;
  const bob=motion?Math.sin(walkPhase)*.018:Math.sin(t*2+walkPhase)*.004;
- const porcelain=enemy?'#df8c92':'#ddd4c7', uniform=visuals?.uniformColor||color, robe=allyTint?allyTint:uniform;
+ const porcelain=enemy?'#df8c92':'#ddd4c7', robe=allyTint||color;
+ const uniform=!hero?visuals?.uniformMaterials:null;
  const mantle=enemy?'#d55b70':blendHex('#eadfce',robe,.88), trim=enemy?'#a43e51':blendHex('#70828a',robe,.87);
  const angle=heading,co=Math.cos(angle),si=Math.sin(angle);
  const part=(m,px,py,pz,sx,sy,sz,c,cloth=false)=>{
   const wx=x+(px*co+pz*si)*k, wy=y+py*k+bob+turnHop, wz=z+(-px*si+pz*co)*k;
-  const painted=allyTint?teamTint(c,allyTint,c===robe||m===ceramicBody||m===ceramicHeroCape):c;
-  draw(m,wx,wy,wz,sx*k,sy*k,sz*k,painted,angle,cloth&&visuals?.matteCloth?'matte':true);
+  const painted=(cloth&&uniform?.[cloth])||(allyTint?teamTint(c,allyTint,c===robe||m===ceramicBody||m===ceramicHeroCape):c);
+  draw(m,wx,wy,wz,sx*k,sy*k,sz*k,painted,angle,cloth&&!hero&&visuals?.matteCloth?'matte':true);
   if(outlineBoost>0 && (m===ceramicBody||m===ceramicHeroCape||m===ceramicHead||m===ceramicHat||m===ceramicShoulder)){
    addSelectedOutlinePart(m,wx,wy,wz,sx*k,sy*k,sz*k,angle);
   }
@@ -475,21 +476,21 @@ function soldier(x,y,z,color,heading,hero,type,t,motion,enemy=false,scale=1,outl
  const shoulderW=1.04, shoulderH=1.00;
  const headW=1.02, headH=1.00;
  const hatW=1.02, hatH=1.00;
- part(ceramicBody,0,0,0,bodyW,bodyH,bodyW,robe,true);
- part(ceramicSkirtBand,0,0,0,bodyW,bodyH,bodyW,trim,true);
- if(hero)part(ceramicHeroCape,0,0,0,1.04,1.00,1.04,blendHex('#e8dccc',uniform,.72),true);
- part(ceramicShoulder,0,0,0,shoulderW,shoulderH,shoulderW,mantle,true);
+ part(ceramicBody,0,0,0,bodyW,bodyH,bodyW,robe,'base');
+ part(ceramicSkirtBand,0,0,0,bodyW,bodyH,bodyW,trim,'trim');
+ if(hero)part(ceramicHeroCape,0,0,0,1.04,1.00,1.04,blendHex('#e8dccc',color,.72),'base');
+ part(ceramicShoulder,0,0,0,shoulderW,shoulderH,shoulderW,mantle,'mantle');
  // Readable uniform front even at normal RTS zoom; ceramic head/helmet remain pale.
- part(cube,0,.32,.169,.105,.28,.028,enemy?'#e9798b':blendHex('#e6dbc8',uniform,.82),true);
+ part(cube,0,.32,.169,.105,.28,.028,enemy?'#e9798b':blendHex('#e6dbc8',color,.82),'front');
  for(const side of [-1,1]){
-  part(ball,side*.132,.575,.025,.074,.112,.075,robe,true);
+  part(ball,side*.132,.575,.025,.074,.112,.075,robe,'base');
   part(ball,side*.157,.512,.065,.059,.063,.063,porcelain);
  }
  part(ceramicHead,0,0,.015,headW,headH,headW,porcelain);
  part(ceramicHat,0,0,0,hatW,hatH,hatW,enemy?'#d77987':'#e2d8c9');
  const gripY=hero?.645:.515;
  part(ball,0,gripY,.118,.040,.042,.031,trim);
- const weaponTrim=uniform===color?trim:blendHex('#70828a',color,.87);
+ const weaponTrim=trim;
  const weapon=visuals?.weaponColor?
   (m,px,py,pz,sx,sy,sz,c)=>part(m,px,py,pz,sx,sy,sz,visuals.weaponColor(c)):part;
  // class-specific weapons in the actual game mesh
@@ -531,7 +532,10 @@ function soldier(x,y,z,color,heading,hero,type,t,motion,enemy=false,scale=1,outl
   weapon(ceramicRidge,wx,hero?1.45:1.31,wz,1.10,1.00,1.10,'#e5d8c5');
   part(ball,wx,.545,wz,.063,.067,.063,porcelain);
  }
- if(banner)(visuals?.drawBanner||drawRegimentBanner)(part,color);
+ if(banner){
+  if(visuals?.drawBanner)visuals.drawBanner(part,banner,type,color,squadId,x,y+bob+turnHop,z,heading,k);
+  else drawRegimentBanner(part,color);
+ }
  visuals?.countFigure(banner);
 }
 function drawRegimentBanner(part,color){
@@ -679,7 +683,9 @@ function drawSquad(s,t,visuals=null){
  for(let index=0;index<shown.length;index++){
   const i=shown[index],isArcher=backup&&i===backupSlot;
   const off=formationMemberOffset(s,soldiers[i%soldiers.length],i,false),lunge=lungeWave(s.attackPulse||0,i*.04,.15,.34);
-  soldier(x+off.x+vd.x*lunge,baseY-.85*tileCompressionAt(Math.round(s.x+off.x),Math.round(s.z+off.z),t),z+off.z+vd.z*lunge,s.flash>0?'#f2ebd6':isArcher?colors.archer:co,body,false,isArcher?'archer':s.archetype==='regiment'&&s.type==='knight'?'knight':s.type,t,moving,false,s.archetype==='regiment'&&i===0?1.09:1,isSquadSelected(s.id)&&owns(s.id)?.82:0,s.archetype==='regiment'&&i===0,allyTint,turnHopHeight(s,i,false),walk.phase+i*1.1,visuals);
+  const regimentBanner=visuals?'regiment':true;
+  const banner=i===0&&(s.archetype==='regiment'?regimentBanner:s.archetype==='hero'&&visuals?.warbandBanners?'warband':false);
+  soldier(x+off.x+vd.x*lunge,baseY-.85*tileCompressionAt(Math.round(s.x+off.x),Math.round(s.z+off.z),t),z+off.z+vd.z*lunge,s.flash>0?'#f2ebd6':isArcher?colors.archer:co,body,false,isArcher?'archer':s.archetype==='regiment'&&s.type==='knight'?'knight':s.type,t,moving,false,s.archetype==='regiment'&&i===0?1.09:1,isSquadSelected(s.id)&&owns(s.id)?.82:0,banner,allyTint,turnHopHeight(s,i,false),walk.phase+i*1.1,visuals,s.id);
  }
  if(s.archetype!=='regiment'){
   const off=formationMemberOffset(s,hero,5,true),lunge=lungeWave(s.attackPulse||0,.12,.11,.34);
@@ -1163,6 +1169,7 @@ function render(capture=null,presentation=null){
  if(presentation){
   presentation.beginFigures();
   for(const squad of state.squads)drawSquad(squad,state.time,presentation);
+  presentation.endFigures();
  }else{
   const pieces=[...state.enemies.map(e=>({d:e.x+e.z,e,type:'enemy'})),...state.squads.map(s=>({d:s.x+s.z,e:s,type:'squad'}))];
   for(const p of pieces){p.type==='squad'?drawSquad(p.e,state.time):drawEnemy(p.e,state.time)}
@@ -1193,7 +1200,10 @@ function render(capture=null,presentation=null){
  capture.stat('figureSphereInstanceCapacity',figureSphereInstanceCapacity);
  if(presentation){
   capture.stat('renderedFriendlyFigures',presentation.figures);
-  capture.stat('renderedRegimentBanners',presentation.banners);
+  capture.stat('renderedRegimentBanners',presentation.regimentBanners);
+  capture.stat('renderedWarbandBanners',presentation.warbandBannerCount);
+  capture.stat('renderedBanners',presentation.banners);
+  capture.stat('animatedBannerCloths',presentation.bannerUploads);
  }
  capture.shadowDraws=0;capture.shadowTimings=0;
  const now=performance.now();

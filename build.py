@@ -104,7 +104,7 @@ def build():
     print(f"Built {len(artifacts)} artifacts in {output}", flush=True)
 
 
-SHOWCASE_FILENAME = "Veilwards_Visual_Showcase_01.html"
+SHOWCASE_FILENAME = "Veilwards_Visual_Showcase_02.html"
 THREE_PACKAGE = "https://cdn.jsdelivr.net/npm/three@0.180.0/"
 THREE_FILES = {
     "build/three.module.min.js": "e2b5ee6bccd38fd6d8a2428546b83c5f2426d84b152ef82be8055556e3b40eb6",
@@ -173,6 +173,8 @@ def render_showcase(source, three_dir=None):
         shared_parts(part("05_ui_input_and_screen_flow.part"), "figure-picking"),
         part("07c_benchmark_capture.part"),
         part("07d_benchmark_scenarios.part"),
+        (showcase / "uniform.part").read_text(encoding="utf-8"),
+        (showcase / "banners.part").read_text(encoding="utf-8"),
         (showcase / "showcase.part").read_text(encoding="utf-8"),
     ))
     css = (showcase / "styles.css").read_text(encoding="utf-8")

@@ -3,7 +3,7 @@
 <head>
  <meta charset="utf-8">
  <meta name="viewport" content="width=device-width,initial-scale=1">
- <title>Veilwards — Visual Showcase 01</title>
+ <title>Veilwards — Visual Showcase 02</title>
  <style>{{INLINE_CSS}}</style>
  {{THREE_IMPORT_MAP}}
 </head>
@@ -12,11 +12,11 @@
   <aside class="sidebar" aria-label="Showcase controls">
    <header class="brand">
     <p>Veilwards</p>
-    <h1>Visual Showcase 01</h1>
+    <h1>Visual Showcase 02</h1>
    </header>
    <fieldset id="showcaseControls">
-    <section aria-labelledby="lineup-heading">
-     <h2 id="lineup-heading">Lineup</h2>
+    <details id="lineupSection" open>
+     <summary>Lineup</summary>
      <label class="field">Figures
       <select id="population">
        <option value="50">50 figures</option>
@@ -28,7 +28,8 @@
       <div><dt>Hero + Army</dt><dd id="heroCount">25</dd></div>
       <div><dt>Lone Hero</dt><dd id="loneCount">5</dd></div>
       <div><dt>Regiment</dt><dd id="regimentCount">20</dd></div>
-      <div><dt>Banner carriers</dt><dd id="bannerCount">4</dd></div>
+      <div><dt>Regiment standards</dt><dd id="bannerCount">4</dd></div>
+      <div><dt>Warband standards</dt><dd id="warbandCount">5</dd></div>
      </dl>
      <label class="field" id="regimentPairField">Regiments
       <select id="regimentPair">
@@ -42,12 +43,9 @@
      </label>
      <label class="field">Selected unit <select id="unitPicker"></select></label>
      <button class="full" type="button" id="rebuild">Rebuild lineup</button>
-    </section>
-    <section aria-labelledby="appearance-heading">
-     <div class="section-heading">
-      <h2 id="appearance-heading">Appearance</h2>
-      <button type="button" id="resetAppearance">Reset</button>
-     </div>
+    </details>
+    <details id="environmentSection">
+     <summary>Environment</summary>
      <label class="field">Terrain layout <select id="terrainLayout">
       <option value="open">Open ground</option><option value="battlefield">Battlefield</option>
      </select></label>
@@ -57,30 +55,85 @@
      <label class="field">Terrain tint <select id="terrainTint">
       <option value="none">None</option><option value="slate">Slate</option><option value="moss">Moss</option><option value="sand">Sand</option>
      </select></label>
-     <label class="field">Uniform color <select id="uniform">
+    </details>
+    <details id="uniformSection">
+     <summary>Uniform</summary>
+     <label class="field">Preset <select id="uniform">
       <option value="original">Class colors</option><option value="light">Light neutral</option><option value="muted">Muted neutral</option>
+      <option value="ivory">Ivory</option><option value="beige">Warm beige</option><option value="stone">Stone grey</option>
+      <option value="olive">Muted olive</option><option value="slate">Slate</option><option value="charcoal">Charcoal</option>
+      <option value="custom">Custom</option>
      </select></label>
+     <div class="color-controls">
+      <label>Color <input id="uniformPicker" type="color" value="#a3a090"></label>
+      <label for="uniformHex">HEX <input id="uniformHex" value="#a3a090" maxlength="7" spellcheck="false" autocomplete="off"></label>
+     </div>
+     <label class="field">Hue <input id="uniformHue" type="range" min="0" max="360" value="51"><output for="uniformHue" id="uniformHueValue"></output></label>
+     <label class="field">Saturation <input id="uniformSaturation" type="range" min="0" max="100" value="9"><output for="uniformSaturation" id="uniformSaturationValue"></output></label>
+     <label class="field">Lightness <input id="uniformLightness" type="range" min="0" max="100" value="60"><output for="uniformLightness" id="uniformLightnessValue"></output></label>
+     <button id="resetUniform" type="button" class="full">Restore class colors</button>
      <label class="field">Cloth finish <select id="cloth">
       <option value="original">Painted ceramic</option><option value="matte">Lit matte</option>
      </select></label>
-     <label class="field">Banner pattern <select id="bannerPattern">
-      <option value="original">Original edge</option><option value="plain">Plain</option><option value="stripe">Center stripe</option><option value="cross">Cross</option>
+    </details>
+    <details id="regimentSection">
+     <summary>Regiment banners</summary>
+     <label class="field">Identity <select id="bannerMode">
+      <option value="class">Class identity</option><option value="global">Global experiment</option><option value="legacy">VIS-01 original</option>
      </select></label>
-     <label class="field">Banner shape <select id="bannerShape">
-      <option value="original">Rectangle</option><option value="swallowtail">Swallowtail</option><option value="pennant">Pennant</option>
-     </select></label>
-     <label class="field">Banner size <select id="bannerSize">
-      <option value="original">Original</option><option value="small">Small</option><option value="large">Large</option>
-     </select></label>
-     <label class="field">Banner colors <select id="bannerColor">
-      <option value="original">Class colors</option><option value="ink">Ink / cream</option><option value="rust">Rust / gold</option><option value="linen">Linen / teal</option>
-     </select></label>
+     <div id="globalBannerControls" hidden>
+      <label class="field">Pattern <select id="bannerPattern">
+       <option value="original">Original edge</option><option value="plain">Plain</option><option value="stripe">Center stripe</option><option value="cross">Cross</option>
+      </select></label>
+      <label class="field">Shape <select id="bannerShape">
+       <option value="original">Rectangle</option><option value="swallowtail">Swallowtail</option><option value="pennant">Pennant</option>
+      </select></label>
+      <label class="field">Size <select id="bannerSize">
+       <option value="original">Unscaled</option><option value="small">Small</option><option value="large">Large</option>
+      </select></label>
+      <label class="field">Colors <select id="bannerColor">
+       <option value="original">Class colors</option><option value="ink">Ink / cream</option><option value="rust">Rust / gold</option><option value="linen">Linen / teal</option>
+      </select></label>
+     </div>
+     <fieldset id="regimentDimensions">
+      <label class="field">Width <input id="regimentWidth" type="range" min=".25" max="2.8" step=".01" value="1.12"><output id="regimentWidthValue" for="regimentWidth"></output></label>
+      <label class="field">Height <input id="regimentHeight" type="range" min=".18" max="1.20" step=".01" value=".40"><output id="regimentHeightValue" for="regimentHeight"></output></label>
+      <label class="field">Pole height <input id="regimentPole" type="range" min="1.55" max="3.65" step=".01" value="2.36"><output id="regimentPoleValue" for="regimentPole"></output></label>
+      <button id="originalProportions" type="button" class="full">Use VIS-01 proportions</button>
+     </fieldset>
+    </details>
+    <details id="warbandSection">
+     <summary>Warband banners</summary>
+     <label class="check"><input id="warbandEnabled" type="checkbox" checked> Enable Warband banners</label>
+     <fieldset id="warbandDimensions">
+      <label class="field">Width <input id="warbandWidth" type="range" min=".22" max="1.2" step=".01" value=".49"><output id="warbandWidthValue" for="warbandWidth"></output></label>
+      <label class="field">Hang length <input id="warbandHeight" type="range" min=".45" max="2.0" step=".01" value="1.13"><output id="warbandHeightValue" for="warbandHeight"></output></label>
+      <label class="field">Pole height <input id="warbandPole" type="range" min="1.75" max="4.2" step=".01" value="2.93"><output id="warbandPoleValue" for="warbandPole"></output></label>
+     </fieldset>
+    </details>
+    <details id="animationSection">
+     <summary>Banner animation</summary>
+     <label class="check"><input id="bannerAnimated" type="checkbox" checked> Animate cloth</label>
+     <fieldset id="animationDimensions">
+      <label class="field">Speed <input id="bannerSpeed" type="range" min=".20" max="2.60" step=".01" value="1"><output id="bannerSpeedValue" for="bannerSpeed"></output></label>
+      <label class="field">Wave amplitude <input id="bannerAmplitude" type="range" min="0" max=".40" step=".01" value=".15"><output id="bannerAmplitudeValue" for="bannerAmplitude"></output></label>
+     </fieldset>
+    </details>
+    <details id="renderingSection">
+     <summary>Rendering and Performance Lab</summary>
      <label class="field">Weapon finish <select id="weapons">
       <option value="original">Original</option><option value="steel">Cool steel</option><option value="bronze">Warm bronze</option>
      </select></label>
-    </section>
+     <label class="field">Comparison <select id="appearancePreset">
+      <option value="animated">New animated</option><option value="static">New static</option><option value="vis01">VIS-01 original</option>
+     </select></label>
+     <button type="button" class="lab full" id="showcasePerformanceLab">Open Performance Lab</button>
+    </details>
+    <div class="appearance-actions">
+     <button type="button" id="resetAppearance">Reset appearance</button>
+     <button type="button" id="exportAppearance">Export settings</button>
+    </div>
    </fieldset>
-   <button type="button" class="lab full" id="showcasePerformanceLab">Performance Lab</button>
   </aside>
   <section id="stage" aria-label="Battlefield">
    <canvas id="scene" tabindex="0" aria-label="Interactive 3D battlefield" aria-describedby="control-help"></canvas>

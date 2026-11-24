@@ -1,0 +1,203 @@
+// The class artwork is procedural and cached. All subdivisions run along
+// the direction of the wave, leaving the attachment edge rigid.
+const BANNER_TECHNIQUE='segmented-textured-plane';
+const BANNER_SEGMENTS=8;
+const CLASS_STANDARDS={
+ vanguard:{colors:['#ad4139','#ffe5ba'],pattern:'chevron',horizontal:'swallowtail',vertical:'fork'},
+ lancer:{colors:['#246a73','#d2f5eb'],pattern:'stripe',horizontal:'pennant',vertical:'point'},
+ archer:{colors:['#e5a536','#34242e'],pattern:'bars',horizontal:'step',vertical:'step'},
+ knight:{colors:['#324664','#e2e8ea'],pattern:'cross',horizontal:'rectangle',vertical:'rectangle'},
+ healer:{colors:['#733970','#fae5ee'],pattern:'diamond',horizontal:'rectangle',vertical:'fork'}
+};
+const BANNER_GLOBAL_COLORS={ink:['#334d60','#fff0d0'],rust:['#aa533e','#ffe0a1'],linen:['#e6dac0','#2a7b75']};
+const BANNER_GLOBAL_SCALES={original:1,small:.72,large:1.34};
+const BANNER_EDGES={
+ rectangle:[[0,0],[1,0],[1,1],[0,1]],
+ swallowtail:[[0,0],[1,0],[.79,.5],[1,1],[0,1]],
+ pennant:[[0,0],[.70,.12],[1,.5],[.70,.88],[0,1]],
+ step:[[0,0],[.78,0],[.78,.17],[1,.17],[1,.83],[.78,.83],[.78,1],[0,1]],
+ fork:[[0,0],[1,0],[1,1],[.5,.80],[0,1]],
+ point:[[0,0],[1,0],[1,.76],[.5,1],[0,.76]],
+ hangingStep:[[0,0],[1,0],[1,.81],[.80,.81],[.80,1],[.20,1],[.20,.81],[0,.81]]
+};
+const bannerMaterials=new Map();
+const bannerCloths=new Map();
+let bannerFrame=0,bannerTime=0,bannerUploads=0,bannerDesigns=null;
+
+function bannerPolygon(context,points){
+ context.beginPath();
+ for(const [i,[x,y]] of points.entries()){
+  if(i===0)context.moveTo(x,y);
+  else context.lineTo(x,y);
+ }
+ context.closePath();
+}
+
+function drawBannerMotif(context,pattern){
+ switch(pattern){
+  case 'plain': break;
+  case 'original':context.fillRect(.90,0,.09,1);break;
+  case 'stripe':context.fillRect(.14,.34,.70,.32);break;
+  case 'cross':
+   context.fillRect(.33,.12,.20,.75);
+   context.fillRect(.13,.40,.60,.20);
+   break;
+  case 'chevron':
+   bannerPolygon(context,[[.18,.15],[.43,.15],[.67,.50],[.43,.85],[.18,.85],[.42,.50]]);
+   context.fill();
+   break;
+  case 'bars':
+   context.fillRect(.18,.20,.20,.60);
+   context.fillRect(.49,.20,.20,.60);
+   break;
+  case 'diamond':
+   bannerPolygon(context,[[.50,.13],[.86,.44],[.50,.75],[.14,.44]]);
+   context.fill();
+   break;
+ }
+}
+
+function getBannerMaterial(design){
+ const key=[design.shape,design.pattern,...design.colors].join('|');
+ let material=bannerMaterials.get(key);
+ if(material)return material;
+ const artwork=document.createElement('canvas');
+ artwork.width=artwork.height=128;
+ const context=artwork.getContext('2d');
+ context.scale(artwork.width,artwork.height);
+ bannerPolygon(context,BANNER_EDGES[design.shape]);
+ context.clip();
+ context.fillStyle=design.colors[0];
+ context.fillRect(0,0,1,1);
+ context.fillStyle=design.colors[1];
+ drawBannerMotif(context,design.pattern);
+ const map=new THREE.CanvasTexture(artwork);
+ map.colorSpace=THREE.SRGBColorSpace;
+ material=new THREE.MeshBasicMaterial({map,side:THREE.DoubleSide,alphaTest:.48,toneMapped:false});
+ bannerMaterials.set(key,material);
+ return material;
+}
+
+function makeBannerCloth(vertical,material){
+ const numVertices=2*(BANNER_SEGMENTS+1),positions=new Float32Array(numVertices*3);
+ const uv=new Float32Array(numVertices*2),indices=[];
+ for(let i=0;i<=BANNER_SEGMENTS;i++){
+  const distance=i/BANNER_SEGMENTS;
+  for(let side=0;side<2;side++){
+   const vertex=i*2+side;
+   const u=vertical?side:distance,v=vertical?distance:side;
+   positions[vertex*3]=u;
+   positions[vertex*3+1]=-v;
+   uv[vertex*2]=u;uv[vertex*2+1]=1-v;
+  }
+  if(i<BANNER_SEGMENTS){
+   const a=i*2;
+   indices.push(a,a+1,a+2,a+1,a+3,a+2);
+  }
+ }
+ const geometry=new THREE.BufferGeometry();
+ geometry.setAttribute('position',new THREE.BufferAttribute(positions,3).setUsage(THREE.DynamicDrawUsage));
+ geometry.setAttribute('uv',new THREE.BufferAttribute(uv,2));
+ geometry.setIndex(indices);
+ const cloth=new THREE.Mesh(geometry,material);
+ cloth.name=vertical?'Warband banner cloth':'Regiment banner cloth';
+ cloth.frustumCulled=false;
+ scene.add(cloth);
+ return {cloth,vertical,positions,wasDeformed:false,frame:-1};
+}
+
+function prepareBannerDesigns(settings){
+ const designs={regiment:{},warband:{}};
+ for(const family of Object.keys(designs)){
+  const vertical=family==='warband';
+  for(const [type,identity] of Object.entries(CLASS_STANDARDS)){
+   const global=settings.bannerMode==='global';
+   const scale=global&&!vertical?BANNER_GLOBAL_SCALES[settings.bannerSize]:1;
+   const typeColor=type==='knight'?'#91b9b3':colors[type];
+   const colorsForStyle=global?BANNER_GLOBAL_COLORS[settings.bannerColor]??
+    [blendHex('#f7e4a6',typeColor,.65),blendHex('#fff4d5',typeColor,.30)]:identity.colors;
+   const globalShape={original:'rectangle',swallowtail:vertical?'fork':'swallowtail',pennant:vertical?'point':'pennant'};
+   const shape=global?globalShape[settings.bannerShape]:vertical&&identity.vertical==='step'?'hangingStep':identity[vertical?'vertical':'horizontal'];
+   const design={
+    family,type,shape,pattern:global?settings.bannerPattern:identity.pattern,colors:colorsForStyle,
+    width:settings[family+'Width']*scale,height:settings[family+'Height']*scale,pole:settings[family+'Pole']
+   };
+   designs[family][type]=design;
+  }
+ }
+ bannerDesigns=designs;
+}
+
+function beginBannerFrame(){
+ bannerFrame++;
+ bannerUploads=0;
+}
+
+function finishBannerFrame(){
+ for(const entry of bannerCloths.values())entry.cloth.visible=entry.frame===bannerFrame;
+}
+
+function clearBannerCloths(){
+ for(const {cloth} of bannerCloths.values()){
+  scene.remove(cloth);
+  cloth.geometry.dispose();
+ }
+ bannerCloths.clear();
+ for(const material of bannerMaterials.values()){
+  material.map.dispose();
+  material.dispose();
+ }
+ bannerMaterials.clear();
+}
+
+function deformBanner(entry,id,amplitude,speed){
+ if(!amplitude&&!entry.wasDeformed)return;
+ // Shared clock with a stable golden-angle offset. Zero displacement on
+ // the pole edge (horizontal) or the crossbar edge (vertical).
+ const phase=bannerTime*speed*5.1+id*2.399963;
+ const {positions,cloth}=entry;
+ for(let i=0;i<=BANNER_SEGMENTS;i++){
+  const distance=i/BANNER_SEGMENTS,angle=distance*8.3-phase;
+  const displacement=amplitude*distance*(.79*Math.sin(angle)+.21*Math.sin(angle*1.63));
+  positions[i*6+2]=positions[i*6+5]=displacement;
+ }
+ cloth.geometry.attributes.position.needsUpdate=true;
+ entry.wasDeformed=!!amplitude;
+ if(amplitude)bannerUploads++;
+}
+
+function drawShowcaseBanner(part,family,type,classColor,id,x,y,z,heading,scale){
+ if(family==='regiment'&&showcaseVisuals.bannerMode==='legacy'){
+  drawRegimentBanner(part,classColor);
+  return;
+ }
+ const vertical=family==='warband',design=bannerDesigns[family][type];
+ const {width,height,pole}=design,base=.435,top=pole-(vertical?.11:.10);
+ const poleX=vertical?-.16:-.11,depth=-.025;
+ const left=vertical?poleX-width/2:poleX;
+ part(cube,poleX,(base+pole)/2,depth,.035,pole-base,.035,'#ead8b2');
+ if(vertical)part(cube,poleX,top+.01,depth,width+.12,.035,.046,'#ead8b2');
+ part(ball,poleX,pole+.014,depth,.058,.060,.058,'#fff0cf');
+
+ let entry=bannerCloths.get(id);
+ if(!entry){
+  entry=makeBannerCloth(vertical,getBannerMaterial(design));
+  bannerCloths.set(id,entry);
+ }else if(entry.design!==design)entry.cloth.material=getBannerMaterial(design);
+ entry.design=design;
+ entry.frame=bannerFrame;
+ const {cloth}=entry,co=Math.cos(heading),si=Math.sin(heading);
+ cloth.position.set(x+(left*co+depth*si)*scale,y+top*scale,z+(-left*si+depth*co)*scale);
+ cloth.rotation.y=heading;
+ cloth.scale.set(width*scale,height*scale,scale);
+ deformBanner(entry,id,showcaseVisuals.bannerAnimated?showcaseVisuals.bannerAmplitude:0,showcaseVisuals.bannerSpeed);
+}
+
+function inspectShowcaseBanners(){
+ return [...bannerCloths].filter(([,entry])=>entry.frame===bannerFrame).map(([id,entry])=>({
+  carrierSquad:id,carrierMember:0,carrierIsHero:false,
+  ...entry.design,worldPosition:entry.cloth.position.toArray(),heading:entry.cloth.rotation.y,
+  attachedEdge:[entry.positions[2],entry.positions[5]],
+  freeEdge:entry.positions[BANNER_SEGMENTS*6+2]
+ }));
+}
