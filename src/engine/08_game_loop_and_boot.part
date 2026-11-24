@@ -97,7 +97,8 @@ window.__VEILWARDS_DEV__={read:()=>state,selection:()=>({ids:selectedCommandable
  performance:()=>({...frameMetrics.last}),companionAI:()=>({owners:[...state.aiOwners],nextThink:state.aiNextThink,time:state.time,phase:state.phase,mode:net.mode,squads:state.squads.filter(s=>state.aiOwners.includes(s.owner)).map(s=>({id:s.id,alive:s.alive,retired:s.retired,routeLength:s.route?.length||0,aiGoalX:s.aiGoalX,aiGoalZ:s.aiGoalZ,x:s.x,z:s.z}))}),
  renderer:'Three.js r180',threeRevision:THREE.REVISION,scene,rendererInstance:renderer,shadowsEnabled:()=>shadowsEnabled,setShadows:on=>{shadowsEnabled=!!on;updateShadowToggle()},
  receiverPolicy:()=>({selectiveEnabled:selectiveShadowReceiversEnabled,effectiveVariant:activeShadowMeshVariant(),benchmarkOverride:!!benchmarkRun}),
- setReceiverPolicy:on=>setSelectiveReceiverPolicy(on),benchmark:benchmarkDev};
+ setReceiverPolicy:on=>setSelectiveReceiverPolicy(on),terrainMode:activeTerrainMode,
+ setTerrainBatching:on=>{terrainBatchingEnabled=!!on;},benchmark:benchmarkDev};
 reset();lobbyButtons();
 for(const id of ['menuPerformanceLab','lobbyPerformanceLab','battlePerformanceLab'])$(id).onclick=benchmarkOpen;
 const bootParams=new URLSearchParams(window.location.search);
@@ -110,7 +111,7 @@ if(BUILD_MODE==='online'&&inviteCode&&/^[A-F0-9]{6}$/i.test(inviteCode)){
 }
 if(BUILD_MODE==='solo'){
  $('startMultiplayer').hidden=true;$('lobbyBtn').hidden=true;$('lobby').hidden=true;
- const brand=document.querySelector('.brand small');if(brand)brand.textContent='SOLO · DEV CANDIDATE · OPT-02C';
+ const brand=document.querySelector('.brand small');if(brand)brand.textContent='SOLO · DEV CANDIDATE · OPT-04B';
  // No menu marketing copy or dynamic replacement. Intermission copy remains untouched.
 }
 requestAnimationFrame(frame);

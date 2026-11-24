@@ -304,26 +304,120 @@ function terrainViewOpacity(x,z){return occluderOpacity.get(`${x},${z}`)??1}
 // All object outlines and cast/received shadows now belong to Three.js.
 function pointTri(p,a,b,c){let sign=(q,r,s)=>(q.x-s.x)*(r.y-s.y)-(r.x-s.x)*(q.y-s.y);let d1=sign(p,a,b),d2=sign(p,b,c),d3=sign(p,c,a);return !((d1<0||d2<0||d3<0)&&(d1>0||d2>0||d3>0))}
 function pickTile(p){let best=null,minY=-Infinity;for(let z=0;z<H;z++)for(let x=0;x<W;x++){let y=terrain(x,z)+.025,tl=project(x-.49,y,z-.49),tr=project(x+.49,y,z-.49),br=project(x+.49,y,z+.49),bl=project(x-.49,y,z+.49);if(pointTri(p,tl,tr,br)||pointTri(p,tl,br,bl)){if(y>minY){best={x,z};minY=y}}}return best}
-function drawTerrain(){
- for(let z=0;z<H;z++)for(let x=0;x<W;x++){
-  const top=terrain(x,z),high=!isTrainingGround()&&obstacles.has(`${x},${z}`);
-  const color=high?(['#6e8290','#607784','#79909d'][(x*3+z)%3]):GROUND_TILE_COLORS[(x+z)%2];
-  let [px,,pz]=world(x,0,z);
+// The layout adapter describes the current arena. The batch builder only consumes
+// eligible tile descriptors and derives capacity from their actual material groups.
+const terrainRenderLayouts=new Map();
+let terrainBatches=null,terrainBatchLayout=null,terrainBatchingEnabled=true;
+function buildTerrainRenderLayout({width,height,heightAt,isRaised,positionAt,training}){
+ const tiles=[];
+ for(let z=0;z<height;z++)for(let x=0;x<width;x++){
+  const top=heightAt(x,z),high=!training&&isRaised(x,z);
+  const color=high?['#6e8290','#607784','#79909d'][(x*3+z)%3]:GROUND_TILE_COLORS[(x+z)%2];
+  const [px,,pz]=positionAt(x,0,z);
+  tiles.push({x,z,px,pz,top,high,color,detail:!training&&(x*4+z*9)%13===4,
+   batchable:!high&&top+1.2>0&&top+1.2<=TERRAIN_SHADOW_CASTER_HEIGHT});
+ }
+ return {tiles,ordinary:tiles.filter(tile=>tile.batchable),details:tiles.filter(tile=>!tile.batchable||tile.detail)};
+}
+function terrainRenderLayout(training){
+ if(!terrainRenderLayouts.has(training)){
+  terrainRenderLayouts.set(training,buildTerrainRenderLayout({width:W,height:H,heightAt:terrain,
+   isRaised:(x,z)=>obstacles.has(`${x},${z}`),positionAt:world,training}));
+ }
+ return terrainRenderLayouts.get(training);
+}
+function createOrdinaryTerrainBatches(tiles){
+ const byColor=new Map(),batches=[],matrix=new THREE.Matrix4();
+ for(const tile of tiles){
+  if(!byColor.has(tile.color))byColor.set(tile.color,[]);
+  byColor.get(tile.color).push(tile);
+ }
+ function write(base,index,tile,compression){
+  const top=tile.top-compression;
+  matrix.makeScale(.985,top+1.2,.985).setPosition(tile.px,(top-1.2)/2,tile.pz);
+  base.setMatrixAt(index,matrix);
+ }
+ for(const [color,group] of byColor){
+  const base=new THREE.InstancedMesh(cube.geometry,paintedBlockMaterial(color),group.length);
+  const receiver=new THREE.InstancedMesh(cube.geometry,shadowInk,group.length);
+  base.name='Ordinary terrain batch';receiver.name='Ordinary terrain receiver batch';
+  base.frustumCulled=receiver.frustumCulled=false;
+  // A pair owns one attribute and is always attached and disposed together.
+  base.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  receiver.instanceMatrix=base.instanceMatrix;
+  receiver.receiveShadow=true;receiver.renderOrder=6;
+  group.forEach((tile,index)=>write(base,index,tile,0));
+  batches.push({base,receiver,group,compressed:new Map()});
+  scene.add(base,receiver);
+ }
+ return {
+  count:tiles.length,
+  update(visible,receivers,compressionAt){
+   let writes=0;
+   for(const {base,receiver,group,compressed} of batches){
+    base.visible=visible;
+    receiver.visible=visible&&receivers;
+    if(!visible)continue;
+    const attribute=base.instanceMatrix;
+    const previousWrites=writes;
+    if(compressionAt){
+     for(let index=0;index<group.length;index++){
+      const tile=group[index],compression=compressionAt(tile.x,tile.z);
+      if(compression===(compressed.get(index)??0))continue;
+      write(base,index,tile,compression);
+      attribute.addUpdateRange(index*16,16);writes++;
+      if(compression)compressed.set(index,compression);
+      else compressed.delete(index);
+     }
+    }else if(compressed.size){
+     for(const index of compressed.keys()){
+      write(base,index,group[index],0);
+      attribute.addUpdateRange(index*16,16);writes++;
+     }
+     compressed.clear();
+    }
+    if(writes!==previousWrites)attribute.needsUpdate=true;
+   }
+   return writes;
+  },
+  dispose(){
+   for(const {base,receiver} of batches){
+    scene.remove(base,receiver);
+    base.dispose();receiver.dispose();
+   }
+   batches.length=0;
+  }
+ };
+}
+function drawTerrain(shadowVariant,layout=terrainRenderLayout(isTrainingGround())){
+ const batched=activeTerrainMode()==='batched';
+ if(terrainBatchLayout!==layout){
+  terrainBatches?.dispose();
+  terrainBatches=null;terrainBatchLayout=layout;
+ }
+ const building=batched&&!terrainBatches;
+ if(building)terrainBatches=createOrdinaryTerrainBatches(layout.ordinary);
+ const receivers=shadowsEnabled&&shadowVariant!=='receiver-overlays-off';
+ const updated=terrainBatches?.update(batched,receivers,state.terrainImpacts?.length?tileCompressionAt:null)??0;
+ for(const {x,z,px,pz,top,high,color,detail,batchable} of batched?layout.details:layout.tiles){
   const opacity=high?terrainViewOpacity(x,z):1;
-  // Only the rendered column top compresses; its bottom, logical tile height,
-  // movement collision and all map/world coordinates remain static.
-  const pressed=high?0:tileCompressionAt(x,z);
-  const visualTop=top-pressed;
-  draw(cube,px,(visualTop-1.2)/2,pz,.985,visualTop+1.2,.985,color,0,false,opacity);
+  // Only the visual top compresses. The column bottom and collision height stay fixed.
+  const visualTop=top-(high?0:tileCompressionAt(x,z));
+  if(!batched||!batchable)draw(cube,px,(visualTop-1.2)/2,pz,.985,visualTop+1.2,.985,color,0,false,opacity);
   if(high){
    draw(cube,px,top+.045,pz,.90,.09,.90,'#8e9a96',0,false,opacity);
    draw(cube,px+.19,top+.094,pz-.21,.30,.014,.035,'#efe1bc',0,false,opacity);
    draw(cube,px-.19,top+.094,pz-.21,.09,.018,.045,'#ddd4ad',0,false,opacity);
    if((x+z)%2)draw(cube,px,top+.14,pz,.12,.14,.67,'#c6d7ca',0,false,opacity);
-  }else if(!isTrainingGround()&&(x*4+z*9)%13===4){
+  }else if(detail){
    draw(cube,px-.24,visualTop+.024,pz+.22,.15,.045,.11,'#6a8a81');
   }
  }
+ ordinaryTerrainFrame.tiles=layout.ordinary.length;
+ ordinaryTerrainFrame.instances=batched?terrainBatches.count:0;
+ ordinaryTerrainFrame.capacity=terrainBatches?.count??0;
+ ordinaryTerrainFrame.receiverInstances=receivers?ordinaryTerrainFrame.instances:0;
+ ordinaryTerrainFrame.matrixWrites=(building?terrainBatches.count:0)+updated;
  if(isTrainingGround()){if(crystalGlow)crystalGlow.visible=false;return;}
  if(crystalGlow)crystalGlow.visible=true;
  const [bx,,bz]=world(CRYSTAL_TILE.x,0,CRYSTAL_TILE.z);let y=terrain(CRYSTAL_TILE.x,CRYSTAL_TILE.z);
@@ -1014,14 +1108,25 @@ function renderVectorFX(){
  }
  drawFieldSlotLabels(scale);
 }
+const ordinaryTerrainFrame={tiles:0,instances:0,capacity:0,receiverInstances:0,matrixWrites:0};
 let lastShadowCasterCount=0;
+function activeTerrainMode(){
+ return benchmarkRun?.terrainMode??(terrainBatchingEnabled?'batched':'pooled');
+}
+
 // Performance Lab always owns its A/S renderer choice while a benchmark runs.
 // Outside the Lab, each client uses its own reversible production policy.
+function activeSphereMode(){
+ if(!benchmarkRun)return selectiveShadowReceiversEnabled?'fast':'full';
+ return benchmarkRun.sphereMode??(benchmarkRun.renderVariant===BENCHMARK_SELECTIVE_RECEIVERS?'fast':'full');
+}
 function activeShadowMeshVariant(){
  if(!shadowsEnabled)return null;
  if(!benchmarkRun)return selectiveShadowReceiversEnabled?BENCHMARK_SELECTIVE_RECEIVERS:null;
  const variant=benchmarkRun.renderVariant;
- return variant===BENCHMARK_SELECTIVE_RECEIVERS||variant==='figure-sphere-casters-off'||variant==='receiver-overlays-off'?variant:null;
+ if(variant==='receiver-overlays-off'||variant==='figure-sphere-casters-off')return variant;
+ return (benchmarkRun.sphereReceivers??(activeSphereMode()==='fast'?'selective':'full'))==='selective'?
+  BENCHMARK_SELECTIVE_RECEIVERS:null;
 }
 function applyBenchmarkShadowMeshVariant(variant){
  const suppressCasters=variant==='figure-sphere-casters-off';
@@ -1044,8 +1149,8 @@ function render(capture=null){
  const resizeStarted=capture?performance.now():0;
  resize();
  if(capture)capture.add('renderResizeAndCamera',performance.now()-resizeStarted);
- const useFigureSphereInstances=benchmarkRun?benchmarkRun.renderVariant===BENCHMARK_SELECTIVE_RECEIVERS:selectiveShadowReceiversEnabled;
- updateTerrainOcclusion();resetSelectedOutline();startDraw(useFigureSphereInstances);drawTerrain();
+ const shadowMeshVariant=activeShadowMeshVariant();
+ updateTerrainOcclusion();resetSelectedOutline();startDraw(activeSphereMode()==='fast');drawTerrain(shadowMeshVariant);
  const outlined=state.squads.find(s=>s.id===selected&&s.alive&&!s.retired&&owns(s.id));
  if(outlined)selectedOutlineColor=colors[outlined.type]||'#a9e7f1';
  const pieces=[...state.enemies.map(e=>({d:e.x+e.z,e,type:'enemy'})),...state.squads.map(s=>({d:s.x+s.z,e:s,type:'squad'}))];
@@ -1053,7 +1158,6 @@ function render(capture=null){
  for(const cache of WALK_VISUAL_CACHES)for(const [id,v] of cache)if(v.frame!==walkVisualFrame)cache.delete(id);
  for(const e of state.effects){let [x,,z]=world(e.x,0,e.z),r=e.size*(1-e.life/e.max+.45);draw(cone,x,terrain(e.x,e.z)+.05,z,r,.09,r,e.c)}
  const sphereInstances=finishDraw();
- const shadowMeshVariant=activeShadowMeshVariant();
  if(shadowMeshVariant){
   const variantStarted=capture?performance.now():0;
   applyBenchmarkShadowMeshVariant(shadowMeshVariant);
@@ -1066,7 +1170,12 @@ function render(capture=null){
  }
  if(!capture){renderer.render(scene,camera);renderSelectedOutline();renderVectorFX();return;}
  capture.add('scenePreparation',performance.now()-sceneStarted);
- capture.countShadowMeshes(sphereInstanceCasters);
+ capture.countShadowMeshes(sphereInstanceCasters,ordinaryTerrainFrame.receiverInstances);
+ capture.stat('ordinaryTerrainTiles',ordinaryTerrainFrame.tiles);
+ capture.stat('activeTerrainInstances',ordinaryTerrainFrame.instances);
+ capture.stat('activeTerrainReceiverInstances',ordinaryTerrainFrame.receiverInstances);
+ capture.stat('terrainInstanceCapacity',ordinaryTerrainFrame.capacity);
+ capture.stat('terrainMatrixWrites',ordinaryTerrainFrame.matrixWrites);
  capture.stat('activeFigureSphereInstances',sphereInstances);
  capture.stat('figureSphereInstanceCapacity',figureSphereInstanceCapacity);
  capture.shadowDraws=0;capture.shadowTimings=0;

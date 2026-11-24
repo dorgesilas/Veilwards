@@ -727,7 +727,7 @@ test('occluder fade uses separate per-instance materials and restores the origin
   THREE:{Mesh},cube,dynamicPools:pools,usedPools:indices,scene:{add(){}},shadowReceivers:[],shadowInk:{},shadowsEnabled:false,
   shadowDisk:{},shadowWedge:{},shadowStrip:{},slashArc:{},rookBody:{},rookLip:{},rookTop:{},cone:{},ball:{},
   ceramicBody:{},ceramicHeroCape:{},ceramicHead:{},ceramicHat:{},ceramicShoulder:{},spearTip:{},swordBlade:{},curvedBow:{},
-  PAINTED_TERRAIN:new Set(['#6e8290']),paintedBlockMaterial:()=>Array(6).fill(sharedMaterial),materialFor:()=>sharedMaterial,
+  TERRAIN_SHADOW_CASTER_HEIGHT:2.08,PAINTED_TERRAIN:new Set(['#6e8290']),paintedBlockMaterial:()=>Array(6).fill(sharedMaterial),materialFor:()=>sharedMaterial,
   paintedVertexMaterial:()=>sharedMaterial,paintedUnitGeometry:()=>null,
  });
  runInContext(assets.slice(start,end),ctx);
@@ -1367,7 +1367,7 @@ test('stronger downward compression recovers smoothly, respects obstacles and ha
  assert.equal(a.tileCompressionAt(6,5,.48),0,'blocked obstacle never deforms');
  assert.equal(a.tileCompressionAt(8,7,2.2),0);
  const viewSource=read('04_world_camera_and_rendering.part');
- assert.match(viewSource,/const pressed=high\?0:tileCompressionAt\(x,z\)/);
+ assert.match(viewSource,/visualTop=top-\(high\?0:tileCompressionAt\(x,z\)\)/);
  assert.match(viewSource,/draw\(cube,px,\(visualTop-1\.2\)\/2,pz,\.985,visualTop\+1\.2/);
 });
 
@@ -1639,7 +1639,7 @@ test('training markup, click interception and flat-only drawing are present in b
  const src=read('05_ui_input_and_screen_flow.part');
  assert.match(src,/state\.training&&trainingPlacementArmed&&!forced/,'placing precedes normal click selection and move orders');
  const view=read('04_world_camera_and_rendering.part');
- assert.match(view,/const top=terrain\(x,z\),high=!isTrainingGround\(\)/,'flat terrain is rendered without towers');
+ assert.match(view,/high=!training&&isRaised\(x,z\)/,'flat terrain is rendered without towers');
  assert.match(view,/if\(isTrainingGround\(\)\)\{if\(crystalGlow\)crystalGlow.visible=false;return;/,'crystal fully hidden in training');
  assert.match(view,/if\(isTrainingGround\(\)\)return \(e\.trainingPatrol\|\|state\.trainingEnemyAttacks\)\?/,'passive training dummies show no fake intent, but patrollers show their actual route');
  const js=readFileSync(join(root,'dist/game3d.mjs'),'utf8');
