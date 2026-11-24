@@ -324,7 +324,7 @@ $('showcasePerformanceLab').onclick=benchmarkOpen;
 
 let lastShowcaseFrame=performance.now(),lastShowcaseRender=-Infinity;
 function showcaseFrame(timestamp){
- const dt=Math.min(.06,Math.max(0,(timestamp-lastShowcaseFrame)/1000));
+ const dt=Math.min(.25,Math.max(0,(timestamp-lastShowcaseFrame)/1000));
  lastShowcaseFrame=timestamp;
  const callbackAt=benchmarkRun?performance.now():0;
  try{
@@ -336,7 +336,10 @@ function showcaseFrame(timestamp){
    for(const squad of state.squads){
     if(!squad.route.length&&!squad.moveVelocity)continue;
     const profile=marchProfile(squad),maxSpeed=squad.speed*profile.pace*(squad.type==='knight'?1.7:1);
-    stepMarchRoute(squad,dt,profile,maxSpeed);
+    // Keep the original march step stable on slower rendering backends.
+    for(let remaining=dt;remaining>0;remaining-=.06){
+     stepMarchRoute(squad,Math.min(.06,remaining),profile,maxSpeed);
+    }
     squad.bodyHeading=squad.heading;
    }
   }
