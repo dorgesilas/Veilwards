@@ -97,7 +97,8 @@ async function exerciseOutline(fault,offscreen,reference){
      const casters=meshes.filter(mesh=>mesh.castShadow);
      entry.sphereCasters=casters.reduce((count,mesh)=>count+(isFigureSphereBatch(mesh)?mesh.count:isFigureSphere(mesh)?1:0),0);
      entry.casters=casters.filter(mesh=>!isFigureSphereBatch(mesh)&&!isFigureSphere(mesh)).map(mesh=>mesh.id);
-     entry.receivers=meshes.filter(mesh=>mesh.userData.shadowReceiver?.visible).map(mesh=>mesh.id);
+     entry.receivers=meshes.filter(mesh=>mesh.userData.shadowReceiver?.visible||
+      mesh.name==='Ordinary terrain receiver batch').map(mesh=>mesh.id);
     }
     if(pass===armed){
      armed=null;
