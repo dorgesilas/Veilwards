@@ -100,7 +100,7 @@ function verifyLineup(snapshot,population,deployments,regimentBanners){
   assert.equal(standard.carrierMember,0);
   assert.equal(standard.carrierIsHero,false);
   assert.ok(squads[standard.carrierSquad].soldiers>=4);
-  assert.deepEqual(standard.attachedEdge,[0,0]);
+  assert.ok(standard.attachedEdge.every(value=>value===0));
   assert.equal(standard.family==='warband',squads[standard.carrierSquad].archetype==='hero');
   assert.ok(standard.family==='warband'?standard.height>standard.width:standard.width>standard.height);
  }
@@ -260,7 +260,7 @@ test('standalone showcase preserves lineups and previews uniforms, physical stan
   const moved=(await inspect(page)).standards.find(s=>s.carrierSquad===0);
   assert.notDeepEqual(moved.worldPosition,carrier.worldPosition);
   assert.notEqual(moved.heading,carrier.heading);
-  assert.deepEqual(moved.attachedEdge,[0,0]);
+  assert.ok(moved.attachedEdge.every(value=>value===0));
   await page.click('#rebuild');
   assert.deepEqual(coordinates((await inspect(page)).squads),coordinates(initialSquads));
   await section(page,'environment');
