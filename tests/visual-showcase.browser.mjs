@@ -277,7 +277,7 @@ const groupParts=(snapshot,group)=>snapshot.parts.filter(part=>part.group===grou
 const bannerIdentity=snapshot=>snapshot.standards.map(({carrierSquad,type,family,shape,pattern,colors})=>
  ({carrierSquad,type,family,shape,pattern,colors}));
 
-test('Color Suite edits individual and mixed targets, reuses slots, and restores appearance files',async()=>{
+test('Color Suite edits individual and mixed targets, reuses slots, and restores appearance files',async t=>{
  if(output)await mkdir(output,{recursive:true});
  const browser=await launch();
  try{
@@ -325,6 +325,17 @@ test('Color Suite edits individual and mixed targets, reuses slots, and restores
    assert.equal(mixed[key].uniform.darker,separate[key].uniform.darker);
    assert.deepEqual(mixed[key].uniform.hsl,{...separate[key].uniform.hsl,hue:166});
   }
+  await setNumber(page,'uniform-saturation',47);
+  const saturated=await suite(page);
+  for(const archetype of ['regiment','hero']){
+   assert.deepEqual(saturated[archetype].uniform.hsl,{...mixed[archetype].uniform.hsl,saturation:47});
+  }
+  await setNumber(page,'uniform-lightness',39);
+  const alike=await suite(page);
+  for(const archetype of ['regiment','hero']){
+   assert.deepEqual(alike[archetype].uniform.hsl,{...saturated[archetype].uniform.hsl,lightness:39});
+  }
+  assert.deepEqual(alike.lone,separate.lone);
   const customUniforms=groupParts(await rendered(page),'uniform');
   await colorTarget(page,'everyone');
   await material(page,'weapons');
@@ -368,6 +379,18 @@ test('Color Suite edits individual and mixed targets, reuses slots, and restores
    return [counts(first),counts(last)];
   });
   assert.deepEqual(cache[0],cache[1]);
+  t.diagnostic('120 updates left the material and pool counts at '+JSON.stringify(cache[0]));
+  await tab(page,'lineup');
+  await page.selectOption('#population','100');
+  await figuresAt(page,100,14,5);
+  const allWeapons=groupParts(await rendered(page),'weapons').filter(part=>part.slot);
+  assert.deepEqual(unique(allWeapons.map(part=>part.type)),['archer','healer','knight','lancer','vanguard']);
+  for(const type of ['archer','healer','knight','lancer','vanguard']){
+   assert.deepEqual(unique(allWeapons.filter(part=>part.type===type).map(part=>part.shade)),['dark','light','main']);
+  }
+  await page.selectOption('#population','50');
+  await figuresAt(page,50,4,5);
+  await tab(page,'color');
 
   // Use the independently authored palettes for the supplied screenshots.
   await material(page,'uniform');
