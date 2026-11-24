@@ -1,6 +1,6 @@
 # VEILWARDS — OPT-04B Ordinary Terrain Batching
 
-24 November 2026 · Optimization Foundations · Draft for independent review
+24 November 2026 · Optimization Foundations · Accepted for development integration
 
 ## Revisions and downloads
 
@@ -28,9 +28,30 @@ The Lab’s reference diagnostic supports each Fast/Full and shadows On/Off comb
 
 The paired runs used Chromium 156 WebGL 2, ANGLE/SwiftShader, Three.js r180, 640 × 360 CSS and framebuffer at DPR 1, default camera, shadows On and selective sphere receivers. Each case started a fresh page. The harness used seed 593548 in a gameplay-only stream. Training cases used the Lab layouts. Empty Training cleared the roster and selection. Companions used the opening Lab fixture. Normal combat used the normal map and Companions roster with six enemies spawned at fixed positions through the existing spawn function. The baseline harness resolved legacy Reference to Fast during rendering so the sphere and shadow policies matched all scenarios. Candidate controls were selected through the new Lab API.
 
-Deterministic runs stepped at 20 ms and instrumented the eleventh render. Three.js draw counters attributed ordinary base/receiver and main, shadow, outline mask and composite draws. Canvas snapshots were taken in the render task. Native-clock captures alternated baseline/candidate order by scenario, warmed up for 1.8 seconds and recorded for 4.5 seconds per build per scenario. Native callbacks can advance simulation differently. Render cadence measures submissions and SwiftShader shares CPU resources across rendering and browser work. Small samples, transient effects, backend stalls and GPU query discard can materially affect results. These runs establish a matched workload reduction and provide software timing observations. Physical Android FPS, sustained thermal and live multiplayer acceptance remain open.
+Deterministic runs stepped at 20 ms and instrumented the eleventh render. Three.js draw counters attributed ordinary base/receiver and main, shadow, outline mask and composite draws. Canvas snapshots were taken in the render task. Native-clock captures alternated baseline/candidate order by scenario, warmed up for 1.8 seconds and recorded for 4.5 seconds per build per scenario. Native callbacks can advance simulation differently. Render cadence measures submissions and SwiftShader shares CPU resources across rendering and browser work. Small samples, transient effects, backend stalls and GPU query discard can materially affect results. These runs establish a matched workload reduction and provide software timing observations. The Pixel 7 physical results are recorded below. Sustained thermal and live multiplayer acceptance remain open.
 
-## Physical acceptance sequence
+## Physical acceptance and development integration
+
+The owner accepted OPT-04B on a physical **Pixel 7 / Tensor G2**. The first matched 200-figure comparison measured **23.767 rendered FPS** on the baseline and **58.533 rendered FPS** on OPT-04B.
+
+The owner then isolated terrain batching within candidate runtime `12669a8467ee5d9358cfff36b2d9014c4209d43e`. Both runs used Training 200 Active, Quick, Sphere Fast, selective receivers, shadows on, and the same 931 × 523 framebuffer, camera, selection, and population.
+
+| Metric | Pooled | Batched |
+|---|---:|---:|
+| Rendered FPS | 25.300 | 57.367 |
+| Three.js submission | 29.144 ms | 8.821 ms |
+| Whole callback | 36.218 ms | 15.193 ms |
+| Render interval p95 | 49.0 ms | 23.6 ms |
+| Render interval p99 | 52.1 ms | 28.6 ms |
+| Mean draw calls | 3499.220 | 2650.191 |
+| Mean triangles | 659185.520 | 659185.059 |
+| Long tasks | 16 | 3 |
+
+These owner-reported captures confirmed the physical improvement on Pixel 7 for this workload. Independent software verification also passed. The merge commit `d4f94e4869ef0ffbd9f92e23f13652d622703313` is the accepted development baseline. Its tree matches the reviewed PR head `a898bf39cf50ef80180e91a77a79c6eccf535651`, which differs from the tested candidate only in a browser test. [Merged PR](https://github.com/dorgesilas/Veilwards/pull/7) · [Integration commit](https://github.com/dorgesilas/Veilwards/commit/d4f94e4869ef0ffbd9f92e23f13652d622703313)
+
+RTX 4060, Redmi Pad Pro, sustained Android thermal, and live multiplayer acceptance are deferred to consolidated optimization acceptance. Official release v4.46 remains unchanged.
+
+## Consolidated physical acceptance sequence
 
 1. Save and open each Solo HTML in a browser with WebGL 2 and access to the pinned Three.js CDN. For Multiplayer, extract and serve the ZIP over HTTP locally, or upload it to an owner-controlled private HTTPS test page. The live transport also needs its normal signaling and network dependencies.
 2. On the Snapdragon 7s Gen 2 tablet and RTX 4060 desktop, start with one paired Quick capture per build at Training 100 Active, then 200 Active. Keep orientation, viewport, framebuffer, device refresh, camera, selection and shadows identical. Set baseline legacy **Selective figure-sphere receiver suppression** and shadows On. Set candidate **Reference rendering** diagnostic, **Fast** spheres, mode-default receivers and **Batched** terrain, shadows On. Alternate order when repeating. Record device, browser, power, initial temperature and report filenames.
@@ -94,13 +115,13 @@ Each image pair uses the same camera, layout and render state. Pixel metrics com
 | still | [Pooled](opt04b/evidence/lifecycle/still-pooled.png) · [Batched](opt04b/evidence/lifecycle/still-batched.png) | 3 | 0 | 1 | 1e-05 |
 | training-reset | [Pooled](opt04b/evidence/lifecycle/training-reset-pooled.png) · [Batched](opt04b/evidence/lifecycle/training-reset-batched.png) | 3 | 0 | 1 | 1e-05 |
 
-These comparisons cover the tested poses and effects. Small isolated differences can arise from Float32 instance transforms and changed submission order. Multi-device driver behavior and extended play remain part of acceptance.
+These comparisons cover the tested poses and effects. Small isolated differences can arise from Float32 instance transforms and changed submission order. Multi-device driver behavior and extended play remain part of consolidated acceptance.
 
 ### Interpretation and remaining risks
 
 The main draw difference exactly follows the eligible tile count. Training saves 849 because 285 tiles previously submitted 855 draws. Normal-map fixtures contain 259 eligible tiles, yielding 771 saved draws. Fixed captures matched shadow-map and outline submissions and all triangles. On the native clock, Three.js submission wall time fell in all six pairs. The 200 Active software run changed from 57.92 to 23.25 ms and Companions from 53.66 to 18.62 ms. Render cadence rose in two pairs, tied in two and declined in two. Normal combat advanced slightly differently between native windows, so its averaged draw and triangle counts differ. The fixed comparison isolates the terrain reduction. Separate GPU execution samples vary, as expected for a short software run.
 
-During impacts the batch still tests candidate tile compression across the supplied ordinary layout. It avoids rewriting unchanged matrices. Very large future maps may warrant spatial filtering or different culling granularity after profiling. Scene sort order also changes when receivers are grouped. The tested canvas pairs differ by at most two levels of any RGB channel, with at most four changed pixels in a pair. Physical driver, thermal and live-network behavior remain open.
+During impacts the batch still tests candidate tile compression across the supplied ordinary layout. It avoids rewriting unchanged matrices. Very large future maps may warrant spatial filtering or different culling granularity after profiling. Scene sort order also changes when receivers are grouped. The tested canvas pairs differ by at most two levels of any RGB channel, with at most four changed pixels in a pair. Physical behavior on the RTX 4060 and Redmi Pad Pro, sustained Android thermal behavior, and live multiplayer remain open.
 
 Run the matched harness with `node tools/opt-04b-lab.mjs BASELINE_CHECKOUT CANDIDATE_CHECKOUT fixed OUTPUT_DIR` or use `wall` for native-clock captures. Build both checkouts first and make Playwright Core and Three.js r180 available. `THREE_BUILD_DIR` can point to the pinned Three.js build directory. The independent lifecycle test is `node --test tests/terrain-batching.browser.mjs`.
 
