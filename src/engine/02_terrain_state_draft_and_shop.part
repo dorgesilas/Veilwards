@@ -31,6 +31,7 @@ const MARCH_PROFILES={
  regiment:{pace:.58,accel:2.6,brake:5.0,turn:.52},
  lone:{pace:.84,accel:4.8,brake:6.5,turn:.29}
 };
+function marchProfile(s){return MARCH_PROFILES[s.archetype]||MARCH_PROFILES.hero}
 // @shared-end march-profiles
 // Enemies should obey the same visible march rules, but their profiles retain
 // role-specific identities. Base speed is still data-driven in spawn().
@@ -41,7 +42,6 @@ const ENEMY_MARCH_PROFILES={
 };
 function enemyMarchProfile(e){return ENEMY_MARCH_PROFILES[e.kind]||ENEMY_MARCH_PROFILES.grunt}
 function enemyMarchMaxSpeed(e){return Math.max(.18,(e.speed||1)*enemyMarchProfile(e).pace*(e.branSlowed?.35:e.intimidated?.5:1))}
-function marchProfile(s){return MARCH_PROFILES[s.archetype]||MARCH_PROFILES.hero}
 function marchMaxSpeed(s){
  const p=marchProfile(s),horse=s.type==='knight'?1.7:1;
  const training=s.archetype==='lone'&&upgradeLevel(s.owner,'lone-movement-training')>0?1.10:1;
