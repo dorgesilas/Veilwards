@@ -179,7 +179,7 @@ test('Performance Lab downloads exact showcase render counts',{skip:!output},asy
    assert.equal(await lab.page.locator('#population').isDisabled(),true);
    await lab.page.waitForFunction(()=>window.__VEILWARDS_SHOWCASE__.benchmark.status().phase==='complete',
     undefined,{polling:500,timeout:65000});
-   await lab.page.locator('#benchmarkPanel summary').click();
+   await lab.page.locator('#benchmarkPanel > summary').click();
    const downloadPromise=lab.page.waitForEvent('download');
    await lab.page.click('#benchmarkExport');
    const download=await downloadPromise;
