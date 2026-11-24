@@ -1,3 +1,4 @@
+// @shared-start terrain
 // v4.13 map: wider authored arena; preserve the original central obstacle pattern
 // while adding navigable outer approaches. Shared grid data is host-authoritative.
 const W=19,H=15,MAP_CENTER={x:(W-1)/2,z:(H-1)/2};
@@ -10,10 +11,12 @@ const heights=Array.from({length:H},(_,j)=>Array.from({length:W},(_,i)=>{if(obst
 // Training Ground overrides ONLY the presentation/navigation terrain. The normal map
 // remains unchanged and instantly returns when a regular run begins.
 function isTrainingGround(){return !!state?.training;}
-const terrain=(x,z)=>isTrainingGround()?0:heights[Math.max(0,Math.min(H-1,Math.round(z)))][Math.max(0,Math.min(W-1,Math.round(x)))];
-const blocked=(x,z)=>x<0||z<0||x>=W||z>=H||(!isTrainingGround()&&obstacles.has(`${x},${z}`));
+const flatBattlefieldTerrain=()=>isTrainingGround()||state?.flatTerrain===true;
+const terrain=(x,z)=>flatBattlefieldTerrain()?0:heights[Math.max(0,Math.min(H-1,Math.round(z)))][Math.max(0,Math.min(W-1,Math.round(x)))];
+const blocked=(x,z)=>x<0||z<0||x>=W||z>=H||(!flatBattlefieldTerrain()&&obstacles.has(`${x},${z}`));
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+// @shared-end terrain
 const form={
  shield:{name:'Shieldwall',damage:.76,damageReduction:.30,speed:.82},
  balanced:{name:'Balanced',damage:1,speed:1},
@@ -22,11 +25,13 @@ const form={
 // March speeds intentionally differ from instant v4.6 movement.  Keep the preexisting
 // unit.speed and formation modifiers so upgrades and aggressive builds still matter.
 // Turns happen on the HOST; formation member transitions are lightweight rendering.
+// @shared-start march-profiles
 const MARCH_PROFILES={
  hero:{pace:.65,accel:3.0,brake:5.4,turn:.43},
  regiment:{pace:.58,accel:2.6,brake:5.0,turn:.52},
  lone:{pace:.84,accel:4.8,brake:6.5,turn:.29}
 };
+// @shared-end march-profiles
 // Enemies should obey the same visible march rules, but their profiles retain
 // role-specific identities. Base speed is still data-driven in spawn().
 const ENEMY_MARCH_PROFILES={
@@ -45,12 +50,14 @@ function marchMaxSpeed(s){
 
 // Offense shares are distinct from the Batch 2A HP allocation.
 const COMBAT_ATK_PROFILE=Object.freeze({warbandHero:.60,warbandSoldier:.10,warbandMaxSoldiers:4,regimentMaxModels:5});
+// @shared-start hero-classes
 function compensateAlliedBaseATK(atk,oldInterval){return oldInterval>0&&oldInterval<2?atk*2/oldInterval:atk;}
 const specs=[
 {id:0,name:'Bran',type:'vanguard',role:'AoE melee',hp:185,damage:compensateAlliedBaseATK(19,1.12),range:1.5,rate:2,speed:2.0,cd:13,ability:'Roundhouse'},
 {id:1,name:'Kael',type:'lancer',role:'2-tile spear',hp:169,damage:compensateAlliedBaseATK(31,1.05),range:2,rate:2,speed:2.2,cd:12,ability:'Long Thrust'},
 {id:2,name:'Wren',type:'archer',role:'4-tile bow',hp:125,damage:compensateAlliedBaseATK(28,.86),range:4,rate:2,speed:2.3,cd:12,ability:'Bullseye'},
 {id:3,name:'Mira',type:'healer',role:'3-tile single heal',hp:140,damage:compensateAlliedBaseATK(17,1.9),range:3,rate:2,speed:2.2,cd:13,ability:'Focused Mend'}];
+// @shared-end hero-classes
 // A healer-only opening draft cannot defeat wave one; Mira is guaranteed in the shop instead.
 const OFFENSIVE=['vanguard','lancer','archer'];
 const CRYSTAL_HEAL_RADIUS=2,CRYSTAL_HEAL_PER_SECOND=.05;
@@ -61,7 +68,9 @@ function healFromCrystal(s,dt){
  if(!s?.alive||s.retired||s.hp>=s.maxHp||!inCrystalHealZone(s)||dt<=0)return 0;
  return recoverAllyHP(s,s.maxHp*CRYSTAL_HEAL_PER_SECOND*dt,ALLY_RECOVERY.DIRECT,{source:'recovery-zone'});
 }
+// @shared-start regiment-classes
 const REGIMENTS=['vanguard','lancer','archer','knight'];
+// @shared-end regiment-classes
 const MAX_SLOTS=4,MAX_WAVES=3;
 // Small wave-one baseline gives a solo regiment time to establish its two detachments.
 // A shared scaling curve is applied to ENEMY COUNTS, not HP or damage.

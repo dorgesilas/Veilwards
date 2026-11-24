@@ -1,0 +1,104 @@
+:root {
+ color-scheme: dark;
+ font-family: system-ui, sans-serif;
+ --ink: #f2eee4;
+ --muted: #b8bcb5;
+ --panel: #171f23;
+ --surface: #222d31;
+ --rim: #455252;
+ --mint: #c0d9b8;
+ background: var(--panel);
+ color: var(--ink);
+}
+* { box-sizing: border-box; }
+body, p, h1, h2, dl, dd { margin: 0; }
+[hidden] { display: none !important; }
+button, select, input {
+ font: inherit;
+ color: inherit;
+ border: 1px solid var(--rim);
+ border-radius: 6px;
+ background: var(--surface);
+}
+button { cursor: pointer; padding: 6px 10px; }
+button:hover, select:hover { border-color: var(--mint); }
+button:focus-visible, select:focus-visible, input:focus-visible, canvas:focus-visible {
+ outline: 2px solid var(--mint);
+ outline-offset: 2px;
+}
+button:disabled, select:disabled, fieldset:disabled { opacity: .65; cursor: default; }
+select, input { padding: 5px 7px; }
+fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.showcase { display: grid; grid-template-columns: 302px minmax(0, 1fr); height: 100dvh; }
+.sidebar {
+ z-index: 1;
+ overflow: auto;
+ padding: 22px 17px;
+ border-right: 1px solid var(--rim);
+ scrollbar-width: thin;
+}
+.brand { margin-bottom: 17px; }
+.brand p { color: var(--mint); letter-spacing: .13em; text-transform: uppercase; font-size: 11px; font-weight: 700; }
+.brand h1 { font-size: 23px; line-height: 1.25; font-weight: 650; margin-top: 4px; }
+.sidebar section { padding: 13px 0; border-top: 1px solid var(--rim); }
+.sidebar h2 { margin-bottom: 9px; font-size: 15px; font-weight: 660; }
+.field, .section-heading { display: flex; align-items: center; justify-content: space-between; gap: 9px; }
+.field { font-size: 12px; min-height: 33px; }
+.field > select { width: 57%; min-width: 0; font-size: 12px; }
+.section-heading { margin-bottom: 3px; }
+.section-heading h2 { margin: 0; }
+.section-heading button { font-size: 11px; padding: 4px 9px; }
+.counts { margin: 6px 0; padding: 7px 9px; background: #11191d; border-radius: 6px; }
+.counts div { display: flex; justify-content: space-between; gap: 12px; padding: 2px 0; font-size: 12px; }
+.counts dt { color: var(--muted); }
+.counts dd { color: var(--mint); font-variant-numeric: tabular-nums; font-weight: 650; }
+.full { width: 100%; margin-top: 7px; font-size: 12px; }
+.lab { background: #293c35; border-color: #647e6b; color: #e2eedc; font-weight: 650; }
+#stage { position: relative; isolation: isolate; overflow: hidden; background: #273847; }
+#scene, #fxLayer { position: absolute; width: 100%; height: 100%; inset: 0; display: block; }
+#scene { touch-action: none; cursor: grab; }
+#scene.dragging { cursor: grabbing; }
+#fxLayer { pointer-events: none; }
+.viewport-status, .notice, .camera, #control-help {
+ position: absolute;
+ background: rgb(17 25 29 / .94);
+ border: 1px solid #708080;
+ border-radius: 8px;
+ box-shadow: 0 4px 16px rgb(0 0 0 / .18);
+}
+.viewport-status { top: 15px; left: 15px; padding: 8px 12px; display: grid; gap: 3px; font-size: 12px; pointer-events: none; }
+.viewport-status output { font-weight: 700; color: var(--mint); }
+.viewport-status span { color: var(--muted); }
+.notice { top: 83px; left: 15px; padding: 6px 10px; font-size: 12px; }
+.camera {
+ display: flex;
+ gap: 5px;
+ padding: 5px;
+ right: 15px;
+ bottom: 15px;
+}
+.camera button { min-width: 34px; min-height: 32px; font-size: 14px; }
+#control-help {
+ left: 15px;
+ bottom: 15px;
+ max-width: calc(100% - 260px);
+ padding: 8px 10px;
+ font-size: 11px;
+ color: var(--muted);
+ pointer-events: none;
+}
+#benchmarkPanel button, #benchmarkPanel input, #benchmarkPanel select { font-size: 12px; }
+@media (max-height: 860px) and (min-width: 741px) {
+ .sidebar { padding-top: 16px; padding-bottom: 12px; }
+ .brand { margin-bottom: 12px; }
+ .sidebar section { padding: 9px 0; }
+ .field { min-height: 31px; }
+}
+@media (max-width: 740px) {
+ .showcase { grid-template-columns: 1fr; grid-template-rows: minmax(300px, 57dvh) auto; height: auto; }
+ #stage { grid-row: 1; }
+ .sidebar { grid-row: 2; border-right: 0; border-top: 1px solid var(--rim); overflow: visible; }
+ .camera { bottom: 44px; right: 8px; }
+ #control-help { left: 8px; right: 8px; bottom: 8px; max-width: none; }
+ .viewport-status { top: 8px; left: 8px; }
+}

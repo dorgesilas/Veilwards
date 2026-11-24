@@ -1,3 +1,4 @@
+// @shared-start pathfinding
 // Eight-neighbor A*: geometric costs and deterministic tie-breaking on the
 // fixed tile grid. No entity-collision system or unit-speed multiplier added.
 const NAVIGATION_STEPS=[[0,1,1],[1,0,1],[-1,0,1],[0,-1,1],[1,1,Math.SQRT2],[-1,1,Math.SQRT2],[-1,-1,Math.SQRT2],[1,-1,Math.SQRT2]];
@@ -46,7 +47,9 @@ function findPath(from,target,allowed,diagonal){
  }
  return [];
 }
+// @shared-end pathfinding
 function move(s,x,z){if(!s||!s.alive||blocked(x,z))return false;let path=pf(s,{x,z});if(!path.length&&dist(s,{x,z})>.65){notify('Cannot reach that tile.',1);return false;}s.route=path;dirty=true;return true;}
+// @shared-start march
 // Smooth but authoritative tile marching.  The pathfinder remains grid-based;
 // each waypoint is approached through a facing -> march -> braking transition.
 const angleDelta=(a,b)=>Math.atan2(Math.sin(b-a),Math.cos(b-a));
@@ -99,6 +102,7 @@ function stepMarchRoute(s,dt,profile,maxSpeed,rollingEnd=false){
  if(step>=distance-.00001){s.x=next.x;s.z=next.z;s.route.shift()}
  else {s.x+=(next.x-s.x)/distance*step;s.z+=(next.z-s.z)/distance*step}
 }
+// @shared-end march
 function faceSquadDuringCombat(s,dt,enemy){
  if(enemy){
   s.aimHeading=Math.atan2(enemy.x-s.x,enemy.z-s.z);

@@ -826,7 +826,8 @@ const renderer=read('04_world_camera_and_rendering.part');
  assert.match(renderer,/resetSelectedOutline\(\);startDraw\([^)]*\)/,'begin each frame with an empty outline mask');
  assert.match(renderer,/selected&&s\.alive&&!s\.retired&&owns\(s\.id\)/,'restrict outline owner to a living selected squad');
  assert.match(renderer,/addSelectedOutlinePart\(m,wx,wy,wz,sx\*k,sy\*k,sz\*k,angle\)/);
- assert.match(renderer,/renderer\.render\(scene,camera\);renderSelectedOutline\(\);renderVectorFX\(\)/,
+ assert.match(renderer,/const drawFX=presentation\?\.drawFX\|\|renderVectorFX;/,'gameplay keeps its vector FX');
+ assert.match(renderer,/renderer\.render\(scene,camera\);renderSelectedOutline\(\);drawFX\(\)/,
   'screen-space border must be composited after the normal 3D scene');
  const enemies=renderer.slice(renderer.indexOf('function drawEnemy(e,t){'),renderer.indexOf('let hudLast='));
  assert.match(enemies,/true,sc,0,false,null,0,walk\.phase\)/,'enemies must not generate selection masks');

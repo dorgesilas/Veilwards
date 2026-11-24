@@ -1,7 +1,7 @@
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js';
 (()=>{'use strict';
 // v4.4: BOTH distributions load this same source. Only the entrypoint changes this flag.
-const BUILD_MODE=window.VEILWARDS_BUILD_MODE==='solo'?'solo':'online';
+const BUILD_MODE=window.VEILWARDS_BUILD_MODE==='showcase'?'showcase':window.VEILWARDS_BUILD_MODE==='solo'?'solo':'online';
 const $=id=>document.getElementById(id);
 const canvas=$('scene'),fxLayer=$('fxLayer'),fxCtx=fxLayer.getContext('2d'),stage=$('stage'),toastEl=$('toast'),popup=$('formationPopup');
 // v3.4.1 hotfix: renamed the crystal's float offset so it no longer collides with the pointer-hover object; ignores invalid mesh transforms.
@@ -132,7 +132,7 @@ function plumbobMesh(){
 const plumbob=plumbobMesh();
 // Optional low-cost glow: one radial-gradient sprite, no extra lights or shadow maps.
 let crystalGlow=null;
-if(THREE.Sprite&&THREE.SpriteMaterial&&THREE.CanvasTexture){
+if(BUILD_MODE!=='showcase'&&THREE.Sprite&&THREE.SpriteMaterial&&THREE.CanvasTexture){
  const c=document.createElement('canvas');c.width=c.height=128;
  const cx=c.getContext('2d'),g=cx.createRadialGradient(64,64,5,64,64,63);
  g.addColorStop(0,'rgba(196,255,226,0.68)');g.addColorStop(.34,'rgba(102,245,180,0.29)');g.addColorStop(1,'rgba(45,229,163,0)');
@@ -417,16 +417,17 @@ function renderSelectedOutline(capture=null){
  }finally{renderer.autoClear=oldAutoClear;}
 }
 function draw(shape,x,y,z,sx,sy,sz,color,rot=0,paintUnit=false,opacity=1){
+ const litCloth=paintUnit==='matte';
  // Reject invalid transforms before they reach Three.js or the shadow map.
  if(![x,y,z,sx,sy,sz,rot].every(Number.isFinite))return;
- if(shape===ball&&paintUnit&&instanceFigureSpheres&&opacity>=.995&&sx>0&&sy>0&&sz>0){
+ if(shape===ball&&paintUnit&&!litCloth&&instanceFigureSpheres&&opacity>=.995&&sx>0&&sy>0&&sz>0){
   drawFigureSphereInstance(x,y,z,sx,sy,sz,color,rot);
   return;
  }
  const isSeam=color==='#fff0b1';
  const isEffect=shape===shadowDisk||shape===shadowWedge||shape===shadowStrip||shape===slashArc;
  const unlit=isSeam||isEffect;
- const key=shape.id+'|'+color+'|'+(paintUnit?'painted':unlit?'u':'l');
+ const key=shape.id+'|'+color+'|'+(litCloth?'lit-cloth':paintUnit?'painted':unlit?'u':'l');
  let pool=dynamicPools.get(key);
  if(!pool){
   pool=[];dynamicPools.set(key,pool);
@@ -435,11 +436,11 @@ function draw(shape,x,y,z,sx,sy,sz,color,rot=0,paintUnit=false,opacity=1){
  const index=usedPools.get(key)||0;let obj=pool[index];
  const paintedBox=shape===cube&&PAINTED_TERRAIN.has(color);
  if(!obj){
-  const mat=paintUnit?paintedVertexMaterial(color):paintedBox?paintedBlockMaterial(color):materialFor(color,unlit);
-  obj=new THREE.Mesh(paintUnit?paintedUnitGeometry(shape,rot):shape.geometry,mat);
+  const mat=paintUnit&&!litCloth?paintedVertexMaterial(color):paintedBox?paintedBlockMaterial(color):materialFor(color,unlit);
+  obj=new THREE.Mesh(paintUnit&&!litCloth?paintedUnitGeometry(shape,rot):shape.geometry,mat);
   obj.frustumCulled=false;obj.userData.baseMaterial=mat;scene.add(obj);pool.push(obj);
  }
- if(paintUnit)obj.geometry=paintedUnitGeometry(shape,rot);
+ if(paintUnit&&!litCloth)obj.geometry=paintedUnitGeometry(shape,rot);
  usedPools.set(key,index+1);obj.visible=true;obj.position.set(x,y,z);obj.rotation.set(0,rot,0);obj.scale.set(sx,sy,sz);
  // Camera-only occlusion fades on individual terrain objects. Never mutate
  // the globally shared painted materials (other walls would fade too).

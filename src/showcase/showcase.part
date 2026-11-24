@@ -1,0 +1,372 @@
+// The local preview owns the roster and movement. The shared renderer and
+// Performance Lab consume the same camera, figure and frame inputs as before.
+const net={mode:'solo',slot:0,members:[],rttMs:null,moveAckMs:null};
+const selectedSquadIds=new Set();
+let state,selected=-1,showcasePopulation=50;
+const owns=id=>state.squads[id]?.owner===0;
+const isSquadSelected=id=>selectedSquadIds.has(id);
+const selectedCommandableSquads=()=>selected<0?[]:[state.squads[selected]];
+const tileCompressionAt=()=>0;
+const battlefieldRecoveryPaused=()=>false;
+
+const SHOWCASE_REGIMENT_COUNTS={50:2,100:7,200:17};
+const SHOWCASE_REGIMENT_PAIRS=[[0,1],[0,2],[0,3],[1,2],[1,3],[2,3]];
+const SHOWCASE_REGIMENT_POSITIONS=[
+ [6,8],[11,8],[3,8],[14,8],[5,6],[8,6],[12,6],
+ [2,6],[15,6],[2,4],[7,4],[10,4],[14,4],[3,2],[6,2],[9,2],[13,2]
+];
+const SHOWCASE_LONES=[
+ ['Lone Swordsman',2],['Champion Swordsman',3],['Legendary Swordsman',4],
+ ['Champion Swordsman',3],['Lone Swordsman',2]
+];
+const SHOWCASE_HEROES=[...specs,specs[0]];
+const SHOWCASE_HERO_X=[3,6,9,12,15];
+const SHOWCASE_LONE_X=[4,6,8,10,13];
+const className=type=>type[0].toUpperCase()+type.slice(1);
+const SHOWCASE_CAMERA_SPANS={50:12,100:14,200:16.6};
+
+function addShowcaseSquad(archetype,type,name,x,z,soldiers,regimentHalf=null,cost=regimentHalf===1?0:1){
+ if(blocked(x,z))throw Error('Showcase formation is on blocked terrain.');
+ const id=state.squads.length;
+ const speed=archetype==='lone'?2.7:specs.find(entry=>entry.type===type)?.speed??2;
+ state.squads.push({id,owner:0,archetype,type,name,x,z,soldiers,regimentHalf,speed,
+  cost,level:0,alive:true,formation:'balanced',
+  route:[],moveVelocity:0,heading:0,bodyHeading:0,turnTo:0,turnProgress:1});
+}
+
+function showcaseHome(){
+ resetCameraView();
+ const aspect=canvas.clientWidth/Math.max(1,canvas.clientHeight);
+ cameraRig.span=SHOWCASE_CAMERA_SPANS[showcasePopulation]*Math.max(1,1.15/Math.max(.1,aspect));
+ cameraRig.z=showcasePopulation===50?2:showcasePopulation===100?1:0;
+ resize();
+}
+
+function selectShowcaseSquad(id){
+ selected=id;
+ selectedSquadIds.clear();
+ if(id>=0)selectedSquadIds.add(id);
+ $('unitPicker').value=String(id);
+ $('selectionStatus').textContent=id<0?'No unit selected':$('unitPicker').selectedOptions[0].text;
+}
+
+function rebuildShowcase(population,regimentPair){
+ showcasePopulation=population;
+ state={phase:'showcase',flatTerrain:$('terrainLayout').value==='open',squads:[],enemies:[],queue:[],players:[0],wave:0,speed:1,time:0};
+ clearWalkingVisuals();
+ showcasePointer=null;
+ canvas.classList.remove('dragging');
+ $('sceneNotice').hidden=true;
+ SHOWCASE_HEROES.forEach(({name,type},i)=>{
+  addShowcaseSquad('hero',type,name+' · '+className(type),SHOWCASE_HERO_X[i],10,4);
+ });
+ SHOWCASE_LONES.forEach(([name,tier],i)=>{
+  addShowcaseSquad('lone','vanguard',name,SHOWCASE_LONE_X[i],12,0,null,tier);
+ });
+ const regimentCount=SHOWCASE_REGIMENT_COUNTS[population];
+ for(let i=0;i<regimentCount;i++){
+  const [x,z]=SHOWCASE_REGIMENT_POSITIONS[i];
+  const type=REGIMENTS[population===50?SHOWCASE_REGIMENT_PAIRS[regimentPair][i]:i%REGIMENTS.length];
+  const name=className(type)+' Regiment '+(i+1);
+  addShowcaseSquad('regiment',type,name+' · Alpha',x,z,5,0);
+  addShowcaseSquad('regiment',type,name+' · Bravo',x+1,z,5,1);
+ }
+ const picker=$('unitPicker');
+ picker.replaceChildren(new Option('None','-1'));
+ for(const [archetype,label] of [['hero','Hero + Army'],['lone','Lone Hero'],['regiment','Regiment']]){
+  const group=document.createElement('optgroup');
+  group.label=label;
+  const units=state.squads.filter(unit=>unit.archetype===archetype);
+  for(const squad of units){
+   const matches=units.filter(unit=>unit.name===squad.name);
+   const label=matches.length>1?squad.name+' '+(matches.indexOf(squad)+1):squad.name;
+   group.append(new Option(label,squad.id));
+  }
+  picker.append(group);
+ }
+ selectShowcaseSquad(-1);
+ $('population').value=String(population);
+ $('regimentPair').value=String(regimentPair);
+ $('regimentPairField').hidden=population!==50;
+ $('populationTotal').value=population+' friendly figures';
+ $('heroCount').textContent=SHOWCASE_HEROES.length*5;
+ $('loneCount').textContent=SHOWCASE_LONES.length;
+ $('regimentCount').textContent=regimentCount*10;
+ $('bannerCount').textContent=regimentCount*2;
+ showcaseHome();
+}
+
+const SHOWCASE_TERRAIN_COLORS=[
+ ...GROUND_TILE_COLORS,'#6e8290','#607784','#79909d','#8e9a96','#efe1bc','#ddd4ad','#c6d7ca','#6a8a81'
+];
+const SHOWCASE_ENVIRONMENTS={
+ original:{background:'#273847',scale:1},
+ dark:{background:'#192124',scale:.51,tint:'#3a4440'},
+ bright:{background:'#9baeb5',scale:1,tint:'#b8c3b9'}
+};
+const SHOWCASE_TINTS={slate:'#718392',moss:'#74896c',sand:'#ac9171'};
+const SHOWCASE_UNIFORMS={light:'#dfd8cc',muted:'#818278'};
+const SHOWCASE_BANNER_COLORS={ink:['#334d60','#fff0d0'],rust:['#aa533e','#ffe0a1'],linen:['#e6dac0','#2a7b75']};
+const SHOWCASE_BANNER_SIZES={original:1,small:.72,large:1.34};
+const SHOWCASE_WEAPON_COLORS={steel:'#9caed0',bronze:'#a36b42'};
+const SHOWCASE_APPEARANCE_IDS=[
+ 'terrainLayout','environment','terrainTint','uniform','cloth','bannerPattern','bannerShape','bannerSize','bannerColor','weapons'
+];
+
+function bannerCloth(points){
+ const outline=points.map(([x,y])=>new THREE.Vector2(x,y));
+ return mesh(THREE.ShapeUtils.triangulateShape(outline,[]).map(triangle=>
+  triangle.map(i=>[[outline[i].x,outline[i].y,0],[0,0,1]])));
+}
+const SHOWCASE_BANNER_SHAPES={
+ original:cube,
+ swallowtail:bannerCloth([[-.5,-.5],[.5,-.5],[.24,0],[.5,.5],[-.5,.5]]),
+ pennant:bannerCloth([[-.5,-.5],[.5,0],[-.5,.5]])
+};
+
+const showcasePresentation={
+ terrainLayout:()=>terrainRenderLayout(state.flatTerrain),
+ figures:0,banners:0,uniformColor:null,matteCloth:false,weaponColor:null,drawBanner:null,
+ beginFigures(){this.figures=0;this.banners=0;},
+ countFigure(banner){this.figures++;if(banner)this.banners++;},
+ drawFX(){
+  fxCtx.clearRect(0,0,canvas.clientWidth,canvas.clientHeight);
+  drawSelectedUnitCircle();
+ }
+};
+let showcaseVisuals;
+
+function showcaseAppearance(){
+ return {...showcaseVisuals,regimentPair:showcasePopulation===50?$('regimentPair').value:null};
+}
+
+function drawShowcaseBanner(part,classColor){
+ const {bannerPattern,bannerShape,bannerSize,bannerColor}=showcaseVisuals;
+ const size=SHOWCASE_BANNER_SIZES[bannerSize];
+ const [base,mark]=SHOWCASE_BANNER_COLORS[bannerColor]||
+  [blendHex('#f7e4a6',classColor,.65),blendHex('#fff4d5',classColor,.30)];
+ const width=.38*size,height=.39*size,depth=.027,centerY=1.52,poleX=-.115,clothZ=-.025;
+ const poleTop=Math.max(1.965,centerY+height/2+.085);
+ part(cube,-.11,(.435+poleTop)/2,clothZ,.032,poleTop-.435,.032,'#ead8b2');
+ part(SHOWCASE_BANNER_SHAPES[bannerShape],poleX+width/2,centerY,clothZ,width,height,depth,base);
+ // Thin cuboids bridge both cloth faces, so the pattern is visible as the camera rotates.
+ const pattern=(u,v,w,h)=>part(cube,poleX+u*width,centerY+v*height,clothZ,w*width,h*height,.032,mark);
+ if(bannerPattern==='original')pattern(bannerShape==='original'?.95:.14,.035,.11,bannerShape==='pennant'?.71:.89);
+ if(bannerPattern==='stripe'||bannerPattern==='cross')pattern(.29,0,.17,bannerShape==='pennant'?.60:.93);
+ if(bannerPattern==='cross')pattern(.33,0,.61,.16);
+ part(ball,-.11,poleTop+.015,clothZ,.058,.060,.058,'#fff0cf');
+}
+
+function applyShowcaseAppearance(){
+ const flatTerrain=$('terrainLayout').value==='open';
+ // Preserve positions when appearance changes. Rebuild if the new terrain
+ // would place a squad on an obstacle or invalidate its queued path.
+ if(state.flatTerrain!==flatTerrain){
+  const blockedOnBattlefield=unit=>[unit,...unit.route].some(({x,z})=>
+   obstacles.has(Math.round(x)+','+Math.round(z)));
+  if(!flatTerrain&&state.squads.some(blockedOnBattlefield)){
+   rebuildShowcase(showcasePopulation,Number($('regimentPair').value));
+  }else state.flatTerrain=flatTerrain;
+ }
+ showcaseVisuals=Object.fromEntries(SHOWCASE_APPEARANCE_IDS.map(id=>[id,$(id).value]));
+ const {environment,terrainTint,uniform,cloth,bannerPattern,bannerShape,bannerSize,bannerColor,weapons}=showcaseVisuals;
+ const palette=SHOWCASE_ENVIRONMENTS[environment],accent=SHOWCASE_TINTS[terrainTint];
+ scene.background.set(palette.background);
+ for(const original of SHOWCASE_TERRAIN_COLORS){
+  let color=new THREE.Color(palette.tint?blendHex(original,palette.tint,environment==='dark'?.54:.56):original);
+  if(accent)color.lerp(new THREE.Color(accent),.38);
+  color.multiplyScalar(palette.scale);
+  const material=paintedBlockMaterial(original);
+  if(Array.isArray(material)){
+   material.forEach((face,i)=>face.color.copy(color).multiplyScalar(facePalette[i]));
+  }else material.color.copy(color);
+ }
+ showcasePresentation.uniformColor=SHOWCASE_UNIFORMS[uniform]??null;
+ showcasePresentation.matteCloth=cloth==='matte';
+ showcasePresentation.drawBanner=[bannerPattern,bannerShape,bannerSize,bannerColor].every(value=>value==='original')?
+  null:drawShowcaseBanner;
+ const weaponTint=SHOWCASE_WEAPON_COLORS[weapons];
+ const weaponPalette=new Map();
+ showcasePresentation.weaponColor=weaponTint?color=>{
+  if(!weaponPalette.has(color))weaponPalette.set(color,blendHex(color,weaponTint,.72));
+  return weaponPalette.get(color);
+ }:null;
+}
+
+function updateShadowToggle(){
+ renderer.shadowMap.enabled=shadowsEnabled;
+ sun.castShadow=shadowsEnabled;
+ for(const receiver of shadowReceivers)receiver.visible=shadowsEnabled;
+}
+
+function showcasePrepareBenchmark(population){
+ rebuildShowcase(population,0);
+ return {allies:state.squads.map(({x,z})=>[x,z]),enemies:[]};
+}
+
+function showcaseBenchmarkControls(){
+ const running=!!benchmarkRun;
+ $('showcaseControls').disabled=running;
+ $('cameraControls').disabled=running;
+}
+
+let showcasePointer=null,showcaseNoticeTimeout=0;
+function showcaseNotice(message){
+ const node=$('sceneNotice');
+ node.value=message;
+ node.hidden=false;
+ clearTimeout(showcaseNoticeTimeout);
+ showcaseNoticeTimeout=setTimeout(()=>node.hidden=true,2200);
+}
+
+function pickShowcaseSquad(point,touch){
+ for(const score of [squadHitScore,squadGroundPickScore]){
+  let best=Infinity,winner=null;
+  for(const squad of state.squads){
+   const rank=score(point,squad,touch)+(squad.id===selected?.012:0);
+   if(rank<best){best=rank;winner=squad;}
+  }
+  if(winner)return winner;
+ }
+ return null;
+}
+
+function moveShowcaseSquad(point){
+ const squad=state.squads[selected];
+ if(!squad)return;
+ const tile=pickTile(point);
+ if(!tile||blocked(tile.x,tile.z)){showcaseNotice('Choose an open tile.');return;}
+ if(state.squads.some(unit=>unit!==squad&&
+    (dist(unit,tile)<.7||(unit.route.length&&dist(unit.route.at(-1),tile)<.7)))){
+  showcaseNotice('That tile is occupied.');return;
+ }
+ const route=pf(squad,tile,null,true,'showcaseCommand');
+ if(!route.length&&dist(squad,tile)>.7){showcaseNotice('That tile is out of reach.');return;}
+ squad.route=route;
+}
+
+canvas.addEventListener('pointerdown',event=>{
+ if(benchmarkRun||event.button!==0||showcasePointer)return;
+ canvas.focus({preventScroll:true});
+ canvas.setPointerCapture(event.pointerId);
+ const point=canvasPos(event);
+ showcasePointer={id:event.pointerId,start:point,last:point,dragged:false};
+});
+canvas.addEventListener('pointermove',event=>{
+ const gesture=showcasePointer;
+ if(benchmarkRun||gesture?.id!==event.pointerId)return;
+ const point=canvasPos(event);
+ if(!gesture.dragged&&Math.hypot(point.x-gesture.start.x,point.y-gesture.start.y)<5)return;
+ gesture.dragged=true;
+ canvas.classList.add('dragging');
+ panCameraPixels(gesture.last,point);
+ gesture.last=point;
+});
+function clearShowcasePointer(event){
+ if(showcasePointer?.id!==event.pointerId)return null;
+ const gesture=showcasePointer;
+ showcasePointer=null;
+ canvas.classList.remove('dragging');
+ return gesture;
+}
+canvas.addEventListener('pointerup',event=>{
+ const gesture=clearShowcasePointer(event);
+ if(!gesture||gesture.dragged||benchmarkRun)return;
+ const point=canvasPos(event),squad=pickShowcaseSquad(point,event.pointerType==='touch');
+ if(squad)selectShowcaseSquad(squad.id);
+ else moveShowcaseSquad(point);
+});
+for(const type of ['pointercancel','lostpointercapture'])canvas.addEventListener(type,clearShowcasePointer);
+canvas.addEventListener('contextmenu',event=>{
+ event.preventDefault();
+ if(!benchmarkRun)moveShowcaseSquad(canvasPos(event));
+});
+canvas.addEventListener('wheel',event=>{
+ event.preventDefault();
+ if(!benchmarkRun)zoomCameraAt(Math.exp(clamp(event.deltaY,-260,260)*.0014),canvasPos(event));
+},{passive:false});
+
+function showcaseZoom(factor){
+ zoomCameraAt(factor,{x:canvas.clientWidth/2,y:canvas.clientHeight/2});
+}
+function showcaseTurn(direction){turnCamera(direction*Math.PI/8);}
+function panShowcaseKeys(x,z){
+ const center={x:canvas.clientWidth/2,y:canvas.clientHeight/2};
+ panCameraPixels(center,{x:center.x+x*30,y:center.y+z*30});
+}
+const SHOWCASE_KEYS={
+ ArrowLeft:()=>panShowcaseKeys(1,0),ArrowRight:()=>panShowcaseKeys(-1,0),
+ ArrowUp:()=>panShowcaseKeys(0,1),ArrowDown:()=>panShowcaseKeys(0,-1),
+ q:()=>showcaseTurn(-1),e:()=>showcaseTurn(1),r:showcaseHome,
+ '+':()=>showcaseZoom(.83),'-':()=>showcaseZoom(1.2),Escape:()=>selectShowcaseSquad(-1)
+};
+canvas.addEventListener('keydown',event=>{
+ if(!benchmarkRun&&Object.hasOwn(SHOWCASE_KEYS,event.key)){
+  event.preventDefault();SHOWCASE_KEYS[event.key]();
+ }
+});
+
+$('cameraIn').onclick=()=>showcaseZoom(.83);
+$('cameraOut').onclick=()=>showcaseZoom(1.2);
+$('cameraLeft').onclick=()=>showcaseTurn(-1);
+$('cameraRight').onclick=()=>showcaseTurn(1);
+$('cameraHome').onclick=showcaseHome;
+$('unitPicker').onchange=()=>selectShowcaseSquad(Number($('unitPicker').value));
+const rebuildFromControls=()=>rebuildShowcase(Number($('population').value),Number($('regimentPair').value));
+for(const id of ['population','regimentPair'])$(id).onchange=rebuildFromControls;
+$('rebuild').onclick=rebuildFromControls;
+for(const id of SHOWCASE_APPEARANCE_IDS)$(id).onchange=applyShowcaseAppearance;
+$('resetAppearance').onclick=()=>{
+ for(const id of SHOWCASE_APPEARANCE_IDS)$(id).selectedIndex=0;
+ applyShowcaseAppearance();
+};
+$('showcasePerformanceLab').onclick=benchmarkOpen;
+
+let lastShowcaseFrame=performance.now(),lastShowcaseRender=-Infinity;
+function showcaseFrame(timestamp){
+ const dt=Math.min(.06,Math.max(0,(timestamp-lastShowcaseFrame)/1000));
+ lastShowcaseFrame=timestamp;
+ const callbackAt=benchmarkRun?performance.now():0;
+ try{
+  const capture=benchmarkRun?benchmarkTick(callbackAt):null;
+  if(capture)capture.callbacks.record(callbackAt);
+  const movementStarted=capture?performance.now():0;
+  if(!benchmarkRun){
+   state.time+=dt;
+   for(const squad of state.squads){
+    if(!squad.route.length&&!squad.moveVelocity)continue;
+    const profile=marchProfile(squad),maxSpeed=squad.speed*profile.pace*(squad.type==='knight'?1.7:1);
+    stepMarchRoute(squad,dt,profile,maxSpeed);
+    squad.bodyHeading=squad.heading;
+   }
+  }
+  if(capture)capture.add('showcaseMovement',performance.now()-movementStarted);
+  if(timestamp-lastShowcaseRender>14){
+   const drawAt=capture?performance.now():0;
+   const renderCapture=capture?.includes(drawAt)?capture:null;
+   if(renderCapture)renderCapture.renders.record(drawAt);
+   render(renderCapture,showcasePresentation);
+   lastShowcaseRender=timestamp;
+  }
+  if(capture)capture.add('wholeFrameCallback',performance.now()-callbackAt);
+ }catch(error){
+  benchmarkFailRender();
+  throw error;
+ }finally{
+  requestAnimationFrame(showcaseFrame);
+ }
+}
+
+window.__VEILWARDS_SHOWCASE__={
+ benchmark:benchmarkDev,project,
+ inspect:()=>({
+  build:BENCHMARK_BUILD,population:showcasePopulation,phase:state.phase,
+  figures:showcasePresentation.figures,banners:showcasePresentation.banners,
+  enemies:state.enemies.length,camera:{...cameraRig},selected,appearance:showcaseAppearance(),
+  squads:state.squads.map(squad=>({...squad,route:squad.route.map(step=>({...step}))}))
+ })
+};
+rebuildShowcase(50,0);
+applyShowcaseAppearance();
+requestAnimationFrame(showcaseFrame);
+})();

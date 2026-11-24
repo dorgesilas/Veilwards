@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+ <meta charset="utf-8">
+ <meta name="viewport" content="width=device-width,initial-scale=1">
+ <title>Veilwards — Visual Showcase 01</title>
+ <style>{{INLINE_CSS}}</style>
+ {{THREE_IMPORT_MAP}}
+</head>
+<body>
+ <main class="showcase">
+  <aside class="sidebar" aria-label="Showcase controls">
+   <header class="brand">
+    <p>Veilwards</p>
+    <h1>Visual Showcase 01</h1>
+   </header>
+   <fieldset id="showcaseControls">
+    <section aria-labelledby="lineup-heading">
+     <h2 id="lineup-heading">Lineup</h2>
+     <label class="field">Figures
+      <select id="population">
+       <option value="50">50 figures</option>
+       <option value="100">100 figures</option>
+       <option value="200">200 figures</option>
+      </select>
+     </label>
+     <dl class="counts" aria-live="polite">
+      <div><dt>Hero + Army</dt><dd id="heroCount">25</dd></div>
+      <div><dt>Lone Hero</dt><dd id="loneCount">5</dd></div>
+      <div><dt>Regiment</dt><dd id="regimentCount">20</dd></div>
+      <div><dt>Banner carriers</dt><dd id="bannerCount">4</dd></div>
+     </dl>
+     <label class="field" id="regimentPairField">Regiments
+      <select id="regimentPair">
+       <option value="0">Vanguard / Lancer</option>
+       <option value="1">Vanguard / Archer</option>
+       <option value="2">Vanguard / Knight</option>
+       <option value="3">Lancer / Archer</option>
+       <option value="4">Lancer / Knight</option>
+       <option value="5">Archer / Knight</option>
+      </select>
+     </label>
+     <label class="field">Selected unit <select id="unitPicker"></select></label>
+     <button class="full" type="button" id="rebuild">Rebuild lineup</button>
+    </section>
+    <section aria-labelledby="appearance-heading">
+     <div class="section-heading">
+      <h2 id="appearance-heading">Appearance</h2>
+      <button type="button" id="resetAppearance">Reset</button>
+     </div>
+     <label class="field">Terrain layout <select id="terrainLayout">
+      <option value="open">Open ground</option><option value="battlefield">Battlefield</option>
+     </select></label>
+     <label class="field">Environment <select id="environment">
+      <option value="original">Original</option><option value="dark">Dark muted</option><option value="bright">Bright</option>
+     </select></label>
+     <label class="field">Terrain tint <select id="terrainTint">
+      <option value="none">None</option><option value="slate">Slate</option><option value="moss">Moss</option><option value="sand">Sand</option>
+     </select></label>
+     <label class="field">Uniform color <select id="uniform">
+      <option value="original">Class colors</option><option value="light">Light neutral</option><option value="muted">Muted neutral</option>
+     </select></label>
+     <label class="field">Cloth finish <select id="cloth">
+      <option value="original">Painted ceramic</option><option value="matte">Lit matte</option>
+     </select></label>
+     <label class="field">Banner pattern <select id="bannerPattern">
+      <option value="original">Original edge</option><option value="plain">Plain</option><option value="stripe">Center stripe</option><option value="cross">Cross</option>
+     </select></label>
+     <label class="field">Banner shape <select id="bannerShape">
+      <option value="original">Rectangle</option><option value="swallowtail">Swallowtail</option><option value="pennant">Pennant</option>
+     </select></label>
+     <label class="field">Banner size <select id="bannerSize">
+      <option value="original">Original</option><option value="small">Small</option><option value="large">Large</option>
+     </select></label>
+     <label class="field">Banner colors <select id="bannerColor">
+      <option value="original">Class colors</option><option value="ink">Ink / cream</option><option value="rust">Rust / gold</option><option value="linen">Linen / teal</option>
+     </select></label>
+     <label class="field">Weapon finish <select id="weapons">
+      <option value="original">Original</option><option value="steel">Cool steel</option><option value="bronze">Warm bronze</option>
+     </select></label>
+    </section>
+   </fieldset>
+   <button type="button" class="lab full" id="showcasePerformanceLab">Performance Lab</button>
+  </aside>
+  <section id="stage" aria-label="Battlefield">
+   <canvas id="scene" tabindex="0" aria-label="Interactive 3D battlefield" aria-describedby="control-help"></canvas>
+   <canvas id="fxLayer" aria-hidden="true"></canvas>
+   <div class="viewport-status">
+    <output id="populationTotal" aria-live="polite">50 friendly figures</output>
+    <span id="selectionStatus" aria-live="polite">No unit selected</span>
+   </div>
+   <output id="sceneNotice" class="notice" role="status" hidden></output>
+   <fieldset id="cameraControls" class="camera" aria-label="Camera controls">
+    <button type="button" id="cameraOut" title="Zoom out" aria-label="Zoom out">−</button>
+    <button type="button" id="cameraIn" title="Zoom in" aria-label="Zoom in">+</button>
+    <button type="button" id="cameraLeft" title="Rotate left (Q)" aria-label="Rotate left">↶</button>
+    <button type="button" id="cameraRight" title="Rotate right (E)" aria-label="Rotate right">↷</button>
+    <button type="button" id="cameraHome" title="Reset camera (R)">Reset view</button>
+   </fieldset>
+   <p id="control-help">Drag to pan · Scroll to zoom · Select a unit, then click or tap a tile to move</p>
+  </section>
+ </main>
+ <script>window.VEILWARDS_BUILD_MODE='showcase';</script>
+ <script type="module" src="showcase.mjs"></script>
+</body>
+</html>

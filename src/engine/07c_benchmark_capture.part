@@ -242,7 +242,7 @@ class BenchmarkCapture{
   for(const [key,used] of usedPools){
    const label=this.shapes.get(key.slice(0,key.indexOf('|')))||'other';
    const counts=this.shapeCounts[label],pool=dynamicPools.get(key);
-   const figureSphere=label==='sphere'&&key.endsWith('|painted');
+   const figureSphere=label==='sphere'&&paintedSpherePools.has(key);
    for(let i=0;i<used;i++){
     const mesh=pool[i];
     if(!mesh.visible)continue;

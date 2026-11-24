@@ -18,6 +18,12 @@ const BENCHMARK_SCENARIOS={
  'pc-host-android-guest':{label:'Multiplayer · PC host / Android guest',online:true},
  'android-host-pc-guest':{label:'Multiplayer · Android host / PC guest',online:true}
 };
+const BENCHMARK_SHOWCASE_SCENARIOS=Object.fromEntries([50,100,200].map(population=>[
+ 'showcase-'+population,{label:'Showcase · '+population+' friendly figures',population}
+]));
+function benchmarkScenarioCatalog(){
+ return BUILD_MODE==='showcase'?BENCHMARK_SHOWCASE_SCENARIOS:BENCHMARK_SCENARIOS;
+}
 const BENCHMARK_SELECTIVE_RECEIVERS='figure-sphere-receivers-off';
 const BENCHMARK_RENDER_VARIANTS={
  reference:'Reference rendering',
@@ -95,6 +101,7 @@ function benchmarkRig(){
   viewport:{width:innerWidth,height:innerHeight,canvasCssWidth:canvas.clientWidth,canvasCssHeight:canvas.clientHeight},
   framebuffer:{width:canvas.width,height:canvas.height},devicePixelRatio:devicePixelRatio,renderPixelRatio:renderer.getPixelRatio(),
   sphereMode:activeSphereMode(),terrainMode:activeTerrainMode(),
+  ...(BUILD_MODE==='showcase'?{showcase:showcaseAppearance()}:{}),
   receiverPolicy:!shadowsEnabled||shadowVariant==='receiver-overlays-off'?'off':
    shadowVariant===BENCHMARK_SELECTIVE_RECEIVERS?'selective':'full',
   shadows:{enabled:shadowsEnabled,mapWidth:sun.shadow.mapSize.x,mapHeight:sun.shadow.mapSize.y,
@@ -118,6 +125,7 @@ function benchmarkRoster(){
 
 function benchmarkReady(run){
  const {scenario}=run;
+ if(scenario.population)return state.phase==='showcase';
  if(state.phase!=='combat'||state.ended)return false;
  if(run.nextWave&&benchmarkSameWave(run.armedWave,benchmarkWaveIdentity()))return false;
  if(scenario.armies)return state.training;
@@ -170,7 +178,9 @@ function benchmarkPrepare(run,now){
  const {scenario}=run;
  run.armedWave=benchmarkWaveIdentity();
  run.layout=null;run.held=null;
- if(scenario.armies){
+ if(scenario.population){
+  run.layout=showcasePrepareBenchmark(scenario.population);
+ }else if(scenario.armies){
   run.layout=benchmarkPrepareTraining(scenario);
  }else if(scenario.companion){
   $('soloAiCount').value='3';
@@ -200,11 +210,12 @@ function benchmarkText(value){
 
 function benchmarkStart(options={}){
  if(benchmarkRun)throw Error('A benchmark is already running.');
- const scenarioId=options.scenario||'training-50-idle',presetId=options.preset||'quick';
- const scenario=BENCHMARK_SCENARIOS[scenarioId],preset=BENCHMARK_PRESETS[presetId];
- if(!Object.hasOwn(BENCHMARK_SCENARIOS,scenarioId)||!Object.hasOwn(BENCHMARK_PRESETS,presetId))throw Error('Choose a valid scenario and preset.');
- const automatic=!!(scenario.armies||scenario.companion);
- if(automatic&&(net.mode!=='solo'||(state.phase!=='menu'&&!state.training)))
+ const scenarios=benchmarkScenarioCatalog(),presetId=options.preset||'quick';
+ const scenarioId=options.scenario||(BUILD_MODE==='showcase'?'showcase-'+showcasePopulation:'training-50-idle');
+ const scenario=scenarios[scenarioId],preset=BENCHMARK_PRESETS[presetId];
+ if(!Object.hasOwn(scenarios,scenarioId)||!Object.hasOwn(BENCHMARK_PRESETS,presetId))throw Error('Choose a valid scenario and preset.');
+ const automatic=!!(scenario.population||scenario.armies||scenario.companion);
+ if(automatic&&!scenario.population&&(net.mode!=='solo'||(state.phase!=='menu'&&!state.training)))
   throw Error('Return to the main menu or Training Ground before starting an automatic scenario.');
  if(scenario.online&&(!['host','guest'].includes(net.mode)||(scenario.role&&net.mode!==scenario.role)))
   throw Error('Join the multiplayer session in the requested role first.');
@@ -212,7 +223,8 @@ function benchmarkStart(options={}){
  if(!automatic&&state.phase==='menu')throw Error('Prepare the normal-map run, then arm the capture.');
  const renderVariant=options.renderVariant||'reference';
  if(!Object.hasOwn(BENCHMARK_RENDER_VARIANTS,renderVariant))throw Error('Choose a valid rendering diagnostic.');
- const sphereMode=options.sphereMode??(renderVariant===BENCHMARK_SELECTIVE_RECEIVERS?'fast':'full');
+ const fastByDefault=renderVariant===BENCHMARK_SELECTIVE_RECEIVERS||(scenario.population&&renderVariant==='reference');
+ const sphereMode=options.sphereMode??(fastByDefault?'fast':'full');
  const sphereReceivers=options.sphereReceivers??(sphereMode==='fast'||renderVariant===BENCHMARK_SELECTIVE_RECEIVERS?'selective':'full');
  const terrainMode=options.terrainMode??activeTerrainMode();
  if(!['fast','full'].includes(sphereMode)||!['selective','full'].includes(sphereReceivers)||
@@ -222,8 +234,8 @@ function benchmarkStart(options={}){
  if(renderVariant==='figure-sphere-casters-off'&&(sphereMode==='fast'||sphereReceivers==='selective'))
   throw Error('The sphere caster diagnostic requires Full spheres with Full receivers.');
  const diagnostic=renderVariant!=='reference';
- if(diagnostic&&(!scenario.armies||scenario.matched||['off','compare'].includes(options.shadows)))
-  throw Error('Rendering diagnostics require an individual Training scenario with shadows on.');
+ if(diagnostic&&((!scenario.armies&&!scenario.population)||scenario.matched||['off','compare'].includes(options.shadows)))
+  throw Error('Rendering diagnostics require an individual Training or Showcase scenario with shadows on.');
  const shadowMode=diagnostic?'on':scenario.matched?'compare':options.shadows||'current';
  if(!['current','on','off','compare'].includes(shadowMode))throw Error('Choose a valid shadow condition.');
  const rawManual=options.manual||{},hz=Number(rawManual.displayHz);
@@ -231,7 +243,7 @@ function benchmarkStart(options={}){
   displayHz:Number.isFinite(hz)&&hz>0&&hz<=1000?hz:null,session:benchmarkText(rawManual.session),notes:benchmarkText(rawManual.notes)};
  const report={schemaVersion:1,benchmarkVersion:BENCHMARK_VERSION,sourceCommit:BENCHMARK_BUILD.commit,
   sourceDirty:BENCHMARK_BUILD.dirty,referenceCommit:BENCHMARK_REFERENCE,scenario:{id:scenarioId,label:scenario.label,
-   syntheticStress:!!(scenario.armies&&scenario.armies>MAX_SLOTS),automatic,layout:null},
+   syntheticStress:!!(scenario.population||(scenario.armies&&scenario.armies>MAX_SLOTS)),automatic,layout:null},
   renderingExperiment:{id:renderVariant,label:BENCHMARK_RENDER_VARIANTS[renderVariant],baselineCommit:BENCHMARK_SHADOW_BASELINE},
   preset:{id:presetId,...preset},startedUtc:new Date().toISOString(),status:'running',captures:[]};
  const originalGraphics=diagnostic?{mapWidth:sun.shadow.mapSize.x,mapHeight:sun.shadow.mapSize.y,pixelRatio:renderer.getPixelRatio()}:null;
@@ -301,7 +313,7 @@ function benchmarkCheckConditions(capture){
 function benchmarkCompareCases(run,capture){
  const first=run.report.captures[0];
  if(!first)return;
- for(const key of ['camera','selection','viewport','framebuffer','devicePixelRatio','renderPixelRatio','terrainMode','sphereMode'])
+ for(const key of ['camera','selection','viewport','framebuffer','devicePixelRatio','renderPixelRatio','terrainMode','sphereMode','showcase'])
   if(JSON.stringify(first.settings[key])!==JSON.stringify(run.settings[key]))capture.changed.add('betweenCases.'+key);
  const rosterKey=roster=>JSON.stringify(roster.map(({owner,archetype,type,cost,level})=>[owner,archetype,type,cost,level]).sort());
  if(rosterKey(first.rosterAtStart)!==rosterKey(run.roster))capture.changed.add('betweenCases.roster');
@@ -385,6 +397,7 @@ function benchmarkDownload(){
 }
 
 function benchmarkUpdatePanel(message){
+ if(BUILD_MODE==='showcase')showcaseBenchmarkControls();
  if(!benchmarkPanel)return;
  const state=benchmarkStatus();
  const times=state.remainingMs===undefined?'':' · '+Math.ceil(state.remainingMs/1000)+' s left';
@@ -422,7 +435,10 @@ function benchmarkOpen(){
     <div class="benchmarkActions"><button id="benchmarkStart">Start</button><button type="button" id="benchmarkContinue" hidden>Continue</button><button type="button" id="benchmarkStop">Stop</button><button type="button" id="benchmarkExport">Export JSON</button><button type="button" id="benchmarkHide">Hide</button></div>
    </form>`;
   document.body.append(benchmarkPanel);
-  for(const [id,scenario] of Object.entries(BENCHMARK_SCENARIOS))$('benchmarkScenario').add(new Option(scenario.label,id));
+  if(BUILD_MODE==='showcase'){
+   $('benchmarkNextWave').parentElement.remove();
+  }
+  for(const [id,scenario] of Object.entries(benchmarkScenarioCatalog()))$('benchmarkScenario').add(new Option(scenario.label,id));
   const variants=$('benchmarkRenderVariant'),shadowSelect=$('benchmarkShadows');
   for(const [id,label] of Object.entries(BENCHMARK_RENDER_VARIANTS))variants.add(new Option(label,id));
   variants.onchange=()=>{
@@ -434,7 +450,7 @@ function benchmarkOpen(){
    event.preventDefault();
    perform(()=>benchmarkStart({scenario:$('benchmarkScenario').value,preset:$('benchmarkPreset').value,
     shadows:shadowSelect.value,renderVariant:variants.value,sphereMode:$('benchmarkSpheres').value||undefined,
-    sphereReceivers:$('benchmarkSphereReceivers').value||undefined,terrainMode:$('benchmarkTerrain').value,nextWave:$('benchmarkNextWave').checked,
+    sphereReceivers:$('benchmarkSphereReceivers').value||undefined,terrainMode:$('benchmarkTerrain').value,nextWave:$('benchmarkNextWave')?.checked,
     manual:{device:$('benchmarkDevice').value,os:$('benchmarkOS').value,displayHz:$('benchmarkHz').value,
      session:$('benchmarkSession').value,notes:$('benchmarkNotes').value}}))();
   };
@@ -444,6 +460,7 @@ function benchmarkOpen(){
   $('benchmarkHide').onclick=()=>{benchmarkPanel.hidden=true;};
   for(const type of ['keydown','pointerdown','pointerup'])benchmarkPanel.addEventListener(type,event=>event.stopPropagation());
  }
+ if(BUILD_MODE==='showcase'&&!benchmarkRun)$('benchmarkScenario').value='showcase-'+showcasePopulation;
  benchmarkPanel.hidden=false;benchmarkPanel.open=true;
  benchmarkUpdatePanel();
 }
