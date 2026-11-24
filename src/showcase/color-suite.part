@@ -1,0 +1,281 @@
+const COLOR_ARCHETYPES=['regiment','hero','lone'];
+const COLOR_TARGETS={
+ regiment:['regiment'],hero:['hero'],lone:['lone'],
+ everyone:COLOR_ARCHETYPES,'except-lone':['regiment','hero']
+};
+const MATERIAL_GROUPS={
+ uniform:{label:'Uniform',reference:'#a3a090',presets:{
+  'Light neutral':'#dfd8cc','Muted neutral':'#818278',Ivory:'#e7e0cf','Warm beige':'#bca58d',
+  'Stone grey':'#a3a099','Muted olive':'#777d60',Slate:'#647382',Charcoal:'#4e5053'
+ }},
+ weapons:{label:'Weapons',reference:'#c2bbb0',presets:{
+  'Cool steel':'#9caed0','Warm bronze':'#a36b42','Pale iron':'#b8bac0'
+ }},
+ head:{label:'Head, helmet and mitts',reference:'#ddd4c7',presets:{
+  Porcelain:'#ddd4c7','Warm stone':'#b69e8a','Cool stone':'#a6aab2'
+ }}
+};
+const MATERIAL_SHADES={main:null,dark:'darker',light:'lighter',exposed:'exposed'};
+const SHADE_DEFAULTS={darker:14,lighter:12,exposed:0};
+const COLOR_CHANNELS=['hue','saturation','lightness'];
+const HEX_COLOR=/^#[0-9a-f]{6}$/i;
+const MIXED_COLOR=Symbol('mixed');
+const colorScratch=new THREE.Color(),hslScratch={h:0,s:0,l:0};
+
+function colorHsl(hex){
+ colorScratch.set(hex).getHSL(hslScratch,THREE.SRGBColorSpace);
+ const precision=value=>Number(value.toFixed(6));
+ return {hue:precision(hslScratch.h*360),saturation:precision(hslScratch.s*100),lightness:precision(hslScratch.l*100)};
+}
+
+function setHslColor(color,hsl,offset=0){
+ return color.setHSL(hsl.hue/360,hsl.saturation/100,
+  clamp(hsl.lightness+offset,0,100)/100,THREE.SRGBColorSpace);
+}
+
+function hslHex(hsl,offset=0){
+ return '#'+setHslColor(colorScratch,hsl,offset).getHexString(THREE.SRGBColorSpace);
+}
+
+function colorGroupDefault(){
+ return {hsl:null,darker:null,lighter:null,exposed:null};
+}
+
+function defaultColorSuite(){
+ return Object.fromEntries(COLOR_ARCHETYPES.map(archetype=>[archetype,
+  Object.fromEntries(Object.keys(MATERIAL_GROUPS).map(group=>[group,colorGroupDefault()]))]));
+}
+
+let colorSuite=defaultColorSuite();
+const colorEditors={};
+
+function shadeOffset(config,shade){
+ const key=MATERIAL_SHADES[shade];
+ if(!key)return 0;
+ const points=config[key]??(config.hsl?SHADE_DEFAULTS[key]:0);
+ return key==='darker'?-points:points;
+}
+
+function groupShades(group){return group==='head'?['dark','main','light','exposed']:['dark','main','light'];}
+
+function colorSlot(key,cloth){
+ return {key,
+  painted:new THREE.MeshBasicMaterial({side:THREE.DoubleSide,vertexColors:true,toneMapped:false}),
+  matte:cloth?new THREE.MeshLambertMaterial({side:THREE.DoubleSide}):null
+ };
+}
+
+function paintColorSlot(slot,hsl,offset){
+ setHslColor(slot.painted.color,hsl,offset);
+ slot.matte?.color.copy(slot.painted.color);
+}
+
+function makeColorPalette(archetype,group){
+ const id='showcase-color-'+archetype+'-'+group+'-';
+ const shades=groupShades(group),masterSlots={},originalSlots={};
+ for(const shade of shades){
+  masterSlots[shade]=colorSlot(id+shade,group==='uniform');
+  originalSlots[shade]=new Map();
+ }
+ let config=colorGroupDefault();
+ return {
+  resolve(shade,authored){
+   if(config.hsl)return masterSlots[shade];
+   const offset=shadeOffset(config,shade);
+   if(!offset)return authored;
+   // Authored colors come from the fixed figure and team palettes. The key
+   // never contains a picker value, so live edits reuse these materials too.
+   const slots=originalSlots[shade];
+   let entry=slots.get(authored);
+   if(!entry){
+    entry={slot:colorSlot(id+shade+'-original-'+authored,group==='uniform'),hsl:colorHsl(authored)};
+    paintColorSlot(entry.slot,entry.hsl,offset);
+    slots.set(authored,entry);
+   }
+   return entry.slot;
+  },
+  update(next){
+   config=next;
+   for(const shade of shades){
+    const offset=shadeOffset(config,shade);
+    if(config.hsl)paintColorSlot(masterSlots[shade],config.hsl,offset);
+    for(const {slot,hsl} of originalSlots[shade].values())paintColorSlot(slot,hsl,offset);
+   }
+  },
+  count(){return shades.length+shades.reduce((sum,shade)=>sum+originalSlots[shade].size,0);}
+ };
+}
+
+const colorPalettes=Object.fromEntries(COLOR_ARCHETYPES.map(archetype=>[archetype,
+ Object.fromEntries(Object.keys(MATERIAL_GROUPS).map(group=>[group,makeColorPalette(archetype,group)]))]));
+const activeColorPalettes=Object.fromEntries(COLOR_ARCHETYPES.map(archetype=>[archetype,{}]));
+
+function refreshColorGroup(archetype,group){
+ const config=colorSuite[archetype][group],palette=colorPalettes[archetype][group];
+ palette.update(config);
+ activeColorPalettes[archetype][group]=config.hsl||groupShades(group).some(shade=>shadeOffset(config,shade))?palette:null;
+}
+
+function setColorSuite(suite){
+ colorSuite=suite;
+ for(const archetype of COLOR_ARCHETYPES){
+  for(const group of Object.keys(MATERIAL_GROUPS))refreshColorGroup(archetype,group);
+ }
+ renderColorEditors();
+}
+
+function colorSuiteSlotCount(){
+ return Object.values(colorPalettes).reduce((total,groups)=>
+  total+Object.values(groups).reduce((count,palette)=>count+palette.count(),0),0);
+}
+
+function exportColorSuite(){
+ return Object.fromEntries(COLOR_ARCHETYPES.map(archetype=>[archetype,
+  Object.fromEntries(Object.entries(colorSuite[archetype]).map(([group,config])=>[
+   group,{master:config.hsl?hslHex(config.hsl):null,...config,hsl:config.hsl?{...config.hsl}:null}
+  ]))]));
+}
+
+function parseColorSuite(data){
+ const suite=defaultColorSuite();
+ for(const archetype of COLOR_ARCHETYPES){
+  for(const group of Object.keys(MATERIAL_GROUPS)){
+   const entry=data?.[archetype]?.[group];
+   if(!entry||typeof entry!=='object')throw Error('The material settings are incomplete.');
+   const config=suite[archetype][group];
+   if(entry.master!==null){
+    if(typeof entry.master!=='string'||!HEX_COLOR.test(entry.master))throw Error('Use six-digit HEX master colors.');
+    const hsl=entry.hsl;
+    if(!hsl||!COLOR_CHANNELS.every((key,index)=>Number.isFinite(hsl[key])&&hsl[key]>=0&&hsl[key]<=(index===0?360:100))){
+     throw Error('A master color has invalid HSL values.');
+    }
+    config.hsl=Object.fromEntries(COLOR_CHANNELS.map(key=>[key,hsl[key]]));
+    if(hslHex(config.hsl)!==entry.master.toLowerCase())throw Error('A master color does not match its HSL values.');
+   }else if(entry.hsl!==null)throw Error('Original materials must have a null master and HSL value.');
+   for(const key of group==='head'?['darker','lighter','exposed']:['darker','lighter']){
+    const value=entry[key];
+    if(value!==null&&(!Number.isInteger(value)||value<(key==='exposed'?-50:0)||value>50)){
+     throw Error('A material shade offset is out of range.');
+    }
+    config[key]=value;
+   }
+  }
+ }
+ return suite;
+}
+
+function selectedColorTargets(){return COLOR_TARGETS[$('colorTarget').value];}
+
+function editColorGroup(group,edit){
+ for(const archetype of selectedColorTargets()){
+  colorSuite[archetype][group]=edit(colorSuite[archetype][group]);
+  refreshColorGroup(archetype,group);
+ }
+ $('originalMaterials').checked=false;
+ applyColorPreview();
+ renderColorEditors();
+}
+
+function resetColorTargets(){
+ for(const archetype of selectedColorTargets()){
+  for(const group of Object.keys(MATERIAL_GROUPS)){
+   colorSuite[archetype][group]=colorGroupDefault();
+   refreshColorGroup(archetype,group);
+  }
+ }
+ $('originalMaterials').checked=false;
+ applyColorPreview();
+ renderColorEditors();
+}
+
+function commonColorValue(configs,read){
+ const first=read(configs[0]);
+ return configs.every(config=>read(config)===first)?first:MIXED_COLOR;
+}
+
+function materialField(editor,name){return editor.querySelector('[data-field="'+name+'"]');}
+
+function renderColorEditors(){
+ for(const [group,editor] of Object.entries(colorEditors)){
+  const configs=selectedColorTargets().map(archetype=>colorSuite[archetype][group]);
+  const reference=colorHsl(MATERIAL_GROUPS[group].reference);
+  const master=commonColorValue(configs,config=>config.hsl?hslHex(config.hsl):null);
+  const hex=materialField(editor,'hex'),picker=materialField(editor,'picker');
+  hex.value=typeof master==='string'?master:'';
+  hex.placeholder=master===MIXED_COLOR?'Mixed':'Original';
+  hex.setAttribute('aria-invalid','false');
+  picker.value=typeof master==='string'?master:MATERIAL_GROUPS[group].reference;
+  for(const key of [...COLOR_CHANNELS,'darker','lighter',...(group==='head'?['exposed']:[])]){
+   const channel=COLOR_CHANNELS.includes(key);
+   const value=commonColorValue(configs,config=>channel?config.hsl?.[key]??null:
+    config[key]??(config.hsl?SHADE_DEFAULTS[key]:0));
+   const input=materialField(editor,key),output=editor.querySelector('[data-value="'+key+'"]');
+   input.value=value===MIXED_COLOR||value===null?(channel?reference[key]:key==='exposed'?0:SHADE_DEFAULTS[key]):value;
+   output.dataset.state=value===MIXED_COLOR?'mixed':'value';
+   const suffix=key==='hue'?'°':channel?'%':' pt';
+   output.value=value===MIXED_COLOR?'Mixed':value===null?'Original':
+    (key==='exposed'&&value>0?'+':'')+Math.round(value)+suffix;
+   input.setAttribute('aria-valuetext',output.value);
+  }
+  for(const shade of groupShades(group)){
+   const value=commonColorValue(configs,config=>config.hsl?hslHex(config.hsl,shadeOffset(config,shade)):null);
+   const output=editor.querySelector('[data-shade="'+shade+'"]');
+   output.dataset.state=value===MIXED_COLOR?'mixed':value?'color':'original';
+   output.value=value===MIXED_COLOR?'Mixed':value?'':'Original';
+   output.style.setProperty('--shade-color',typeof value==='string'?value:'');
+   output.setAttribute('aria-label',typeof value==='string'?value:output.value);
+   output.title=typeof value==='string'?value:output.value;
+  }
+ }
+}
+
+function bindMaterialEditor(group,definition){
+ const editor=$('materialEditorTemplate').content.firstElementChild.cloneNode(true);
+ editor.id=group+'Material';
+ editor.open=group==='uniform';
+ editor.querySelector('summary').textContent=definition.label;
+ if(group!=='head')for(const node of editor.querySelectorAll('[data-exposed]'))node.remove();
+ const field=name=>materialField(editor,name);
+ for(const control of editor.querySelectorAll('[data-field]'))control.id=group+'-'+control.dataset.field;
+ const preset=field('preset');
+ preset.append(new Option('Choose a preset',''));
+ for(const [name,hex] of Object.entries(definition.presets))preset.append(new Option(name,hex));
+ const useHex=hex=>{
+  const hsl=colorHsl(hex);
+  editColorGroup(group,config=>({...config,hsl}));
+ };
+ preset.onchange=()=>{if(preset.value)useHex(preset.value);preset.selectedIndex=0;};
+ field('picker').oninput=()=>useHex(field('picker').value);
+ const hex=field('hex');
+ hex.oninput=()=>{
+  const value='#'+hex.value.trim().replace(/^#/,'');
+  hex.setAttribute('aria-invalid',String(!HEX_COLOR.test(value)));
+  if(HEX_COLOR.test(value))useHex(value);
+ };
+ hex.onblur=renderColorEditors;
+ for(const channel of COLOR_CHANNELS){
+  const input=field(channel);
+  input.oninput=()=>{
+   const value=input.valueAsNumber;
+   editColorGroup(group,config=>({...config,hsl:{...(config.hsl??colorHsl(definition.reference)),[channel]:value}}));
+  };
+ }
+ for(const key of group==='head'?['darker','lighter','exposed']:['darker','lighter']){
+  const input=field(key);
+  input.oninput=()=>{
+   const value=input.valueAsNumber;
+   editColorGroup(group,config=>({...config,[key]:value}));
+  };
+ }
+ field('reset').onclick=()=>editColorGroup(group,colorGroupDefault);
+ colorEditors[group]=editor;
+ $('materialEditors').append(editor);
+}
+
+function bindColorSuite(){
+ for(const [group,definition] of Object.entries(MATERIAL_GROUPS))bindMaterialEditor(group,definition);
+ $('colorTarget').onchange=renderColorEditors;
+ $('originalMaterials').onchange=applyColorPreview;
+ $('resetTargetColors').onclick=resetColorTargets;
+ renderColorEditors();
+}

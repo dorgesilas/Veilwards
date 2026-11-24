@@ -3,7 +3,7 @@
 <head>
  <meta charset="utf-8">
  <meta name="viewport" content="width=device-width,initial-scale=1">
- <title>Veilwards — Visual Showcase 02</title>
+ <title>Veilwards — Visual Showcase 03</title>
  <style>{{INLINE_CSS}}</style>
  {{THREE_IMPORT_MAP}}
 </head>
@@ -12,11 +12,17 @@
   <aside class="sidebar" aria-label="Showcase controls">
    <header class="brand">
     <p>Veilwards</p>
-    <h1>Visual Showcase 02</h1>
+    <h1>Visual Showcase 03</h1>
    </header>
    <fieldset id="showcaseControls">
-    <details id="lineupSection" open>
-     <summary>Lineup</summary>
+    <nav class="showcase-tabs" role="tablist" aria-label="Showcase settings">
+     <button type="button" role="tab" id="lineupTab" aria-controls="lineupPanel" aria-selected="true">Lineup</button>
+     <button type="button" role="tab" id="worldTab" aria-controls="worldPanel" aria-selected="false" tabindex="-1">World</button>
+     <button type="button" role="tab" id="colorTab" aria-controls="colorPanel" aria-selected="false" tabindex="-1">Color Suite</button>
+     <button type="button" role="tab" id="bannersTab" aria-controls="bannersPanel" aria-selected="false" tabindex="-1">Banners</button>
+     <button type="button" role="tab" id="performanceTab" aria-controls="performancePanel" aria-selected="false" tabindex="-1">Performance</button>
+    </nav>
+    <section id="lineupPanel" class="showcase-panel" role="tabpanel" aria-labelledby="lineupTab">
      <label class="field">Figures
       <select id="population">
        <option value="50">50 figures</option>
@@ -43,9 +49,8 @@
      </label>
      <label class="field">Selected unit <select id="unitPicker"></select></label>
      <button class="full" type="button" id="rebuild">Rebuild lineup</button>
-    </details>
-    <details id="environmentSection">
-     <summary>Environment</summary>
+    </section>
+    <section id="worldPanel" class="showcase-panel" role="tabpanel" aria-labelledby="worldTab" hidden>
      <label class="field">Terrain layout <select id="terrainLayout">
       <option value="open">Open ground</option><option value="battlefield">Battlefield</option>
      </select></label>
@@ -55,28 +60,26 @@
      <label class="field">Terrain tint <select id="terrainTint">
       <option value="none">None</option><option value="slate">Slate</option><option value="moss">Moss</option><option value="sand">Sand</option>
      </select></label>
-    </details>
-    <details id="uniformSection">
-     <summary>Uniform</summary>
-     <label class="field">Preset <select id="uniform">
-      <option value="original">Class colors</option><option value="light">Light neutral</option><option value="muted">Muted neutral</option>
-      <option value="ivory">Ivory</option><option value="beige">Warm beige</option><option value="stone">Stone grey</option>
-      <option value="olive">Muted olive</option><option value="slate">Slate</option><option value="charcoal">Charcoal</option>
-      <option value="custom">Custom</option>
-     </select></label>
-     <div class="color-controls">
-      <label>Color <input id="uniformPicker" type="color" value="#a3a090"></label>
-      <label for="uniformHex">HEX <input id="uniformHex" value="#a3a090" maxlength="7" spellcheck="false" autocomplete="off"></label>
-     </div>
-     <label class="field">Hue <input id="uniformHue" type="range" min="0" max="360" value="51"><output for="uniformHue" id="uniformHueValue"></output></label>
-     <label class="field">Saturation <input id="uniformSaturation" type="range" min="0" max="100" value="9"><output for="uniformSaturation" id="uniformSaturationValue"></output></label>
-     <label class="field">Lightness <input id="uniformLightness" type="range" min="0" max="100" value="60"><output for="uniformLightness" id="uniformLightnessValue"></output></label>
-     <button id="resetUniform" type="button" class="full">Restore class colors</button>
+    </section>
+    <section id="colorPanel" class="showcase-panel" role="tabpanel" aria-labelledby="colorTab" hidden>
+     <label class="target-field">Editing target
+      <select id="colorTarget">
+       <option value="regiment">Regiments</option>
+       <option value="hero">Warbands</option>
+       <option value="lone">Lone Heroes</option>
+       <option value="everyone">Everyone</option>
+       <option value="except-lone">Everyone except Lone Heroes</option>
+      </select>
+     </label>
+     <label class="check"><input type="checkbox" id="originalMaterials"> Preview original materials</label>
+     <div id="materialEditors"></div>
      <label class="field">Cloth finish <select id="cloth">
       <option value="original">Painted ceramic</option><option value="matte">Lit matte</option>
      </select></label>
-    </details>
-    <details id="regimentSection">
+     <button type="button" class="full" id="resetTargetColors">Reset target materials</button>
+    </section>
+    <section id="bannersPanel" class="showcase-panel" role="tabpanel" aria-labelledby="bannersTab" hidden>
+    <details id="regimentSection" open>
      <summary>Regiment banners</summary>
      <label class="field">Identity <select id="bannerMode">
       <option value="class">Class identity</option><option value="global">Global experiment</option><option value="legacy">VIS-01 original</option>
@@ -119,20 +122,20 @@
       <label class="field">Wave amplitude <input id="bannerAmplitude" type="range" min="0" max=".40" step=".01" value=".15"><output id="bannerAmplitudeValue" for="bannerAmplitude"></output></label>
      </fieldset>
     </details>
-    <details id="renderingSection">
-     <summary>Rendering and Performance Lab</summary>
-     <label class="field">Weapon finish <select id="weapons">
-      <option value="original">Original</option><option value="steel">Cool steel</option><option value="bronze">Warm bronze</option>
-     </select></label>
+    </section>
+    <section id="performancePanel" class="showcase-panel" role="tabpanel" aria-labelledby="performanceTab" hidden>
      <label class="field">Comparison <select id="appearancePreset">
       <option value="animated">New animated</option><option value="static">New static</option><option value="vis01">VIS-01 original</option>
      </select></label>
      <button type="button" class="lab full" id="showcasePerformanceLab">Open Performance Lab</button>
-    </details>
+    </section>
     <div class="appearance-actions">
      <button type="button" id="resetAppearance">Reset appearance</button>
-     <button type="button" id="exportAppearance">Export settings</button>
+     <button type="button" id="exportAppearance">Export</button>
+     <button type="button" id="importAppearance">Import</button>
+     <input type="file" id="appearanceFile" accept="application/json,.json" hidden>
     </div>
+    <output id="appearanceNotice" class="appearance-notice" aria-live="polite" hidden></output>
    </fieldset>
   </aside>
   <section id="stage" aria-label="Battlefield">
@@ -153,6 +156,29 @@
    <p id="control-help">Drag to pan · Scroll to zoom · Select a unit, then click or tap a tile to move</p>
   </section>
  </main>
+ <template id="materialEditorTemplate">
+  <details class="material-editor" name="material-editor">
+   <summary></summary>
+   <label class="field">Preset <select data-field="preset"></select></label>
+   <div class="color-controls">
+    <label>Picker <input type="color" data-field="picker"></label>
+    <label>HEX <input type="text" data-field="hex" maxlength="7" spellcheck="false" autocomplete="off"></label>
+   </div>
+   <label class="field">Hue <input type="range" data-field="hue" min="0" max="360"><output data-value="hue"></output></label>
+   <label class="field">Saturation <input type="range" data-field="saturation" min="0" max="100"><output data-value="saturation"></output></label>
+   <label class="field">Lightness <input type="range" data-field="lightness" min="0" max="100"><output data-value="lightness"></output></label>
+   <label class="field">Darker offset <input type="range" data-field="darker" min="0" max="50"><output data-value="darker"></output></label>
+   <label class="field">Lighter offset <input type="range" data-field="lighter" min="0" max="50"><output data-value="lighter"></output></label>
+   <label class="field" data-exposed>Exposed head <input type="range" data-field="exposed" min="-50" max="50"><output data-value="exposed"></output></label>
+   <div class="shade-previews" aria-label="Generated shades">
+    <div><span>Darker</span><output data-shade="dark"></output></div>
+    <div><span>Master</span><output data-shade="main"></output></div>
+    <div><span>Lighter</span><output data-shade="light"></output></div>
+    <div data-exposed><span>Exposed</span><output data-shade="exposed"></output></div>
+   </div>
+   <button type="button" class="full" data-field="reset">Reset material</button>
+  </details>
+ </template>
  <script>window.VEILWARDS_BUILD_MODE='showcase';</script>
  <script type="module" src="showcase.mjs"></script>
 </body>

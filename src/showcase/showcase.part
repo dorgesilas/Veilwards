@@ -104,10 +104,10 @@ const SHOWCASE_ENVIRONMENTS={
  bright:{background:'#9baeb5',scale:1,tint:'#b8c3b9'}
 };
 const SHOWCASE_TINTS={slate:'#718392',moss:'#74896c',sand:'#ac9171'};
-const SHOWCASE_WEAPON_COLORS={steel:'#9caed0',bronze:'#a36b42'};
+const SHOWCASE_VERSION='visual-showcase-03';
 const SHOWCASE_SELECT_IDS=[
- 'terrainLayout','environment','terrainTint','uniform','cloth','bannerMode',
- 'bannerPattern','bannerShape','bannerSize','bannerColor','weapons'
+ 'terrainLayout','environment','terrainTint','cloth','bannerMode',
+ 'bannerPattern','bannerShape','bannerSize','bannerColor'
 ];
 const SHOWCASE_RANGE_IDS=[
  'regimentWidth','regimentHeight','regimentPole','warbandWidth','warbandHeight','warbandPole',
@@ -119,7 +119,7 @@ const SHOWCASE_BANNER_COMPARISONS=['vis01','static','animated'];
 const showcasePresentation={
  terrainLayout:()=>terrainRenderLayout(state.flatTerrain),
  figures:0,banners:0,regimentBanners:0,warbandBannerCount:0,bannerUploads:0,
- uniformMaterials:null,matteCloth:false,weaponColor:null,drawBanner:drawShowcaseBanner,warbandBanners:true,
+ materialPalettes:null,matteCloth:false,drawBanner:drawShowcaseBanner,warbandBanners:true,
  beginFigures(){
   this.figures=this.banners=this.regimentBanners=this.warbandBannerCount=0;
   beginBannerFrame();
@@ -145,21 +145,25 @@ const showcasePresentation={
 };
 let showcaseVisuals;
 
-function readShowcaseControls(){
+function readShowcaseOptions(){
  const settings={};
  for(const id of SHOWCASE_SELECT_IDS)settings[id]=$(id).value;
  for(const id of SHOWCASE_RANGE_IDS)settings[id]=$(id).valueAsNumber;
  for(const id of SHOWCASE_TOGGLE_IDS)settings[id]=$(id).checked;
- settings.uniformHex=activeUniformHex;
  return settings;
+}
+
+function readShowcaseControls(){
+ return {...readShowcaseOptions(),originalMaterials:$('originalMaterials').checked,materials:exportColorSuite()};
 }
 
 const SHOWCASE_DEFAULTS=readShowcaseControls();
 
-function writeShowcaseControls(settings){
+function writeShowcaseControls(settings,parsedSuite=parseColorSuite(settings.materials)){
  for(const id of [...SHOWCASE_SELECT_IDS,...SHOWCASE_RANGE_IDS])$(id).value=settings[id];
  for(const id of SHOWCASE_TOGGLE_IDS)$(id).checked=settings[id];
- setUniformEditor(settings.uniformHex);
+ $('originalMaterials').checked=settings.originalMaterials;
+ setColorSuite(parsedSuite);
  applyShowcaseAppearance();
 }
 
@@ -175,8 +179,8 @@ function showcaseAppearance(){
  const legacy=settings.bannerMode==='legacy';
  const globalScale=settings.bannerMode==='global'?BANNER_GLOBAL_SCALES[settings.bannerSize]:1;
  const physicalCloth=!legacy||settings.warbandEnabled;
- return {...settings,version:'visual-showcase-02',
-  uniformMode:settings.uniform,uniformColor:settings.uniform==='original'?null:settings.uniformHex,
+ return {...settings,version:SHOWCASE_VERSION,
+  originalMaterials:$('originalMaterials').checked,materials:exportColorSuite(),
   regimentProportions:legacy?{width:.38,height:.39,poleHeight:1.965}:{
    width:settings.regimentWidth*globalScale,height:settings.regimentHeight*globalScale,poleHeight:settings.regimentPole},
   warbandProportions:{width:settings.warbandWidth,height:settings.warbandHeight,poleHeight:settings.warbandPole},
@@ -186,8 +190,8 @@ function showcaseAppearance(){
 }
 
 function showcaseMatchFingerprint(settings){
- const {terrainLayout,environment,terrainTint,uniformMode,uniformColor,cloth,weapons,regimentPair}=settings;
- return {terrainLayout,environment,terrainTint,uniformMode,uniformColor,cloth,weapons,regimentPair};
+ const {terrainLayout,environment,terrainTint,originalMaterials,materials,cloth,regimentPair}=settings;
+ return {terrainLayout,environment,terrainTint,originalMaterials,materials,cloth,regimentPair};
 }
 
 function setShowcaseTerrain(settings){
@@ -206,7 +210,7 @@ function setShowcaseTerrain(settings){
 
 function applyShowcaseAppearance(){
  const previous=showcaseVisuals;
- showcaseVisuals=readShowcaseControls();
+ showcaseVisuals=readShowcaseOptions();
  const settings=showcaseVisuals,flatTerrain=settings.terrainLayout==='open';
  // If a squad or destination occupies newly raised terrain, restore the lineup.
  if(state.flatTerrain!==flatTerrain){
@@ -217,19 +221,11 @@ function applyShowcaseAppearance(){
   }else state.flatTerrain=flatTerrain;
  }
  if(!previous||['environment','terrainTint'].some(id=>previous[id]!==settings[id]))setShowcaseTerrain(settings);
- showcasePresentation.uniformMaterials=setUniformMaterials(settings.uniform);
- showcasePresentation.matteCloth=settings.cloth==='matte';
+ applyColorPreview();
  showcasePresentation.warbandBanners=settings.warbandEnabled;
  if(!previous||['bannerMode','bannerSize','bannerShape','bannerPattern','bannerColor',
   'regimentWidth','regimentHeight','regimentPole','warbandWidth','warbandHeight','warbandPole']
   .some(id=>previous[id]!==settings[id]))prepareBannerDesigns(settings);
- if(previous?.weapons!==settings.weapons){
-  const weaponTint=SHOWCASE_WEAPON_COLORS[settings.weapons],palette=new Map();
-  showcasePresentation.weaponColor=weaponTint?color=>{
-   if(!palette.has(color))palette.set(color,blendHex(color,weaponTint,.72));
-   return palette.get(color);
-  }:null;
- }
  $('globalBannerControls').hidden=settings.bannerMode!=='global';
  $('regimentDimensions').disabled=settings.bannerMode==='legacy';
  $('warbandDimensions').disabled=!settings.warbandEnabled;
@@ -238,12 +234,81 @@ function applyShowcaseAppearance(){
  $('appearancePreset').selectedIndex=-1;
 }
 
+function applyColorPreview(){
+ const original=$('originalMaterials').checked;
+ showcasePresentation.materialPalettes=original?null:activeColorPalettes;
+ showcasePresentation.matteCloth=!original&&$('cloth').value==='matte';
+}
+
 function exportShowcaseAppearance(){
- const appearance={population:showcasePopulation,...showcaseAppearance()};
+ const appearance={...showcaseAppearance(),population:showcasePopulation,regimentPair:$('regimentPair').value};
  const url=URL.createObjectURL(new Blob([JSON.stringify(appearance,null,2)+'\n'],{type:'application/json'}));
  const anchor=document.createElement('a');
- anchor.href=url;anchor.download='veilwards-visual-showcase-02-appearance.json';
+ anchor.href=url;anchor.download='veilwards-visual-showcase-03-appearance.json';
  anchor.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+
+function parseShowcaseAppearance(appearance){
+ if(appearance?.version!==SHOWCASE_VERSION)throw Error('Choose a Visual Showcase 03 appearance file.');
+ for(const id of [...SHOWCASE_SELECT_IDS,'regimentPair']){
+  if(!Array.from($(id).options).some(option=>option.value===appearance[id]))throw Error('Invalid setting for '+id+'.');
+ }
+ for(const id of SHOWCASE_RANGE_IDS){
+  const input=$(id),value=appearance[id],min=Number(input.min),max=Number(input.max);
+  const steps=(value-min)/Number(input.step);
+  if(!Number.isFinite(value)||value<min||value>max||Math.abs(steps-Math.round(steps))>1e-6){
+   throw Error('Invalid value for '+id+'.');
+  }
+ }
+ for(const id of [...SHOWCASE_TOGGLE_IDS,'originalMaterials']){
+  if(typeof appearance[id]!=='boolean')throw Error('Invalid setting for '+id+'.');
+ }
+ if(![50,100,200].includes(appearance.population))throw Error('Choose a population of 50, 100, or 200.');
+ return parseColorSuite(appearance.materials);
+}
+
+function reportAppearance(message,error=false){
+ const notice=$('appearanceNotice');
+ notice.value=message;
+ notice.dataset.error=String(error);
+ notice.hidden=false;
+}
+
+async function importShowcaseAppearance(event){
+ const input=event.target,file=input.files[0];
+ input.value='';
+ if(!file)return;
+ try{
+  const appearance=JSON.parse(await file.text()),suite=parseShowcaseAppearance(appearance);
+  if(benchmarkRun)throw Error('Finish the Performance Lab capture first.');
+  $('regimentPair').value=appearance.regimentPair;
+  writeShowcaseControls(appearance,suite);
+  rebuildShowcase(appearance.population,Number(appearance.regimentPair));
+  reportAppearance('Appearance restored.');
+ }catch(error){
+  reportAppearance(error instanceof SyntaxError?'The file is not valid JSON.':error.message,true);
+ }
+}
+
+function bindShowcaseTabs(){
+ const tabs=[...document.querySelectorAll('.showcase-tabs [role="tab"]')];
+ function selectTab(tab){
+  for(const item of tabs){
+   const active=item===tab;
+   item.setAttribute('aria-selected',String(active));
+   item.tabIndex=active?0:-1;
+   $(item.getAttribute('aria-controls')).hidden=!active;
+  }
+ }
+ for(const [index,tab] of tabs.entries()){
+  tab.onclick=()=>selectTab(tab);
+  tab.onkeydown=event=>{
+   const offset={ArrowRight:1,ArrowLeft:-1}[event.key];
+   const next=event.key==='Home'?tabs[0]:event.key==='End'?tabs.at(-1):
+    offset?tabs[(index+offset+tabs.length)%tabs.length]:null;
+   if(next){event.preventDefault();selectTab(next);next.focus();}
+  };
+ }
 }
 
 function updateShadowToggle(){
@@ -372,14 +437,15 @@ $('unitPicker').onchange=()=>selectShowcaseSquad(Number($('unitPicker').value));
 const rebuildFromControls=()=>rebuildShowcase(Number($('population').value),Number($('regimentPair').value));
 for(const id of ['population','regimentPair'])$(id).onchange=rebuildFromControls;
 $('rebuild').onclick=rebuildFromControls;
-bindUniformControls();
-for(const id of [...SHOWCASE_SELECT_IDS,...SHOWCASE_TOGGLE_IDS]){
- if(id!=='uniform')$(id).onchange=applyShowcaseAppearance;
-}
+bindShowcaseTabs();
+bindColorSuite();
+for(const id of [...SHOWCASE_SELECT_IDS,...SHOWCASE_TOGGLE_IDS])$(id).onchange=applyShowcaseAppearance;
 for(const id of SHOWCASE_RANGE_IDS)$(id).oninput=applyShowcaseAppearance;
 $('appearancePreset').onchange=()=>setShowcaseComparison($('appearancePreset').value);
 $('resetAppearance').onclick=()=>setShowcaseComparison('animated');
 $('exportAppearance').onclick=exportShowcaseAppearance;
+$('importAppearance').onclick=()=>$('appearanceFile').click();
+$('appearanceFile').onchange=importShowcaseAppearance;
 $('originalProportions').onclick=()=>{
  $('regimentWidth').value=.38;$('regimentHeight').value=.39;$('regimentPole').value=1.97;
  $('bannerSize').value='original';
@@ -415,6 +481,7 @@ function showcaseFrame(timestamp){
    if(renderCapture)renderCapture.renders.record(drawAt);
    bannerTime=timestamp/1000;
    render(renderCapture,showcasePresentation);
+   if(renderCapture)renderCapture.stat('colorSuiteMaterialSlots',colorSuiteSlotCount());
    lastShowcaseRender=timestamp;
   }
   if(capture)capture.add('wholeFrameCallback',performance.now()-callbackAt);
@@ -433,7 +500,7 @@ window.__VEILWARDS_SHOWCASE__={
   figures:showcasePresentation.figures,banners:showcasePresentation.banners,
   regimentBanners:showcasePresentation.regimentBanners,warbandBanners:showcasePresentation.warbandBannerCount,
   standards:inspectShowcaseBanners(),bannerUploads:showcasePresentation.bannerUploads,
-  enemies:state.enemies.length,camera:{...cameraRig},selected,appearance:showcaseAppearance(),
+  colorSuiteMaterialSlots:colorSuiteSlotCount(),enemies:state.enemies.length,camera:{...cameraRig},selected,appearance:showcaseAppearance(),
   squads:state.squads.map(squad=>({...squad,route:squad.route.map(step=>({...step}))}))
  })
 };
