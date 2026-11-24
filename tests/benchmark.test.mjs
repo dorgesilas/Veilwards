@@ -31,7 +31,7 @@ function harness(){
   document:{hidden:false,addEventListener(type,fn){events.set(type,fn);},removeEventListener(type){events.delete(type);}},
   navigator:{userAgent:'Test Browser',platform:'Test OS'},THREE:{REVISION:'180'},BUILD_MODE:'solo',
   BENCHMARK_BUILD:{commit:'1234567890abcdef1234567890abcdef12345678',dirty:false},
-  net:{mode:'solo',slot:0,members:[],rttMs:null,moveAckMs:null},shadowsEnabled:true,selectiveShadowReceiversEnabled:true,MAX_SLOTS:4,
+  net:{mode:'solo',slot:0,members:[],rttMs:null,moveAckMs:null},shadowsEnabled:true,selectiveShadowReceiversEnabled:true,terrainBatchingEnabled:true,MAX_SLOTS:4,
   state:{phase:'combat',time:1,speed:1,run:{id:'first',encounterIndex:0},wave:1,
    players:[0],squads:[{owner:0,id:0,archetype:'regiment',type:'vanguard',cost:1,level:0,alive:true,soldiers:5},
     {owner:0,id:1,archetype:'regiment',type:'vanguard',cost:0,level:0,alive:true,soldiers:5}],
@@ -407,4 +407,23 @@ test('manual Reference cases allow a fresh room between repetitions and clean up
  assert.equal(run('activeShadowMeshVariant()'),'figure-sphere-receivers-off');
  assert.equal(canvasEvents.has('webglcontextlost'),false);
  assert.deepEqual(JSON.parse(run('benchmarkJson()')).captures.map(capture=>capture.status),['complete','render-failed']);
+});
+
+test('Lab matches Fast and Full against either shadow condition and exports the resolved policies',()=>{
+ for(const sphereMode of ['fast','full']){
+  for(const shadows of ['on','off']){
+   const {run,setTime}=harness();
+   run('state.phase="menu";benchmarkPrepareTraining=()=>{state.phase="combat";state.training=true;return null;};');
+   const options={scenario:'training-100-active',sphereMode,sphereReceivers:'selective',terrainMode:'pooled',shadows};
+   run('benchmarkStart('+JSON.stringify(options)+')');
+   assert.equal(run('activeSphereMode()'),sphereMode);
+   setTime(10000);run('benchmarkTick(10000)');
+   setTime(40000);run('benchmarkTick(40000)');
+   const capture=JSON.parse(run('benchmarkJson()')).captures[0];
+   assert.equal(capture.settings.terrainMode,'pooled');
+   assert.equal(capture.settings.sphereMode,sphereMode);
+   assert.equal(capture.settings.receiverPolicy,shadows==='on'?'selective':'off');
+   assert.equal(capture.settings.shadows.enabled,shadows==='on');
+  }
+ }
 });

@@ -66,6 +66,7 @@ function materialFor(color,unlit=false){
 }
 // Baked illustration-style sunlight on large box faces: light top, bright left/front,
 // softly shaded opposing side. There is no computed cast shadow or black overlay.
+const TERRAIN_SHADOW_CASTER_HEIGHT=2.08;
 const GROUND_TILE_COLORS=['#3d5a70','#46647a'];
 const PAINTED_TERRAIN=new Set([
  ...GROUND_TILE_COLORS,'#6e8290','#607784','#79909d','#527085','#8e9a96','#bdb8a2','#d8d1ae',
@@ -454,7 +455,7 @@ function draw(shape,x,y,z,sx,sy,sz,color,rot=0,paintUnit=false,opacity=1){
  // v4.33: keep the silhouette from the ceramic body/hat/cape in the depth
  // pass, but avoid a second draw for every tiny shoulder, tip, blade and bow.
  // The actual visible 3D parts and animations are COMPLETELY unchanged.
- const tallBlock=paintedBox&&sy>2.08;
+ const tallBlock=paintedBox&&sy>TERRAIN_SHADOW_CASTER_HEIGHT;
  const towerPart=shape===rookBody||shape===rookLip||shape===rookTop||shape===cone||shape===ball;
  const soldierPart=paintUnit&&(shape===ceramicBody||shape===ceramicHeroCape||shape===ceramicHead||shape===ceramicHat);
  obj.castShadow=shadowsEnabled&&(tallBlock||towerPart||soldierPart);

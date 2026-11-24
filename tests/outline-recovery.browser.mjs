@@ -19,6 +19,13 @@ before(async()=>{
 after(()=>browser?.close());
 
 async function openGame(page,html=solo){
+ if(process.env.THREE_BUILD_DIR){
+  await page.route('https://cdn.jsdelivr.net/npm/three@0.180.0/build/**',async route=>{
+   const path=new URL(route.request().url()).pathname.split('/').pop();
+   await route.fulfill({contentType:'text/javascript',headers:{'Access-Control-Allow-Origin':'*'},
+    body:await readFile(join(process.env.THREE_BUILD_DIR,path))});
+  });
+ }
  await page.route(url,route=>route.fulfill({contentType:'text/html',body:html}));
  await page.addInitScript(()=>{
   // Drive the real frame callback and its warmup deterministically.
@@ -166,7 +173,7 @@ async function renderedMeshes(page){
    sphereBatches:batches.map(mesh=>({id:mesh.id,count:mesh.count})),
    sphereCasters:casters.reduce((count,mesh)=>count+(isFigureSphereBatch(mesh)?mesh.count:isFigureSphere(mesh)?1:0),0),
    sphereReceivers:receivers.filter(isFigureSphere).map(mesh=>mesh.id),
-   terrainReceivers:receivers.filter(mesh=>mesh.geometry.getAttribute('position').count===36).map(mesh=>mesh.id),
+   terrainReceivers:[...visible.filter(mesh=>mesh.name==='Ordinary terrain receiver batch').map(mesh=>mesh.id),...receivers.filter(mesh=>mesh.geometry.getAttribute('position').count===36).map(mesh=>mesh.id)],
    casters:casters.filter(mesh=>!isFigureSphereBatch(mesh)&&!isFigureSphere(mesh)).map(mesh=>mesh.id),
    glError:renderer.getContext().getError()
   };
@@ -206,7 +213,8 @@ test('checkerboard tiles submit one opaque draw and retain their double-sided sh
  try{
   await openGame(page);
   const frames=await page.evaluate(()=>{
-   const {scene,rendererInstance:renderer,setShadows}=window.__VEILWARDS_DEV__;
+   const {scene,rendererInstance:renderer,setShadows,setTerrainBatching}=window.__VEILWARDS_DEV__;
+   setTerrainBatching(false);
    document.getElementById('startTraining').click();
    stepFrame();
    const colors=new Set(['3d5a70','46647a']);
@@ -336,6 +344,7 @@ function seededGameRandom(){return (gameSeed=(Math.imul(gameSeed,1664525)+101390
  return page.evaluate(async visual=>{
   const {Color,Matrix4}=await import('https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js');
   const dev=window.__VEILWARDS_DEV__,{benchmark,rendererInstance:renderer,scene}=dev;
+  dev.setTerrainBatching?.(false); // Isolate the sphere comparison from ordinary terrain batching.
   const gl=renderer.getContext();
   const matrix=new Matrix4(),color=new Color(),geometryKeys=new Map(),frames={};
   const click=id=>document.getElementById(id).click();
