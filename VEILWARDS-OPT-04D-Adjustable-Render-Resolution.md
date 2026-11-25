@@ -1,16 +1,24 @@
 # VEILWARDS — OPT-04D Adjustable Render Resolution
 
-25 November 2026 · Optimization Foundations · Corrective Pass II · Candidate for focused independent re-verification
+25 November 2026 · Optimization Foundations · PASS for development integration
+
+## Development acceptance
+
+**Final independent verdict: PASS for development integration.** Both corrective passes are closed. Pass I made benchmark termination exception-safe when framebuffer restoration failed. Pass II aligned schema version 1 with cleanup-failed exports that contain zero captures. No development integration blockers remain.
+
+[PR #9](https://github.com/dorgesilas/Veilwards/pull/9) was merged into `dev/optimization-foundations` at `9e4d0fd669f8faed65af42e6ba0a2b6a9659de67`. The merge parents are the previous accepted baseline `7c0f4e088f3aa1da973dd46db03ea5db7129aae8` and approved PR head `2e0e08ce742cc4ab4dd1ce7c8eb4e6a5f72fcc53`. The merged Git tree `a7f5d4acaf3a3f778748782d4ec17ffb2d2df02c` exactly matches the approved head. Its `src` tree `9fbadd4c664dda9e80c6486a5e54baf3194f8557` exactly matches the independently verified runtime `78db5aebf855d4625ab9e7d7b7e219319485a93c`. The prior audits, regression results, benchmark captures, and pinned playable builds carry forward. [Integration commit](https://github.com/dorgesilas/Veilwards/commit/9e4d0fd669f8faed65af42e6ba0a2b6a9659de67)
+
+The pre-existing first-frame WebGL warning after context restoration, the independently unverified digest of the original published Recovery Kit, and the inconclusive software-renderer timing observations remain non-blocking. Physical OPT-04C performance and OPT-04D resolution verification on RTX 4060 and Redmi Pad Pro, sustained Android thermal behavior, and live multiplayer remain deferred to consolidated acceptance. The experimental visual branch and official v4.46 were preserved.
 
 ## Pinned source and builds
 
-The accepted development baseline was verified at `7c0f4e088f3aa1da973dd46db03ea5db7129aae8`. The independently verified runtime remains `78db5aebf855d4625ab9e7d7b7e219319485a93c`. The final candidate head is `2e0e08ce742cc4ab4dd1ce7c8eb4e6a5f72fcc53`. Both revisions resolve `src` to tree `9fbadd4c664dda9e80c6486a5e54baf3194f8557`. The pinned playable builds and checksums carry forward from Pass I. The prior reviewed runtime was `3a78596dc589430e212fc96169326c761a0bc4f2`. Each build embeds its clean source revision. [Baseline source](https://github.com/dorgesilas/Veilwards/commit/7c0f4e088f3aa1da973dd46db03ea5db7129aae8) · [Corrected runtime](https://github.com/dorgesilas/Veilwards/commit/78db5aebf855d4625ab9e7d7b7e219319485a93c)
+The previous accepted development baseline was verified at `7c0f4e088f3aa1da973dd46db03ea5db7129aae8`. The independently verified runtime remains `78db5aebf855d4625ab9e7d7b7e219319485a93c`. The independently approved PR head was `2e0e08ce742cc4ab4dd1ce7c8eb4e6a5f72fcc53`. Both revisions resolve `src` to tree `9fbadd4c664dda9e80c6486a5e54baf3194f8557`. The pinned playable builds and checksums carry forward from Pass I. The prior reviewed runtime was `3a78596dc589430e212fc96169326c761a0bc4f2`. Each build embeds its clean source revision. [Baseline source](https://github.com/dorgesilas/Veilwards/commit/7c0f4e088f3aa1da973dd46db03ea5db7129aae8) · [Corrected runtime](https://github.com/dorgesilas/Veilwards/commit/78db5aebf855d4625ab9e7d7b7e219319485a93c)
 
 | Build | Solo HTML | Multiplayer ZIP |
 |---|---|---|
-| Accepted baseline | [GitHub download](opt04d/builds/Veilwards-Baseline-7c0f4e08-Solo.html) | [GitHub download](opt04d/builds/Veilwards-Baseline-7c0f4e08-Multiplayer.zip) |
+| Previous accepted baseline | [GitHub download](opt04d/builds/Veilwards-Baseline-7c0f4e08-Solo.html) | [GitHub download](opt04d/builds/Veilwards-Baseline-7c0f4e08-Multiplayer.zip) |
 | Previously reviewed candidate | [GitHub download](opt04d/builds/Veilwards-OPT-04D-3a78596d-Solo.html) | [GitHub download](opt04d/builds/Veilwards-OPT-04D-3a78596d-Multiplayer.zip) |
-| Corrected OPT-04D candidate | [GitHub download](opt04d/builds/Veilwards-OPT-04D-Corrected-78db5aeb-Solo.html) | [GitHub download](opt04d/builds/Veilwards-OPT-04D-Corrected-78db5aeb-Multiplayer.zip) |
+| Accepted OPT-04D runtime | [GitHub download](opt04d/builds/Veilwards-OPT-04D-Corrected-78db5aeb-Solo.html) | [GitHub download](opt04d/builds/Veilwards-OPT-04D-Corrected-78db5aeb-Multiplayer.zip) |
 
 [SHA-256 checksums](opt04d/builds/SHA256SUMS.txt)
 
