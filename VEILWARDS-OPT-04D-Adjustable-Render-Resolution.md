@@ -1,10 +1,10 @@
 # VEILWARDS — OPT-04D Adjustable Render Resolution
 
-25 November 2026 · Optimization Foundations · Corrective Pass I · Candidate for focused independent re-verification
+25 November 2026 · Optimization Foundations · Corrective Pass II · Candidate for focused independent re-verification
 
 ## Pinned source and builds
 
-The accepted development baseline was verified at `7c0f4e088f3aa1da973dd46db03ea5db7129aae8`. The corrected runtime and PR head are `78db5aebf855d4625ab9e7d7b7e219319485a93c`. The prior reviewed runtime was `3a78596dc589430e212fc96169326c761a0bc4f2`. Each build embeds its clean source revision. [Baseline source](https://github.com/dorgesilas/Veilwards/commit/7c0f4e088f3aa1da973dd46db03ea5db7129aae8) · [Corrected runtime](https://github.com/dorgesilas/Veilwards/commit/78db5aebf855d4625ab9e7d7b7e219319485a93c)
+The accepted development baseline was verified at `7c0f4e088f3aa1da973dd46db03ea5db7129aae8`. The independently verified runtime remains `78db5aebf855d4625ab9e7d7b7e219319485a93c`. The final candidate head is `2e0e08ce742cc4ab4dd1ce7c8eb4e6a5f72fcc53`. Both revisions resolve `src` to tree `9fbadd4c664dda9e80c6486a5e54baf3194f8557`. The pinned playable builds and checksums carry forward from Pass I. The prior reviewed runtime was `3a78596dc589430e212fc96169326c761a0bc4f2`. Each build embeds its clean source revision. [Baseline source](https://github.com/dorgesilas/Veilwards/commit/7c0f4e088f3aa1da973dd46db03ea5db7129aae8) · [Corrected runtime](https://github.com/dorgesilas/Veilwards/commit/78db5aebf855d4625ab9e7d7b7e219319485a93c)
 
 | Build | Solo HTML | Multiplayer ZIP |
 |---|---|---|
@@ -13,6 +13,25 @@ The accepted development baseline was verified at `7c0f4e088f3aa1da973dd46db03ea
 | Corrected OPT-04D candidate | [GitHub download](opt04d/builds/Veilwards-OPT-04D-Corrected-78db5aeb-Solo.html) | [GitHub download](opt04d/builds/Veilwards-OPT-04D-Corrected-78db5aeb-Multiplayer.zip) |
 
 [SHA-256 checksums](opt04d/builds/SHA256SUMS.txt)
+
+## Corrective Pass II — validation of empty failure reports
+
+Independent verification passed the Pass I cleanup fix and found one remaining integration condition. The schema required at least one capture even when capture finalization failed and the runtime exported a valid failure report. Schema version 1 now allows an empty `captures` array only when the report has `status: "cleanup-failed"`, `endedUtc`, and a nonempty `cleanupErrors` array. The six-capture maximum and capture item schema are preserved. [Schema and test diff](https://github.com/dorgesilas/Veilwards/commit/2e0e08ce742cc4ab4dd1ce7c8eb4e6a5f72fcc53)
+
+A focused Chromium regression exported three JSON reports directly from the pinned Solo build using fixed-clock Training 50 Idle. It ran a normal completion, injected a one-shot framebuffer restoration failure after capture began, and injected a GPU timing closure failure to exercise export with zero captures. Python `jsonschema` 4.26.0 checked the schema and validated all three reports with its Draft 2020-12 validator and date-time format checks.
+
+| Case | Result |
+|---|---|
+| Completed runtime export | Accepted |
+| Cleanup-failed export with a retained capture | Accepted |
+| Cleanup-failed export with zero captures and failure metadata | Accepted |
+| Completed or stopped with zero captures | Both rejected |
+| Empty cleanup-failed report missing `endedUtc` or `cleanupErrors` | Both rejected |
+| Empty cleanup-failed report with empty `cleanupErrors` | Rejected |
+| Malformed capture entry | Rejected |
+| Seven captures | Rejected |
+
+To reproduce, install the existing Chromium test dependencies (`playwright-core`, Chromium and Three.js 0.180.0) and make Python's `jsonschema` available. Set `BENCHMARK_SCHEMA_BUILD` to the pinned Solo HTML, then run `node --test tests/benchmark-report-schema.browser.mjs`. The fixture also accepts `THREE_BUILD_DIR` and `CHROMIUM_PATH`. The new evidence covers the schema correction. The earlier runtime audit, benchmarks and playable builds remain pinned to the verified runtime. [Schema test log](opt04d/evidence/schema-validation.tap)
 
 ## Corrective Pass I — exception-safe benchmark termination
 
