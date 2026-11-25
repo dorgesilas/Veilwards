@@ -4,9 +4,9 @@ import {mkdir,readFile,writeFile} from 'node:fs/promises';
 import {createRequire} from 'node:module';
 import {dirname,join} from 'node:path';
 
-const [baselineDir,candidateDir,output]=process.argv.slice(2);
+const [baselineDir,candidateDir,output,...labels]=process.argv.slice(2);
 if(!baselineDir||!candidateDir||!output){
- throw Error('Usage: node tools/opt-03e-lab.mjs BASELINE_DIR CANDIDATE_DIR OUTPUT_DIR');
+ throw Error('Usage: node tools/opt-03e-lab.mjs BASELINE_DIR CANDIDATE_DIR OUTPUT_DIR [CASE ...]');
 }
 const require=createRequire(import.meta.url);
 const {chromium}=require('playwright-core');
@@ -21,6 +21,8 @@ scenarios.push(
   terrainMode:'pooled',figureSilhouetteMode:'pooled',renderResolution:'balanced'}},
  {hz:75,label:'75hz-framebuffer-75',options:{...defaults,renderResolution:'balanced',renderVariant:'framebuffer-75'}}
 );
+for(const label of labels)assert.ok(scenarios.some(scenario=>scenario.label===label),'Unknown case: '+label);
+const selectedScenarios=labels.length?scenarios.filter(scenario=>labels.includes(scenario.label)):scenarios;
 const sources=await Promise.all([baselineDir,candidateDir].map(path=>readFile(join(path,'dist',buildName),'utf8')));
 const serve=source=>{
  const game=source.replaceAll('Math.random','seededGameRandom').replace("(()=>{'use strict';",`(()=>{'use strict';
@@ -117,7 +119,7 @@ try{
   const name=route.request().url().split('/').at(-1);
   await route.fulfill({contentType:'text/javascript',headers:{'Access-Control-Allow-Origin':'*'},body:await readFile(join(threeDirectory,name))});
  });
- for(const scenario of scenarios){
+ for(const scenario of selectedScenarios){
   const {hz,label,options}=scenario;
   const baseline=await collect(context,html[0],scenario);
   const candidate=await collect(context,html[1],scenario);
@@ -125,7 +127,7 @@ try{
   assert.deepEqual(after.settings,before.settings,label);
   for(const key of ['sphereMode','terrainMode','figureSilhouetteMode','renderResolution'])
    assert.equal(after.settings[key],options[key],label);
-  assert.equal(after.settings.receiverPolicy,options.sphereReceivers==='selective'?'selective':'reference',label);
+  assert.equal(after.settings.receiverPolicy,options.sphereReceivers,label);
   assert.equal(after.settings.renderPixelRatio,options.renderVariant==='framebuffer-75'?1.2*.75:options.renderResolution==='balanced'?1.2:1,label);
   assert.equal(after.shadowCondition,true,label);
   assert.deepEqual(after.animationCallbacks,before.animationCallbacks,label);
