@@ -51,7 +51,15 @@
     "endedUtc": { "type": "string", "format": "date-time" },
     "cleanupErrors": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
     "status": { "type": "string" },
-    "captures": { "type": "array", "minItems": 1, "maxItems": 6, "items": { "$ref": "#/$defs/capture" } }
+    "captures": { "type": "array", "maxItems": 6, "items": { "$ref": "#/$defs/capture" } }
+  },
+  "if": {
+    "properties": { "captures": { "maxItems": 0 } },
+    "required": ["captures"]
+  },
+  "then": {
+    "properties": { "status": { "const": "cleanup-failed" } },
+    "required": ["endedUtc", "cleanupErrors"]
   },
   "$defs": {
     "renderVariant": { "enum": ["reference", "figure-sphere-receivers-off", "receiver-overlays-off", "figure-sphere-casters-off", "shadow-map-half", "framebuffer-75"] },
