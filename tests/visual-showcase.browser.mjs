@@ -5,7 +5,7 @@ import {join} from 'node:path';
 import test from 'node:test';
 
 const {chromium}=createRequire(import.meta.url)('playwright-core');
-const html=await readFile(new URL('../dist/Veilwards_Visual_Showcase_03.html',import.meta.url),'utf8');
+const html=await readFile(new URL('../dist/Veilwards_Visual_Showcase_04.html',import.meta.url),'utf8');
 const output=process.env.SHOWCASE_CAPTURE_DIR;
 const origin='http://veilwards-showcase.test/';
 const cases=[[50,2,4],[100,7,14],[200,17,34]];
@@ -26,6 +26,13 @@ const material=async(page,group)=>{
  if(!await details.evaluate(node=>node.open))await details.locator('summary').click();
 };
 const colorHex=(page,group,color)=>page.fill('#'+group+'-hex',color);
+const weaponFamily=(page,family)=>page.selectOption('#weaponFamily',family);
+const weaponHex=(page,family,region,color)=>page.locator('#weapon-'+family+'-'+region+' [data-field="hex"]').fill(color);
+const weaponTests={
+ lance:{handle:'#663322',preTip:'#1d9690',tip:'#e7d295'},sword:{handle:'#315b53',guard:'#e1a943',blade:'#81b2d6'},
+ bow:{body:'#944f2a',string:'#fff2ce'},staff:{handle:'#745388',fitting:'#d99040',orb:'#6bb2aa'},
+ shield:{outer:'#b46c37',inner:'#537f96'}
+};
 const launch=()=>chromium.launch({
  executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium',
  args:['--no-sandbox','--enable-unsafe-swiftshader','--use-gl=angle','--use-angle=swiftshader']
@@ -37,7 +44,7 @@ async function openShowcase(browser,options={},showMaterials=false){
  page.on('pageerror',error=>errors.push(error.message));
  const body=showMaterials?html.replace("  draw(m,wx,wy,wz,sx*k,sy*k,sz*k,painted,angle,",`
   if(window.testParts&&group){
-   window.testParts.push({archetype,type,hero,group,shade,
+   window.testParts.push({archetype,type,hero,group,shade,region,
     color:typeof painted==='string'?painted:'#'+painted.painted.color.getHexString(),
     slot:typeof painted==='string'?null:painted.key});
   }
@@ -50,6 +57,9 @@ async function openShowcase(browser,options={},showMaterials=false){
     render(null,showcasePresentation);
     return {
      parts:window.testParts,slots:colorSuiteSlotCount(),pools:dynamicPools.size,
+     weaponSlots:weaponMaterialSlotCount(),lanceViews:lanceShaftViews.length,
+     shaft:lanceShaftViews.map(({attribute,regions,shading})=>Array.from(regions,(_,i)=>
+      Array.from(attribute.array.slice(i*3,i*3+3),color=>color/shading[i]))),
      paintedCache:paintedVertexMaterialCache.size,materialCache:materialCache.size,
      terrain:GROUND_TILE_COLORS.map(color=>paintedBlockMaterial(color).color.getHexString())
     };
@@ -213,7 +223,7 @@ test('standalone showcase preserves lineups and previews uniforms, physical stan
   assert.equal((await inspect(page)).appearance.animationEnabled,false);
   await page.selectOption('#appearancePreset','animated');
   const config=await downloadFrom(page,'exportAppearance');
-  assert.equal(config.version,'visual-showcase-03');
+  assert.equal(config.version,'visual-showcase-04');
   assert.equal(config.population,50);
   assert.equal(config.animationEnabled,true);
 
@@ -338,17 +348,16 @@ test('Color Suite edits individual and mixed targets, reuses slots, and restores
   assert.deepEqual(alike.lone,separate.lone);
   const customUniforms=groupParts(await rendered(page),'uniform');
   await colorTarget(page,'everyone');
-  await material(page,'weapons');
-  await colorHex(page,'weapons','#aabbdf');
-  await setNumber(page,'weapons-darker',24);
-  await setNumber(page,'weapons-lighter',17);
+  await tab(page,'weapons');
+  await weaponFamily(page,'sword');
+  await weaponHex(page,'sword','blade','#aabbdf');
   const weapons=await rendered(page);
   assert.deepEqual(groupParts(weapons,'uniform'),customUniforms);
   assert.deepEqual(groupParts(weapons,'head'),groupParts(baseline,'head'));
   for(const archetype of ['hero','lone','regiment']){
-   assert.equal((await suite(page))[archetype].weapons.master,'#aabbdf');
-   assert.ok(groupParts(weapons,'weapons').some(part=>part.archetype===archetype&&part.slot));
+   assert.ok(groupParts(weapons,'weapons').some(part=>part.archetype===archetype&&part.slot==='showcase-weapon-sword-blade'));
   }
+  await tab(page,'color');
 
   await material(page,'head');
   await page.locator('#head-picker').evaluate(node=>{
@@ -380,18 +389,6 @@ test('Color Suite edits individual and mixed targets, reuses slots, and restores
   });
   assert.deepEqual(cache[0],cache[1]);
   t.diagnostic('120 updates left the material and pool counts at '+JSON.stringify(cache[0]));
-  await tab(page,'lineup');
-  await page.selectOption('#population','100');
-  await figuresAt(page,100,14,5);
-  const allWeapons=groupParts(await rendered(page),'weapons').filter(part=>part.slot);
-  assert.deepEqual(unique(allWeapons.map(part=>part.type)),['archer','healer','knight','lancer','vanguard']);
-  for(const type of ['archer','healer','knight','lancer','vanguard']){
-   assert.deepEqual(unique(allWeapons.filter(part=>part.type===type).map(part=>part.shade)),['dark','light','main']);
-  }
-  await page.selectOption('#population','50');
-  await figuresAt(page,50,4,5);
-  await tab(page,'color');
-
   // Use the independently authored palettes for the supplied screenshots.
   await material(page,'uniform');
   await colorTarget(page,'regiment');
@@ -403,13 +400,11 @@ test('Color Suite edits individual and mixed targets, reuses slots, and restores
   await material(page,'head');
   await colorHex(page,'head','#a38469');
   await setNumber(page,'head-exposed',-23);
-  await material(page,'weapons');
-  await colorHex(page,'weapons','#d5ab63');
   await tab(page,'world');
   await page.selectOption('#terrainTint','slate');
   await tab(page,'color');
   const saved=await downloadFrom(page,'exportAppearance');
-  assert.equal(saved.version,'visual-showcase-03');
+  assert.equal(saved.version,'visual-showcase-04');
   assert.equal(saved.materials.hero.uniform.master,'#35947c');
   assert.equal(saved.materials.hero.head.exposed,-23);
   assert.equal(saved.terrainTint,'slate');
@@ -420,19 +415,10 @@ test('Color Suite edits individual and mixed targets, reuses slots, and restores
   assert.deepEqual(await suite(page),beforePreview);
   await page.uncheck('#originalMaterials');
 
-  if(output){
-   await zoomAt(page,8,.5,10);
-   for(const [group,file] of [['uniform','archetypes'],['weapons','weapons'],['head','head-helmet-mitts']]){
-    await material(page,group);
-    await page.locator('.sidebar').evaluate(node=>node.scrollTop=0);
-    await page.screenshot({path:join(output,file+'.png')});
-   }
-  }
-
   await material(page,'head');
   await page.click('#head-reset');
   assert.deepEqual((await suite(page)).hero.head,originalSuite.hero.head);
-  assert.deepEqual((await suite(page)).hero.weapons,saved.materials.hero.weapons);
+  assert.deepEqual((await inspect(page)).appearance.weapons,saved.weapons);
   await page.click('#resetTargetColors');
   assert.deepEqual((await suite(page)).hero,originalSuite.hero);
   assert.deepEqual((await suite(page)).lone,saved.materials.lone);
@@ -458,23 +444,233 @@ test('Color Suite edits individual and mixed targets, reuses slots, and restores
  }finally{await browser.close();}
 });
 
-test('Performance Lab compares original and edited materials at 200 figures',{skip:!output},async()=>{
+function uploadJson(page,id,json,name='design.json'){
+ return page.locator('#'+id).setInputFiles({
+  name,mimeType:'application/json',buffer:Buffer.from(JSON.stringify(json))
+ });
+}
+
+const notice=(page,text)=>page.waitForFunction(text=>document.getElementById('appearanceNotice').value===text,text);
+
+test('global slots cover all 13 weapon channels and preserve VIS-03 paints',async t=>{
+ if(output)await mkdir(output,{recursive:true});
+ const browser=await launch();
+ try{
+  const {page,errors,auxiliary}=await openShowcase(browser,{viewport:{width:1440,height:980}},true);
+  const legacy=await downloadFrom(page,'exportAppearance');
+  legacy.version='visual-showcase-03';
+  delete legacy.weapons;
+  for(const [archetype,hex,hue] of [['regiment','#ff0000',0],['hero','#00ff00',120],['lone','#0000ff',240]]){
+   legacy.materials[archetype].weapons={master:hex,hsl:{hue,saturation:100,lightness:50},darker:12,lighter:15,exposed:null};
+  }
+  await uploadJson(page,'appearanceFile',legacy);
+  await notice(page,'Appearance restored.');
+  const legacyParts=groupParts(await rendered(page),'weapons');
+  for(const [archetype,hex] of [['regiment','#ff0000'],['hero','#00ff00'],['lone','#0000ff']]){
+   const affected=legacyParts.filter(p=>p.archetype===archetype&&p.shade==='main');
+   assert.ok(affected.length);
+   assert.deepEqual(unique(affected.map(p=>p.color)),[hex]);
+  }
+  let current=(await inspect(page)).appearance.weapons;
+  assert.equal(current.mode,'legacy');
+  assert.deepEqual(current.legacy.hero,legacy.materials.hero.weapons);
+  await tab(page,'weapons');
+  assert.equal(await page.locator('#weaponEditors').evaluate(node=>node.disabled),true);
+  await weaponFamily(page,'shield');
+  assert.equal((await inspect(page)).appearance.weapons.mode,'legacy');
+  await page.selectOption('#weaponMode','original');
+  await tab(page,'lineup');
+  await page.selectOption('#population','100');
+  await figuresAt(page,100,14,5);
+  const original=await rendered(page),identity=bannerIdentity(await inspect(page));
+  const paletteBefore=(await inspect(page)).appearance.materials;
+  await tab(page,'weapons');
+  await page.selectOption('#weaponMode','global');
+  for(const [family,regions] of Object.entries(weaponTests)){
+   await weaponFamily(page,family);
+   for(const [region,color] of Object.entries(regions))await weaponHex(page,family,region,color);
+  }
+  current=(await inspect(page)).appearance.weapons;
+  assert.deepEqual(current.legacy.hero,legacy.materials.hero.weapons);
+  assert.equal(Object.values(current.colors).flatMap(Object.values).filter(Boolean).length,13);
+  for(const [family,regions] of Object.entries(weaponTests)){
+   for(const [region,color] of Object.entries(regions))assert.equal(current.colors[family][region].hex,color);
+  }
+  const edited=await rendered(page),editedWeapons=groupParts(edited,'weapons');
+  const ordinarySlots=Object.entries(weaponTests).flatMap(([family,regions])=>Object.entries(regions).map(([region,color])=>[
+   'showcase-weapon-'+family+'-'+region,color
+  ])).filter(([key])=>!['showcase-weapon-lance-handle','showcase-weapon-lance-preTip'].includes(key));
+  for(const [key,color] of ordinarySlots){
+   const parts=editedWeapons.filter(p=>p.slot===key);
+   assert.ok(parts.length,key);
+   assert.deepEqual(unique(parts.map(p=>p.color)),[color],key);
+  }
+  assert.deepEqual(unique(editedWeapons.filter(p=>p.slot==='showcase-weapon-sword-blade').map(p=>p.archetype)),['hero','lone','regiment']);
+  assert.deepEqual(groupParts(original,'uniform'),groupParts(edited,'uniform'));
+  assert.deepEqual(groupParts(original,'head'),groupParts(edited,'head'));
+  const fixedEquipment=parts=>parts.filter(p=>!p.region&&['archer','knight'].includes(p.type));
+  assert.deepEqual(fixedEquipment(editedWeapons),fixedEquipment(groupParts(original,'weapons')));
+  assert.deepEqual(edited.terrain,original.terrain);
+  assert.deepEqual((await inspect(page)).appearance.materials,paletteBefore);
+  assert.deepEqual(bannerIdentity(await inspect(page)),identity);
+  assert.equal(edited.lanceViews,1);
+  const shaftProof=await page.evaluate(()=>{
+   const shape=getColoredLanceShaft();
+   const positions=shape.geometry.getAttribute('position'),actual=lanceShaftViews[0];
+   return LANCE_REGIONS.map((key,index)=>{
+    const height=[],rgb=[];
+    for(let i=0;i<actual.regions.length;i++){
+     if(actual.regions[i]!==index)continue;
+     height.push(positions.getY(i));
+     rgb.push(new THREE.Color(actual.attribute.getX(i),actual.attribute.getY(i),actual.attribute.getZ(i))
+      .multiplyScalar(1/actual.shading[i]).getHexString());
+    }
+    return [Math.min(...height),Math.max(...height),[...new Set(rgb)]];
+   });
+  });
+  assert.deepEqual(shaftProof.map(([min,max,hex])=>[+min.toFixed(2),+max.toFixed(2),hex]),[
+   [-.5,.15,['663322']],[.15,.4,['1d9690']],[.4,.5,['e7d295']]
+  ]);
+  await weaponFamily(page,'lance');
+  const before=await rendered(page);
+  await page.evaluate(()=>{
+   const picker=document.querySelector('#weapon-lance-handle [data-field="picker"]');
+   for(let i=0;i<120;i++){
+    picker.value='#'+(i*71879+100423).toString(16).padStart(6,'0');
+    picker.dispatchEvent(new Event('input',{bubbles:true}));
+    verifyMaterials();
+   }
+  });
+  const after=await rendered(page);
+  for(const key of ['slots','pools','paintedCache','materialCache','weaponSlots','lanceViews'])assert.equal(after[key],before[key],key);
+  assert.deepEqual(fixedEquipment(groupParts(after,'weapons')),fixedEquipment(editedWeapons));
+  const afterState=(await inspect(page)).appearance.weapons;
+  assert.deepEqual(afterState.colors.lance.preTip,current.colors.lance.preTip);
+  assert.deepEqual(afterState.colors.sword,current.colors.sword);
+  t.diagnostic('120 independent picker changes held at '+after.weaponSlots+' weapon slots, '+after.pools+' mesh pools and '+after.lanceViews+' shaft facing.');
+  await weaponHex(page,'lance','handle',weaponTests.lance.handle);
+  if(output){
+   await zoomAt(page,11,.8,8);
+   await page.locator('.sidebar').evaluate(node=>node.scrollTop=0);
+   await page.screenshot({path:join(output,'weapons-tab.png')});
+  }
+  await page.selectOption('#weaponMode','legacy');
+  assert.equal((await inspect(page)).appearance.weapons.mode,'legacy');
+  assert.ok(groupParts(await rendered(page),'weapons').some(p=>p.archetype==='lone'&&p.color==='#0000ff'));
+  assert.deepEqual(errors,[]);
+  assert.deepEqual(auxiliary,[]);
+ }finally{await browser.close();}
+});
+
+test('the named library round-trips designs, persists, and rejects invalid imports',async()=>{
+ const browser=await launch();
+ try{
+  const {page,errors,auxiliary}=await openShowcase(browser);
+  await tab(page,'color');
+  await colorTarget(page,'hero');
+  await colorHex(page,'uniform','#52866e');
+  await tab(page,'weapons');
+  await weaponFamily(page,'lance');
+  for(const [region,color] of Object.entries(weaponTests.lance))await weaponHex(page,'lance',region,color);
+  await tab(page,'world');
+  await page.selectOption('#environment','dark');
+  await tab(page,'banners');
+  await setNumber(page,'regimentWidth',1.44);
+  await section(page,'animation');
+  await setNumber(page,'bannerAmplitude',.22);
+  const jade=await downloadFrom(page,'exportAppearance');
+  await tab(page,'presets');
+  assert.equal(await page.locator('#loadPreset').isDisabled(),true);
+  await page.fill('#presetName','Verdigris Standard');
+  await page.click('#savePreset');
+  await tab(page,'color');
+  await colorTarget(page,'hero');
+  await colorHex(page,'uniform','#c0b8a7');
+  await tab(page,'world');
+  await page.selectOption('#environment','bright');
+  await tab(page,'presets');
+  await page.fill('#presetName','Ivory Watch');
+  await page.click('#savePreset');
+  assert.equal(await page.locator('#presetList option').count(),2);
+  await page.selectOption('#presetList','0');
+  await page.click('#loadPreset');
+  assert.deepEqual(await downloadFrom(page,'exportAppearance'),jade);
+  const example=await downloadFrom(page,'exportPreset',output?join(output,'example-preset.json'):undefined);
+  assert.equal(example.preset.name,'Verdigris Standard');
+  assert.deepEqual(example.preset.appearance,jade);
+  await page.click('#duplicatePreset');
+  assert.equal(await page.locator('#presetName').inputValue(),'Verdigris Standard (2)');
+  await page.fill('#presetName','Night Watch');
+  await page.click('#renamePreset');
+  await tab(page,'world');
+  await page.selectOption('#terrainTint','moss');
+  await tab(page,'presets');
+  await page.click('#updatePreset');
+  const library=await downloadFrom(page,'exportLibrary',output?join(output,'example-library.json'):undefined);
+  assert.deepEqual(library.presets.map(p=>p.name),['Verdigris Standard','Ivory Watch','Night Watch']);
+  assert.equal(library.presets[2].appearance.terrainTint,'moss');
+  assert.equal(library.presets[0].appearance.terrainTint,'none');
+  if(output){
+   await page.locator('.sidebar').evaluate(node=>node.scrollTop=0);
+   await page.screenshot({path:join(output,'presets-tab.png')});
+  }
+  const invalid=structuredClone(library);
+  invalid.presets[2].appearance.weapons.colors.lance.tip.hex='#invalid';
+  const working=await downloadFrom(page,'exportAppearance');
+  await uploadJson(page,'libraryFile',invalid);
+  await page.waitForFunction(()=>document.getElementById('appearanceNotice').dataset.error==='true');
+  assert.deepEqual(await downloadFrom(page,'exportLibrary'),library);
+  assert.deepEqual(await downloadFrom(page,'exportAppearance'),working);
+  await page.waitForFunction(()=>{
+   const stored=JSON.parse(localStorage.getItem('veilwards.visual-showcase.04'));
+   return stored?.workingAppearance?.terrainTint==='moss';
+  });
+  await page.reload();
+  await figuresAt(page,50,4,5);
+  assert.deepEqual(await downloadFrom(page,'exportAppearance'),working);
+  await tab(page,'presets');
+  assert.deepEqual(await downloadFrom(page,'exportLibrary'),library);
+
+  await uploadJson(page,'presetFile',example);
+  await notice(page,'Preset imported.');
+  assert.equal(await page.locator('#presetName').inputValue(),'Verdigris Standard (2)');
+  page.once('dialog',dialog=>dialog.dismiss());
+  await page.click('#deletePreset');
+  assert.equal(await page.locator('#presetList option').count(),4);
+  page.once('dialog',dialog=>dialog.accept());
+  await page.click('#deletePreset');
+  assert.equal(await page.locator('#presetList option').count(),3);
+
+  await page.evaluate(()=>localStorage.removeItem('veilwards.visual-showcase.04'));
+  await page.reload();
+  await figuresAt(page,50,4,5);
+  await tab(page,'presets');
+  await uploadJson(page,'libraryFile',library);
+  await notice(page,'3 presets imported.');
+  assert.deepEqual(await downloadFrom(page,'exportLibrary'),library);
+  await page.selectOption('#presetList','0');
+  await page.click('#loadPreset');
+  assert.deepEqual(await downloadFrom(page,'exportAppearance'),jade);
+  assert.deepEqual(errors,[]);
+  assert.deepEqual(auxiliary,[]);
+ }finally{await browser.close();}
+});
+
+test('Performance Lab compares original and global weapons at 200 figures',{skip:!output},async()=>{
  await mkdir(output,{recursive:true});
  const browser=await launch();
  try{
   const {page,errors,auxiliary}=await openShowcase(browser,{viewport:{width:1120,height:690}});
-  await tab(page,'color');
-  await colorTarget(page,'everyone');
-  await material(page,'uniform');
-  await colorHex(page,'uniform','#4b7f77');
-  await material(page,'weapons');
-  await colorHex(page,'weapons','#c0a777');
-  await material(page,'head');
-  await colorHex(page,'head','#a78f80');
   const exports=[];
-  for(const [label,original] of [['original',true],['edited',false]]){
-   await tab(page,'color');
-   await page.locator('#originalMaterials').setChecked(original);
+  for(const [label,mode] of [['original','original'],['global','global']]){
+   await tab(page,'weapons');
+   await page.selectOption('#weaponMode',mode);
+   if(mode==='global'){
+    for(const [family,regions] of Object.entries(weaponTests)){
+     await weaponFamily(page,family);
+     for(const [region,color] of Object.entries(regions))await weaponHex(page,family,region,color);
+    }
+   }
    await tab(page,'performance');
    await page.click('#showcasePerformanceLab');
    await page.selectOption('#benchmarkScenario','showcase-200');
@@ -486,7 +682,7 @@ test('Performance Lab compares original and edited materials at 200 figures',{sk
    const capture=report.captures[0];
    assert.equal(report.status,'complete');
    assert.equal(report.captures.length,1);
-   assert.equal(capture.settings.showcase.originalMaterials,original);
+   assert.equal(capture.settings.showcase.weapons.mode,mode);
    assert.deepEqual(capture.changedConditions,[]);
    assert.equal(capture.durationMs,30000);
    for(const [key,count] of [['renderedFriendlyFigures',200],['renderedRegimentBanners',34],
@@ -500,6 +696,8 @@ test('Performance Lab compares original and edited materials at 200 figures',{sk
    exports.push(capture);
   }
   const [original,edited]=exports;
+  assert.equal(original.renderer.lanceFacingGeometries.max,0);
+  assert.ok(edited.renderer.lanceFacingGeometries.max>=1);
   for(const key of ['camera','framebuffer','terrainMode','sphereMode','receiverPolicy','shadows']){
    assert.deepEqual(edited.settings[key],original.settings[key]);
   }

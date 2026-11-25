@@ -1,0 +1,213 @@
+const WEAPON_FAMILIES={
+ lance:{label:'Lance',regions:{handle:['Handle','#e0d3c0'],preTip:['Pre-tip','#e0d3c0'],tip:['Tip and spearhead','#f6efe2']}},
+ sword:{label:'Sword',regions:{handle:['Handle and grip','#cdbba4'],guard:['Crossguard and pommel','#e8dac5'],blade:['Blade','#f4efe6']}},
+ bow:{label:'Bow',regions:{body:['Bow body','#f1e5d3'],string:['String','#f8f0e4']}},
+ staff:{label:'Staff',regions:{handle:['Handle and shaft','#e0d3c0'],fitting:['Orb fitting and ornaments','#e5d8c5'],orb:['Orb','#f4ece0']}},
+ shield:{label:'Shield',regions:{outer:['Outer shield','#c7e5dd'],inner:['Inner shield','#628c91']}}
+};
+const WEAPON_BY_CLASS={lancer:'lance',vanguard:'sword',archer:'bow',healer:'staff',knight:'shield'};
+const WEAPON_MODES=['original','global','legacy'];
+
+function mapWeaponRegions(mapRegion){
+ return Object.fromEntries(Object.entries(WEAPON_FAMILIES).map(([family,{regions}])=>[
+  family,Object.fromEntries(Object.entries(regions).map(([key,definition])=>[key,mapRegion(family,key,definition)]))
+ ]));
+}
+
+function defaultWeaponPalette(){return {mode:'global',colors:mapWeaponRegions(()=>null),legacy:null};}
+
+let weaponPalette=defaultWeaponPalette();
+
+function exportWeaponPalette(palette=weaponPalette){
+ const {mode,colors,legacy}=palette;
+ return {mode,colors:mapWeaponRegions((family,key)=>{
+  const hsl=colors[family][key];
+  return hsl?{hex:hslHex(hsl),hsl:{...hsl}}:null;
+ }),legacy:legacy?Object.fromEntries(COLOR_ARCHETYPES.map(key=>[key,exportTritone(legacy[key])])):null};
+}
+
+function parseWeaponPalette(data){
+ if(!data||!WEAPON_MODES.includes(data.mode))throw Error('The weapon palette mode is invalid.');
+ const legacy=data.legacy===null?null:Object.fromEntries(COLOR_ARCHETYPES.map(key=>[key,parseTritone(data.legacy?.[key])]));
+ if(data.mode==='legacy'&&!legacy)throw Error('The VIS-03 weapon palette is missing.');
+ const colors=mapWeaponRegions((family,key)=>{
+  const value=data.colors?.[family]?.[key];
+  if(value===null)return null;
+  const hsl=value?.hsl;
+  if(typeof value?.hex!=='string'||!HEX_COLOR.test(value.hex)||
+     !hsl||!COLOR_CHANNELS.every((channel,index)=>Number.isFinite(hsl[channel])&&hsl[channel]>=0&&hsl[channel]<=(index===0?360:100))){
+   throw Error('A weapon region has an invalid color.');
+  }
+  const channels=Object.fromEntries(COLOR_CHANNELS.map(channel=>[channel,hsl[channel]]));
+  if(hslHex(channels)!==value.hex.toLowerCase())throw Error('A weapon HEX color does not match its HSL values.');
+  return channels;
+ });
+ return {mode:data.mode,colors,legacy};
+}
+
+function migrateVis03Weapons(materials){
+ return {...defaultWeaponPalette(),mode:'legacy',legacy:Object.fromEntries(
+  COLOR_ARCHETYPES.map(key=>[key,parseTritone(materials?.[key]?.weapons)]))};
+}
+
+const weaponSlots=mapWeaponRegions((family,key)=>colorSlot('showcase-weapon-'+family+'-'+key,false));
+const legacyWeaponSlots={};
+const lanceShaftViews=[];
+let coloredLanceShaft=null;
+const LANCE_REGIONS=['handle','preTip','tip'];
+const LANCE_BOUNDARIES=[-.5,.15,.40,.5];
+
+function paintLanceGeometry(view){
+ const {attribute,shading,regions}=view;
+ const authored=paintedVertexMaterial('#e0d3c0').color;
+ const colors=LANCE_REGIONS.map(key=>weaponPalette.colors.lance[key]?weaponSlots.lance[key].painted.color:authored);
+ const values=attribute.array;
+ for(let vertex=0;vertex<regions.length;vertex++){
+  const color=colors[regions[vertex]],f=shading[vertex],i=vertex*3;
+  values[i]=color.r*f;values[i+1]=color.g*f;values[i+2]=color.b*f;
+ }
+ attribute.needsUpdate=true;
+}
+
+function makeColoredLanceShaft(){
+ // The original top and bottom faces are retained. Each side is split at
+ // 65% and 90% of the local height. There are no internal end caps.
+ const triangles=[],regionForVertex=[];
+ for(let region=0;region<LANCE_REGIONS.length;region++){
+  const sides=cube.tris.slice(4).map(triangle=>triangle.map(([[x,y,z],normal])=>[
+   [x,LANCE_BOUNDARIES[region+(y>0?1:0)],z],normal
+  ]));
+  if(region===0)sides.push(...cube.tris.slice(2,4));
+  if(region===2)sides.push(...cube.tris.slice(0,2));
+  triangles.push(...sides);
+  regionForVertex.push(...Array(sides.length*3).fill(region));
+ }
+ const shape=mesh(triangles),regions=Uint8Array.from(regionForVertex);
+ shape.onPaintedGeometry=geometry=>{
+  const attribute=geometry.getAttribute('color').setUsage(THREE.DynamicDrawUsage);
+  const shading=Float32Array.from(regions,(_,i)=>attribute.array[i*3]);
+  const view={attribute,shading,regions};
+  lanceShaftViews.push(view);
+  paintLanceGeometry(view);
+ };
+ return shape;
+}
+
+function resolveShowcaseWeapon(archetype,type,region,shade,authored){
+ if(weaponPalette.mode==='legacy')return legacyWeaponSlots[archetype]?.resolve(shade,authored)??authored;
+ const family=WEAPON_BY_CLASS[type];
+ return region&&weaponPalette.colors[family]?.[region]?weaponSlots[family][region]:authored;
+}
+
+function applyWeaponPreview(){
+ const mode=$('originalMaterials').checked?'original':weaponPalette.mode;
+ showcasePresentation.resolveWeapon=mode==='original'?null:resolveShowcaseWeapon;
+ const split=mode==='global'&&LANCE_REGIONS.some(region=>weaponPalette.colors.lance[region]);
+ if(split&&!coloredLanceShaft)coloredLanceShaft=makeColoredLanceShaft();
+ showcasePresentation.lanceShaft=split?getColoredLanceShaft:null;
+}
+
+function getColoredLanceShaft(){return coloredLanceShaft;}
+
+function weaponMaterialSlotCount(){
+ return Object.values(legacyWeaponSlots).reduce((total,palette)=>total+palette.count(),13);
+}
+
+function writeWeaponPalette(next){
+ weaponPalette=next;
+ for(const [family,{regions}] of Object.entries(WEAPON_FAMILIES)){
+  for(const key of Object.keys(regions)){
+   const hsl=next.colors[family][key];
+   if(hsl)paintColorSlot(weaponSlots[family][key],hsl,0);
+  }
+ }
+ for(const key of COLOR_ARCHETYPES){
+  if(next.legacy&&!legacyWeaponSlots[key])legacyWeaponSlots[key]=makeColorPalette(key,'legacy-weapons');
+  legacyWeaponSlots[key]?.update(next.legacy?.[key]??colorGroupDefault());
+ }
+ for(const view of lanceShaftViews)paintLanceGeometry(view);
+ applyWeaponPreview();
+ renderWeaponEditors();
+}
+
+function renderWeaponEditors(){
+ $('weaponMode').querySelector('[value="legacy"]').disabled=!weaponPalette.legacy;
+ $('weaponMode').value=weaponPalette.mode;
+ $('weaponEditors').disabled=weaponPalette.mode!=='global';
+ const family=$('weaponFamily').value;
+ for(const panel of $('weaponEditors').children){
+  panel.hidden=panel.dataset.family!==family;
+  if(panel.hidden)continue;
+  for(const editor of panel.children){
+   const key=editor.dataset.region;
+   const hsl=weaponPalette.colors[family][key];
+   const reference=WEAPON_FAMILIES[family].regions[key][1];
+   const hex=hsl?hslHex(hsl):reference;
+   materialField(editor,'picker').value=hex;
+   const hexField=materialField(editor,'hex');
+   hexField.value=hsl?hex:'';
+   hexField.placeholder='Authored';
+   hexField.setAttribute('aria-invalid','false');
+   const channels=hsl??colorHsl(reference);
+   for(const channel of COLOR_CHANNELS){
+    const input=materialField(editor,channel),value=Math.round(channels[channel]);
+    input.value=value;
+    editor.querySelector('[data-value="'+channel+'"]').value=value+(channel==='hue'?'°':'%');
+   }
+  }
+ }
+}
+
+function editWeaponColor(family,key,hsl){
+ if(weaponPalette.mode!=='global')return;
+ weaponPalette.colors[family][key]=hsl;
+ if(hsl)paintColorSlot(weaponSlots[family][key],hsl,0);
+ if(family==='lance')for(const view of lanceShaftViews)paintLanceGeometry(view);
+ $('originalMaterials').checked=false;
+ applyColorPreview();
+ renderWeaponEditors();
+}
+
+function bindWeaponRegion(family,key,label,reference){
+ const editor=$('weaponRegionTemplate').content.firstElementChild.cloneNode(true);
+ editor.dataset.region=key;
+ editor.id='weapon-'+family+'-'+key;
+ editor.querySelector('legend').textContent=label;
+ const picker=materialField(editor,'picker'),hex=materialField(editor,'hex');
+ picker.oninput=()=>editWeaponColor(family,key,colorHsl(picker.value));
+ hex.oninput=()=>{
+  const value='#'+hex.value.trim().replace(/^#/,'');
+  hex.setAttribute('aria-invalid',String(!HEX_COLOR.test(value)));
+  if(HEX_COLOR.test(value))editWeaponColor(family,key,colorHsl(value));
+ };
+ hex.onblur=renderWeaponEditors;
+ for(const channel of COLOR_CHANNELS){
+  const field=materialField(editor,channel);
+  field.oninput=()=>editWeaponColor(family,key,{
+   ...(weaponPalette.colors[family][key]??colorHsl(reference)),[channel]:field.valueAsNumber
+  });
+ }
+ materialField(editor,'reset').onclick=()=>{
+  editWeaponColor(family,key,null);
+  scheduleWorkingAppearance();
+ };
+ return editor;
+}
+
+function bindWeaponPalettes(){
+ for(const [family,{label,regions}] of Object.entries(WEAPON_FAMILIES)){
+  $('weaponFamily').append(new Option(label,family));
+  const panel=document.createElement('div');
+  panel.dataset.family=family;
+  for(const [key,[name,reference]] of Object.entries(regions))panel.append(bindWeaponRegion(family,key,name,reference));
+  $('weaponEditors').append(panel);
+ }
+ $('weaponMode').onchange=()=>{
+  weaponPalette.mode=$('weaponMode').value;
+  $('originalMaterials').checked=false;
+  applyColorPreview();
+  renderWeaponEditors();
+ };
+ $('weaponFamily').onchange=renderWeaponEditors;
+ renderWeaponEditors();
+}

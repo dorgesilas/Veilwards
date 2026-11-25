@@ -254,6 +254,7 @@ function benchmarkStart(options={}){
  const run={scenario,preset,manual,report,automatic,renderVariant,sphereMode,sphereReceivers,terrainMode,originalGraphics,originalShadows:shadowsEnabled,
   nextWave:!automatic&&!!options.nextWave,plan,index:0,phase:'setup',
   originalAppearance:matchBanners?readShowcaseControls():null};
+ if(BUILD_MODE==='showcase')flushWorkingAppearance();
  benchmarkReport=report;benchmarkRun=run;
  run.onVisibility=()=>{if(document.hidden)benchmarkFinishRun('page-hidden');};
  document.addEventListener('visibilitychange',run.onVisibility);

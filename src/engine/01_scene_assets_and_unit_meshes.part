@@ -270,6 +270,7 @@ function paintedUnitGeometry(shape,rotation){
   vertexColors[i*3+2]=paint;
  }
  geo.setAttribute('color',new THREE.BufferAttribute(vertexColors,3));
+ shape.onPaintedGeometry?.(geo);
  paintedUnitGeometryCache.set(key,geo);
  return geo;
 }

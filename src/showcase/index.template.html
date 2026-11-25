@@ -3,7 +3,7 @@
 <head>
  <meta charset="utf-8">
  <meta name="viewport" content="width=device-width,initial-scale=1">
- <title>Veilwards — Visual Showcase 03</title>
+ <title>Veilwards — Visual Showcase 04</title>
  <style>{{INLINE_CSS}}</style>
  {{THREE_IMPORT_MAP}}
 </head>
@@ -12,13 +12,15 @@
   <aside class="sidebar" aria-label="Showcase controls">
    <header class="brand">
     <p>Veilwards</p>
-    <h1>Visual Showcase 03</h1>
+    <h1>Visual Showcase 04</h1>
    </header>
    <fieldset id="showcaseControls">
     <nav class="showcase-tabs" role="tablist" aria-label="Showcase settings">
      <button type="button" role="tab" id="lineupTab" aria-controls="lineupPanel" aria-selected="true">Lineup</button>
      <button type="button" role="tab" id="worldTab" aria-controls="worldPanel" aria-selected="false" tabindex="-1">World</button>
      <button type="button" role="tab" id="colorTab" aria-controls="colorPanel" aria-selected="false" tabindex="-1">Color Suite</button>
+     <button type="button" role="tab" id="weaponsTab" aria-controls="weaponsPanel" aria-selected="false" tabindex="-1">Weapons</button>
+     <button type="button" role="tab" id="presetsTab" aria-controls="presetsPanel" aria-selected="false" tabindex="-1">Presets</button>
      <button type="button" role="tab" id="bannersTab" aria-controls="bannersPanel" aria-selected="false" tabindex="-1">Banners</button>
      <button type="button" role="tab" id="performanceTab" aria-controls="performancePanel" aria-selected="false" tabindex="-1">Performance</button>
     </nav>
@@ -77,6 +79,38 @@
       <option value="original">Painted ceramic</option><option value="matte">Lit matte</option>
      </select></label>
      <button type="button" class="full" id="resetTargetColors">Reset target materials</button>
+    </section>
+    <section id="weaponsPanel" class="showcase-panel" role="tabpanel" aria-labelledby="weaponsTab" hidden>
+     <label class="target-field">Weapon colors
+      <select id="weaponMode">
+       <option value="global">Global palettes</option>
+       <option value="original">Original weapon colors</option>
+       <option value="legacy" disabled>Imported VIS-03 colors</option>
+      </select>
+     </label>
+     <label class="field">Weapon family <select id="weaponFamily"></select></label>
+     <fieldset id="weaponEditors" aria-label="Global weapon regions"></fieldset>
+    </section>
+    <section id="presetsPanel" class="showcase-panel" role="tabpanel" aria-labelledby="presetsTab" hidden>
+     <label class="target-field">Saved presets
+      <select id="presetList" size="5" aria-label="Saved presets"></select>
+     </label>
+     <label class="target-field">Preset name <input id="presetName" maxlength="80" autocomplete="off"></label>
+     <div class="library-actions">
+      <button type="button" id="savePreset">Save as new</button>
+      <button type="button" id="loadPreset">Load</button>
+      <button type="button" id="updatePreset">Update</button>
+      <button type="button" id="renamePreset">Rename</button>
+      <button type="button" id="duplicatePreset">Duplicate</button>
+      <button type="button" id="deletePreset">Delete</button>
+      <button type="button" id="exportPreset">Export preset</button>
+      <button type="button" id="importPreset">Import preset</button>
+      <button type="button" id="exportLibrary">Export library</button>
+      <button type="button" id="importLibrary">Import library</button>
+     </div>
+     <input type="file" id="presetFile" accept="application/json,.json" hidden>
+     <input type="file" id="libraryFile" accept="application/json,.json" hidden>
+     <p id="storageNotice" class="appearance-notice" hidden>Browser storage is unavailable. Export JSON to keep your presets.</p>
     </section>
     <section id="bannersPanel" class="showcase-panel" role="tabpanel" aria-labelledby="bannersTab" hidden>
     <details id="regimentSection" open>
@@ -178,6 +212,19 @@
    </div>
    <button type="button" class="full" data-field="reset">Reset material</button>
   </details>
+ </template>
+ <template id="weaponRegionTemplate">
+  <fieldset class="weapon-region">
+   <legend></legend>
+   <div class="color-controls">
+    <label>Picker <input type="color" data-field="picker"></label>
+    <label>HEX <input type="text" data-field="hex" maxlength="7" spellcheck="false" autocomplete="off"></label>
+   </div>
+   <label class="field">Hue <input type="range" data-field="hue" min="0" max="360"><output data-value="hue"></output></label>
+   <label class="field">Saturation <input type="range" data-field="saturation" min="0" max="100"><output data-value="saturation"></output></label>
+   <label class="field">Lightness <input type="range" data-field="lightness" min="0" max="100"><output data-value="lightness"></output></label>
+   <button type="button" data-field="reset">Restore region</button>
+  </fieldset>
  </template>
  <script>window.VEILWARDS_BUILD_MODE='showcase';</script>
  <script type="module" src="showcase.mjs"></script>

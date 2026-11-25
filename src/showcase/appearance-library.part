@@ -1,0 +1,207 @@
+const APPEARANCE_SCHEMA='veilwards-appearance',APPEARANCE_VERSION=1;
+const PRESET_SCHEMA='veilwards-appearance-preset',LIBRARY_SCHEMA='veilwards-appearance-library';
+const LIBRARY_STORAGE_KEY='veilwards.visual-showcase.04';
+let appearancePresets=[],workingAppearance=null,workingTimer=null,storageWritable=true;
+
+function downloadAppearanceJson(payload,filename){
+ const url=URL.createObjectURL(new Blob([JSON.stringify(payload,null,2)+'\n'],{type:'application/json'}));
+ const anchor=document.createElement('a');
+ anchor.href=url;anchor.download=filename;
+ anchor.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+
+function bindAppearanceUpload(id,accept){
+ let generation=0;
+ $(id).onchange=async event=>{
+  const input=event.target,file=input.files[0];
+  input.value='';
+  if(!file)return;
+  const request=++generation;
+  try{
+   const json=JSON.parse(await file.text());
+   if(request!==generation)return;
+   if(benchmarkRun)throw Error('Finish the Performance Lab capture first.');
+   accept(json,file);
+  }catch(error){
+   if(request===generation)reportAppearance(error instanceof SyntaxError?'The file is not valid JSON.':error.message,true);
+  }
+ };
+}
+
+function presetName(value){
+ if(typeof value!=='string'||!value.trim()||value.trim().length>80)throw Error('Enter a preset name of 1 to 80 characters.');
+ return value.trim();
+}
+
+function parseNamedPreset(value){
+ return {name:presetName(value?.name),appearance:parseShowcaseAppearance(value.appearance).appearance};
+}
+
+function parseAppearanceLibrary(data){
+ if(data?.schema!==LIBRARY_SCHEMA||data.schemaVersion!==APPEARANCE_VERSION||!Array.isArray(data.presets)){
+  throw Error('Choose a supported Veilwards preset library file.');
+ }
+ return data.presets.map(parseNamedPreset);
+}
+
+function libraryEnvelope(){
+ return {schema:LIBRARY_SCHEMA,schemaVersion:APPEARANCE_VERSION,presets:appearancePresets};
+}
+
+function persistAppearanceLibrary(){
+ if(!storageWritable)return;
+ try{
+  localStorage.setItem(LIBRARY_STORAGE_KEY,JSON.stringify({...libraryEnvelope(),workingAppearance}));
+ }catch{
+  $('storageNotice').hidden=false;
+ }
+}
+
+function flushWorkingAppearance(){
+ if(workingTimer===null)return;
+ clearTimeout(workingTimer);
+ workingTimer=null;
+ if(benchmarkRun)return;
+ workingAppearance=captureShowcaseAppearance();
+ persistAppearanceLibrary();
+}
+
+function scheduleWorkingAppearance(){
+ if(benchmarkRun)return;
+ clearTimeout(workingTimer);
+ workingTimer=setTimeout(flushWorkingAppearance,450);
+}
+
+function uniquePresetName(name,used){
+ if(!used.has(name.toLowerCase()))return name;
+ for(let index=2;;index++){
+  const suffix=' ('+index+')',candidate=name.slice(0,80-suffix.length)+suffix;
+  if(!used.has(candidate.toLowerCase()))return candidate;
+ }
+}
+
+function mergeAppearancePresets(imported){
+ const used=new Set(appearancePresets.map(entry=>entry.name.toLowerCase()));
+ for(const entry of imported){
+  const name=uniquePresetName(entry.name,used);
+  used.add(name.toLowerCase());
+  appearancePresets.push({...entry,name});
+ }
+ refreshPresetList(appearancePresets.length-1);
+ persistAppearanceLibrary();
+}
+
+function refreshPresetList(index=$('presetList').selectedIndex){
+ $('presetList').replaceChildren(...appearancePresets.map((entry,i)=>new Option(entry.name,String(i))));
+ $('presetList').selectedIndex=appearancePresets.length?Math.max(0,Math.min(index,appearancePresets.length-1)):-1;
+ showSelectedPreset();
+}
+
+function showSelectedPreset(){
+ const selected=appearancePresets[$('presetList').selectedIndex];
+ $('presetName').value=selected?.name??'';
+ for(const id of ['loadPreset','updatePreset','renamePreset','duplicatePreset','deletePreset','exportPreset']){
+  $(id).disabled=!selected;
+ }
+}
+
+function restoreAppearanceLibrary(){
+ let payload;
+ try{
+  payload=JSON.parse(localStorage.getItem(LIBRARY_STORAGE_KEY)??'null');
+  if(payload)appearancePresets=parseAppearanceLibrary(payload);
+ }catch{
+  storageWritable=false;
+  $('storageNotice').hidden=false;
+ }
+ if(payload?.workingAppearance){
+  try{
+   const parsed=parseShowcaseAppearance(payload.workingAppearance);
+   restoreShowcaseAppearance(parsed);
+   workingAppearance=parsed.appearance;
+  }catch{
+   reportAppearance('The last working appearance could not be restored.',true);
+  }
+ }
+ refreshPresetList();
+}
+
+function bindAppearanceLibrary(){
+ const selectedIndex=()=>$('presetList').selectedIndex;
+ const selected=()=>appearancePresets[selectedIndex()];
+ const usedNames=exclude=>new Set(appearancePresets.filter((_,i)=>i!==exclude).map(entry=>entry.name.toLowerCase()));
+ const checkedName=exclude=>{
+  const name=presetName($('presetName').value);
+  if(usedNames(exclude).has(name.toLowerCase()))throw Error('A preset already uses that name.');
+  return name;
+ };
+ const action=(id,handler)=>{
+  $(id).onclick=()=>{
+   try{handler();}
+   catch(error){reportAppearance(error.message,true);}
+  };
+ };
+ $('presetList').onchange=showSelectedPreset;
+ action('savePreset',()=>{
+  const name=checkedName(-1);
+  appearancePresets.push({name,appearance:captureShowcaseAppearance()});
+  refreshPresetList(appearancePresets.length-1);
+  persistAppearanceLibrary();
+  reportAppearance('Preset saved.');
+ });
+ action('loadPreset',()=>{
+  restoreShowcaseAppearance(parseShowcaseAppearance(selected().appearance));
+  scheduleWorkingAppearance();
+  reportAppearance('Preset loaded.');
+ });
+ action('updatePreset',()=>{
+  selected().appearance=captureShowcaseAppearance();
+  persistAppearanceLibrary();
+  reportAppearance('Preset updated.');
+ });
+ action('renamePreset',()=>{
+  const index=selectedIndex(),name=checkedName(index);
+  selected().name=name;
+  refreshPresetList(index);
+  persistAppearanceLibrary();
+  reportAppearance('Preset renamed.');
+ });
+ action('duplicatePreset',()=>{
+  mergeAppearancePresets([selected()]);
+  reportAppearance('Preset duplicated.');
+ });
+ action('deletePreset',()=>{
+  const index=selectedIndex(),entry=selected();
+  if(!window.confirm('Delete "'+entry.name+'"?'))return;
+  appearancePresets.splice(index,1);
+  refreshPresetList(index);
+  persistAppearanceLibrary();
+  reportAppearance('Preset deleted.');
+ });
+ action('exportPreset',()=>downloadAppearanceJson({
+  schema:PRESET_SCHEMA,schemaVersion:APPEARANCE_VERSION,preset:selected()
+ },'veilwards-appearance-preset.json'));
+ action('exportLibrary',()=>downloadAppearanceJson(libraryEnvelope(),'veilwards-appearance-library.json'));
+ $('importPreset').onclick=()=>$('presetFile').click();
+ $('importLibrary').onclick=()=>$('libraryFile').click();
+ bindAppearanceUpload('presetFile',(data,file)=>{
+  if(data?.schema===PRESET_SCHEMA){
+   if(data.schemaVersion!==APPEARANCE_VERSION)throw Error('This preset version is unsupported.');
+   mergeAppearancePresets([parseNamedPreset(data.preset)]);
+  }else{
+   const name=file.name.replace(/\.json$/i,'').trim().slice(0,80)||'Imported appearance';
+   mergeAppearancePresets([parseNamedPreset({name,appearance:data})]);
+  }
+  reportAppearance('Preset imported.');
+ });
+ bindAppearanceUpload('libraryFile',data=>{
+  // Parse the whole file before adding any entries.
+  const imported=parseAppearanceLibrary(data);
+  if(imported.length)mergeAppearancePresets(imported);
+  reportAppearance(imported.length+' presets imported.');
+ });
+ for(const type of ['input','change'])$('showcaseControls').addEventListener(type,event=>{
+  if(!event.target.closest('#presetsPanel')&&event.target.type!=='file')scheduleWorkingAppearance();
+ });
+ window.addEventListener('pagehide',flushWorkingAppearance);
+}

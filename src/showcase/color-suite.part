@@ -8,9 +8,6 @@ const MATERIAL_GROUPS={
   'Light neutral':'#dfd8cc','Muted neutral':'#818278',Ivory:'#e7e0cf','Warm beige':'#bca58d',
   'Stone grey':'#a3a099','Muted olive':'#777d60',Slate:'#647382',Charcoal:'#4e5053'
  }},
- weapons:{label:'Weapons',reference:'#c2bbb0',presets:{
-  'Cool steel':'#9caed0','Warm bronze':'#a36b42','Pale iron':'#b8bac0'
- }},
  head:{label:'Head, helmet and mitts',reference:'#ddd4c7',presets:{
   Porcelain:'#ddd4c7','Warm stone':'#b69e8a','Cool stone':'#a6aab2'
  }}
@@ -129,39 +126,47 @@ function colorSuiteSlotCount(){
   total+Object.values(groups).reduce((count,palette)=>count+palette.count(),0),0);
 }
 
-function exportColorSuite(){
+function exportColorSuite(suite=colorSuite){
  return Object.fromEntries(COLOR_ARCHETYPES.map(archetype=>[archetype,
-  Object.fromEntries(Object.entries(colorSuite[archetype]).map(([group,config])=>[
-   group,{master:config.hsl?hslHex(config.hsl):null,...config,hsl:config.hsl?{...config.hsl}:null}
+  Object.fromEntries(Object.entries(suite[archetype]).map(([group,config])=>[
+   group,exportTritone(config)
   ]))]));
+}
+
+function exportTritone(config){
+ return {master:config.hsl?hslHex(config.hsl):null,...config,hsl:config.hsl?{...config.hsl}:null};
 }
 
 function parseColorSuite(data){
  const suite=defaultColorSuite();
  for(const archetype of COLOR_ARCHETYPES){
   for(const group of Object.keys(MATERIAL_GROUPS)){
-   const entry=data?.[archetype]?.[group];
-   if(!entry||typeof entry!=='object')throw Error('The material settings are incomplete.');
-   const config=suite[archetype][group];
-   if(entry.master!==null){
-    if(typeof entry.master!=='string'||!HEX_COLOR.test(entry.master))throw Error('Use six-digit HEX master colors.');
-    const hsl=entry.hsl;
-    if(!hsl||!COLOR_CHANNELS.every((key,index)=>Number.isFinite(hsl[key])&&hsl[key]>=0&&hsl[key]<=(index===0?360:100))){
-     throw Error('A master color has invalid HSL values.');
-    }
-    config.hsl=Object.fromEntries(COLOR_CHANNELS.map(key=>[key,hsl[key]]));
-    if(hslHex(config.hsl)!==entry.master.toLowerCase())throw Error('A master color does not match its HSL values.');
-   }else if(entry.hsl!==null)throw Error('Original materials must have a null master and HSL value.');
-   for(const key of group==='head'?['darker','lighter','exposed']:['darker','lighter']){
-    const value=entry[key];
-    if(value!==null&&(!Number.isInteger(value)||value<(key==='exposed'?-50:0)||value>50)){
-     throw Error('A material shade offset is out of range.');
-    }
-    config[key]=value;
-   }
+   suite[archetype][group]=parseTritone(data?.[archetype]?.[group],group==='head');
   }
  }
  return suite;
+}
+
+function parseTritone(entry,exposed=false){
+ if(!entry||typeof entry!=='object')throw Error('The material settings are incomplete.');
+ const config=colorGroupDefault();
+ if(entry.master!==null){
+  if(typeof entry.master!=='string'||!HEX_COLOR.test(entry.master))throw Error('Use six-digit HEX master colors.');
+  const hsl=entry.hsl;
+  if(!hsl||!COLOR_CHANNELS.every((key,index)=>Number.isFinite(hsl[key])&&hsl[key]>=0&&hsl[key]<=(index===0?360:100))){
+   throw Error('A master color has invalid HSL values.');
+  }
+  config.hsl=Object.fromEntries(COLOR_CHANNELS.map(key=>[key,hsl[key]]));
+  if(hslHex(config.hsl)!==entry.master.toLowerCase())throw Error('A master color does not match its HSL values.');
+ }else if(entry.hsl!==null)throw Error('Original materials must have a null master and HSL value.');
+ for(const key of exposed?['darker','lighter','exposed']:['darker','lighter']){
+  const value=entry[key];
+  if(value!==null&&(!Number.isInteger(value)||value<(key==='exposed'?-50:0)||value>50)){
+   throw Error('A material shade offset is out of range.');
+  }
+  config[key]=value;
+ }
+ return config;
 }
 
 function selectedColorTargets(){return COLOR_TARGETS[$('colorTarget').value];}
@@ -174,6 +179,7 @@ function editColorGroup(group,edit){
  $('originalMaterials').checked=false;
  applyColorPreview();
  renderColorEditors();
+ scheduleWorkingAppearance();
 }
 
 function resetColorTargets(){
@@ -186,6 +192,7 @@ function resetColorTargets(){
  $('originalMaterials').checked=false;
  applyColorPreview();
  renderColorEditors();
+ scheduleWorkingAppearance();
 }
 
 function commonColorValue(configs,read){
