@@ -345,7 +345,8 @@ function seededGameRandom(){return (gameSeed=(Math.imul(gameSeed,1664525)+101390
  return page.evaluate(async visual=>{
   const {Color,Matrix4}=await import('https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js');
   const dev=window.__VEILWARDS_DEV__,{benchmark,rendererInstance:renderer,scene}=dev;
-  dev.setTerrainBatching?.(false); // Isolate the sphere comparison from ordinary terrain batching.
+  dev.setTerrainBatching?.(false);
+  dev.setFigureSilhouetteInstancing?.(false); // Keep the baseline comparison specific to spheres.
   const gl=renderer.getContext();
   const matrix=new Matrix4(),color=new Color(),geometryKeys=new Map(),frames={};
   const click=id=>document.getElementById(id).click();

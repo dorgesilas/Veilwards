@@ -1114,6 +1114,10 @@ function activeTerrainMode(){
  return benchmarkRun?.terrainMode??(terrainBatchingEnabled?'batched':'pooled');
 }
 
+function activeFigureSilhouetteMode(){
+ return benchmarkRun?.figureSilhouetteMode??(figureSilhouetteInstancingEnabled?'instanced':'pooled');
+}
+
 // Performance Lab always owns its A/S renderer choice while a benchmark runs.
 // Outside the Lab, each client uses its own reversible production policy.
 function activeSphereMode(){
@@ -1150,7 +1154,7 @@ function render(capture=null){
  resize();
  if(capture)capture.add('renderResizeAndCamera',performance.now()-resizeStarted);
  const shadowMeshVariant=activeShadowMeshVariant();
- updateTerrainOcclusion();resetSelectedOutline();startDraw(activeSphereMode()==='fast');drawTerrain(shadowMeshVariant);
+ updateTerrainOcclusion();resetSelectedOutline();startDraw(activeSphereMode()==='fast',activeFigureSilhouetteMode()==='instanced');drawTerrain(shadowMeshVariant);
  const outlined=state.squads.find(s=>s.id===selected&&s.alive&&!s.retired&&owns(s.id));
  if(outlined)selectedOutlineColor=colors[outlined.type]||'#a9e7f1';
  const pieces=[...state.enemies.map(e=>({d:e.x+e.z,e,type:'enemy'})),...state.squads.map(s=>({d:s.x+s.z,e:s,type:'squad'}))];
@@ -1164,13 +1168,19 @@ function render(capture=null){
   if(capture)capture.add('diagnosticMeshPolicy',performance.now()-variantStarted);
  }
  const sphereInstanceCasters=shadowsEnabled?sphereInstances:0;
- lastShadowCasterCount=sphereInstanceCasters;
+ lastShadowCasterCount=sphereInstanceCasters+(shadowsEnabled?figureSilhouetteFrame.instances:0);
  if(shadowsEnabled)for(const [key,pool] of dynamicPools){const used=usedPools.get(key)||0;
   for(let i=0;i<used;i++)if(pool[i].castShadow)lastShadowCasterCount++;
  }
  if(!capture){renderer.render(scene,camera);renderSelectedOutline();renderVectorFX();return;}
  capture.add('scenePreparation',performance.now()-sceneStarted);
- capture.countShadowMeshes(sphereInstanceCasters,ordinaryTerrainFrame.receiverInstances);
+ capture.countShadowMeshes(sphereInstanceCasters,ordinaryTerrainFrame.receiverInstances,figureSilhouetteBatches.values());
+ capture.stat('activeFigureSilhouetteInstances',figureSilhouetteFrame.instances);
+ capture.stat('activeFigureSilhouetteBatches',figureSilhouetteFrame.batches);
+ capture.stat('figureSilhouetteInstanceCapacity',figureSilhouetteFrame.capacity);
+ capture.stat('figureSilhouetteMatrixWrites',figureSilhouetteFrame.instances);
+ capture.stat('figureSilhouetteColorWrites',figureSilhouetteFrame.instances);
+ capture.stat('figureSilhouetteUploadBytes',figureSilhouetteFrame.uploadBytes);
  capture.stat('ordinaryTerrainTiles',ordinaryTerrainFrame.tiles);
  capture.stat('activeTerrainInstances',ordinaryTerrainFrame.instances);
  capture.stat('activeTerrainReceiverInstances',ordinaryTerrainFrame.receiverInstances);

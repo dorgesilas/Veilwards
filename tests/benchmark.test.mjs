@@ -31,7 +31,7 @@ function harness(){
   document:{hidden:false,addEventListener(type,fn){events.set(type,fn);},removeEventListener(type){events.delete(type);}},
   navigator:{userAgent:'Test Browser',platform:'Test OS'},THREE:{REVISION:'180'},BUILD_MODE:'solo',
   BENCHMARK_BUILD:{commit:'1234567890abcdef1234567890abcdef12345678',dirty:false},
-  net:{mode:'solo',slot:0,members:[],rttMs:null,moveAckMs:null},shadowsEnabled:true,selectiveShadowReceiversEnabled:true,terrainBatchingEnabled:true,MAX_SLOTS:4,
+  net:{mode:'solo',slot:0,members:[],rttMs:null,moveAckMs:null},shadowsEnabled:true,selectiveShadowReceiversEnabled:true,terrainBatchingEnabled:true,figureSilhouetteInstancingEnabled:true,MAX_SLOTS:4,
   state:{phase:'combat',time:1,speed:1,run:{id:'first',encounterIndex:0},wave:1,
    players:[0],squads:[{owner:0,id:0,archetype:'regiment',type:'vanguard',cost:1,level:0,alive:true,soldiers:5},
     {owner:0,id:1,archetype:'regiment',type:'vanguard',cost:0,level:0,alive:true,soldiers:5}],
@@ -426,4 +426,19 @@ test('Lab matches Fast and Full against either shadow condition and exports the 
    assert.equal(capture.settings.shadows.enabled,shadows==='on');
   }
  }
+});
+
+test('Lab selects silhouette mode independently and keeps the local fallback after capture',()=>{
+ const {run,setTime}=harness();
+ run('state.phase="menu";benchmarkPrepareTraining=()=>{state.phase="combat";state.training=true;return null;};');
+ run('figureSilhouetteInstancingEnabled=false;');
+ assert.throws(()=>run('benchmarkStart({scenario:"training-50-idle",figureSilhouetteMode:"invalid"})'),/silhouette mode/);
+ run('benchmarkStart({scenario:"training-50-idle",figureSilhouetteMode:"instanced",sphereMode:"full",sphereReceivers:"selective",terrainMode:"pooled",shadows:"off"});');
+ assert.equal(run('activeFigureSilhouetteMode()'),'instanced');
+ setTime(10000);run('benchmarkTick(10000)');
+ setTime(40000);run('benchmarkTick(40000)');
+ const {settings}=JSON.parse(run('benchmarkJson()')).captures[0];
+ assert.deepEqual([settings.figureSilhouetteMode,settings.sphereMode,settings.terrainMode,settings.shadows.enabled,settings.receiverPolicy],
+  ['instanced','full','pooled',false,'off']);
+ assert.equal(run('activeFigureSilhouetteMode()'),'pooled');
 });

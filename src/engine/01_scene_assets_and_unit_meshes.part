@@ -277,13 +277,17 @@ function paintedUnitGeometry(shape,rotation){
 // Sphere Fast packs the parts emitted this frame into one batch per baked facing.
 // No slot belongs to a unit beyond the frame that wrote it.
 const figureSphereBatches=new Map();
+const figureSilhouetteBatches=new Map();
+const figureSilhouetteShapes=new Set([ceramicBody,ceramicHead,ceramicHat,ceramicHeroCape]);
+let instanceFigureSilhouettes=false,figureSilhouetteInstancingEnabled=true;
+const figureSilhouetteFrame={instances:0,batches:0,capacity:0,uploadBytes:0};
 const figureSphereMatrix=new THREE.Matrix4(),figureSphereRotation=new THREE.Quaternion();
 const figureSpherePosition=new THREE.Vector3(),figureSphereScale=new THREE.Vector3();
 let instanceFigureSpheres=false,figureSphereInstanceCapacity=0;
-function growFigureSphereBatch(geometry,previous){
+function growPaintedFigureBatch(geometry,previous,name){
  const capacity=previous?previous.instanceMatrix.count*2:32;
  const batch=new THREE.InstancedMesh(geometry,paintedVertexMaterial('#ffffff'),capacity);
- batch.name='Figure sphere instances';
+ batch.name=name;
  // Match the individual meshes in both the camera and light views.
  batch.frustumCulled=false;
  batch.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -296,20 +300,65 @@ function growFigureSphereBatch(geometry,previous){
   scene.remove(previous);
   previous.dispose(); // Release the instance buffers, keeping the shared geometry and material.
  }
- figureSphereInstanceCapacity+=capacity-(previous?.instanceMatrix.count??0);
  scene.add(batch);
- figureSphereBatches.set(geometry,batch);
  return batch;
 }
-function drawFigureSphereInstance(x,y,z,sx,sy,sz,color,rot){
- const geometry=paintedUnitGeometry(ball,rot);
- let batch=figureSphereBatches.get(geometry);
- if(!batch||batch.count===batch.instanceMatrix.count)batch=growFigureSphereBatch(geometry,batch);
+function writePaintedFigureInstance(batch,x,y,z,sx,sy,sz,linearColor,rot){
  const index=batch.count++;
  figureSphereRotation.set(0,Math.sin(rot*.5),0,Math.cos(rot*.5));
  figureSphereMatrix.compose(figureSpherePosition.set(x,y,z),figureSphereRotation,figureSphereScale.set(sx,sy,sz));
  batch.setMatrixAt(index,figureSphereMatrix);
- batch.setColorAt(index,paintedVertexMaterial(color).color);
+ batch.setColorAt(index,linearColor);
+}
+function drawFigureSphereInstance(x,y,z,sx,sy,sz,color,rot){
+ const geometry=paintedUnitGeometry(ball,rot);
+ let batch=figureSphereBatches.get(geometry);
+ if(!batch||batch.count===batch.instanceMatrix.count){
+  const previous=batch;
+  batch=growPaintedFigureBatch(geometry,previous,'Figure sphere instances');
+  figureSphereInstanceCapacity+=batch.instanceMatrix.count-(previous?.instanceMatrix.count??0);
+  figureSphereBatches.set(geometry,batch);
+ }
+ writePaintedFigureInstance(batch,x,y,z,sx,sy,sz,paintedVertexMaterial(color).color,rot);
+}
+// The caller supplies the final appearance. A batch is keyed by baked geometry;
+// all eligible parts use the same opaque painted material and caster policy.
+function drawFigureSilhouetteInstance(shape,x,y,z,sx,sy,sz,linearColor,rot){
+ const geometry=paintedUnitGeometry(shape,rot);
+ let batch=figureSilhouetteBatches.get(geometry);
+ if(!batch||batch.count===batch.instanceMatrix.count){
+  batch=growPaintedFigureBatch(geometry,batch,'Figure silhouette instances');
+  batch.userData.silhouetteShape=shape;
+  batch.userData.allocateInstanceBuffers=true;
+  figureSilhouetteBatches.set(geometry,batch);
+ }
+ writePaintedFigureInstance(batch,x,y,z,sx,sy,sz,linearColor,rot);
+}
+function finishFigureSilhouettes(){
+ const metrics=figureSilhouetteFrame;
+ metrics.instances=metrics.batches=metrics.capacity=metrics.uploadBytes=0;
+ for(const batch of figureSilhouetteBatches.values()){
+  const count=batch.count;
+  batch.visible=count>0;
+  batch.castShadow=batch.visible&&shadowsEnabled;
+  metrics.capacity+=batch.instanceMatrix.count;
+  if(!count)continue;
+  metrics.instances+=count;
+  metrics.batches++;
+  // Three.js allocates the full buffer on first use and updates the active
+  // range on subsequent renders. Matrix and RGB are both Float32 attributes.
+  metrics.uploadBytes+=(batch.userData.allocateInstanceBuffers?batch.instanceMatrix.count:count)*19*4;
+  batch.userData.allocateInstanceBuffers=false;
+  uploadFigureSphereAttribute(batch.instanceMatrix,count);
+  uploadFigureSphereAttribute(batch.instanceColor,count);
+ }
+ if(!metrics.instances&&figureSilhouetteBatches.size){
+  for(const batch of figureSilhouetteBatches.values()){
+   scene.remove(batch);batch.dispose();
+  }
+  figureSilhouetteBatches.clear();
+  metrics.capacity=0;
+ }
 }
 function uploadFigureSphereAttribute(attribute,count){
  attribute.clearUpdateRanges();
@@ -423,6 +472,13 @@ function draw(shape,x,y,z,sx,sy,sz,color,rot=0,paintUnit=false,opacity=1){
   drawFigureSphereInstance(x,y,z,sx,sy,sz,color,rot);
   return;
  }
+ const soldierPart=paintUnit&&figureSilhouetteShapes.has(shape);
+ // Material modes other than the existing baked paint, and transforms that
+ // cannot be instanced with the original face orientation, stay pooled.
+ if(soldierPart&&paintUnit===true&&instanceFigureSilhouettes&&typeof color==='string'&&opacity>=.995&&sx>0&&sy>0&&sz>0){
+  drawFigureSilhouetteInstance(shape,x,y,z,sx,sy,sz,paintedVertexMaterial(color).color,rot);
+  return;
+ }
  const isSeam=color==='#fff0b1';
  const isEffect=shape===shadowDisk||shape===shadowWedge||shape===shadowStrip||shape===slashArc;
  const unlit=isSeam||isEffect;
@@ -457,7 +513,6 @@ function draw(shape,x,y,z,sx,sy,sz,color,rot=0,paintUnit=false,opacity=1){
  // The actual visible 3D parts and animations are COMPLETELY unchanged.
  const tallBlock=paintedBox&&sy>TERRAIN_SHADOW_CASTER_HEIGHT;
  const towerPart=shape===rookBody||shape===rookLip||shape===rookTop||shape===cone||shape===ball;
- const soldierPart=paintUnit&&(shape===ceramicBody||shape===ceramicHeroCape||shape===ceramicHead||shape===ceramicHat);
  obj.castShadow=shadowsEnabled&&(tallBlock||towerPart||soldierPart);
  obj.receiveShadow=false; // The illustrated material is deliberately unlit.
  // Overlay the SAME geometry with Three.js's transparent ShadowMaterial.
@@ -479,10 +534,12 @@ function draw(shape,x,y,z,sx,sy,sz,color,rot=0,paintUnit=false,opacity=1){
  }else if(obj.userData.shadowReceiver){obj.userData.shadowReceiver.visible=false;}
 
 }
-function startDraw(useFigureSphereInstances){
+function startDraw(useFigureSphereInstances,useFigureSilhouetteInstances=false){
  usedPools.clear();
  instanceFigureSpheres=useFigureSphereInstances;
+ instanceFigureSilhouettes=useFigureSilhouetteInstances;
  for(const batch of figureSphereBatches.values())batch.count=0;
+ for(const batch of figureSilhouetteBatches.values())batch.count=0;
 }
 function finishDraw(){
  for(const [key,pool] of dynamicPools){
@@ -499,5 +556,6 @@ function finishDraw(){
   uploadFigureSphereAttribute(batch.instanceMatrix,count);
   uploadFigureSphereAttribute(batch.instanceColor,count);
  }
+ finishFigureSilhouettes();
  return sphereInstances;
 }

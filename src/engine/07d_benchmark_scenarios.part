@@ -94,7 +94,7 @@ function benchmarkRig(){
   selection:{focus:selected,ids:[...selectedSquadIds].sort((a,b)=>a-b)},
   viewport:{width:innerWidth,height:innerHeight,canvasCssWidth:canvas.clientWidth,canvasCssHeight:canvas.clientHeight},
   framebuffer:{width:canvas.width,height:canvas.height},devicePixelRatio:devicePixelRatio,renderPixelRatio:renderer.getPixelRatio(),
-  sphereMode:activeSphereMode(),terrainMode:activeTerrainMode(),
+  sphereMode:activeSphereMode(),terrainMode:activeTerrainMode(),figureSilhouetteMode:activeFigureSilhouetteMode(),
   receiverPolicy:!shadowsEnabled||shadowVariant==='receiver-overlays-off'?'off':
    shadowVariant===BENCHMARK_SELECTIVE_RECEIVERS?'selective':'full',
   shadows:{enabled:shadowsEnabled,mapWidth:sun.shadow.mapSize.x,mapHeight:sun.shadow.mapSize.y,
@@ -215,6 +215,8 @@ function benchmarkStart(options={}){
  const sphereMode=options.sphereMode??(renderVariant===BENCHMARK_SELECTIVE_RECEIVERS?'fast':'full');
  const sphereReceivers=options.sphereReceivers??(sphereMode==='fast'||renderVariant===BENCHMARK_SELECTIVE_RECEIVERS?'selective':'full');
  const terrainMode=options.terrainMode??activeTerrainMode();
+ const figureSilhouetteMode=options.figureSilhouetteMode??activeFigureSilhouetteMode();
+ if(!['instanced','pooled'].includes(figureSilhouetteMode))throw Error('Choose a valid silhouette mode.');
  if(!['fast','full'].includes(sphereMode)||!['selective','full'].includes(sphereReceivers)||
     !['batched','pooled'].includes(terrainMode))throw Error('Choose valid sphere, receiver and terrain modes.');
  if(sphereMode==='fast'&&sphereReceivers==='full')
@@ -235,7 +237,7 @@ function benchmarkStart(options={}){
   renderingExperiment:{id:renderVariant,label:BENCHMARK_RENDER_VARIANTS[renderVariant],baselineCommit:BENCHMARK_SHADOW_BASELINE},
   preset:{id:presetId,...preset},startedUtc:new Date().toISOString(),status:'running',captures:[]};
  const originalGraphics=diagnostic?{mapWidth:sun.shadow.mapSize.x,mapHeight:sun.shadow.mapSize.y,pixelRatio:renderer.getPixelRatio()}:null;
- const run={scenario,preset,manual,report,automatic,renderVariant,sphereMode,sphereReceivers,terrainMode,originalGraphics,originalShadows:shadowsEnabled,
+ const run={scenario,preset,manual,report,automatic,renderVariant,sphereMode,sphereReceivers,terrainMode,figureSilhouetteMode,originalGraphics,originalShadows:shadowsEnabled,
   nextWave:!automatic&&!!options.nextWave,plan:benchmarkPlan(preset,shadowMode,shadowsEnabled),index:0,phase:'setup'};
  benchmarkReport=report;benchmarkRun=run;
  run.onVisibility=()=>{if(document.hidden)benchmarkFinishRun('page-hidden');};
@@ -301,7 +303,7 @@ function benchmarkCheckConditions(capture){
 function benchmarkCompareCases(run,capture){
  const first=run.report.captures[0];
  if(!first)return;
- for(const key of ['camera','selection','viewport','framebuffer','devicePixelRatio','renderPixelRatio','terrainMode','sphereMode'])
+ for(const key of ['camera','selection','viewport','framebuffer','devicePixelRatio','renderPixelRatio','terrainMode','sphereMode','figureSilhouetteMode'])
   if(JSON.stringify(first.settings[key])!==JSON.stringify(run.settings[key]))capture.changed.add('betweenCases.'+key);
  const rosterKey=roster=>JSON.stringify(roster.map(({owner,archetype,type,cost,level})=>[owner,archetype,type,cost,level]).sort());
  if(rosterKey(first.rosterAtStart)!==rosterKey(run.roster))capture.changed.add('betweenCases.roster');
@@ -378,7 +380,7 @@ function benchmarkJson(){
 function benchmarkDownload(){
  const data=benchmarkJson(),url=URL.createObjectURL(new Blob([data],{type:'application/json'}));
  const anchor=document.createElement('a');
- const build=benchmarkReport.sourceCommit?.slice(0,8)??'opt-04b';
+ const build=benchmarkReport.sourceCommit?.slice(0,8)??'opt-04c';
  const dirty=benchmarkReport.sourceDirty?'-dirty':'';
  anchor.href=url;anchor.download='veilwards-'+build+dirty+'-'+benchmarkReport.scenario.id+'.json';
  anchor.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
@@ -410,6 +412,7 @@ function benchmarkOpen(){
     <label>Rendering diagnostic <select id="benchmarkRenderVariant"></select></label>
     <label>Spheres <select id="benchmarkSpheres"><option value="">Diagnostic default</option><option value="fast">Fast</option><option value="full">Full</option></select></label>
     <label>Sphere receivers <select id="benchmarkSphereReceivers"><option value="">Sphere-mode default</option><option value="selective">Selective</option><option value="full">Full</option></select></label>
+    <label>Figure silhouettes <select id="benchmarkSilhouettes"><option value="instanced">Instanced</option><option value="pooled">Pooled</option></select></label>
     <label>Ordinary terrain <select id="benchmarkTerrain"><option value="batched">Batched</option><option value="pooled">Pooled</option></select></label>
     <label><input type="checkbox" id="benchmarkNextWave"> Wait for next wave (manual scenarios)</label>
     <details><summary>Device and session details</summary>
@@ -434,7 +437,8 @@ function benchmarkOpen(){
    event.preventDefault();
    perform(()=>benchmarkStart({scenario:$('benchmarkScenario').value,preset:$('benchmarkPreset').value,
     shadows:shadowSelect.value,renderVariant:variants.value,sphereMode:$('benchmarkSpheres').value||undefined,
-    sphereReceivers:$('benchmarkSphereReceivers').value||undefined,terrainMode:$('benchmarkTerrain').value,nextWave:$('benchmarkNextWave').checked,
+    sphereReceivers:$('benchmarkSphereReceivers').value||undefined,terrainMode:$('benchmarkTerrain').value,
+    figureSilhouetteMode:$('benchmarkSilhouettes').value,nextWave:$('benchmarkNextWave').checked,
     manual:{device:$('benchmarkDevice').value,os:$('benchmarkOS').value,displayHz:$('benchmarkHz').value,
      session:$('benchmarkSession').value,notes:$('benchmarkNotes').value}}))();
   };
