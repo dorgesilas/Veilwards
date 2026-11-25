@@ -1,0 +1,35 @@
+✖ Stop completes independent cleanup when player framebuffer restoration throws (5687.477785ms)
+ℹ {"during":{"ratio":1,"shadows":true,"map":[512,512],"phase":"capture","listeners":[1,1]},"stopped":{"ratio":1,"shadows":true,"map":[512,512],"status":"running","endedUtc":false,"startEnabled":false,"listeners":[1,1],"panel":"capture · 1/1 · shadows on · 30 s left"},"recoveredRatio":1.4,"injected":1,"next":{"status":"complete","ratio":1.4,"shadows":true,"listeners":[1,0]}}
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 6280.397543
+
+✖ failing tests:
+
+test at tests/render-resolution.browser.mjs:123:1
+✖ Stop completes independent cleanup when player framebuffer restoration throws (5687.477785ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+
+    [
+  +   512,
+  +   512
+  -   1024,
+  -   1024
+    ]
+
+      at TestContext.<anonymous> (file:///tmp/veilwards-opt04d/tests/render-resolution.browser.mjs:173:10)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 512, 512 ],
+    expected: [ 1024, 1024 ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }

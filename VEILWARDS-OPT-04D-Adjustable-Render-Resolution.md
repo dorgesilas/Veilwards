@@ -1,17 +1,40 @@
 # VEILWARDS — OPT-04D Adjustable Render Resolution
 
-25 November 2026 · Optimization Foundations · Candidate for independent review
+25 November 2026 · Optimization Foundations · Corrective Pass I · Candidate for focused independent re-verification
 
 ## Pinned source and builds
 
-The accepted development baseline was verified at `7c0f4e088f3aa1da973dd46db03ea5db7129aae8`. The candidate runtime is `3a78596dc589430e212fc96169326c761a0bc4f2`. Each build embeds its clean source revision. [Baseline source](https://github.com/dorgesilas/Veilwards/commit/7c0f4e088f3aa1da973dd46db03ea5db7129aae8) · [Candidate runtime](https://github.com/dorgesilas/Veilwards/commit/3a78596dc589430e212fc96169326c761a0bc4f2)
+The accepted development baseline was verified at `7c0f4e088f3aa1da973dd46db03ea5db7129aae8`. The corrected runtime and PR head are `78db5aebf855d4625ab9e7d7b7e219319485a93c`. The prior reviewed runtime was `3a78596dc589430e212fc96169326c761a0bc4f2`. Each build embeds its clean source revision. [Baseline source](https://github.com/dorgesilas/Veilwards/commit/7c0f4e088f3aa1da973dd46db03ea5db7129aae8) · [Corrected runtime](https://github.com/dorgesilas/Veilwards/commit/78db5aebf855d4625ab9e7d7b7e219319485a93c)
 
 | Build | Solo HTML | Multiplayer ZIP |
 |---|---|---|
 | Accepted baseline | [GitHub download](opt04d/builds/Veilwards-Baseline-7c0f4e08-Solo.html) | [GitHub download](opt04d/builds/Veilwards-Baseline-7c0f4e08-Multiplayer.zip) |
-| OPT-04D candidate | [GitHub download](opt04d/builds/Veilwards-OPT-04D-3a78596d-Solo.html) | [GitHub download](opt04d/builds/Veilwards-OPT-04D-3a78596d-Multiplayer.zip) |
+| Previously reviewed candidate | [GitHub download](opt04d/builds/Veilwards-OPT-04D-3a78596d-Solo.html) | [GitHub download](opt04d/builds/Veilwards-OPT-04D-3a78596d-Multiplayer.zip) |
+| Corrected OPT-04D candidate | [GitHub download](opt04d/builds/Veilwards-OPT-04D-Corrected-78db5aeb-Solo.html) | [GitHub download](opt04d/builds/Veilwards-OPT-04D-Corrected-78db5aeb-Multiplayer.zip) |
 
 [SHA-256 checksums](opt04d/builds/SHA256SUMS.txt)
+
+## Corrective Pass I — exception-safe benchmark termination
+
+Independent review identified one integration blocker. A failed player framebuffer resize during Stop aborted all later cleanup. Termination now attempts capture finalization, hold release, player resolution sync, shadow-map and shadow switch restoration, listener removal, and the panel update separately. The active run is cleared before restoring the viewer preference, so the next normal resize can retry a failed framebuffer sync. A one-shot failure recovers on the following frame. The report records `cleanup-failed`, `endedUtc` and a list of step-specific `cleanupErrors`. The Lab shows the failures, enables Start for a new run, and allows the failure report to be exported even if capture statistics could not be finalized. The console retains the aggregate error and causal exceptions.
+
+Capture finalization now attempts the timing-hook restore, GPU timing close and observer disconnects independently. Final observation errors do not skip capture closure. Hold ownership is cleared before release, and the old shadow target is detached before disposal. Both the capture-close and normal completion paths retain failures. Schema version 1 is unchanged and documents the optional cleanup field. [Run termination](https://github.com/dorgesilas/Veilwards/blob/78db5aebf855d4625ab9e7d7b7e219319485a93c/src/engine/07d_benchmark_scenarios.part#L257-L296) · [Corrective diff](https://github.com/dorgesilas/Veilwards/compare/56a1c2bac9e5f245f3cfc4ade39847d198d37948...78db5aebf855d4625ab9e7d7b7e219319485a93c)
+
+The Chromium regression uses Balanced High as the viewer setting, shadows initially off, and Training 50 Idle with Performance resolution and the half-shadow-map diagnostic. After capture starts at 1.0× and 512 × 512, Stop injects one failure in `renderer.setDrawingBufferSize`.
+
+| Check | Before correction | Corrected |
+|---|---|---|
+| Player resolution after next frame | 1.4× | 1.4× |
+| Shadow map immediately after Stop | 512 × 512 | 1024 × 1024 |
+| Shadows immediately after Stop | On | Off |
+| Visibility and context-loss listeners | Both retained | Both removed |
+| Report status and timestamp | Running, no end timestamp | Cleanup failed, with end timestamp and error |
+| Start button | Disabled | Enabled |
+| Next run | Programmatic start left stale cleanup state | Completed and restored the player settings |
+
+[Failing reproduction on the previous runtime](opt04d/evidence/correction-before.log) · [Corrected Chromium reproduction](opt04d/evidence/corrected-resolution-browser.log)
+
+The pre-existing first-frame WebGL warning after context restoration remains outside this correction. The original published Recovery Kit archive digest remains independently unverified. Software-renderer timings remain inconclusive for physical performance. Physical, thermal, and live multiplayer acceptance remain deferred.
 
 ## Operation and scope
 
@@ -35,9 +58,9 @@ Choose **Render resolution** independently of spheres, terrain, silhouettes, sha
 
 JSON keeps schema version 1 and build-identifying filenames. `settings.renderResolution` is additive. The existing `settings.renderPixelRatio` and `settings.framebuffer` contain the effective ratio and physical dimensions. Capture settings are refreshed after applying the override. [Lab settings and cleanup](https://github.com/dorgesilas/Veilwards/blob/3a78596dc589430e212fc96169326c761a0bc4f2/src/engine/07d_benchmark_scenarios.part#L91)
 
-## Method and limitations
+## Inherited capture method and limitations
 
-Matched captures used Chromium with ANGLE/SwiftShader, Three.js r180, 480 × 270 CSS pixels, DPR 2.75, coarse-pointer emulation, Sphere Fast with selective receivers, Batched terrain, Instanced silhouettes and shadows on. The seeded Training 100/200 fixtures and normal encounter kept visual policies fixed. The normal fixture uses the existing Companions draft and six seeded enemies. Fixed captures inventory actual submissions at the same callback and read back the gameplay canvas. Native capture used 1.8 seconds warmup and 4.5 seconds per case. High and Auto use the same ratio at the emulated native DPR, so High has fixed evidence rather than a duplicate timing run. Software timing includes browser and driver stalls. Short rolling combat captures can advance different amounts of simulation. These results characterize software rendering and pixel-workload changes. Physical GPU performance remains an acceptance item. [Harness](https://github.com/dorgesilas/Veilwards/blob/3a78596dc589430e212fc96169326c761a0bc4f2/tools/opt-04d-lab.mjs)
+The figures and screenshots below are inherited from the independently reviewed runtime `3a78596dc589430e212fc96169326c761a0bc4f2`. The cleanup correction leaves normal rendering behavior unchanged. The original capture campaign was retained. Matched captures used Chromium with ANGLE/SwiftShader, Three.js r180, 480 × 270 CSS pixels, DPR 2.75, coarse-pointer emulation, Sphere Fast with selective receivers, Batched terrain, Instanced silhouettes and shadows on. The seeded Training 100/200 fixtures and normal encounter kept visual policies fixed. The normal fixture uses the existing Companions draft and six seeded enemies. Fixed captures inventory actual submissions at the same callback and read back the gameplay canvas. Native capture used 1.8 seconds warmup and 4.5 seconds per case. High and Auto use the same ratio at the emulated native DPR, so High has fixed evidence rather than a duplicate timing run. Software timing includes browser and driver stalls. Short rolling combat captures can advance different amounts of simulation. These results characterize software rendering and pixel-workload changes. Physical GPU performance remains an acceptance item. [Harness](https://github.com/dorgesilas/Veilwards/blob/3a78596dc589430e212fc96169326c761a0bc4f2/tools/opt-04d-lab.mjs)
 
 ## Consolidated hardware acceptance
 
@@ -95,13 +118,13 @@ Native-clock means can differ with combat progression. The GPU query covers the 
 
 At the tested high-DPR viewport, Balanced High saves 23.4%, Balanced 43.8%, and Performance 60.9% of framebuffer pixels relative to Auto. In Training 200 Active, candidate Auto and Performance recorded 1.556 and 1.778 renders/s with software GPU query means of 657.527 and 591.364 ms. In normal combat the same modes recorded 3.111 and 3.778 renders/s with GPU query means of 264.749 and 209.888 ms, while CPU submission increased in that capture. The measured work and timings include the existing fixed shadow-map and geometry workload. Lower WebGL resolution reduces raster workload and can soften 3D details. It has no deterministic geometry-submission saving.
 
-## Regression and delivery checks
+## Prior regression and delivery checks
 
-The PR head is `56a1c2bac9e5f245f3cfc4ade39847d198d37948` with the same runtime source tree as the pinned candidate. The follow-up is test-only. It fixes a browser-probe insertion point, checks pan, and uses the same arithmetic order as the renderer when calculating the floored legacy diagnostic framebuffer.
+The previously reviewed PR head was `56a1c2bac9e5f245f3cfc4ade39847d198d37948` with the same runtime source tree as the pinned candidate. The follow-up is test-only. It fixes a browser-probe insertion point, checks pan, and uses the same arithmetic order as the renderer when calculating the floored legacy diagnostic framebuffer.
 
 - `python3 verify.py` passed 1,028 gameplay tests, 20 benchmark tests, both seeded gameplay differentials and the Batch 1 numerical comparison. [Verification log](opt04d/evidence/verify.tap)
 - Focused Chromium tests covered DPR 1 and 2.75, each preference, unchanged sizing on steady frames, camera pan/zoom/rotation and projection, CSS picking, mouse and touch selection, outline sampling and allocation, unchanged FX and shadow dimensions, viewport resize, menu and Training resets, persistence and missing or invalid storage. They also exercised override restoration on Stop, completion, menu interruption and an injected WebGL context-loss event, including composition with the existing 75% diagnostic. [Focused Chromium log](opt04d/evidence/resolution-browser.log)
-- Both Solo and Multiplayer build pairs passed revision and checksum checks. The Multiplayer archives contain the expected three files and identical transport bytes. The fresh Recovery Kit from the PR head passed its build, full verification and ZIP integrity checks. [Build checksums](opt04d/builds/SHA256SUMS.txt) · [Packaging log](opt04d/evidence/package.log)
+- Both Solo and Multiplayer build pairs passed revision and checksum checks. The Multiplayer archives contain the expected three files and identical transport bytes. The earlier Recovery Kit from the previously reviewed PR head passed its build, full verification and ZIP integrity checks. [Build checksums](opt04d/builds/SHA256SUMS.txt) · [Packaging log](opt04d/evidence/package.log)
 - The remaining Chromium suites passed, including 2 silhouette checks, 1 terrain lifecycle check, and 11 outline, sphere, touch and local host/guest checks. The host selected Balanced while the guest selected High, and the test verified that the game snapshot stayed identical. The transport was a local non-WebRTC test fixture. [Silhouette](opt04d/evidence/silhouette-browser.log) · [Terrain](opt04d/evidence/terrain-browser.log) · [Outline and local host/guest](opt04d/evidence/outline-recovery.log)
 
 ## Rollback and recovery
@@ -109,3 +132,11 @@ The PR head is `56a1c2bac9e5f245f3cfc4ade39847d198d37948` with the same runtime 
 Select **Graphics → Auto** to restore the baseline framebuffer behavior at the same display DPR. In a Lab run, Stop restores the saved viewer preference. The pinned baseline builds provide a separate rollback build for comparison.
 
 The continuation recovered both source commits, all 33 captures, 18 canvas captures, both build pairs, and completed regression and packaging logs. Delivery verification rechecked the pinned build checksums and embedded revisions, compared the fixed-frame inventories and images, and verified the retained Recovery Kit digest and its internal SHA-256 manifest. The missing work was report completion, publication, and draft PR creation. The candidate runtime remained the same after resuming.
+
+## Corrected-runtime regression and packaging
+
+Against `78db5aebf855d4625ab9e7d7b7e219319485a93c`, the full verification command passed **1,028 gameplay tests**, **22 benchmark tests**, the seeded gameplay differentials and the Batch 1 numerical comparison. The new benchmark regressions also inject parallel failures in final observation, GPU timing, observer reading, hold release and shadow-target disposal to verify that independent steps still run and errors remain visible. [Corrected full verification](opt04d/evidence/corrected-verify.tap)
+
+All **3 resolution and cleanup Chromium cases** and **11 renderer cases** passed on the corrected runtime. The latter cover outline state recovery, sphere and terrain policies and the local host/guest fixture. The earlier fixed/native captures and separate dedicated terrain and silhouette suites remain evidence from the previously reviewed runtime. [Corrected resolution and cleanup](opt04d/evidence/corrected-resolution-browser.log) · [Corrected renderer suite](opt04d/evidence/corrected-outline-recovery.log)
+
+The corrected Solo and Multiplayer artifacts embed the clean runtime commit. ZIP members, transport bytes and checksums were verified. The new corrected Recovery Kit also passed ZIP integrity and internal checksum verification. The new kit result applies to this rebuild. [Corrected packaging log](opt04d/evidence/corrected-package.log) · [Artifact checksums](opt04d/builds/SHA256SUMS.txt)
