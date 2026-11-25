@@ -175,7 +175,8 @@ async function renderedMeshes(page){
    sphereCasters:casters.reduce((count,mesh)=>count+(isFigureSphereBatch(mesh)?mesh.count:isFigureSphere(mesh)?1:0),0),
    sphereReceivers:receivers.filter(isFigureSphere).map(mesh=>mesh.id),
    terrainReceivers:[...visible.filter(mesh=>mesh.name==='Ordinary terrain receiver batch').map(mesh=>mesh.id),...receivers.filter(mesh=>mesh.geometry.getAttribute('position').count===36).map(mesh=>mesh.id)],
-   casters:casters.filter(mesh=>!isFigureSphereBatch(mesh)&&!isFigureSphere(mesh)).map(mesh=>mesh.id),
+   casters:casters.filter(mesh=>!isFigureSphereBatch(mesh)&&!isFigureSphere(mesh)).map(mesh=>
+    mesh.name==='Figure silhouette instances'?['silhouette',mesh.geometry.id,mesh.count]:mesh.id),
    glError:renderer.getContext().getError()
   };
  });
