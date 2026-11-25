@@ -19,6 +19,7 @@ const html=build.replace('requestAnimationFrame(frame);\n})();',`
    renderer.setDrawingBufferSize=function(...args){writes++;return old.apply(this,args);};
    try{stepFrame();stepFrame();return writes;}finally{renderer.setDrawingBufferSize=old;}
   },
+  pan(){panCameraPixels({x:290,y:160},{x:304,y:168});},
   pick(type){
    const s=state.squads[0],offset=formationLayout(s).soldiers[0];
    const p=project(s.x+offset[0],terrain(s.x,s.z)+.32,s.z+offset[1]),rect=canvas.getBoundingClientRect();
@@ -29,8 +30,8 @@ const html=build.replace('requestAnimationFrame(frame);\n})();',`
    return selected===s.id;
   }
  };
- requestAnimationFrame(frame);
- })();`);
+requestAnimationFrame(frame);
+})();`);
 const modes=[['auto',null],['high',1.6],['balanced-high',1.4],['balanced',1.2],['performance',1]];
 const setMode=(page,mode)=>page.evaluate(mode=>{
  document.getElementById('graphicsSettings0').click();
@@ -50,7 +51,7 @@ test('fixed ratios resize only WebGL and keep desktop and mobile input and proje
    await page.evaluate(()=>{
     silhouetteLab.start('training-50-idle',false,'instanced');window.__VEILWARDS_DEV__.benchmark.stop();
     window.__VEILWARDS_DEV__.read().paused=true;stepFrame();
-    document.getElementById('cameraRotate').click();document.getElementById('cameraIn').click();
+    document.getElementById('cameraRotate').click();document.getElementById('cameraIn').click();resolutionProbe.pan();
     stepFrame();
    });
    const auto=await page.evaluate(()=>resolutionProbe.sample());

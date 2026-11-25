@@ -460,5 +460,5 @@ test('explicit resolution overrides compose once with the legacy diagnostic and 
  const {settings}=JSON.parse(run('benchmarkJson()')).captures[0];
  assert.equal(settings.renderResolution,'balanced-high');
  assert.equal(settings.renderPixelRatio,1.4*.75);
- assert.equal(settings.framebuffer.width,Math.floor(900*1.4*.75));
+ assert.equal(settings.framebuffer.width,Math.floor(900*(1.4*.75)));
 });
