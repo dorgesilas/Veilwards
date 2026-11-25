@@ -149,7 +149,9 @@ function benchmarkResizeShadowMap(width,height){
  if(shadow.mapSize.x===width&&shadow.mapSize.y===height)return;
  shadow.mapSize.set(width,height);
  // Three.js r180 only allocates this BasicShadowMap target when map is null.
- if(shadow.map){shadow.map.dispose();shadow.map=null;}
+ const oldMap=shadow.map;
+ shadow.map=null;
+ oldMap?.dispose();
 }
 
 function benchmarkApplyRenderVariant(run){
@@ -190,8 +192,9 @@ function benchmarkPrepare(run,now){
 }
 
 function benchmarkReleaseHold(run){
- if(run.held===state&&state.paused&&state.phase==='combat')$('pauseBtn').click();
+ const held=run.held;
  run.held=null;
+ if(held===state&&state.paused&&state.phase==='combat')$('pauseBtn').click();
 }
 
 function benchmarkText(value){
@@ -251,34 +254,40 @@ function benchmarkStart(options={}){
  return benchmarkStatus();
 }
 
-function benchmarkCloseCapture(now,status){
+function benchmarkCloseCapture(now,status,errors){
  const run=benchmarkRun,capture=benchmarkCapture;
  if(!capture)return;
  benchmarkCapture=null;
  const end=Math.min(capture.until,Math.max(capture.start,now));
- benchmarkCheckConditions(capture);
- capture.observe(end,true);
- const report=capture.close(end,benchmarkUpdatePanel);
- run.report.captures.push({repetition:run.plan[run.index].rep,shadowCondition:run.plan[run.index].shadows,renderVariant:run.renderVariant,
+ benchmarkCleanupStep(errors,'Check final capture conditions',()=>benchmarkCheckConditions(capture));
+ benchmarkCleanupStep(errors,'Record final population',()=>capture.observe(end,true));
+ const report=benchmarkCleanupStep(errors,'Finalize capture',()=>capture.close(end,benchmarkUpdatePanel));
+ if(report)run.report.captures.push({repetition:run.plan[run.index].rep,shadowCondition:run.plan[run.index].shadows,renderVariant:run.renderVariant,
   status,environment:run.environment,settings:run.settings,rosterAtStart:run.roster,...report});
 }
 
-function benchmarkFinishRun(status){
+function benchmarkFinishRun(status,errors=[]){
  const run=benchmarkRun;
  if(!run)return;
- try{
-  benchmarkCloseCapture(performance.now(),status);
-  benchmarkReleaseHold(run);
- }finally{
-  benchmarkRun=null;
-  syncWebGLResolution();
-  benchmarkRestoreRenderVariant(run);
-  benchmarkSetShadow(run.originalShadows);
-  document.removeEventListener('visibilitychange',run.onVisibility);
-  canvas.removeEventListener('webglcontextlost',benchmarkFailRender);
-  run.report.status=status;run.report.endedUtc=new Date().toISOString();
-  benchmarkUpdatePanel();
+ benchmarkCleanupStep(errors,'Close capture',()=>benchmarkCloseCapture(performance.now(),status,errors));
+ benchmarkCleanupStep(errors,'Release benchmark hold',()=>benchmarkReleaseHold(run));
+ benchmarkRun=null;
+ // Resize uses the saved viewer preference again once the run is cleared.
+ // The normal render loop retries if the immediate framebuffer resize fails.
+ benchmarkCleanupStep(errors,'Restore player resolution',syncWebGLResolution);
+ benchmarkCleanupStep(errors,'Restore shadow-map diagnostic',()=>benchmarkRestoreRenderVariant(run));
+ benchmarkCleanupStep(errors,'Restore original shadows',()=>benchmarkSetShadow(run.originalShadows));
+ benchmarkCleanupStep(errors,'Remove visibility listener',()=>document.removeEventListener('visibilitychange',run.onVisibility));
+ benchmarkCleanupStep(errors,'Remove context-loss listener',()=>canvas.removeEventListener('webglcontextlost',benchmarkFailRender));
+ run.report.status=errors.length?'cleanup-failed':status;
+ run.report.endedUtc=new Date().toISOString();
+ if(errors.length)run.report.cleanupErrors=errors.map(error=>error.message);
+ const result=benchmarkCleanupStep(errors,'Update Performance Lab panel',()=>{benchmarkUpdatePanel();return true;});
+ if(!result){
+  run.report.status='cleanup-failed';
+  run.report.cleanupErrors=errors.map(error=>error.message);
  }
+ if(errors.length)console.error(new AggregateError(errors,'Performance Lab cleanup failed'));
 }
 
 function benchmarkFailRender(){
@@ -327,7 +336,9 @@ function benchmarkTick(now){
  }
  if(diagnostic&&!shadowsEnabled){benchmarkFinishRun('shadows-changed');return null;}
  if(run.phase==='capture'&&now>=benchmarkCapture.until){
-  benchmarkCloseCapture(now,'complete');
+  const errors=[];
+  benchmarkCloseCapture(now,'complete',errors);
+  if(errors.length){benchmarkFinishRun('complete',errors);return null;}
   run.previousRun=state.run?.id??null;
   if(++run.index===run.plan.length){benchmarkFinishRun('complete');return null;}
   run.phase='between';
@@ -376,7 +387,7 @@ function benchmarkStatus(){
 }
 
 function benchmarkJson(){
- if(!benchmarkReport?.captures.length)throw Error('Complete or stop a capture first.');
+ if(!benchmarkReport?.captures.length&&!benchmarkReport?.cleanupErrors?.length)throw Error('Complete or stop a capture first.');
  if(benchmarkReport.captures.some(c=>c.network.transportStatus==='pending'))throw Error('Waiting for browser transport statistics.');
  return JSON.stringify(benchmarkReport);
 }
@@ -397,11 +408,13 @@ function benchmarkUpdatePanel(message){
  const condition=state.shadows===undefined?'':' · shadows '+(state.shadows?'on':'off');
  const label=state.phase==='between'?(benchmarkRun?.automatic?'Preparing next case':'Prepare a fresh run and continue'):
   state.phase==='warmup'&&!state.remainingMs?'Waiting for the selected combat condition':state.phase;
- $('benchmarkProgress').textContent=message||label+(state.cases?' · '+state.case+'/'+state.cases:'')+condition+times;
+ const cleanupMessage=benchmarkReport?.cleanupErrors?.join(' · ');
+ $('benchmarkProgress').textContent=message||(cleanupMessage?label+' · '+cleanupMessage:
+  label+(state.cases?' · '+state.case+'/'+state.cases:'')+condition+times);
  $('benchmarkStart').disabled=!!benchmarkRun;
  $('benchmarkStop').disabled=!benchmarkRun;
  $('benchmarkContinue').hidden=state.phase!=='between'||!!benchmarkRun?.automatic;
- $('benchmarkExport').disabled=!state.captures||benchmarkReport.captures.some(c=>c.network.transportStatus==='pending');
+ $('benchmarkExport').disabled=(!state.captures&&!cleanupMessage)||benchmarkReport.captures.some(c=>c.network.transportStatus==='pending');
 }
 
 function benchmarkOpen(){

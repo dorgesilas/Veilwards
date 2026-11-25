@@ -119,3 +119,66 @@ test('invalid and unavailable preferences fall back, while Lab restores player s
   }
  }finally{await browser.close();}
 });
+
+test('Stop completes independent cleanup when player framebuffer restoration throws',async t=>{
+ const browser=await chromium.launch(launchOptions);
+ try{
+  const page=await browser.newPage({viewport:{width:480,height:270},deviceScaleFactor:2.75,isMobile:true,hasTouch:true});
+  await openFixture(page,html);
+  await page.evaluate(()=>document.getElementById('startTraining').click());
+  await setMode(page,'balanced-high');
+  const result=await page.evaluate(()=>{
+   const {benchmark,rendererInstance:renderer,setShadows,shadowsEnabled,scene}=window.__VEILWARDS_DEV__;
+   const get=id=>document.getElementById(id);
+   const canvas=get('scene');
+   const mapSize=()=>scene.children.find(obj=>obj.isDirectionalLight&&obj.shadow.mapSize.x>=512&&obj.shadow.camera.left<0&&obj.position.y===15).shadow.mapSize.toArray();
+   const listeners=new Map();
+   for(const [target,type] of [[document,'visibilitychange'],[canvas,'webglcontextlost']]){
+    const add=target.addEventListener,remove=target.removeEventListener,active=new Set();
+    listeners.set(type,active);
+    target.addEventListener=function(name,fn,...args){if(name===type)active.add(fn);return add.call(this,name,fn,...args);};
+    target.removeEventListener=function(name,fn,...args){if(name===type)active.delete(fn);return remove.call(this,name,fn,...args);};
+   }
+   setShadows(false);
+   benchmark.open();
+   get('benchmarkResolution').value='performance';
+   get('benchmarkRenderVariant').value='shadow-map-half';
+   get('benchmarkRenderVariant').dispatchEvent(new Event('change'));
+   get('benchmarkStart').click();
+   stepFrame(10020);stepFrame();
+   const during={ratio:renderer.getPixelRatio(),shadows:shadowsEnabled(),map:mapSize(),phase:benchmark.status().phase,
+    listeners:[...listeners.values()].map(set=>set.size)};
+   let injected=0;
+   const previous=renderer.setDrawingBufferSize;
+   renderer.setDrawingBufferSize=function(...args){
+    renderer.setDrawingBufferSize=previous;injected++;
+    throw new Error('injected framebuffer restoration failure');
+   };
+   get('benchmarkStop').click();
+   const report=JSON.parse(benchmark.exportJson());
+   const stopped={ratio:renderer.getPixelRatio(),shadows:shadowsEnabled(),map:mapSize(),status:report.status,
+    endedUtc:!!report.endedUtc,startEnabled:!get('benchmarkStart').disabled,listeners:[...listeners.values()].map(set=>set.size),
+    cleanupErrors:report.cleanupErrors,panel:get('benchmarkProgress').textContent};
+   stepFrame();
+   const recoveredRatio=renderer.getPixelRatio();
+   benchmark.start({scenario:'training-50-idle',shadows:'off'});
+   stepFrame(10020);stepFrame();stepFrame(30000);
+   const next={status:benchmark.status().phase,ratio:renderer.getPixelRatio(),shadows:shadowsEnabled(),
+    listeners:[...listeners.values()].map(set=>set.size)};
+   return {during,stopped,recoveredRatio,injected,next};
+  });
+  t.diagnostic(JSON.stringify(result));
+  assert.deepEqual(result.during,{ratio:1,shadows:true,map:[512,512],phase:'capture',listeners:[1,1]});
+  assert.equal(result.injected,1);
+  assert.deepEqual(result.stopped.map,[1024,1024]);
+  assert.equal(result.stopped.shadows,false);
+  assert.equal(result.stopped.status,'cleanup-failed');
+  assert.equal(result.stopped.endedUtc,true);
+  assert.equal(result.stopped.startEnabled,true);
+  assert.deepEqual(result.stopped.listeners,[0,0]);
+  assert.match(result.stopped.cleanupErrors.join(' '),/injected framebuffer restoration failure/);
+  assert.match(result.stopped.panel,/injected framebuffer restoration failure/);
+  assert.equal(result.recoveredRatio,1.4);
+  assert.deepEqual(result.next,{status:'complete',ratio:1.4,shadows:false,listeners:[0,0]});
+ }finally{await browser.close();}
+});

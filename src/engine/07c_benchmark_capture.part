@@ -164,6 +164,11 @@ function benchmarkTransportDelta(before,after){
   channelsAtStart:before.channels.size,channelsAtEnd:after.channels.size,windowMs:benchmarkNumber(after.at-before.at)};
 }
 
+function benchmarkCleanupStep(errors,label,fn){
+ try{return fn();}
+ catch(error){errors.push(new Error(label+': '+(error?.message??String(error)),{cause:error}));}
+}
+
 class BenchmarkCapture{
  constructor(start,durationMs,windowMs=null){
   this.start=start;this.until=start+durationMs;this.timings=Object.create(null);
@@ -294,14 +299,20 @@ class BenchmarkCapture{
  }
  close(end,onTransportReady){
   this.until=end;
-  this.markBattle(end,true);
-  if(this.shadowPassHook&&this.shadowPass.render===this.shadowRender)this.shadowPass.render=this.originalShadowRender;
-  const transportAfter=this.transportRoom?benchmarkTransportStats(this.transportRoom):null;
-  const gpu=this.gpu.close();
+  const errors=[];
+  benchmarkCleanupStep(errors,'Close battle window',()=>this.markBattle(end,true));
+  benchmarkCleanupStep(errors,'Restore shadow timing hook',()=>{
+   if(this.shadowPassHook&&this.shadowPass.render===this.shadowRender)this.shadowPass.render=this.originalShadowRender;
+  });
+  const gpu=benchmarkCleanupStep(errors,'Close GPU timing',()=>this.gpu.close());
   const longFrames={'longtask':null,'long-animation-frame':null};
   for(const {type,stat,observer,accept} of this.longObservers){
-   accept(observer.takeRecords());observer.disconnect();longFrames[type]=stat.report();
+   benchmarkCleanupStep(errors,'Read '+type+' observer',()=>accept(observer.takeRecords()));
+   benchmarkCleanupStep(errors,'Disconnect '+type+' observer',()=>observer.disconnect());
+   longFrames[type]=benchmarkCleanupStep(errors,'Summarize '+type+' observer',()=>stat.report());
   }
+  if(errors.length)throw new AggregateError(errors,errors.map(error=>error.message).join(' · '));
+  const transportAfter=this.transportRoom?benchmarkTransportStats(this.transportRoom):null;
   const toReport=map=>Object.fromEntries(Object.entries(map).map(([key,value])=>[key,value.report()]));
   const network={sendAttempts:this.counts.sendAttempts||0,targetedAttempts:this.counts.targetedAttempts||0,
    sendInvocations:this.sent.count,receivePackets:this.received.count,sendFailures:this.counts.sendFailures||0,
