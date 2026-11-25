@@ -1,0 +1,151 @@
+TAP version 13
+# Subtest: Draft 2020-12 schema accepts runtime exports and rejects invalid reports
+ok 1 - Draft 2020-12 schema accepts runtime exports and rejects invalid reports
+  ---
+  duration_ms: 9624.101714
+  type: 'test'
+  ...
+# Accepted completed runtime export
+# Accepted cleanup failure with retained capture
+# Accepted cleanup failure with zero captures
+# Rejected completed with zero captures
+# Rejected stopped with zero captures
+# Rejected empty cleanup failure missing endedUtc
+# Rejected empty cleanup failure missing cleanupErrors
+# Rejected empty cleanup failure with empty cleanupErrors
+# Rejected malformed capture
+# Rejected seven captures
+# Subtest: checkerboard tiles submit one opaque draw and retain their double-sided shadow overlays
+ok 2 - checkerboard tiles submit one opaque draw and retain their double-sided shadow overlays
+  ---
+  duration_ms: 5983.518582
+  type: 'test'
+  ...
+# Subtest: ordinary Solo defaults to fast and supports keyboard rollback, camera rotation and independent shadows
+ok 3 - ordinary Solo defaults to fast and supports keyboard rollback, camera rotation and independent shadows
+  ---
+  duration_ms: 13266.414716
+  type: 'test'
+  ...
+# Solo draw calls 1413 fast, 1619 full. 52 sphere casters and 139 terrain receivers in both modes.
+# Subtest: touch controls stay reachable and recycled Training meshes use the current local policy
+ok 4 - touch controls stay reachable and recycled Training meshes use the current local policy
+  ---
+  duration_ms: 8922.830875
+  type: 'test'
+  ...
+# Subtest: figure spheres preserve transforms, tint and actual shadow submissions through pool changes
+ok 5 - figure spheres preserve transforms, tint and actual shadow submissions through pool changes
+  ---
+  duration_ms: 4488.721783
+  type: 'test'
+  ...
+# Subtest: Reference completion and menu interruption restore the local fast policy
+ok 6 - Reference completion and menu interruption restore the local fast policy
+  ---
+  duration_ms: 27715.864222
+  type: 'test'
+  ...
+# Subtest: multiplayer host and guest apply their own rendering policy across real game snapshots
+ok 7 - multiplayer host and guest apply their own rendering policy across real game snapshots
+  ---
+  duration_ms: 14394.796819
+  type: 'test'
+  ...
+# Subtest: normal outline and benchmark stop
+ok 8 - normal outline and benchmark stop
+  ---
+  duration_ms: 4169.393348
+  type: 'test'
+  ...
+# ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)
+# Canvas hashes 1102285034 before outline, 395976058 after outline
+# Subtest: mask render exception
+ok 9 - mask render exception
+  ---
+  duration_ms: 4755.563742
+  type: 'test'
+  ...
+# ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)
+# Canvas hashes 1102285034 before outline, 395976058 after outline
+# Subtest: composite render exception
+ok 10 - composite render exception
+  ---
+  duration_ms: 4804.019086
+  type: 'test'
+  ...
+# ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)
+# Canvas hashes 1102285034 before outline, 395976058 after outline
+# Subtest: mask render exception with a cube-face target
+ok 11 - mask render exception with a cube-face target
+  ---
+  duration_ms: 2597.754846
+  type: 'test'
+  ...
+# ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)
+# Subtest: composite render exception during Reference capture
+ok 12 - composite render exception during Reference capture
+  ---
+  duration_ms: 5642.403421
+  type: 'test'
+  ...
+# ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)
+# Canvas hashes 395596601 before outline, 1573536717 after outline
+# Subtest: fixed ratios resize only WebGL and keep desktop and mobile input and projection aligned
+ok 13 - fixed ratios resize only WebGL and keep desktop and mobile input and projection aligned
+  ---
+  duration_ms: 31214.582688
+  type: 'test'
+  ...
+# Subtest: invalid and unavailable preferences fall back, while Lab restores player settings
+ok 14 - invalid and unavailable preferences fall back, while Lab restores player settings
+  ---
+  duration_ms: 26157.308543
+  type: 'test'
+  ...
+# Subtest: Stop completes independent cleanup when player framebuffer restoration throws
+ok 15 - Stop completes independent cleanup when player framebuffer restoration throws
+  ---
+  duration_ms: 10464.472562
+  type: 'test'
+  ...
+# {"during":{"ratio":1,"shadows":true,"map":[512,512],"phase":"capture","listeners":[1,1]},"stopped":{"ratio":1,"shadows":false,"map":[1024,1024],"status":"cleanup-failed","endedUtc":true,"startEnabled":true,"listeners":[0,0],"cleanupErrors":["Restore player resolution: injected framebuffer restoration failure"],"panel":"cleanup-failed · Restore player resolution: injected framebuffer restoration failure"},"recoveredRatio":1.4,"injected":1,"next":{"status":"complete","ratio":1.4,"shadows":false,"listeners":[0,0]}}
+# Subtest: mixed classes and owners preserve silhouettes, motion, color, outlines and lifecycle
+ok 16 - mixed classes and owners preserve silhouettes, motion, color, outlines and lifecycle
+  ---
+  duration_ms: 37298.614227
+  type: 'test'
+  ...
+# mixed: 1072 → 736 draws, 224 silhouette parts
+# unselected: 1050 → 714 draws, 224 silhouette parts
+# moving-attacking-flash: 1072 → 736 draws, 224 silhouette parts
+# attack-recovered: 1072 → 736 draws, 224 silhouette parts
+# casualties: 924 → 642 draws, 193 silhouette parts
+# resurrected: 1011 → 699 draws, 212 silhouette parts
+# respawned: 1059 → 729 draws, 221 silhouette parts
+# retired: 994 → 694 draws, 206 silhouette parts
+# recruited: 1010 → 702 draws, 210 silhouette parts
+# shadows-off: 714 → 560 draws, 210 silhouette parts
+# cleared: 6 → 6 draws, 0 silhouette parts
+# normal-map-replacement: 1622 → 1470 draws, 80 silhouette parts
+# Subtest: independent colors share one batch and GPU buffers grow, shrink and dispose safely
+ok 17 - independent colors share one batch and GPU buffers grow, shrink and dispose safely
+  ---
+  duration_ms: 7512.401401
+  type: 'test'
+  ...
+# Subtest: terrain keeps matched geometry, ripples, shadows and input through map and renderer switches
+ok 18 - terrain keeps matched geometry, ripples, shadows and input through map and renderer switches
+  ---
+  duration_ms: 18165.621405
+  type: 'test'
+  ...
+1..18
+# tests 18
+# suites 0
+# pass 18
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 240305.982962
