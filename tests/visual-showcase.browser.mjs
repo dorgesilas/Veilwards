@@ -49,6 +49,20 @@ async function openShowcase(browser,options={},showMaterials=false){
     slot:typeof painted==='string'?null:painted.key});
   }
   draw(m,wx,wy,wz,sx*k,sy*k,sz*k,painted,angle,`).replace('window.__VEILWARDS_SHOWCASE__={',`
+  window.verifyShaft=()=>{
+   const shape=getColoredLanceShaft();
+   const positions=shape.geometry.getAttribute('position'),actual=lanceShaftViews[0];
+   return LANCE_REGIONS.map((key,index)=>{
+    const height=[],rgb=[];
+    for(let i=0;i<actual.regions.length;i++){
+     if(actual.regions[i]!==index)continue;
+     height.push(positions.getY(i));
+     rgb.push(new THREE.Color(actual.attribute.getX(i),actual.attribute.getY(i),actual.attribute.getZ(i))
+      .multiplyScalar(1/actual.shading[i]).getHexString());
+    }
+    return [Math.min(...height),Math.max(...height),[...new Set(rgb)]];
+   });
+  };
   window.verifyMaterials=()=>{
    const submit=renderer.render;
    window.testParts=[];
@@ -58,8 +72,6 @@ async function openShowcase(browser,options={},showMaterials=false){
     return {
      parts:window.testParts,slots:colorSuiteSlotCount(),pools:dynamicPools.size,
      weaponSlots:weaponMaterialSlotCount(),lanceViews:lanceShaftViews.length,
-     shaft:lanceShaftViews.map(({attribute,regions,shading})=>Array.from(regions,(_,i)=>
-      Array.from(attribute.array.slice(i*3,i*3+3),color=>color/shading[i]))),
      paintedCache:paintedVertexMaterialCache.size,materialCache:materialCache.size,
      terrain:GROUND_TILE_COLORS.map(color=>paintedBlockMaterial(color).color.getHexString())
     };
@@ -139,7 +151,7 @@ test('standalone showcase preserves lineups and previews uniforms, physical stan
  if(output)await mkdir(output,{recursive:true});
  const browser=await launch();
  try{
-  const {page,errors,auxiliary}=await openShowcase(browser,{},true);
+  const {page,errors,auxiliary}=await openShowcase(browser,{viewport:{width:1120,height:690}},true);
   for(const [population,deployments,banners] of cases){
    await page.selectOption('#population',String(population));
    await figuresAt(page,population,banners,5);
@@ -225,7 +237,8 @@ test('standalone showcase preserves lineups and previews uniforms, physical stan
   const config=await downloadFrom(page,'exportAppearance');
   assert.equal(config.version,'visual-showcase-04');
   assert.equal(config.population,50);
-  assert.equal(config.animationEnabled,true);
+  assert.equal(config.bannerAnimated,true);
+  assert.ok(config.bannerAmplitude>0);
 
   const heading=(await inspect(page)).camera.yaw;
   for(let i=0;i<4;i++)await page.click('#cameraRight');
@@ -514,20 +527,7 @@ test('global slots cover all 13 weapon channels and preserve VIS-03 paints',asyn
   assert.deepEqual((await inspect(page)).appearance.materials,paletteBefore);
   assert.deepEqual(bannerIdentity(await inspect(page)),identity);
   assert.equal(edited.lanceViews,1);
-  const shaftProof=await page.evaluate(()=>{
-   const shape=getColoredLanceShaft();
-   const positions=shape.geometry.getAttribute('position'),actual=lanceShaftViews[0];
-   return LANCE_REGIONS.map((key,index)=>{
-    const height=[],rgb=[];
-    for(let i=0;i<actual.regions.length;i++){
-     if(actual.regions[i]!==index)continue;
-     height.push(positions.getY(i));
-     rgb.push(new THREE.Color(actual.attribute.getX(i),actual.attribute.getY(i),actual.attribute.getZ(i))
-      .multiplyScalar(1/actual.shading[i]).getHexString());
-    }
-    return [Math.min(...height),Math.max(...height),[...new Set(rgb)]];
-   });
-  });
+  const shaftProof=await page.evaluate(()=>verifyShaft());
   assert.deepEqual(shaftProof.map(([min,max,hex])=>[+min.toFixed(2),+max.toFixed(2),hex]),[
    [-.5,.15,['663322']],[.15,.4,['1d9690']],[.4,.5,['e7d295']]
   ]);
