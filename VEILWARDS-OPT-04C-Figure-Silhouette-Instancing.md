@@ -1,6 +1,16 @@
 # VEILWARDS — OPT-04C Opaque Figure Silhouette Instancing
 
-25 November 2026 · Optimization Foundations · Experimental candidate
+25 November 2026 · Optimization Foundations · Accepted for development integration
+
+## Independent verification and integration
+
+**PASS — development integration.** Independent verification found no integration blockers for candidate `181c03956dfb7906bdcabdf6a1f15fba19b9dda2` and reviewed PR head `6e9b15a9aab374bdd55330fe10dc96fd4128d9fb`. The accepted development baseline is now `7c0f4e088f3aa1da973dd46db03ea5db7129aae8`. The merge has the prior accepted baseline and reviewed PR head as its parents, and its tree is identical to the reviewed head. The only change between the delivered candidate and the reviewed head is a browser-test adjustment. [Merged PR #8](https://github.com/dorgesilas/Veilwards/pull/8) · [Integration commit](https://github.com/dorgesilas/Veilwards/commit/7c0f4e088f3aa1da973dd46db03ea5db7129aae8)
+
+- The isolated Training 200 edge pixel is a non-blocking MSAA rasterization difference. The matched logical geometry, transforms, colors, and triangle counts were preserved.
+- Companions opening software timing remains inconclusive and is non-blocking. The deterministic draw reduction held, and the short SwiftShader measurements leave the physical performance impact open.
+- The original published Recovery Kit archive digest remains unverified. A freshly rebuilt kit passed ZIP integrity and internal checksum verification. This validates the rebuilt kit.
+
+Physical OPT-04C performance, RTX 4060, Redmi Pad Pro, sustained Android thermal behavior, and live multiplayer acceptance remain deferred to consolidated acceptance.
 
 ## Revisions and playable builds
 
