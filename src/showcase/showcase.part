@@ -104,10 +104,10 @@ const SHOWCASE_ENVIRONMENTS={
  bright:{background:'#9baeb5',scale:1,tint:'#b8c3b9'}
 };
 const SHOWCASE_TINTS={slate:'#718392',moss:'#74896c',sand:'#ac9171'};
-const SHOWCASE_VERSION='visual-showcase-04';
+const SHOWCASE_VERSION='visual-showcase-04a';
 const SHOWCASE_SELECT_IDS=[
  'terrainLayout','environment','terrainTint','cloth','bannerMode',
- 'bannerPattern','bannerShape','bannerSize','bannerColor'
+ 'bannerPattern','bannerShape','bannerSize','bannerColor','swordModel'
 ];
 const SHOWCASE_RANGE_IDS=[
  'regimentWidth','regimentHeight','regimentPole','warbandWidth','warbandHeight','warbandPole',
@@ -119,7 +119,7 @@ const SHOWCASE_BANNER_COMPARISONS=['vis01','static','animated'];
 const showcasePresentation={
  terrainLayout:()=>terrainRenderLayout(state.flatTerrain),
  figures:0,banners:0,regimentBanners:0,warbandBannerCount:0,bannerUploads:0,
- materialPalettes:null,matteCloth:false,resolveWeapon:null,lanceShaft:null,drawBanner:drawShowcaseBanner,warbandBanners:true,
+ materialPalettes:null,matteCloth:false,resolveWeapon:null,lanceShaft:null,drawSword:null,drawBanner:drawShowcaseBanner,warbandBanners:true,
  beginFigures(){
   this.figures=this.banners=this.regimentBanners=this.warbandBannerCount=0;
   beginBannerFrame();
@@ -168,9 +168,9 @@ function writeShowcaseControls(settings,parsedSuite=parseColorSuite(settings.mat
  applyShowcaseAppearance();
 }
 
-function setShowcaseComparison(condition){
+function setShowcaseComparison(condition,swordModel=condition==='vis01'?'original':SHOWCASE_DEFAULTS.swordModel){
  const legacy=condition==='vis01';
- writeShowcaseControls({...SHOWCASE_DEFAULTS,bannerMode:legacy?'legacy':'class',
+ writeShowcaseControls({...SHOWCASE_DEFAULTS,swordModel,bannerMode:legacy?'legacy':'class',
   warbandEnabled:!legacy,bannerAnimated:condition==='animated'});
  $('appearancePreset').value=condition;
 }
@@ -191,8 +191,8 @@ function showcaseAppearance(){
 }
 
 function showcaseMatchFingerprint(settings){
- const {terrainLayout,environment,terrainTint,originalMaterials,materials,weapons,cloth,regimentPair}=settings;
- return {terrainLayout,environment,terrainTint,originalMaterials,materials,weapons,cloth,regimentPair};
+ const {terrainLayout,environment,terrainTint,originalMaterials,materials,weapons,cloth,regimentPair,swordModel}=settings;
+ return {terrainLayout,environment,terrainTint,originalMaterials,materials,weapons,cloth,regimentPair,swordModel};
 }
 
 function setShowcaseTerrain(settings){
@@ -248,13 +248,14 @@ function captureShowcaseAppearance(){
 }
 
 function exportShowcaseAppearance(){
- downloadAppearanceJson(captureShowcaseAppearance(),'veilwards-visual-showcase-04-appearance.json');
+ downloadAppearanceJson(captureShowcaseAppearance(),'veilwards-visual-showcase-04a-appearance.json');
 }
 
 function parseShowcaseAppearance(appearance){
- const previous=appearance?.version==='visual-showcase-03';
- if(!previous&&(appearance?.version!==SHOWCASE_VERSION||appearance.schema!==APPEARANCE_SCHEMA||
-    appearance.schemaVersion!==APPEARANCE_VERSION))throw Error('Choose a supported VIS-03 or VIS-04 appearance file.');
+ const vis03=appearance?.version==='visual-showcase-03',vis04=appearance?.version==='visual-showcase-04';
+ if(!vis03&&((!vis04&&appearance?.version!==SHOWCASE_VERSION)||appearance.schema!==APPEARANCE_SCHEMA||
+    appearance.schemaVersion!==APPEARANCE_VERSION))throw Error('Choose a supported VIS-03, VIS-04 or VIS-04A appearance file.');
+ if((vis03||vis04)&&appearance.swordModel===undefined)appearance={...appearance,swordModel:'original'};
  for(const id of [...SHOWCASE_SELECT_IDS,'regimentPair']){
   if(!Array.from($(id).options).some(option=>option.value===appearance[id]))throw Error('Invalid setting for '+id+'.');
  }
@@ -270,7 +271,7 @@ function parseShowcaseAppearance(appearance){
  }
  if(![50,100,200].includes(appearance.population))throw Error('Choose a population of 50, 100, or 200.');
  const suite=parseColorSuite(appearance.materials);
- const weapons=previous?migrateVis03Weapons(appearance.materials):parseWeaponPalette(appearance.weapons);
+ const weapons=vis03?migrateVis03Weapons(appearance.materials):parseWeaponPalette(appearance.weapons);
  const fields=[...SHOWCASE_SELECT_IDS,...SHOWCASE_RANGE_IDS,...SHOWCASE_TOGGLE_IDS,'regimentPair','population','originalMaterials'];
  const settings=Object.fromEntries(fields.map(key=>[key,appearance[key]]));
  return {appearance:{schema:APPEARANCE_SCHEMA,schemaVersion:APPEARANCE_VERSION,version:SHOWCASE_VERSION,
@@ -320,7 +321,7 @@ function updateShadowToggle(){
 function showcasePrepareBenchmark(population,condition){
  if(condition){
   clearBannerCloths();
-  setShowcaseComparison(condition);
+  setShowcaseComparison(condition,'original');
  }
  rebuildShowcase(population,0);
  return {allies:state.squads.map(({x,z})=>[x,z]),enemies:[]};
@@ -463,6 +464,19 @@ $('originalProportions').onclick=()=>{
 };
 $('showcasePerformanceLab').onclick=benchmarkOpen;
 
+function recordShowcaseActiveResources(capture){
+ const geometries=new Set(),materials=new Set();
+ scene.traverseVisible(object=>{
+  if(!object.isMesh||(object.isInstancedMesh&&object.count===0))return;
+  geometries.add(object.geometry);
+  if(Array.isArray(object.material)){
+   for(const material of object.material)materials.add(material);
+  }else materials.add(object.material);
+ });
+ capture.stat('activeSceneGeometries',geometries.size);
+ capture.stat('activeSceneMaterials',materials.size);
+}
+
 let lastShowcaseFrame=performance.now(),lastShowcaseRender=-Infinity;
 function showcaseFrame(timestamp){
  const dt=Math.min(.25,Math.max(0,(timestamp-lastShowcaseFrame)/1000));
@@ -495,6 +509,8 @@ function showcaseFrame(timestamp){
     renderCapture.stat('colorSuiteMaterialSlots',colorSuiteSlotCount());
     renderCapture.stat('weaponMaterialSlots',weaponMaterialSlotCount());
     renderCapture.stat('lanceFacingGeometries',lanceShaftViews.length);
+    renderCapture.stat('swordFacingGeometries',swordFacingViews.length);
+    if(renderCapture.renders.count===1)recordShowcaseActiveResources(renderCapture);
    }
    lastShowcaseRender=timestamp;
   }

@@ -496,10 +496,13 @@ function soldier(x,y,z,color,heading,hero,type,t,motion,enemy=false,scale=1,outl
  // class-specific weapons in the actual game mesh
  if(type==='vanguard'){
   const wx=hero?.075:.165,wz=hero?.195:.105;
-  weapon(swordBlade,wx,.065,wz,hero?1.95:1.32,hero?1.25:1.00,hero?1.42:1.18,'#f4efe6','main','blade');
-  weapon(cube,wx,.565,wz,.33,.042,.078,'#e8dac5','light','guard');
-  weapon(cube,wx,.655,wz,.072,.17,.07,'#cdbba4','dark','handle');
-  weapon(ball,wx,.742,wz,.050,.054,.050,'#eadccc','light','guard');
+  if(visuals?.drawSword)visuals.drawSword(part,archetype,wx,wz);
+  else{
+   weapon(swordBlade,wx,.065,wz,hero?1.95:1.32,hero?1.25:1.00,hero?1.42:1.18,'#f4efe6','main','blade');
+   weapon(cube,wx,.565,wz,.33,.042,.078,'#e8dac5','light','guard');
+   weapon(cube,wx,.655,wz,.072,.17,.07,'#cdbba4','dark','handle');
+   weapon(ball,wx,.742,wz,.050,.054,.050,'#eadccc','light','guard');
+  }
   part(ball,wx,.600,wz,.080,.063,.073,porcelain,'head','dark');
  }else if(type==='lancer'){
   const wx=hero?.145:.218,wz=hero?.13:.095;

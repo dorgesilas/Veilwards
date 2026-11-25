@@ -1,0 +1,117 @@
+// Figure-local units. Positive Y goes toward the pommel when the sword
+// points down. The grip interval encloses the existing mitt attachment.
+const SWORD_GRIP_ANCHOR=.625;
+const SWORD_JOINS={guardBottom:-.109,guardTop:-.066,pommel:.099};
+const SWORD_REGIONS=['blade','guard','handle'];
+const SWORD_REGION_SHADES=['main','light','dark'];
+const swordShapes=new Map();
+const swordFacingViews=[];
+let refinedSwordMode='original';
+
+function swordTriangle(a,b,c){
+ const ux=b[0]-a[0],uy=b[1]-a[1],uz=b[2]-a[2];
+ const vx=c[0]-a[0],vy=c[1]-a[1],vz=c[2]-a[2];
+ const nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;
+ const length=Math.hypot(nx,ny,nz);
+ const normal=[nx/length,ny/length,nz/length];
+ return [[a,normal],[b,normal],[c,normal]];
+}
+
+function swordRing(y,halfX,halfZ,chamferX,chamferZ){
+ return [
+  [-halfX+chamferX,y,-halfZ],[-halfX,y,-halfZ+chamferZ],
+  [-halfX,y,halfZ-chamferZ],[-halfX+chamferX,y,halfZ],
+  [halfX-chamferX,y,halfZ],[halfX,y,halfZ-chamferZ],
+  [halfX,y,-halfZ+chamferZ],[halfX-chamferX,y,-halfZ]
+ ];
+}
+
+function diamondBladeRing(y,halfWidth){
+ const ridge=halfWidth*.34;
+ return [[-halfWidth,y,0],[0,y,ridge],[halfWidth,y,0],[0,y,-ridge]];
+}
+
+function swordSides(lower,upper){
+ const triangles=[];
+ for(let i=0;i<lower.length;i++){
+  const next=(i+1)%lower.length;
+  triangles.push(swordTriangle(lower[i],lower[next],upper[next]));
+  triangles.push(swordTriangle(lower[i],upper[next],upper[i]));
+ }
+ return triangles;
+}
+
+function swordCap(ring,top){
+ const triangles=[];
+ for(let i=1;i<ring.length-1;i++){
+  triangles.push(top?swordTriangle(ring[0],ring[i],ring[i+1]):swordTriangle(ring[0],ring[i+1],ring[i]));
+ }
+ return triangles;
+}
+
+function buildSwordParts(){
+ const {guardBottom,guardTop,pommel}=SWORD_JOINS;
+ const root=diamondBladeRing(guardBottom,.066),shoulder=diamondBladeRing(-.159,.081),taper=diamondBladeRing(-.468,.056);
+ const point=[0,-.584,0];
+ const blade=[...swordSides(shoulder,root),...swordSides(taper,shoulder)];
+ for(let i=0;i<taper.length;i++)blade.push(swordTriangle(point,taper[(i+1)%taper.length],taper[i]));
+
+ const guardLow=swordRing(guardBottom,.181,.052,.039,.017);
+ const guardHigh=swordRing(guardTop,.168,.047,.034,.015);
+ const gripLow=swordRing(guardTop,.044,.042,.014,.014);
+ const gripHigh=swordRing(pommel,.037,.035,.012,.011);
+ const pommelLow=swordRing(pommel,.054,.046,.018,.014);
+ const pommelHigh=swordRing(.154,.039,.032,.014,.011);
+ return [
+  {name:'blade',region:0,triangles:blade},
+  {name:'crossguard',region:1,triangles:[...swordSides(guardLow,guardHigh),...swordCap(guardLow,false),...swordCap(guardHigh,true)]},
+  {name:'grip',region:2,triangles:swordSides(gripLow,gripHigh)},
+  {name:'pommel',region:1,triangles:[...swordSides(pommelLow,pommelHigh),...swordCap(pommelLow,false),...swordCap(pommelHigh,true)]}
+ ];
+}
+
+let refinedSwordParts=null,refinedSwordMesh=null,refinedSwordRegions=null;
+
+function swordRegionColors(archetype){
+ return SWORD_REGIONS.map((region,index)=>{
+  const authored=WEAPON_FAMILIES.sword.regions[region][1];
+  const color=refinedSwordMode==='original'?authored:
+   resolveShowcaseWeapon(archetype,'vanguard',region,SWORD_REGION_SHADES[index],authored);
+  return typeof color==='string'?paintedVertexMaterial(color).color:color.painted.color;
+ });
+}
+
+function updateSwordFacings(){
+ for(const view of swordFacingViews)paintWeaponRegions(view,swordRegionColors(view.archetype));
+}
+
+function getRefinedSword(archetype){
+ const key=refinedSwordMode==='legacy'?archetype:'shared';
+ let shape=swordShapes.get(key);
+ if(shape)return shape;
+ if(!refinedSwordMesh){
+  refinedSwordParts=buildSwordParts();
+  refinedSwordMesh=mesh(refinedSwordParts.flatMap(part=>part.triangles));
+  refinedSwordRegions=Uint8Array.from(refinedSwordParts.flatMap(({region,triangles})=>Array(triangles.length*3).fill(region)));
+ }
+ shape={...refinedSwordMesh,id:refinedSwordMesh.id+':sword:'+key};
+ shape.onPaintedGeometry=geometry=>{
+  const view={...weaponRegionView(geometry,refinedSwordRegions),archetype};
+  swordFacingViews.push(view);
+  paintWeaponRegions(view,swordRegionColors(archetype));
+ };
+ swordShapes.set(key,shape);
+ return shape;
+}
+
+function drawRefinedSword(part,archetype,x,z){
+ part(getRefinedSword(archetype),x,SWORD_GRIP_ANCHOR,z,1,1,1,'#ffffff');
+}
+
+function refreshSwordPreview(mode){
+ if(refinedSwordMode!==mode){
+  refinedSwordMode=mode;
+  updateSwordFacings();
+ }
+ showcasePresentation.drawSword=$('swordModel').value==='refined'?drawRefinedSword:null;
+}

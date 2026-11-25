@@ -57,16 +57,25 @@ let coloredLanceShaft=null;
 const LANCE_REGIONS=['handle','preTip','tip'];
 const LANCE_BOUNDARIES=[-.5,.15,.40,.5];
 
-function paintLanceGeometry(view){
+function weaponRegionView(geometry,regions){
+ const attribute=geometry.getAttribute('color').setUsage(THREE.DynamicDrawUsage);
+ return {attribute,shading:Float32Array.from(regions,(_,i)=>attribute.array[i*3]),regions};
+}
+
+function paintWeaponRegions(view,colors){
  const {attribute,shading,regions}=view;
- const authored=paintedVertexMaterial('#e0d3c0').color;
- const colors=LANCE_REGIONS.map(key=>weaponPalette.colors.lance[key]?weaponSlots.lance[key].painted.color:authored);
  const values=attribute.array;
  for(let vertex=0;vertex<regions.length;vertex++){
   const color=colors[regions[vertex]],f=shading[vertex],i=vertex*3;
   values[i]=color.r*f;values[i+1]=color.g*f;values[i+2]=color.b*f;
  }
  attribute.needsUpdate=true;
+}
+
+function paintLanceGeometry(view){
+ const authored=paintedVertexMaterial('#e0d3c0').color;
+ const colors=LANCE_REGIONS.map(key=>weaponPalette.colors.lance[key]?weaponSlots.lance[key].painted.color:authored);
+ paintWeaponRegions(view,colors);
 }
 
 function makeColoredLanceShaft(){
@@ -84,9 +93,7 @@ function makeColoredLanceShaft(){
  }
  const shape=mesh(triangles),regions=Uint8Array.from(regionForVertex);
  shape.onPaintedGeometry=geometry=>{
-  const attribute=geometry.getAttribute('color').setUsage(THREE.DynamicDrawUsage);
-  const shading=Float32Array.from(regions,(_,i)=>attribute.array[i*3]);
-  const view={attribute,shading,regions};
+  const view=weaponRegionView(geometry,regions);
   lanceShaftViews.push(view);
   paintLanceGeometry(view);
  };
@@ -105,6 +112,7 @@ function applyWeaponPreview(){
  const split=mode==='global'&&LANCE_REGIONS.some(region=>weaponPalette.colors.lance[region]);
  if(split&&!coloredLanceShaft)coloredLanceShaft=makeColoredLanceShaft();
  showcasePresentation.lanceShaft=split?getColoredLanceShaft:null;
+ refreshSwordPreview(mode);
 }
 
 function getColoredLanceShaft(){return coloredLanceShaft;}
@@ -127,6 +135,7 @@ function writeWeaponPalette(next){
  }
  for(const view of lanceShaftViews)paintLanceGeometry(view);
  applyWeaponPreview();
+ updateSwordFacings();
  renderWeaponEditors();
 }
 
@@ -135,6 +144,7 @@ function renderWeaponEditors(){
  $('weaponMode').value=weaponPalette.mode;
  $('weaponEditors').disabled=weaponPalette.mode!=='global';
  const family=$('weaponFamily').value;
+ $('swordModelField').hidden=family!=='sword';
  for(const panel of $('weaponEditors').children){
   panel.hidden=panel.dataset.family!==family;
   if(panel.hidden)continue;
@@ -165,6 +175,7 @@ function editWeaponColor(family,key,hsl){
  if(family==='lance')for(const view of lanceShaftViews)paintLanceGeometry(view);
  $('originalMaterials').checked=false;
  applyColorPreview();
+ if(family==='sword')updateSwordFacings();
  renderWeaponEditors();
 }
 
