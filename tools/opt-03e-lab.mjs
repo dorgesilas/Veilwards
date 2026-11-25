@@ -66,6 +66,7 @@ async function collect(context,source,{hz,options}){
    dev.select(dev.read().squads[0].id);
    const start=100;
    stepAt(start);
+   renders.length=0;
    for(let i=1;i<=hz/3;i++)stepAt(start+i*1000/hz);
    // End both captures at the same callback and take one shared-time picture.
    const capturedRenders=renders.slice();
