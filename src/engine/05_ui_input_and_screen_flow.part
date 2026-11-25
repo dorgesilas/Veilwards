@@ -892,3 +892,21 @@ function renderArmyRecoveryControls(){
   if(u.owner===net.slot){const skip=document.createElement('button');skip.textContent='Skip DBNO → respawn';skip.title='Irreversible: cancels rescue and starts ordinary respawn';skip.onclick=()=>action(u.id,{type:'skip-dbno'});row.appendChild(skip);}
  }for(const b of row.querySelectorAll('button'))b.style.cssText='min-height:44px;padding:6px;margin:3px 3px 0 0;border-radius:5px';panel.appendChild(row);}
 }
+
+const graphicsDialog=$('graphicsDialog'),renderResolutionSelect=$('renderResolution');
+addRenderResolutionOptions(renderResolutionSelect);
+for(const id of ['graphicsSettings0','graphicsSettings1','graphicsSettings2']){
+ $(id).onclick=()=>{
+  renderResolutionSelect.value=renderResolutionPreference;
+  renderResolutionSelect.disabled=!!benchmarkRun;
+  $('resolutionLabNote').hidden=!benchmarkRun;
+  graphicsDialog.showModal();
+ };
+}
+renderResolutionSelect.onchange=()=>{
+ if(benchmarkRun||!validRenderResolution(renderResolutionSelect.value))return;
+ renderResolutionPreference=renderResolutionSelect.value;
+ try{window.localStorage.setItem(RENDER_RESOLUTION_KEY,renderResolutionPreference);}catch{}
+ syncWebGLResolution();
+};
+for(const type of ['keydown','keyup'])graphicsDialog.addEventListener(type,event=>event.stopPropagation());

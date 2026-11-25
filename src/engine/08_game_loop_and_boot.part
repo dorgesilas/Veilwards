@@ -101,7 +101,7 @@ window.__VEILWARDS_DEV__={read:()=>state,selection:()=>({ids:selectedCommandable
  setTerrainBatching:on=>{terrainBatchingEnabled=!!on;},
  figureSilhouetteMode:activeFigureSilhouetteMode,
  setFigureSilhouetteInstancing:on=>{figureSilhouetteInstancingEnabled=!!on;},benchmark:benchmarkDev};
-reset();lobbyButtons();
+reset();lobbyButtons();resize();
 for(const id of ['menuPerformanceLab','lobbyPerformanceLab','battlePerformanceLab'])$(id).onclick=benchmarkOpen;
 const bootParams=new URLSearchParams(window.location.search);
 const inviteCode=bootParams.get('room');
@@ -113,7 +113,7 @@ if(BUILD_MODE==='online'&&inviteCode&&/^[A-F0-9]{6}$/i.test(inviteCode)){
 }
 if(BUILD_MODE==='solo'){
  $('startMultiplayer').hidden=true;$('lobbyBtn').hidden=true;$('lobby').hidden=true;
- const brand=document.querySelector('.brand small');if(brand)brand.textContent='SOLO · DEV CANDIDATE · OPT-04C';
+ const brand=document.querySelector('.brand small');if(brand)brand.textContent='SOLO · DEV CANDIDATE · OPT-04D';
  // No menu marketing copy or dynamic replacement. Intermission copy remains untouched.
 }
 requestAnimationFrame(frame);

@@ -4,6 +4,7 @@ import {createContext,runInContext} from 'node:vm';
 import test from 'node:test';
 
 const read=name=>readFileSync(new URL('../src/engine/'+name+'.part',import.meta.url),'utf8');
+const resolutionSource=read('01_scene_assets_and_unit_meshes').split('const RENDER_RESOLUTIONS=')[1].split('renderer.outputColorSpace')[0];
 const captureSource=read('07c_benchmark_capture');
 const scenarioSource=read('07d_benchmark_scenarios');
 const boot=read('08_game_loop_and_boot');
@@ -16,12 +17,12 @@ const plain=value=>JSON.parse(JSON.stringify(value));
 function harness(){
  let now=0,reads=0,pixelRatio=1;
  const events=new Map(),canvasEvents=new Map(),gpu={getExtension:()=>null,getParameter:()=>'',RENDERER:1,VERSION:2};
- const renderer={info:{render:{calls:0}},getContext:()=>gpu,getPixelRatio:()=>pixelRatio,setPixelRatio(value){pixelRatio=value;},shadowMap:{
+ const renderer={info:{render:{calls:0}},getContext:()=>gpu,getPixelRatio:()=>pixelRatio,setDrawingBufferSize(w,h,ratio){pixelRatio=ratio;context.canvas.width=Math.floor(w*ratio);context.canvas.height=Math.floor(h*ratio);},shadowMap:{
   render(){renderer.info.render.calls+=7;return 'original';}
  }};
  const shapes=['cube','ceramicBody','ceramicHeroCape','ceramicHead','ceramicHat','rookBody','rookLip','rookTop','cone','ball'];
  const context=createContext({
-  performance:{now(){reads++;return now;}},console,renderer,
+  window:{devicePixelRatio:1},performance:{now(){reads++;return now;}},console,renderer,
   ...Object.fromEntries(shapes.map(shape=>[shape,{id:shape}])),
   usedPools:new Map(),dynamicPools:new Map(),paintedSpherePools:new Map(),innerWidth:900,innerHeight:600,devicePixelRatio:1,
   canvas:{width:900,height:600,clientWidth:900,clientHeight:600,
@@ -41,7 +42,7 @@ function harness(){
   clamp:(x,min,max)=>Math.min(Math.max(min,x),max),
  });
  const run=source=>runInContext(source,context);
- run(captureSource+'\n'+scenarioSource+'\n'+shadowMeshSource);
+ run('const RENDER_RESOLUTIONS='+resolutionSource+'\n'+captureSource+'\n'+scenarioSource+'\n'+shadowMeshSource);
  return {context,run,renderer,events,canvasEvents,setTime:value=>{now=value;},reads:()=>reads};
 }
 
@@ -441,4 +442,23 @@ test('Lab selects silhouette mode independently and keeps the local fallback aft
  assert.deepEqual([settings.figureSilhouetteMode,settings.sphereMode,settings.terrainMode,settings.shadows.enabled,settings.receiverPolicy],
   ['instanced','full','pooled',false,'off']);
  assert.equal(run('activeFigureSilhouetteMode()'),'pooled');
+});
+
+test('explicit resolution overrides compose once with the legacy diagnostic and restore on failure',()=>{
+ const {run,context,renderer,setTime,canvasEvents}=harness();
+ context.window.devicePixelRatio=2;
+ run('state.phase="menu";benchmarkPrepareTraining=()=>{state.phase="combat";state.training=true;return null;};renderResolutionPreference="performance";syncWebGLResolution();');
+ assert.throws(()=>run('benchmarkStart({renderResolution:"constructor"});'),/valid render resolution/);
+ run('benchmarkStart({shadows:"on",renderResolution:"balanced-high",renderVariant:"framebuffer-75"});');
+ assert.equal(renderer.getPixelRatio(),1.4*.75);
+ run('syncWebGLResolution();syncWebGLResolution();');
+ assert.equal(renderer.getPixelRatio(),1.4*.75);
+ setTime(10000);run('benchmarkTick(10000)');
+ canvasEvents.get('webglcontextlost')();
+ assert.equal(renderer.getPixelRatio(),1);
+ assert.equal(run('renderResolutionPreference'),'performance');
+ const {settings}=JSON.parse(run('benchmarkJson()')).captures[0];
+ assert.equal(settings.renderResolution,'balanced-high');
+ assert.equal(settings.renderPixelRatio,1.4*.75);
+ assert.equal(settings.framebuffer.width,Math.floor(900*1.4*.75));
 });

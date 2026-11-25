@@ -10,7 +10,33 @@ const canvas=$('scene'),fxLayer=$('fxLayer'),fxCtx=fxLayer.getContext('2d'),stag
 // Soldier palette, ground, camera, gameplay and sky are unchanged.
 const scene=new THREE.Scene();scene.background=new THREE.Color('#273847');
 const renderer=new THREE.WebGLRenderer({canvas,antialias:true,alpha:false,powerPreference:'high-performance'});
-renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,1.6));
+const RENDER_RESOLUTIONS=Object.freeze({
+ auto:{label:'Auto',ratio:null},high:{label:'High',ratio:1.6},
+ 'balanced-high':{label:'Balanced High',ratio:1.4},balanced:{label:'Balanced',ratio:1.2},
+ performance:{label:'Performance',ratio:1}
+});
+const RENDER_RESOLUTION_KEY='veilwards.renderResolution';
+function validRenderResolution(mode){return Object.hasOwn(RENDER_RESOLUTIONS,mode);}
+function readRenderResolution(){
+ try{
+  const saved=window.localStorage.getItem(RENDER_RESOLUTION_KEY);
+  if(validRenderResolution(saved))return saved;
+ }catch{}
+ return 'auto';
+}
+let renderResolutionPreference=readRenderResolution();
+function autoRenderPixelRatio(){return Math.min(window.devicePixelRatio||1,1.6);}
+function activeRenderResolution(){return benchmarkRun?.renderResolution??renderResolutionPreference;}
+function syncWebGLResolution(w=Math.max(1,canvas.clientWidth),h=Math.max(1,canvas.clientHeight)){
+ const ratio=(RENDER_RESOLUTIONS[activeRenderResolution()].ratio??autoRenderPixelRatio())*
+  (benchmarkRun?.renderVariant==='framebuffer-75'?.75:1);
+ if(renderer.getPixelRatio()!==ratio||canvas.width!==Math.floor(w*ratio)||canvas.height!==Math.floor(h*ratio))
+  renderer.setDrawingBufferSize(w,h,ratio);
+}
+function addRenderResolutionOptions(select){
+ for(const [id,{label,ratio}] of Object.entries(RENDER_RESOLUTIONS))
+  select.add(new Option(ratio===null?'Auto':label+' ('+ratio.toFixed(1)+'×)',id));
+}
 renderer.outputColorSpace=THREE.SRGBColorSpace;
 renderer.toneMapping=THREE.NoToneMapping;
 // One directional shadow map; BasicShadowMap means hard-edge cast shadows.
@@ -442,7 +468,12 @@ function renderSelectedOutline(capture=null){
  const height=Math.max(1,Math.ceil(selectedOutlineDrawSize.y*ratio));
  if(selectedOutlineMaskTarget.width!==width||selectedOutlineMaskTarget.height!==height)
   selectedOutlineMaskTarget.setSize(width,height);
- selectedOutlineMaterial.uniforms.uTexel.value.set(1/width,1/height);
+ // Keep the sampling radius in the same CSS-space units as Auto while
+ // resizing the mask with the WebGL buffer.
+ const autoRatio=autoRenderPixelRatio();
+ const strokeWidth=Math.max(1,Math.ceil(Math.floor(canvas.clientWidth*autoRatio)*ratio));
+ const strokeHeight=Math.max(1,Math.ceil(Math.floor(canvas.clientHeight*autoRatio)*ratio));
+ selectedOutlineMaterial.uniforms.uTexel.value.set(1/strokeWidth,1/strokeHeight);
  selectedOutlineMaterial.uniforms.uColor.value.set(selectedOutlineColor);
  const oldTarget=renderer.getRenderTarget(),oldFace=renderer.getActiveCubeFace(),oldLevel=renderer.getActiveMipmapLevel();
  const oldClearColor=renderer.getClearColor(new THREE.Color()),oldAlpha=renderer.getClearAlpha();
