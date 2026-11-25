@@ -1,5 +1,14 @@
 # VEILWARDS — OPT-03E Scheduler Reconciliation
 
+## Development acceptance
+
+**Independent verdict — PASS for development integration.** No new integration blockers remain. PR #10 merged into `dev/optimization-foundations` at `6d954627a201494a76abf6cb593e1f6776a1b571`. Its complete Git tree `fabcd7833f820249d0ace769b88c3811fb9c4e00` exactly matches approved PR head `9c2057c62496258bc0aede7b021225995a83f562`. The merged `src` tree `232b788c0700f05017a41468644fafe81dbf7867` matches pinned playable runtime `60b8cda3b963b639b363adc7556304410a556658`. The pinned builds, checksums and verification evidence carry forward. [Merged PR](https://github.com/dorgesilas/Veilwards/pull/10) · [Accepted baseline](https://github.com/dorgesilas/Veilwards/commit/6d954627a201494a76abf6cb593e1f6776a1b571)
+
+- Bounded short-stall phase recovery can produce several consecutive render callbacks before normal pacing resumes.
+- An ordinary-play renderer exception outside Performance Lab can terminate the animation callback chain. This behavior is inherited from the previous accepted baseline. Track ordinary-play renderer exception recovery as a separate runtime reliability follow-up during release preparation.
+
+Physical throughput, display presentation, input responsiveness, sustained Android thermal behavior and live multiplayer remain deferred to OPT-05. The historical scheduler branch, experimental visual branch and official v4.46 were preserved.
+
 ## Source and scope
 
 | Revision | Git commit |
