@@ -1,6 +1,9 @@
 // Lightweight profiler for sustained 4-player slowdown. Browser wall-clock
 // CPU time is NOT GPU time; compare these with shadows ON vs OFF.
-let hudLast=0,drawLast=0,perfSampleAt=0,perfFrames=0,recvSample=0;
+let hudLast=0,perfSampleAt=0,perfFrames=0,recvSample=0;
+const RENDER_INTERVAL_MS=1000/60;
+const RENDER_DEADLINE_TOLERANCE_MS=.1; // Allow for browser timestamp rounding.
+let renderDeadline=RENDER_INTERVAL_MS;
 const frameMetrics={simMs:0,drawMs:0,draws:0,casters:0,samples:0,frames:0,last:{}};
 function frame(t){
  if(!benchmarkRun)return drawFrame(t);
@@ -33,10 +36,14 @@ function drawFrame(t){const frameDelta=Math.max(0,(t-lastTime)/1000),dt=Math.min
  }
  frameMetrics.frames++;
  perfFrames++;
- if(t-drawLast>14){
+ if(t>=renderDeadline-RENDER_DEADLINE_TOLERANCE_MS){
   const drawBegin=performance.now(),renderCapture=capture?.includes(drawBegin)?capture:null;
   if(renderCapture)renderCapture.renders.record(drawBegin);
-  render(renderCapture);drawLast=t;
+  render(renderCapture);
+  // Keep the fractional phase through normal callback jitter.
+  renderDeadline+=RENDER_INTERVAL_MS;
+  // A stall that leaves two more deadlines due starts a fresh interval.
+  if(t>=renderDeadline+RENDER_INTERVAL_MS)renderDeadline=t+RENDER_INTERVAL_MS;
   frameMetrics.drawMs+=performance.now()-drawBegin;
   frameMetrics.draws+=renderer.info.render.calls;
   frameMetrics.casters+=lastShadowCasterCount;
