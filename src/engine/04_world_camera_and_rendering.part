@@ -115,8 +115,8 @@ function turnCamera(delta){cancelCameraCenter();cameraRig.yaw+=delta;updateCamer
 function moveCameraKeys(dx,dz){cancelCameraCenter();stopCameraFollow(false);cameraRig.x+=dx;cameraRig.z+=dz;updateCameraPose();}
 function resize(){
  const w=Math.max(1,canvas.clientWidth),h=Math.max(1,canvas.clientHeight);
- if(canvas.width!==Math.floor(w*renderer.getPixelRatio())||canvas.height!==Math.floor(h*renderer.getPixelRatio()))renderer.setSize(w,h,false);
- const dpr=Math.min(window.devicePixelRatio||1,1.6);const px=Math.round(w*dpr),py=Math.round(h*dpr);
+ syncWebGLResolution(w,h);
+ const dpr=autoRenderPixelRatio();const px=Math.round(w*dpr),py=Math.round(h*dpr);
  if(fxLayer.width!==px||fxLayer.height!==py){fxLayer.width=px;fxLayer.height=py}
  fxCtx.setTransform(dpr,0,0,dpr,0,0);
  const span=cameraRig.span,aspect=w/h;

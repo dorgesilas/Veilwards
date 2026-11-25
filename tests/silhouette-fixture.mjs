@@ -115,10 +115,10 @@ function instrument(html){
   }finally{renderer.renderBufferDirect=direct;renderer.render=originalRender;renderer.shadowMap.render=shadow;}
  }
  window.silhouetteLab={
-  start(name,wall,figureSilhouetteMode){
+  start(name,wall,figureSilhouetteMode,renderResolution){
    Object.assign(BENCHMARK_PRESETS.quick,wall?{warmupMs:1800,durationMs:4500}:{warmupMs:80,durationMs:260});
    if(name==='encounter-active')fixtureInit.encounter();
-   benchmarkStart({scenario:name==='mixed'?'training-50-idle':name,shadows:'on',sphereMode:'fast',terrainMode:'batched',figureSilhouetteMode});
+   benchmarkStart({scenario:name==='mixed'?'training-50-idle':name,shadows:'on',sphereMode:'fast',terrainMode:'batched',figureSilhouetteMode,renderResolution});
    if(name==='mixed')fixtureInit.mixed();
    else if(name.startsWith('training'))setSelected(state.squads[0].id);
   },

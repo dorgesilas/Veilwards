@@ -623,6 +623,23 @@ test('multiplayer host and guest apply their own rendering policy across real ga
   assert.deepEqual((await renderedMeshes(host)).sphereReceivers,[]);
   assert.deepEqual(await latestSnapshot(),before);
   assert.ok(guestCount>0,'the guest participated in the actual game handshake');
+  await host.evaluate(()=>{
+   document.getElementById('graphicsSettings0').click();
+   const select=document.getElementById('renderResolution');
+   select.value='balanced';select.dispatchEvent(new Event('change'));
+   document.getElementById('graphicsDialog').close();
+  });
+  await guest.evaluate(()=>{
+   document.getElementById('graphicsSettings0').click();
+   const select=document.getElementById('renderResolution');
+   select.value='high';select.dispatchEvent(new Event('change'));
+   document.getElementById('graphicsDialog').close();
+  });
+  await sync();
+  assert.equal((await renderedMeshes(host)).pixelRatio,1.2);
+  assert.equal((await renderedMeshes(guest)).pixelRatio,1.6);
+  assert.deepEqual(await latestSnapshot(),before);
+
  }finally{await context.close();}
 });
 

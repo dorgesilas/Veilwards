@@ -792,7 +792,7 @@ test('selected unit uses a screen-space edge mask; no body enlargement or recolo
   THREE:{Scene,Mesh,MeshBasicMaterial:Material,ShaderMaterial:Material,
    Vector2,Color,WebGLRenderTarget:RenderTarget,PlaneGeometry:class {},OrthographicCamera:class {},
    RGBAFormat:1,LinearFilter:1,DoubleSide:2},
-  renderer:rendererInstance,mobileShadowDevice:false,camera:{},
+  renderer:rendererInstance,mobileShadowDevice:false,camera:{},canvas:{clientWidth:320,clientHeight:180},autoRenderPixelRatio:()=>1,
  });
  runInContext(assets.slice(start,end),ctx);
  const shape={geometry:{id:'normal-body-geometry'}};

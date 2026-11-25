@@ -4,6 +4,7 @@ import {createContext,runInContext} from 'node:vm';
 import test from 'node:test';
 
 const read=name=>readFileSync(new URL('../src/engine/'+name+'.part',import.meta.url),'utf8');
+const resolutionSource=read('01_scene_assets_and_unit_meshes').split('const RENDER_RESOLUTIONS=')[1].split('renderer.outputColorSpace')[0];
 const captureSource=read('07c_benchmark_capture');
 const scenarioSource=read('07d_benchmark_scenarios');
 const boot=read('08_game_loop_and_boot');
@@ -16,12 +17,12 @@ const plain=value=>JSON.parse(JSON.stringify(value));
 function harness(){
  let now=0,reads=0,pixelRatio=1;
  const events=new Map(),canvasEvents=new Map(),gpu={getExtension:()=>null,getParameter:()=>'',RENDERER:1,VERSION:2};
- const renderer={info:{render:{calls:0}},getContext:()=>gpu,getPixelRatio:()=>pixelRatio,setPixelRatio(value){pixelRatio=value;},shadowMap:{
+ const renderer={info:{render:{calls:0}},getContext:()=>gpu,getPixelRatio:()=>pixelRatio,setDrawingBufferSize(w,h,ratio){pixelRatio=ratio;context.canvas.width=Math.floor(w*ratio);context.canvas.height=Math.floor(h*ratio);},shadowMap:{
   render(){renderer.info.render.calls+=7;return 'original';}
  }};
  const shapes=['cube','ceramicBody','ceramicHeroCape','ceramicHead','ceramicHat','rookBody','rookLip','rookTop','cone','ball'];
  const context=createContext({
-  performance:{now(){reads++;return now;}},console,renderer,
+  window:{devicePixelRatio:1},performance:{now(){reads++;return now;}},console,renderer,
   ...Object.fromEntries(shapes.map(shape=>[shape,{id:shape}])),
   usedPools:new Map(),dynamicPools:new Map(),paintedSpherePools:new Map(),innerWidth:900,innerHeight:600,devicePixelRatio:1,
   canvas:{width:900,height:600,clientWidth:900,clientHeight:600,
@@ -41,7 +42,7 @@ function harness(){
   clamp:(x,min,max)=>Math.min(Math.max(min,x),max),
  });
  const run=source=>runInContext(source,context);
- run(captureSource+'\n'+scenarioSource+'\n'+shadowMeshSource);
+ run('const RENDER_RESOLUTIONS='+resolutionSource+'\n'+captureSource+'\n'+scenarioSource+'\n'+shadowMeshSource);
  return {context,run,renderer,events,canvasEvents,setTime:value=>{now=value;},reads:()=>reads};
 }
 
@@ -441,4 +442,89 @@ test('Lab selects silhouette mode independently and keeps the local fallback aft
  assert.deepEqual([settings.figureSilhouetteMode,settings.sphereMode,settings.terrainMode,settings.shadows.enabled,settings.receiverPolicy],
   ['instanced','full','pooled',false,'off']);
  assert.equal(run('activeFigureSilhouetteMode()'),'pooled');
+});
+
+test('explicit resolution overrides compose once with the legacy diagnostic and restore on failure',()=>{
+ const {run,context,renderer,setTime,canvasEvents}=harness();
+ context.window.devicePixelRatio=2;
+ run('state.phase="menu";benchmarkPrepareTraining=()=>{state.phase="combat";state.training=true;return null;};renderResolutionPreference="performance";syncWebGLResolution();');
+ assert.throws(()=>run('benchmarkStart({renderResolution:"constructor"});'),/valid render resolution/);
+ run('benchmarkStart({shadows:"on",renderResolution:"balanced-high",renderVariant:"framebuffer-75"});');
+ assert.equal(renderer.getPixelRatio(),1.4*.75);
+ run('syncWebGLResolution();syncWebGLResolution();');
+ assert.equal(renderer.getPixelRatio(),1.4*.75);
+ setTime(10000);run('benchmarkTick(10000)');
+ canvasEvents.get('webglcontextlost')();
+ assert.equal(renderer.getPixelRatio(),1);
+ assert.equal(run('renderResolutionPreference'),'performance');
+ const {settings}=JSON.parse(run('benchmarkJson()')).captures[0];
+ assert.equal(settings.renderResolution,'balanced-high');
+ assert.equal(settings.renderPixelRatio,1.4*.75);
+ assert.equal(settings.framebuffer.width,Math.floor(900*(1.4*.75)));
+});
+
+test('capture, hold and diagnostic cleanup failures leave independent restoration intact',()=>{
+ const {run,context,renderer,setTime,events,canvasEvents}=harness();
+ const logged=[];
+ context.console={error:error=>logged.push(error)};
+ run(`
+  state.phase='menu';shadowsEnabled=false;renderResolutionPreference='balanced-high';
+  benchmarkPrepareTraining=()=>{state.phase='combat';state.training=true;return null;};
+  benchmarkStart({renderVariant:'shadow-map-half',renderResolution:'performance',shadows:'on'});
+ `);
+ setTime(10000);run('benchmarkTick(10000)');
+ const shadowRender=run('benchmarkCapture.originalShadowRender');
+ run(`
+  const finishingRun=benchmarkRun;
+  state.paused=true;finishingRun.held=state;
+  const $=()=>({click(){throw Error('hold failure');}});
+  let disconnected=false;
+  benchmarkCapture.longObservers.push({type:'longtask',stat:new BenchmarkStats(),accept(){},observer:{
+   takeRecords(){throw Error('observer records failure');},disconnect(){disconnected=true;}
+  }});
+  benchmarkCheckConditions=()=>{throw Error('conditions failure');};
+  benchmarkCapture.gpu.close=()=>{throw Error('GPU close failure');};
+  sun.shadow.map={dispose(){throw Error('shadow target disposal failure');}};
+  benchmarkFinishRun('stopped');
+ `);
+ const report=JSON.parse(run('benchmarkJson()'));
+ assert.equal(report.status,'cleanup-failed');
+ assert.ok(report.endedUtc);
+ assert.equal(report.captures.length,0);
+ assert.deepEqual(report.cleanupErrors,[
+  'Check final capture conditions: conditions failure',
+  'Finalize capture: Close GPU timing: GPU close failure · Read longtask observer: observer records failure',
+  'Release benchmark hold: hold failure',
+  'Restore shadow-map diagnostic: shadow target disposal failure'
+ ]);
+ assert.equal(renderer.getPixelRatio(),1.4);
+ assert.equal(context.shadowsEnabled,false);
+ assert.equal(context.sun.shadow.mapSize.x,2048);
+ assert.equal(context.sun.shadow.map,null);
+ assert.equal(renderer.shadowMap.render,shadowRender);
+ assert.equal(run('disconnected'),true);
+ assert.equal(run('finishingRun.held'),null);
+ assert.equal(run('benchmarkRun'),null);
+ assert.equal(run('benchmarkCapture'),null);
+ assert.equal(events.size+canvasEvents.size,0);
+ assert.equal(logged.length,1);
+ assert.equal(logged[0].errors.length,4);
+});
+
+test('a final capture observation failure still closes the capture and terminates the run',()=>{
+ const {run,context,setTime}=harness();
+ context.console={error(){}};
+ run(`
+  state.phase='menu';benchmarkPrepareTraining=()=>{state.phase='combat';state.training=true;return null;};
+  benchmarkStart({renderResolution:'performance'});
+ `);
+ setTime(10000);run('benchmarkTick(10000)');
+ run("benchmarkCapture.observe=()=>{throw Error('population failure');};");
+ setTime(40000);run('benchmarkTick(40000)');
+ const doc=JSON.parse(run('benchmarkJson()'));
+ assert.equal(doc.status,'cleanup-failed');
+ assert.deepEqual(doc.cleanupErrors,['Record final population: population failure']);
+ assert.ok(doc.endedUtc);
+ assert.equal(doc.captures.length,1);
+ assert.equal(run('benchmarkStatus().phase'),'cleanup-failed');
 });

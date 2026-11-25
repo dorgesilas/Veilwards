@@ -25,7 +25,7 @@ const BENCHMARK_RENDER_VARIANTS={
  'receiver-overlays-off':'Receiver overlays off',
  'figure-sphere-casters-off':'Figure sphere casters off',
  'shadow-map-half':'Half shadow-map dimensions',
- 'framebuffer-75':'75% WebGL framebuffer scale'
+ 'framebuffer-75':'75% of selected WebGL ratio'
 };
 const BENCHMARK_SHADOW_BASELINE='2074db0669329cc3b978aff9c8833b903fb89f7f';
 let benchmarkRun=null,benchmarkReport=null,benchmarkPanel=null;
@@ -94,6 +94,7 @@ function benchmarkRig(){
   selection:{focus:selected,ids:[...selectedSquadIds].sort((a,b)=>a-b)},
   viewport:{width:innerWidth,height:innerHeight,canvasCssWidth:canvas.clientWidth,canvasCssHeight:canvas.clientHeight},
   framebuffer:{width:canvas.width,height:canvas.height},devicePixelRatio:devicePixelRatio,renderPixelRatio:renderer.getPixelRatio(),
+  renderResolution:activeRenderResolution(),
   sphereMode:activeSphereMode(),terrainMode:activeTerrainMode(),figureSilhouetteMode:activeFigureSilhouetteMode(),
   receiverPolicy:!shadowsEnabled||shadowVariant==='receiver-overlays-off'?'off':
    shadowVariant===BENCHMARK_SELECTIVE_RECEIVERS?'selective':'full',
@@ -148,22 +149,22 @@ function benchmarkResizeShadowMap(width,height){
  if(shadow.mapSize.x===width&&shadow.mapSize.y===height)return;
  shadow.mapSize.set(width,height);
  // Three.js r180 only allocates this BasicShadowMap target when map is null.
- if(shadow.map){shadow.map.dispose();shadow.map=null;}
+ const oldMap=shadow.map;
+ shadow.map=null;
+ oldMap?.dispose();
 }
 
 function benchmarkApplyRenderVariant(run){
  const variant=run.renderVariant;
  if(variant==='reference')return;
- const {mapWidth,mapHeight,pixelRatio}=run.originalGraphics;
+ const {mapWidth,mapHeight}=run.originalGraphics;
  if(variant==='shadow-map-half')benchmarkResizeShadowMap(Math.max(1,Math.floor(mapWidth/2)),Math.max(1,Math.floor(mapHeight/2)));
- else if(variant==='framebuffer-75'){
-  if(renderer.getPixelRatio()!==pixelRatio*.75)renderer.setPixelRatio(pixelRatio*.75);
- }
+
 }
 
 function benchmarkRestoreRenderVariant(run){
  if(run.renderVariant==='shadow-map-half')benchmarkResizeShadowMap(run.originalGraphics.mapWidth,run.originalGraphics.mapHeight);
- else if(run.renderVariant==='framebuffer-75')renderer.setPixelRatio(run.originalGraphics.pixelRatio);
+
 }
 
 function benchmarkPrepare(run,now){
@@ -184,14 +185,16 @@ function benchmarkPrepare(run,now){
  run.battle=state;run.session=net.session;
  benchmarkSetShadow(run.plan[run.index].shadows);
  benchmarkApplyRenderVariant(run);
+ syncWebGLResolution();
  run.phase='warmup';
  run.warmedAt=Math.max(now,performance.now())+run.preset.warmupMs;
  run.nextUi=0;
 }
 
 function benchmarkReleaseHold(run){
- if(run.held===state&&state.paused&&state.phase==='combat')$('pauseBtn').click();
+ const held=run.held;
  run.held=null;
+ if(held===state&&state.paused&&state.phase==='combat')$('pauseBtn').click();
 }
 
 function benchmarkText(value){
@@ -215,6 +218,8 @@ function benchmarkStart(options={}){
  const sphereMode=options.sphereMode??(renderVariant===BENCHMARK_SELECTIVE_RECEIVERS?'fast':'full');
  const sphereReceivers=options.sphereReceivers??(sphereMode==='fast'||renderVariant===BENCHMARK_SELECTIVE_RECEIVERS?'selective':'full');
  const terrainMode=options.terrainMode??activeTerrainMode();
+ const renderResolution=options.renderResolution??renderResolutionPreference;
+ if(!validRenderResolution(renderResolution))throw Error('Choose a valid render resolution.');
  const figureSilhouetteMode=options.figureSilhouetteMode??activeFigureSilhouetteMode();
  if(!['instanced','pooled'].includes(figureSilhouetteMode))throw Error('Choose a valid silhouette mode.');
  if(!['fast','full'].includes(sphereMode)||!['selective','full'].includes(sphereReceivers)||
@@ -236,8 +241,8 @@ function benchmarkStart(options={}){
    syntheticStress:!!(scenario.armies&&scenario.armies>MAX_SLOTS),automatic,layout:null},
   renderingExperiment:{id:renderVariant,label:BENCHMARK_RENDER_VARIANTS[renderVariant],baselineCommit:BENCHMARK_SHADOW_BASELINE},
   preset:{id:presetId,...preset},startedUtc:new Date().toISOString(),status:'running',captures:[]};
- const originalGraphics=diagnostic?{mapWidth:sun.shadow.mapSize.x,mapHeight:sun.shadow.mapSize.y,pixelRatio:renderer.getPixelRatio()}:null;
- const run={scenario,preset,manual,report,automatic,renderVariant,sphereMode,sphereReceivers,terrainMode,figureSilhouetteMode,originalGraphics,originalShadows:shadowsEnabled,
+ const originalGraphics=diagnostic?{mapWidth:sun.shadow.mapSize.x,mapHeight:sun.shadow.mapSize.y}:null;
+ const run={scenario,preset,manual,report,automatic,renderVariant,sphereMode,sphereReceivers,terrainMode,figureSilhouetteMode,renderResolution,originalGraphics,originalShadows:shadowsEnabled,
   nextWave:!automatic&&!!options.nextWave,plan:benchmarkPlan(preset,shadowMode,shadowsEnabled),index:0,phase:'setup'};
  benchmarkReport=report;benchmarkRun=run;
  run.onVisibility=()=>{if(document.hidden)benchmarkFinishRun('page-hidden');};
@@ -249,33 +254,40 @@ function benchmarkStart(options={}){
  return benchmarkStatus();
 }
 
-function benchmarkCloseCapture(now,status){
+function benchmarkCloseCapture(now,status,errors){
  const run=benchmarkRun,capture=benchmarkCapture;
  if(!capture)return;
  benchmarkCapture=null;
  const end=Math.min(capture.until,Math.max(capture.start,now));
- benchmarkCheckConditions(capture);
- capture.observe(end,true);
- const report=capture.close(end,benchmarkUpdatePanel);
- run.report.captures.push({repetition:run.plan[run.index].rep,shadowCondition:run.plan[run.index].shadows,renderVariant:run.renderVariant,
+ benchmarkCleanupStep(errors,'Check final capture conditions',()=>benchmarkCheckConditions(capture));
+ benchmarkCleanupStep(errors,'Record final population',()=>capture.observe(end,true));
+ const report=benchmarkCleanupStep(errors,'Finalize capture',()=>capture.close(end,benchmarkUpdatePanel));
+ if(report)run.report.captures.push({repetition:run.plan[run.index].rep,shadowCondition:run.plan[run.index].shadows,renderVariant:run.renderVariant,
   status,environment:run.environment,settings:run.settings,rosterAtStart:run.roster,...report});
 }
 
-function benchmarkFinishRun(status){
+function benchmarkFinishRun(status,errors=[]){
  const run=benchmarkRun;
  if(!run)return;
- try{
-  benchmarkCloseCapture(performance.now(),status);
-  benchmarkReleaseHold(run);
- }finally{
-  benchmarkRestoreRenderVariant(run);
-  benchmarkSetShadow(run.originalShadows);
-  document.removeEventListener('visibilitychange',run.onVisibility);
-  canvas.removeEventListener('webglcontextlost',benchmarkFailRender);
-  run.report.status=status;run.report.endedUtc=new Date().toISOString();
-  benchmarkRun=null;
-  benchmarkUpdatePanel();
+ benchmarkCleanupStep(errors,'Close capture',()=>benchmarkCloseCapture(performance.now(),status,errors));
+ benchmarkCleanupStep(errors,'Release benchmark hold',()=>benchmarkReleaseHold(run));
+ benchmarkRun=null;
+ // Resize uses the saved viewer preference again once the run is cleared.
+ // The normal render loop retries if the immediate framebuffer resize fails.
+ benchmarkCleanupStep(errors,'Restore player resolution',syncWebGLResolution);
+ benchmarkCleanupStep(errors,'Restore shadow-map diagnostic',()=>benchmarkRestoreRenderVariant(run));
+ benchmarkCleanupStep(errors,'Restore original shadows',()=>benchmarkSetShadow(run.originalShadows));
+ benchmarkCleanupStep(errors,'Remove visibility listener',()=>document.removeEventListener('visibilitychange',run.onVisibility));
+ benchmarkCleanupStep(errors,'Remove context-loss listener',()=>canvas.removeEventListener('webglcontextlost',benchmarkFailRender));
+ run.report.status=errors.length?'cleanup-failed':status;
+ run.report.endedUtc=new Date().toISOString();
+ if(errors.length)run.report.cleanupErrors=errors.map(error=>error.message);
+ const result=benchmarkCleanupStep(errors,'Update Performance Lab panel',()=>{benchmarkUpdatePanel();return true;});
+ if(!result){
+  run.report.status='cleanup-failed';
+  run.report.cleanupErrors=errors.map(error=>error.message);
  }
+ if(errors.length)console.error(new AggregateError(errors,'Performance Lab cleanup failed'));
 }
 
 function benchmarkFailRender(){
@@ -303,7 +315,7 @@ function benchmarkCheckConditions(capture){
 function benchmarkCompareCases(run,capture){
  const first=run.report.captures[0];
  if(!first)return;
- for(const key of ['camera','selection','viewport','framebuffer','devicePixelRatio','renderPixelRatio','terrainMode','sphereMode','figureSilhouetteMode'])
+ for(const key of ['camera','selection','viewport','framebuffer','devicePixelRatio','renderPixelRatio','renderResolution','terrainMode','sphereMode','figureSilhouetteMode'])
   if(JSON.stringify(first.settings[key])!==JSON.stringify(run.settings[key]))capture.changed.add('betweenCases.'+key);
  const rosterKey=roster=>JSON.stringify(roster.map(({owner,archetype,type,cost,level})=>[owner,archetype,type,cost,level]).sort());
  if(rosterKey(first.rosterAtStart)!==rosterKey(run.roster))capture.changed.add('betweenCases.roster');
@@ -324,7 +336,9 @@ function benchmarkTick(now){
  }
  if(diagnostic&&!shadowsEnabled){benchmarkFinishRun('shadows-changed');return null;}
  if(run.phase==='capture'&&now>=benchmarkCapture.until){
-  benchmarkCloseCapture(now,'complete');
+  const errors=[];
+  benchmarkCloseCapture(now,'complete',errors);
+  if(errors.length){benchmarkFinishRun('complete',errors);return null;}
   run.previousRun=state.run?.id??null;
   if(++run.index===run.plan.length){benchmarkFinishRun('complete');return null;}
   run.phase='between';
@@ -341,6 +355,7 @@ function benchmarkTick(now){
    benchmarkFinishRun('shadows-changed');return null;
   }
   if(benchmarkReady(run)){
+   syncWebGLResolution();
    benchmarkReleaseHold(run);
    run.report.scenario.layout=run.layout;
    run.environment=benchmarkEnvironment(run.manual);run.settings=benchmarkRig();run.roster=benchmarkRoster();
@@ -372,7 +387,7 @@ function benchmarkStatus(){
 }
 
 function benchmarkJson(){
- if(!benchmarkReport?.captures.length)throw Error('Complete or stop a capture first.');
+ if(!benchmarkReport?.captures.length&&!benchmarkReport?.cleanupErrors?.length)throw Error('Complete or stop a capture first.');
  if(benchmarkReport.captures.some(c=>c.network.transportStatus==='pending'))throw Error('Waiting for browser transport statistics.');
  return JSON.stringify(benchmarkReport);
 }
@@ -393,11 +408,13 @@ function benchmarkUpdatePanel(message){
  const condition=state.shadows===undefined?'':' · shadows '+(state.shadows?'on':'off');
  const label=state.phase==='between'?(benchmarkRun?.automatic?'Preparing next case':'Prepare a fresh run and continue'):
   state.phase==='warmup'&&!state.remainingMs?'Waiting for the selected combat condition':state.phase;
- $('benchmarkProgress').textContent=message||label+(state.cases?' · '+state.case+'/'+state.cases:'')+condition+times;
+ const cleanupMessage=benchmarkReport?.cleanupErrors?.join(' · ');
+ $('benchmarkProgress').textContent=message||(cleanupMessage?label+' · '+cleanupMessage:
+  label+(state.cases?' · '+state.case+'/'+state.cases:'')+condition+times);
  $('benchmarkStart').disabled=!!benchmarkRun;
  $('benchmarkStop').disabled=!benchmarkRun;
  $('benchmarkContinue').hidden=state.phase!=='between'||!!benchmarkRun?.automatic;
- $('benchmarkExport').disabled=!state.captures||benchmarkReport.captures.some(c=>c.network.transportStatus==='pending');
+ $('benchmarkExport').disabled=(!state.captures&&!cleanupMessage)||benchmarkReport.captures.some(c=>c.network.transportStatus==='pending');
 }
 
 function benchmarkOpen(){
@@ -412,6 +429,7 @@ function benchmarkOpen(){
     <label>Rendering diagnostic <select id="benchmarkRenderVariant"></select></label>
     <label>Spheres <select id="benchmarkSpheres"><option value="">Diagnostic default</option><option value="fast">Fast</option><option value="full">Full</option></select></label>
     <label>Sphere receivers <select id="benchmarkSphereReceivers"><option value="">Sphere-mode default</option><option value="selective">Selective</option><option value="full">Full</option></select></label>
+    <label>Render resolution <select id="benchmarkResolution"><option value="">Player setting</option></select></label>
     <label>Figure silhouettes <select id="benchmarkSilhouettes"><option value="instanced">Instanced</option><option value="pooled">Pooled</option></select></label>
     <label>Ordinary terrain <select id="benchmarkTerrain"><option value="batched">Batched</option><option value="pooled">Pooled</option></select></label>
     <label><input type="checkbox" id="benchmarkNextWave"> Wait for next wave (manual scenarios)</label>
@@ -426,6 +444,7 @@ function benchmarkOpen(){
    </form>`;
   document.body.append(benchmarkPanel);
   for(const [id,scenario] of Object.entries(BENCHMARK_SCENARIOS))$('benchmarkScenario').add(new Option(scenario.label,id));
+  addRenderResolutionOptions($('benchmarkResolution'));
   const variants=$('benchmarkRenderVariant'),shadowSelect=$('benchmarkShadows');
   for(const [id,label] of Object.entries(BENCHMARK_RENDER_VARIANTS))variants.add(new Option(label,id));
   variants.onchange=()=>{
@@ -438,7 +457,7 @@ function benchmarkOpen(){
    perform(()=>benchmarkStart({scenario:$('benchmarkScenario').value,preset:$('benchmarkPreset').value,
     shadows:shadowSelect.value,renderVariant:variants.value,sphereMode:$('benchmarkSpheres').value||undefined,
     sphereReceivers:$('benchmarkSphereReceivers').value||undefined,terrainMode:$('benchmarkTerrain').value,
-    figureSilhouetteMode:$('benchmarkSilhouettes').value,nextWave:$('benchmarkNextWave').checked,
+    figureSilhouetteMode:$('benchmarkSilhouettes').value,renderResolution:$('benchmarkResolution').value||undefined,nextWave:$('benchmarkNextWave').checked,
     manual:{device:$('benchmarkDevice').value,os:$('benchmarkOS').value,displayHz:$('benchmarkHz').value,
      session:$('benchmarkSession').value,notes:$('benchmarkNotes').value}}))();
   };
