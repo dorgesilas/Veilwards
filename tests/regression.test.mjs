@@ -2718,8 +2718,8 @@ test('v4.33: closest-enemy planning is stable and does not constantly overwrite 
 test('v4.33: shadow optimization preserves rendered units but avoids weapon and shoulder shadow-pass geometry',()=>{
  const src=readFileSync(join(root,'src','engine','01_scene_assets_and_unit_meshes.part'),'utf8');
  const viz=readFileSync(join(root,'src','engine','04_world_camera_and_rendering.part'),'utf8');
- assert.match(src,/const soldierPart=paintUnit&&\(shape===ceramicBody\|\|shape===ceramicHeroCape\|\|shape===ceramicHead\|\|shape===ceramicHat\);/);
- assert.doesNotMatch(src,/const soldierPart=paintUnit&&\([^)]*(?:spearTip|swordBlade|curvedBow)/);
+ assert.match(src,/const figureSilhouetteShapes=new Set\(\[ceramicBody,ceramicHead,ceramicHat,ceramicHeroCape\]\);/);
+ assert.match(src,/const soldierPart=paintUnit&&figureSilhouetteShapes\.has\(shape\);/);
  assert.match(viz,/renderer\.info\.autoReset=false;renderer\.info\.reset\(\);/);
  assert.match(viz,/lastShadowCasterCount=0/);
 });

@@ -232,13 +232,18 @@ class BenchmarkCapture{
   this.progress.frameAdvanceSec+=Math.max(0,after-before);
   if(after<before)this.progress.clockResets++;
  }
- countShadowMeshes(sphereInstanceCasters=0,terrainReceiverInstances=0){
+ countShadowMeshes(sphereInstanceCasters=0,terrainReceiverInstances=0,silhouetteBatches=[]){
   for(const label in this.shapeCounts){
    const counts=this.shapeCounts[label];counts[0]=counts[1]=0;
   }
   let casters=sphereInstanceCasters,receivers=terrainReceiverInstances,figureSphereCasters=sphereInstanceCasters,figureSphereReceivers=0;
   this.shapeCounts.sphere[0]=sphereInstanceCasters;
   this.shapeCounts.terrainBlock[1]=terrainReceiverInstances;
+  for(const batch of silhouetteBatches){
+   if(!batch.castShadow)continue;
+   const label=this.shapes.get(batch.userData.silhouetteShape.id)||'other';
+   this.shapeCounts[label][0]+=batch.count;casters+=batch.count;
+  }
   for(const [key,used] of usedPools){
    const label=this.shapes.get(key.slice(0,key.indexOf('|')))||'other';
    const counts=this.shapeCounts[label],pool=dynamicPools.get(key);
