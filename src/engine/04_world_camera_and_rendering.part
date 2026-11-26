@@ -59,6 +59,7 @@ function toggleCameraFollow(){
 function stepCameraFollow(dt){
  // Run in the same presentation frame as follow, *not* the simulation.
  if(cameraCenter.target){
+  framePhase='camera-center';
   const to=cameraCenter.target,mix=1-Math.exp(-11*Math.max(0,Math.min(.06,dt)));
   cameraRig.x+=(to.x-cameraRig.x)*mix;
   cameraRig.z+=(to.z-cameraRig.z)*mix;
@@ -66,7 +67,7 @@ function stepCameraFollow(dt){
    cameraRig.x=to.x;cameraRig.z=to.z;cancelCameraCenter();
   }
   updateCameraPose();
-  return;
+  return true;
  }
  if(!cameraFollow.active&&!cameraFollow.restore)return;
  const squad=cameraFollow.active?cameraFollowTarget():null;
@@ -75,6 +76,7 @@ function stepCameraFollow(dt){
   {x:squad.x-MAP_CENTER.x,z:squad.z-(H-1)/2,span:cameraFollow.span,yaw:cameraRig.yaw}:
   cameraFollow.restore;
  if(!destination)return;
+ if(!cameraFollow.active)framePhase='camera-restore';
  const mix=1-Math.exp(-7.5*Math.max(0,Math.min(.06,dt)));
  cameraRig.x+=(destination.x-cameraRig.x)*mix;
  cameraRig.z+=(destination.z-cameraRig.z)*mix;
@@ -85,6 +87,7 @@ function stepCameraFollow(dt){
   Object.assign(cameraRig,destination);cameraFollow.restore=null;
  }
  resize();
+ return true;
 }
 function resetCameraView(){cancelCameraCenter();stopCameraFollow(false);cameraRig.x=0;cameraRig.z=0;cameraRig.yaw=Math.atan2(16,20);cameraRig.span=CAMERA_DEFAULT_SPAN;updateCameraPose();}
 function cameraScreenGround(p){
@@ -1145,6 +1148,19 @@ function applyBenchmarkShadowMeshVariant(variant){
   }
  }
 }
+function submitBattlefieldScene(){
+ if(outlineRestorePending||renderer.getRenderTarget()===selectedOutlineMaskTarget){
+  framePhase='renderer-state';
+  throw Error('The battlefield render target was not restored.');
+ }
+ framePhase='main-scene';
+ renderer.render(scene,camera);
+ if(net.frameRecovery)framePresentationPassed('main-scene');
+}
+function submitCanvasEffects(){
+ framePhase='canvas-effects';renderVectorFX();
+ if(net.frameRecovery)framePresentationPassed('canvas-effects');
+}
 function render(capture=null){
  const sceneStarted=capture?performance.now():0;
  walkVisualFrame++;
@@ -1172,7 +1188,10 @@ function render(capture=null){
  if(shadowsEnabled)for(const [key,pool] of dynamicPools){const used=usedPools.get(key)||0;
   for(let i=0;i<used;i++)if(pool[i].castShadow)lastShadowCasterCount++;
  }
- if(!capture){renderer.render(scene,camera);renderSelectedOutline();renderVectorFX();return;}
+ if(net.frameRecovery)framePresentationPassed('scene-preparation');
+ if(!capture){
+  submitBattlefieldScene();renderSelectedOutline();submitCanvasEffects();return;
+ }
  capture.add('scenePreparation',performance.now()-sceneStarted);
  capture.countShadowMeshes(sphereInstanceCasters,ordinaryTerrainFrame.receiverInstances,figureSilhouetteBatches.values());
  capture.stat('activeFigureSilhouetteInstances',figureSilhouetteFrame.instances);
@@ -1193,7 +1212,7 @@ function render(capture=null){
  capture.gpu.begin(now);
  try{
   const threeStarted=performance.now();
-  renderer.render(scene,camera);
+  submitBattlefieldScene();
   capture.add('threeSubmission',performance.now()-threeStarted);
   const sceneCalls=renderer.info.render.calls;
   if(capture.shadowPassHook){
@@ -1207,7 +1226,7 @@ function render(capture=null){
   if(!hasOutline){capture.stat('outlineMaskCalls',0);capture.stat('outlineCompositeCalls',0);}
  }finally{capture.gpu.end();}
  const fxStarted=performance.now();
- renderVectorFX();
+ submitCanvasEffects();
  capture.add('canvasFx',performance.now()-fxStarted);
  const info=renderer.info;
  capture.stat('calls',info.render.calls);capture.stat('triangles',info.render.triangles);

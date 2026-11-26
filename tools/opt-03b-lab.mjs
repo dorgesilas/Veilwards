@@ -87,7 +87,8 @@ window.opt03b={
 const source=spheres?solo.replaceAll('Math.random','seededGameRandom').replace("(()=>{'use strict';",`(()=>{'use strict';
 let gameSeed=593548;
 function seededGameRandom(){return (gameSeed=(Math.imul(gameSeed,1664525)+1013904223)>>>0)/2**32;}`):solo;
-const html=source.replace('requestAnimationFrame(frame);\n})();','requestAnimationFrame(frame);\n'+instrument+'\n})();');
+const html=source.replace(/((?:requestAnimationFrame\(frame\)|scheduleFrame\(\));)\n\}\)\(\);/,
+ (_,boot)=>boot+'\n'+instrument+'\n})();');
 assert.notEqual(html,solo);
 const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium',args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
 const url='http://veilwards.test/';

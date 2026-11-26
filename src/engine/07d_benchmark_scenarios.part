@@ -171,16 +171,24 @@ function benchmarkPrepare(run,now){
  const {scenario}=run;
  run.armedWave=benchmarkWaveIdentity();
  run.layout=null;run.held=null;
- if(scenario.armies){
-  run.layout=benchmarkPrepareTraining(scenario);
- }else if(scenario.companion){
-  $('soloAiCount').value='3';
-  startSoloWithAI(benchmarkDraftRandom());
-  if(!draftPick(0,'regiment'))throw Error('The opening companion draft failed.');
-  setSelected(state.squads.find(unit=>unit.owner===0).id);
-  resetCameraView();
-  $('pauseBtn').click();
-  run.held=state;
+ if(scenario.armies||scenario.companion){
+  const prepared=runLocalMutation('local-benchmark-setup',()=>{
+   if(scenario.armies)run.layout=benchmarkPrepareTraining(scenario);
+   else{
+    $('soloAiCount').value='3';
+    startSoloWithAI(benchmarkDraftRandom());
+    if(!draftPick(0,'regiment'))throw Error('The opening companion draft failed.');
+    setSelected(state.squads.find(unit=>unit.owner===0).id);
+    resetCameraView();
+   }
+   return true;
+  });
+  if(!prepared)return false;
+  if(scenario.companion){
+   $('pauseBtn').click();
+   if(net.frameFatal)return false;
+   run.held=state;
+  }
  }
  run.battle=state;run.session=net.session;
  benchmarkSetShadow(run.plan[run.index].shadows);
@@ -202,6 +210,7 @@ function benchmarkText(value){
 }
 
 function benchmarkStart(options={}){
+ if(net.frameFatal)throw Error('Return to the menu before starting Performance Lab.');
  if(benchmarkRun)throw Error('A benchmark is already running.');
  const scenarioId=options.scenario||'training-50-idle',presetId=options.preset||'quick';
  const scenario=BENCHMARK_SCENARIOS[scenarioId],preset=BENCHMARK_PRESETS[presetId];
@@ -248,7 +257,7 @@ function benchmarkStart(options={}){
  run.onVisibility=()=>{if(document.hidden)benchmarkFinishRun('page-hidden');};
  document.addEventListener('visibilitychange',run.onVisibility);
  canvas.addEventListener('webglcontextlost',benchmarkFailRender);
- try{benchmarkPrepare(run,performance.now());}
+ try{if(benchmarkPrepare(run,performance.now())===false)return benchmarkStatus();}
  catch(error){benchmarkFinishRun('setup-failed');throw error;}
  benchmarkUpdatePanel();
  return benchmarkStatus();
@@ -270,8 +279,10 @@ function benchmarkFinishRun(status,errors=[]){
  const run=benchmarkRun;
  if(!run)return;
  benchmarkCleanupStep(errors,'Close capture',()=>benchmarkCloseCapture(performance.now(),status,errors));
- benchmarkCleanupStep(errors,'Release benchmark hold',()=>benchmarkReleaseHold(run));
+ // Detach the run before releasing a hold. A faulty unpause can stop the
+ // session through the local mutation boundary, which also tries Lab cleanup.
  benchmarkRun=null;
+ benchmarkCleanupStep(errors,'Release benchmark hold',()=>benchmarkReleaseHold(run));
  // Resize uses the saved viewer preference again once the run is cleared.
  // The normal render loop retries if the immediate framebuffer resize fails.
  benchmarkCleanupStep(errors,'Restore player resolution',syncWebGLResolution);
@@ -299,7 +310,7 @@ function benchmarkContinue(){
  if(run?.phase!=='between')throw Error('There is no pending repetition.');
  const wave=benchmarkWaveIdentity();
  if(run.previousRun===wave.run&&wave.run!==null)throw Error('Start a fresh run or room for the next repetition.');
- try{benchmarkPrepare(run,performance.now());}
+ try{if(benchmarkPrepare(run,performance.now())===false)return benchmarkStatus();}
  catch(error){benchmarkFinishRun('setup-failed');throw error;}
  benchmarkUpdatePanel();
  return benchmarkStatus();
@@ -348,7 +359,7 @@ function benchmarkTick(now){
   // Defer rebuilding to a later frame, outside both recorded windows.
   if(run.nextUi===0){run.nextUi=now+250;benchmarkUpdatePanel();return null;}
   if(now<run.nextUi)return null;
-  try{benchmarkPrepare(run,now);}catch(error){benchmarkFinishRun('setup-failed');benchmarkUpdatePanel(error.message);return null;}
+  try{if(benchmarkPrepare(run,now)===false)return null;}catch(error){benchmarkFinishRun('setup-failed');benchmarkUpdatePanel(error.message);return null;}
  }
  if(run.phase==='warmup'&&now>=run.warmedAt){
   if(shadowsEnabled!==run.plan[run.index].shadows){
@@ -357,6 +368,7 @@ function benchmarkTick(now){
   if(benchmarkReady(run)){
    syncWebGLResolution();
    benchmarkReleaseHold(run);
+   if(net.frameFatal)return null;
    run.report.scenario.layout=run.layout;
    run.environment=benchmarkEnvironment(run.manual);run.settings=benchmarkRig();run.roster=benchmarkRoster();
    const start=performance.now();

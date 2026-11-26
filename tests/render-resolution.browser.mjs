@@ -4,7 +4,7 @@ import test from 'node:test';
 import {buildName,chromium,launchOptions,openFixture} from './silhouette-fixture.mjs';
 
 const build=await readFile(new URL('../dist/'+buildName,import.meta.url),'utf8');
-const html=build.replace('requestAnimationFrame(frame);\n})();',`
+const html=build.replace('scheduleFrame();\n})();',`
  window.resolutionProbe={
   sample(){
    const s=state.squads[0];
@@ -30,7 +30,7 @@ const html=build.replace('requestAnimationFrame(frame);\n})();',`
    return selected===s.id;
   }
  };
-requestAnimationFrame(frame);
+scheduleFrame();
 })();`);
 const modes=[['auto',null],['high',1.6],['balanced-high',1.4],['balanced',1.2],['performance',1]];
 const setMode=(page,mode)=>page.evaluate(mode=>{

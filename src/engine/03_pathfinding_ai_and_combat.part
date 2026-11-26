@@ -116,6 +116,7 @@ function reactToHit(s,e){
 }
 // v4.4 solo companions: lightweight decision rules (no ML, no extra renderers).
 function startSoloWithAI(draftRandom){
+ if(net.frameFatal)return;
  const count=BUILD_MODE==='solo'?Math.max(0,Math.min(3,Number($('soloAiCount')?.value||0))):Math.max(0,Math.min(3,Number($('soloAiCount')?.value||0)));
  const owners=Array.from({length:count+1},(_,i)=>i);
  startDraft(owners,draftRandom);
@@ -843,6 +844,9 @@ function updateManualTargetOrder(s){
  updateAssignedTacticalOrder(s,o);
 }
 function action(sid,a){
+ return runLocalMutation('local-squad-action',applyLocalSquadAction,sid,a);
+}
+function applyLocalSquadAction(sid,a){
  if(['assist','skip-dbno'].includes(a.type)){if(net.mode==='guest'){sendGuestCommand(sid,a);return true;}return a.type==='assist'?commandArmyAssist(sid,a.targetId,net.slot):skipArmyDBNO(sid,net.slot);}
  if(!owns(sid)||state.phase!=='combat'||state.ended)return false;
  const s=state.squads[sid];
@@ -911,7 +915,7 @@ function sendGuestCommand(sid,a){
  }
  return true;
 }
-function applyAction(sid,a,owner=net.slot){if(!a||net.mode==='guest'||battlefieldRecoveryPaused()||state.phase!=='combat'||state.ended)return;const s=state.squads[sid];if(a.type==='assist')return commandArmyAssist(sid,a.targetId,owner);if(a.type==='skip-dbno')return skipArmyDBNO(sid,owner);if(!s||!s.alive||s.retired||s.owner!==owner)return;
+function applyAction(sid,a,owner=net.slot){if(net.frameFatal||!a||net.mode==='guest'||battlefieldRecoveryPaused()||state.phase!=='combat'||state.ended)return;const s=state.squads[sid];if(a.type==='assist')return commandArmyAssist(sid,a.targetId,owner);if(a.type==='skip-dbno')return skipArmyDBNO(sid,owner);if(!s||!s.alive||s.retired||s.owner!==owner)return;
  if(a.type==='attack'||a.type==='tactical'){
   const accepted=a.type==='attack'?applyManualTarget(s,a,owner):applyTacticalDestination(s,a,owner);
   if(accepted)overrideArmyAssist(s);
@@ -925,8 +929,14 @@ function applyAction(sid,a,owner=net.slot){if(!a||net.mode==='guest'||battlefiel
  if(a.type==='formation'&&s.archetype==='hero')change(sid,a.key);
  if(a.type==='skill')skill(sid,Number.isInteger(a.which)?a.which:0);
  if(a.type==='hold'){overrideArmyAssist(s);clearTacticalOrder(s);s.route=[];return true;}}
-function playerAction(a){if(net.mode==='guest'){sendGuestCommand(-1,a);return}applyPlayerAction(net.slot,a)}
-function applyPlayerAction(owner,a){if(!players().includes(owner))return;
+function playerAction(a){
+ return runLocalMutation('local-player-action',applyLocalPlayerAction,a);
+}
+function applyLocalPlayerAction(a){
+ if(net.mode==='guest'){sendGuestCommand(-1,a);return;}
+ applyPlayerAction(net.slot,a);
+}
+function applyPlayerAction(owner,a){if(net.frameFatal||!players().includes(owner))return;
  if(a.type==='draft')draftPick(owner,a.choice);
  if(a.type==='purchase')processShop(owner,a.purchase||{});
  if(a.type==='reward'&&typeof a.id==='string')claimEncounterReward(owner,a.id);

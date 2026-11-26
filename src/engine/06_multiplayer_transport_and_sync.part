@@ -7,6 +7,7 @@ async function loadP2P(){if(BUILD_MODE==='solo')throw new Error('Networking disa
 function netLabel(str){$('netStatus').textContent=str}
 function generateCode(){const bytes=new Uint8Array(3);crypto.getRandomValues(bytes);return [...bytes].map(v=>v.toString(16).padStart(2,'0')).join('').toUpperCase()}
 function p2pSend(key,data,target){
+ if(net.frameFatal&&key!=='bye')return false;
  const act=net.actions?.[key];if(!act)return false;
  try{const result=target?act.send(data,{target}):act.send(data);if(result?.catch)result.catch(e=>console.warn('P2P send failed',key,e));return true;}
  catch(e){console.warn('P2P send failed',key,e);return false;}
@@ -117,7 +118,7 @@ function correctVisual(entity,target,oldVisual){
  return {entity,x:target.x,z:target.z};
 }
 function useGuestState(packet){
- if(net.mode!=='guest'||!packet||typeof packet!=='object'||!Array.isArray(packet.squads)||!Array.isArray(packet.players))return;
+ if(net.frameFatal||net.mode!=='guest'||!packet||typeof packet!=='object'||!Array.isArray(packet.squads)||!Array.isArray(packet.players))return;
  const capture=typeof benchmarkCapture==='undefined'?null:benchmarkCapture;
  const receiveStarted=capture?performance.now():0,previousTime=capture?state.time:0;
  const wireBytes=JSON.stringify(packet).length;
@@ -298,7 +299,7 @@ function updateRosterAfterDeparture(slot){
  uiStamp='';lobbyButtons();renderFlow();dirty=true;
 }
 function registerHostPeer(peerId,msg){
- if(net.mode!=='host'||!msg||msg.protocol!==PROTOCOL)return;
+ if(net.frameFatal||net.mode!=='host'||!msg||msg.protocol!==PROTOCOL)return;
  if(net.peers.has(peerId)){
   p2pSend('welcome',{slot:net.peers.get(peerId),members:net.members,protocol:PROTOCOL,manualTargetVersion:1,tacticalVersion:1,navigationVersion:2},peerId);
   return;
@@ -344,6 +345,7 @@ function registerHostPeer(peerId,msg){
  lobbyButtons();notify(name+' joined the room.',2);
 }
 function sendTargetedSnapshot(peerId){
+ if(net.frameFatal||net.localMutation)return false;
  const capture=typeof benchmarkCapture==='undefined'?null:benchmarkCapture;
  if(!capture)return p2pSend('state',packState(),peerId);
  const start=performance.now();
@@ -361,8 +363,14 @@ function configureActions(room){
  const keys=['hello','welcome','roster','cmd','state','reject','bye','orderAck','ping','pong'];
  const acts={};for(const key of keys)acts[key]=room.makeAction(key);
  net.actions=acts;
- acts.hello.onMessage=(msg,{peerId})=>registerHostPeer(peerId,msg);
- acts.welcome.onMessage=(msg,{peerId})=>{
+ const session=net.session;
+ const listen=(phase,handler,classification='room-event-failure')=>(...args)=>{
+  if(net.frameFatal||net.session!==session||net.actions!==acts)return;
+  try{handler(...args);}
+  catch(error){stopFailedFrame(classification,1,error,phase);}
+ };
+ acts.hello.onMessage=listen('host-hello',(msg,{peerId})=>registerHostPeer(peerId,msg),'authoritative-failure');
+ acts.welcome.onMessage=listen('room-welcome',(msg,{peerId})=>{
   if(net.mode!=='connecting'||msg?.protocol!==PROTOCOL||!Number.isInteger(msg.slot)||msg.slot<1||msg.slot>3)return;
   // Only accept a host that is identified as the original room creator (slot 0).
   if(!Array.isArray(msg.members)||!msg.members.some(m=>m.slot===0&&m.peerId===peerId))return;
@@ -372,19 +380,19 @@ function configureActions(room){
   net.waitingNotified=false;net.lastNetError=null;net.candidates.clear();
   netLabel(`Connected! You're player ${msg.slot+1}. Waiting for host to start.`);
   lobbyButtons();uiStamp='';renderFlow();
- };
- acts.roster.onMessage=(msg,{peerId})=>{
+ });
+ acts.roster.onMessage=listen('guest-roster',(msg,{peerId})=>{
   if(net.mode!=='guest'||peerId!==net.hostPeer||!Array.isArray(msg?.members))return;
   net.members=msg.members;lobbyButtons();uiStamp='';renderFlow();
- };
- acts.reject.onMessage=(msg,{peerId})=>{
+ },'guest-state-failure');
+ acts.reject.onMessage=listen('room-reject',(msg,{peerId})=>{
   if(net.mode==='connecting'){
    const reason=String(msg?.reason||'Host declined the connection.').slice(0,140);
    leaveLocal();$('lobby').hidden=false;$('mainMenu').hidden=true;
    netLabel(reason);lobbyButtons();
   }
- };
- acts.cmd.onMessage=(msg,{peerId})=>{
+ });
+ acts.cmd.onMessage=listen('host-command',(msg,{peerId})=>{
   if(net.mode!=='host'||!msg||typeof msg!=='object')return;
   const owner=net.peers.get(peerId),a=msg.action;
   if(!Number.isInteger(owner)||!a||typeof a!=='object')return;
@@ -416,8 +424,8 @@ function configureActions(room){
    }
    if(moveOrder&&seq!==null)p2pSend('orderAck',{seq,squadId:msg.squadId,accepted},peerId);
   }
- };
- acts.orderAck.onMessage=(msg,{peerId})=>{
+ },'authoritative-failure');
+ acts.orderAck.onMessage=listen('guest-ack',(msg,{peerId})=>{
   if(net.mode!=='guest'||peerId!==net.hostPeer||!Number.isInteger(msg?.squadId))return;
   const targeting=net.pendingTargets.get(msg.squadId);
   if(targeting&&msg.seq===targeting.seq){
@@ -434,35 +442,35 @@ function configureActions(room){
    discardGuestMove(msg.squadId,msg.seq);
    notify('Host rejected the movement order.',1.6);
   }
- };
- acts.ping.onMessage=(msg,{peerId})=>{
+ },'guest-state-failure');
+ acts.ping.onMessage=listen('room-ping',(msg,{peerId})=>{
   if(net.mode==='host'&&net.peers.has(peerId)&&Number.isInteger(msg?.seq))
    p2pSend('pong',{seq:msg.seq},peerId);
- };
- acts.pong.onMessage=(msg,{peerId})=>{
+ });
+ acts.pong.onMessage=listen('room-pong',(msg,{peerId})=>{
   if(net.mode==='guest'&&peerId===net.hostPeer&&msg?.seq===net.pingSequence&&net.pingSent){
    const measured=performance.now()-net.pingSent;
    net.rttMs=net.rttMs===null?Math.round(measured):Math.round(net.rttMs*.65+measured*.35);
    if(typeof benchmarkCapture!=='undefined'&&benchmarkCapture?.includes(net.pingSent+measured))benchmarkCapture.add('networkRtt',measured);
    net.pingSent=0;
   }
- };
- acts.state.onMessage=(packet,{peerId})=>{
+ });
+ acts.state.onMessage=listen('guest-snapshot',(packet,{peerId})=>{
   if(net.mode!=='guest'||peerId!==net.hostPeer)return;
   useGuestState(packet);
- };
- acts.bye.onMessage=(msg,{peerId})=>{
+ },'guest-state-failure');
+ acts.bye.onMessage=listen('room-bye',(msg,{peerId})=>{
   if(net.mode==='guest'&&peerId===net.hostPeer){leaveLocal();netLabel('The host ended the room. Create or join another match.');}
- };
- room.onPeerJoin=peerId=>{
+ });
+ room.onPeerJoin=listen('room-discovery',peerId=>{
   if(net.mode==='connecting'&&net.intent==='guest'){
    net.candidates.add(peerId);net.lastHello=performance.now();
    netLabel('Peer discovered. Negotiating WebRTC and joining the host…');
    p2pSend('hello',{protocol:PROTOCOL,name:net.myName},peerId);
   }
   // The host does not assume new connections are players until they introduce themselves.
- };
- room.onPeerLeave=peerId=>{
+ });
+ room.onPeerLeave=listen('room-peer-departure',peerId=>{
   net.candidates.delete(peerId);
   if(net.mode==='guest'&&peerId===net.hostPeer){leaveLocal();netLabel('Connection lost. Rejoin the same room from this tab to resume if the host is still running.');}
   else if(net.mode==='host'&&net.peers.has(peerId)){
@@ -472,26 +480,30 @@ function configureActions(room){
    updateRosterAfterDeparture(slot);p2pSend('roster',{members:net.members});
    notify('Player '+(slot+1)+' disconnected.',2);
   }
- };
+ });
 }
 async function room(mode){
- if(net.mode!=='solo')return;
+ if(net.frameFatal||net.mode!=='solo')return;
  const name=$('playerName').value.trim().slice(0,16)||'Commander';
  const code=mode==='host'?generateCode():$('roomCode').value.trim().toUpperCase();
  if(!/^[A-F0-9]{6}$/.test(code))return netLabel('Enter a six-character hexadecimal room code.');
  const session=++net.session;
- net.mode='connecting';net.intent=mode;net.room=code;net.myName=name;
- net.candidates.clear();net.lastNetError=null;net.lastHello=0;
- $('roomCode').value=code;clearViewerControls();state=makeState();state.phase='lobby';selected=-1;uiStamp='';cardsStamp='';
- net.waitingSince=performance.now();net.waitingNotified=false;$('mainMenu').hidden=true;$('lobby').hidden=false;
- netLabel(mode==='host'?'Preparing a peer-hosted room…':'Searching for the host through WebRTC…');
- lobbyButtons();makeCards();renderFlow();
+ const prepared=runLocalMutation('local-room-entry',()=>{
+  net.frameRecovery=null;net.mode='connecting';net.intent=mode;net.room=code;net.myName=name;
+  net.candidates.clear();net.lastNetError=null;net.lastHello=0;
+  $('roomCode').value=code;$('retryRoom').disabled=false;clearViewerControls();state=makeState();state.phase='lobby';selected=-1;uiStamp='';cardsStamp='';
+  net.waitingSince=performance.now();net.waitingNotified=false;$('mainMenu').hidden=true;$('lobby').hidden=false;
+  netLabel(mode==='host'?'Preparing a peer-hosted room…':'Searching for the host through WebRTC…');
+  lobbyButtons();makeCards();renderFlow();
+  return true;
+ });
+ if(!prepared)return;
  try{
-  const {joinRoom,selfId}=await loadP2P();if(net.session!==session)return;
+  const {joinRoom,selfId}=await loadP2P();if(net.frameFatal||net.session!==session)return;
   net.localPeer=selfId;
   const chan=joinRoom({appId:APP_ID},code,{
    onJoinError:({peerId,error})=>{
-    if(net.session!==session)return;
+    if(net.frameFatal||net.session!==session)return;
     const reason=String(error?.message||'peer connection failed').slice(0,145);
     net.lastNetError={reason,peerId:String(peerId||'').slice(0,8)};
     console.warn('[Veilwards P2P] Peer negotiation failed:',peerId,error);
@@ -512,18 +524,25 @@ async function room(mode){
    // A host may not yet have joined the signaling network; wait without making up a session.
    netLabel('Looking for room '+code+'… A host must keep their game open.');lobbyButtons();
   }
- }catch(e){if(net.session!==session)return;leaveLocal();$('lobby').hidden=false;$('mainMenu').hidden=true;
+ }catch(e){if(net.frameFatal||net.session!==session)return;leaveLocal();$('lobby').hidden=false;$('mainMenu').hidden=true;
   netLabel('Could not start WebRTC: '+e.message+'. Check Internet access to esm.sh and public signaling relays.');}
 }
-function leaveLocal(){
- guestImpactClock.clear();guestMoveAuthority.clear();
+// Detach first so deferred callbacks from this channel cannot reach any new
+// game. A failed-session exit waits for closure before resetting gameplay.
+function detachLocalRoom(){
+ guestImpactClock.clear();guestAreaClock.clear();guestMoveAuthority.clear();
  net.session++;const channel=net.channel;
- if(net.mode==='host')p2pSend('bye',{reason:'Host ended room'});
+ if(net.mode==='host'){try{p2pSend('bye',{reason:'Host ended room'});}catch{}}
  net.channel=null;net.actions=null;net.mode='solo';net.room='';net.slot=0;net.members=[];
  net.hostPeer=null;net.peers=new Map();net.disconnectedRunPeers.clear();net.sending=false;net.waitingNotified=false;
  net.remoteTargets.clear();net.pendingMoves.clear();net.pendingTargets.clear();net.navigationVersion=1;net.manualTargetSupported=false;net.tacticalSupported=false;net.hostTacticalConfig=null;net.lastReceive=0;net.recvCount=0;net.rxBytes=0;net.txBytes=0;
  net.moveAckMs=null;net.rttMs=null;net.lastPing=0;net.pingSequence=0;net.nextMoveSeq=0;
  net.intent=null;net.candidates.clear();net.lastNetError=null;
+ return channel;
+}
+function leaveLocal(){
+ if(net.frameFatal)return Promise.resolve();
+ const channel=detachLocalRoom();
  // Wait for the old room to close before rejoining with the same app ID / room ID.
  // Trystero may otherwise return the old (closed) room from its internal cache.
  let closing=Promise.resolve();
@@ -533,32 +552,43 @@ function leaveLocal(){
 }
 $('lobbyBtn').onclick=()=>{$('lobby').hidden=!$('lobby').hidden;uiStamp='';if(!$('lobby').hidden)$('mainMenu').hidden=true;else renderFlow()};
 $('lobbyClose').onclick=()=>{$('lobby').hidden=true;uiStamp='';renderFlow()};
-$('backFromLobby').onclick=()=>{if(net.mode!=='solo')leaveLocal();else{$('lobby').hidden=true;reset()}};
+$('backFromLobby').onclick=localMutationHandler('local-return-to-menu',()=>{if(net.mode!=='solo')leaveLocal();else{$('lobby').hidden=true;reset();}});
 $('hostRoom').onclick=()=>room('host');$('joinRoom').onclick=()=>room('guest');
 $('retryRoom').onclick=async()=>{
- if(net.mode!=='connecting'||net.intent!=='guest')return;
+ if(net.frameFatal||net.mode!=='connecting'||net.intent!=='guest')return;
  const code=net.room,name=net.myName;
  $('retryRoom').disabled=true;netLabel('Restarting the peer connection…');
- await leaveLocal();
+ const closing=runLocalMutation('local-retry-leave',leaveLocal),session=net.session;
+ if(net.frameFatal)return;
+ await closing;
+ if(net.frameFatal||net.session!==session||net.mode!=='solo')return;
  $('playerName').value=name;$('roomCode').value=code;
  $('mainMenu').hidden=true;$('lobby').hidden=false;
  $('retryRoom').disabled=false;
  await room('guest');
 };
 $('shareRoom').onclick=async()=>{
- if(!net.room)return;
+ if(net.frameFatal||!net.room)return;
+ const session=net.session;
  // Inside itch.io this URL can point to the embedded HTML file on itch.zone.
  // It is playable as a direct standalone browser link, but a new upload may change it.
  const url=new URL(location.href);url.searchParams.set('room',net.room);url.hash='';
  const invite=url.toString();
  if(navigator.share){try{await navigator.share({title:'Veilwards P2P co-op',text:'Join my Veilwards match · room '+net.room,url:invite});return}
   catch(e){if(e?.name==='AbortError')return}}
- try{await navigator.clipboard.writeText(invite);netLabel('Invite link copied · room '+net.room+' (keep this tab open).')}
- catch{netLabel('Room '+net.room+' · Copy this address: '+invite)}
+ try{await navigator.clipboard.writeText(invite);if(!net.frameFatal&&net.session===session)netLabel('Invite link copied · room '+net.room+' (keep this tab open).')}
+ catch{if(!net.frameFatal&&net.session===session)netLabel('Room '+net.room+' · Copy this address: '+invite)}
 };
-$('beginOnline').onclick=()=>{if(net.mode!=='host'||state.phase!=='lobby')return;startDraft(net.members.map(m=>m.slot));lobbyButtons();sendSnapshot()};
-$('leaveRoom').onclick=()=>leaveLocal();
+const startOnlineDraft=localMutationHandler('local-online-start',()=>{
+ startDraft(net.members.map(m=>m.slot));lobbyButtons();return true;
+});
+$('beginOnline').onclick=()=>{
+ if(net.frameFatal||net.mode!=='host'||state.phase!=='lobby')return;
+ if(startOnlineDraft())sendSnapshot();
+};
+$('leaveRoom').onclick=localMutationHandler('local-return-to-menu',leaveLocal);
 function sendSnapshot(){
+ if(net.frameFatal||net.localMutation)return;
  const capture=typeof benchmarkCapture==='undefined'?null:benchmarkCapture;
  const start=capture?performance.now():0,probe=capture?.includes(start)?capture:null;
  if(probe)probe.count('sendAttempts');

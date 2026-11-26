@@ -213,13 +213,13 @@ function updateCards(){if(!state)return;renderArmyRecoveryControls();
  }
 }
 let hold=null;
-function setupHold(trigger,id){trigger.addEventListener('pointerdown',e=>{if(!owns(id)||state.squads[id]?.archetype!=='hero'||state.phase!=='combat')return;e.stopPropagation();e.preventDefault();if(hold)finishHold(null);hold={id,trigger,startX:e.clientX,startY:e.clientY,pointer:e.pointerId,open:false,choice:null};hold.timer=setTimeout(()=>{if(hold?.id===id)openPopup()},350);try{trigger.setPointerCapture(e.pointerId)}catch{}});
+function setupHold(trigger,id){trigger.addEventListener('pointerdown',e=>{if(net.frameFatal||!owns(id)||state.squads[id]?.archetype!=='hero'||state.phase!=='combat')return;e.stopPropagation();e.preventDefault();if(hold)finishHold(null);hold={id,trigger,startX:e.clientX,startY:e.clientY,pointer:e.pointerId,open:false,choice:null};const pending=hold;hold.timer=setTimeout(()=>{if(hold===pending&&!net.frameFatal)openPopup()},350);try{trigger.setPointerCapture(e.pointerId)}catch{}});
 trigger.addEventListener('pointermove',e=>{if(!hold||hold.pointer!==e.pointerId)return;if(hold.open)highlightPopup(e.clientX,e.clientY);else if(Math.hypot(e.clientX-hold.startX,e.clientY-hold.startY)>22){clearTimeout(hold.timer);}});
-trigger.addEventListener('pointerup',e=>{if(!hold||hold.pointer!==e.pointerId)return;e.stopPropagation();if(hold.open){highlightPopup(e.clientX,e.clientY);finishHold(hold.choice)}else{const id=hold.id;finishHold(null);let next={shield:'balanced',balanced:'spear',spear:'shield'}[state.squads[id].formation];focusSquad(id);action(id,{type:'formation',key:next})}});
-trigger.addEventListener('pointercancel',()=>finishHold(null));trigger.addEventListener('contextmenu',e=>{e.preventDefault();if(!hold){hold={id,trigger,open:true,choice:null};openPopup()}})}
-function openPopup(){if(!hold)return;hold.open=true;popup.hidden=false;popup.innerHTML=Object.keys(form).map(k=>`<button class="popupBtn" data-val="${k}" type="button"><span>${formShort[k]}</span>${form[k].name}</button>`).join('');const rect=hold.trigger.getBoundingClientRect(),sr=stage.getBoundingClientRect();let top=rect.top-sr.top-76,left=rect.left-sr.left+rect.width/2-123;popup.style.top=Math.max(12,top)+'px';popup.style.left=clamp(left,5,sr.width-255)+'px';popup.querySelectorAll('button').forEach(b=>b.onclick=()=>{let id=hold?.id;if(id===undefined)return;finishHold(b.dataset.val)});notify('Slide to a formation, then release.',1.3)}
+trigger.addEventListener('pointerup',e=>{if(net.frameFatal||!hold||hold.pointer!==e.pointerId)return;e.stopPropagation();if(hold.open){highlightPopup(e.clientX,e.clientY);finishHold(hold.choice)}else{const id=hold.id;finishHold(null);let next={shield:'balanced',balanced:'spear',spear:'shield'}[state.squads[id].formation];focusSquad(id);action(id,{type:'formation',key:next})}});
+trigger.addEventListener('pointercancel',()=>finishHold(null));trigger.addEventListener('contextmenu',e=>{e.preventDefault();if(!net.frameFatal&&!hold){hold={id,trigger,open:true,choice:null};openPopup()}})}
+function openPopup(){if(net.frameFatal||!hold)return;hold.open=true;popup.hidden=false;popup.innerHTML=Object.keys(form).map(k=>`<button class="popupBtn" data-val="${k}" type="button"><span>${formShort[k]}</span>${form[k].name}</button>`).join('');const rect=hold.trigger.getBoundingClientRect(),sr=stage.getBoundingClientRect();let top=rect.top-sr.top-76,left=rect.left-sr.left+rect.width/2-123;popup.style.top=Math.max(12,top)+'px';popup.style.left=clamp(left,5,sr.width-255)+'px';popup.querySelectorAll('button').forEach(b=>b.onclick=()=>{let id=hold?.id;if(id===undefined)return;finishHold(b.dataset.val)});notify('Slide to a formation, then release.',1.3)}
 function highlightPopup(x,y){if(!hold?.open)return;hold.choice=null;popup.querySelectorAll('.popupBtn').forEach(b=>{let r=b.getBoundingClientRect(),yes=x>=r.left&&x<=r.right&&y>=r.top&&y<=r.bottom;b.classList.toggle('highlight',yes);if(yes)hold.choice=b.dataset.val})}
-function finishHold(option){if(!hold)return;clearTimeout(hold.timer);let id=hold.id;hold=null;popup.hidden=true;popup.innerHTML='';if(option){focusSquad(id);action(id,{type:'formation',key:option})}}
+function finishHold(option){if(!hold)return;clearTimeout(hold.timer);let id=hold.id;hold=null;popup.hidden=true;popup.innerHTML='';if(option&&!net.frameFatal){focusSquad(id);action(id,{type:'formation',key:option})}}
 function canvasPos(e){const r=canvas.getBoundingClientRect();return{x:e.clientX-r.left,y:e.clientY-r.top}}
 // Select the *body*, not a tall weapon, overhead banner, or a whole vertical
 // capsule extending up from the feet. A compact, screen-projected torso ellipse
@@ -367,6 +367,9 @@ function spacedSquadDestinations(squads,destination){
  return result;
 }
 function issueArmedBattlefieldOrder(a){
+ return runLocalMutation('local-group-order',applyArmedBattlefieldOrder,a);
+}
+function applyArmedBattlefieldOrder(a){
  if(!['move','hold','attack','tactical'].includes(a?.type)||(a.type!=='hold'&&(!Number.isInteger(a.x)||!Number.isInteger(a.z)||blocked(a.x,a.z)))){
   disarmTacticalCommand();updateTacticalDock();return false;
  }
@@ -393,6 +396,7 @@ function issueArmedBattlefieldOrder(a){
  return issued>0;
 }
 function commandAt(p,forced=false,pressedId=null,pressedEnemy=null,toggle=false){
+ if(net.frameFatal)return false;
  if(state.phase!=='combat'){disarmTacticalCommand();return false;}
  if(state.training&&trainingPlacementArmed&&!forced){disarmTacticalCommand();const tile=pickTile(p);if(tile)trainingSpawnAt(tile.x,tile.z);else notify('Tap a tile within the training field.',1.5);return;}
  // Tapping a moving figure should select the unit beneath the original press,
@@ -420,6 +424,16 @@ function commandAt(p,forced=false,pressedId=null,pressedEnemy=null,toggle=false)
 // pinch or two-finger twist cancels the tap, including when over a soldier.
 const activeCanvasPointers=new Map();
 let cameraGesture=null;
+function cancelStoppedSessionInput(){
+ const pointers=[...activeCanvasPointers.keys()],formation=hold;
+ activeCanvasPointers.clear();cameraGesture=null;pointerDown=null;
+ trainingPlacementArmed=false;disarmTacticalCommand();
+ for(const id of pointers){try{canvas.releasePointerCapture(id);}catch{}}
+ if(formation){
+  try{formation.trigger.releasePointerCapture(formation.pointer);}catch{}
+  finishHold(null);
+ }
+}
 function gesturePair(){
  if(activeCanvasPointers.size<2)return null;
  const [a,b]=[...activeCanvasPointers.values()].slice(0,2);
@@ -427,7 +441,7 @@ function gesturePair(){
 }
 function wrapGestureAngle(a){return Math.atan2(Math.sin(a),Math.cos(a))}
 canvas.addEventListener('pointerdown',e=>{
- if(e.button===2)return; // contextmenu confirms the armed ground order
+ if(net.frameFatal||e.button===2)return; // contextmenu confirms the armed ground order
  if(e.cancelable)e.preventDefault();
  const p=canvasPos(e);
  hover=pickTile(p); // Preview only; pointerup confirms the destination.
@@ -443,6 +457,7 @@ canvas.addEventListener('pointerdown',e=>{
  try{canvas.setPointerCapture(e.pointerId)}catch{}
 });
 canvas.addEventListener('pointermove',e=>{
+ if(net.frameFatal)return;
  const p=canvasPos(e);
  if(!activeCanvasPointers.has(e.pointerId)){
   if(e.pointerType!=='touch')hover=pickTile(p);
@@ -472,6 +487,7 @@ canvas.addEventListener('pointermove',e=>{
  cameraGesture.last=p;
 });
 function finishCanvasPointer(e,cancelled=false){
+ if(net.frameFatal)return;
  const known=activeCanvasPointers.has(e.pointerId),p=canvasPos(e);
  if(!known)return;
  const g=cameraGesture;
@@ -485,14 +501,14 @@ function finishCanvasPointer(e,cancelled=false){
  else if(cameraGesture){cameraGesture.multi=true;cameraGesture.dragged=true;cameraGesture.pair=gesturePair();}
  hover=null;
 }
-canvas.addEventListener('pointerup',e=>finishCanvasPointer(e));
+canvas.addEventListener('pointerup',localMutationHandler('local-battlefield-pointer',finishCanvasPointer));
 canvas.addEventListener('pointercancel',e=>finishCanvasPointer(e,true));
 canvas.addEventListener('pointerleave',()=>{hover=null});
 canvas.addEventListener('wheel',e=>{
  if(e.cancelable)e.preventDefault();
  zoomCameraAt(Math.exp(clamp(e.deltaY,-260,260)*.0014),canvasPos(e));
 },{passive:false});
-canvas.addEventListener('contextmenu',e=>{e.preventDefault();commandAt(canvasPos(e),true)});
+canvas.addEventListener('contextmenu',localMutationHandler('local-battlefield-pointer',e=>{e.preventDefault();commandAt(canvasPos(e),true);}));
 // A compact camera dock is easier to reach on Android than keyboard modifiers.
 $('cameraIn').onclick=()=>zoomCameraAt(.83,{x:canvas.clientWidth/2,y:canvas.clientHeight/2});
 $('cameraOut').onclick=()=>zoomCameraAt(1.2,{x:canvas.clientWidth/2,y:canvas.clientHeight/2});
@@ -530,11 +546,14 @@ $('receiverPolicyBtn').onclick=()=>{
  notify(selectiveShadowReceiversEnabled?'Fast sphere rendering active':'Original sphere receiver shading restored',1.8);
 };
 updateReceiverPolicyToggle();
-$('pauseBtn').onclick=()=>{if(net.mode==='guest'||battlefieldRecoveryPaused()||state.phase!=='combat')return;state.paused=!state.paused;dirty=true;syncHUD()};
-$('speedBtn').onclick=()=>{if(net.mode==='guest'||battlefieldRecoveryPaused()||state.phase!=='combat')return;state.speed=state.speed===1?2:1;syncHUD()};
-$('resetBtn').onclick=()=>{if(net.mode==='guest')leaveLocal();else if(net.mode==='host')leaveLocal();else reset()};
-$('playAgain').onclick=()=>{if(net.mode==='guest')leaveLocal();else if(net.mode==='host')leaveLocal();else reset()};
+$('pauseBtn').onclick=localMutationHandler('local-pause',()=>{if(net.mode==='guest'||battlefieldRecoveryPaused()||state.phase!=='combat')return;state.paused=!state.paused;dirty=true;syncHUD();});
+$('speedBtn').onclick=localMutationHandler('local-speed',()=>{if(net.mode==='guest'||battlefieldRecoveryPaused()||state.phase!=='combat')return;state.speed=state.speed===1?2:1;syncHUD();});
+$('resetBtn').onclick=$('playAgain').onclick=()=>{
+ if(net.frameFatal)return exitFrameFailure();
+ return runLocalMutation('local-return-to-menu',net.mode==='guest'||net.mode==='host'?leaveLocal:reset);
+};
 window.addEventListener('keydown',e=>{
+ if(net.frameFatal)return;
  if(e.key.toLowerCase()==='escape'&&state?.phase==='shop'&&pendingShopPurchase){e.preventDefault();cancelShopPurchase();return}
  const active=document.activeElement,choiceInput=active?.tagName==='INPUT'&&['checkbox','radio','button'].includes(active.type);
  if((['INPUT','TEXTAREA','SELECT'].includes(active?.tagName)&&!choiceInput)||active?.isContentEditable||e.isComposing||!$('lobby').hidden||state.phase!=='combat'||state.ended)return;
@@ -866,16 +885,16 @@ $('shopReroll').onclick=()=>{if(state.phase==='shop'&&!pendingShopPurchase)playe
 $('shopManageToggle').onclick=()=>{shopManagementOpen=!shopManagementOpen;uiStamp='';renderFlow()};
 $('shopManageClose').onclick=()=>{shopManagementOpen=false;uiStamp='';renderFlow()};
 $('shopCancelPurchase').onclick=()=>cancelShopPurchase();
-$('shopConfirmPurchase').onclick=()=>{
+$('shopConfirmPurchase').onclick=localMutationHandler('local-shop-confirm',()=>{
  if(!pendingShopPurchase||state.phase!=='shop')return;
  const purchase=pendingShopPurchase;pendingShopPurchase=null;uiStamp='';
  playerAction({type:'purchase',purchase});renderFlow();
-};
+});
 $('shopScreen').addEventListener('contextmenu',e=>{if(pendingShopPurchase){e.preventDefault();cancelShopPurchase()}});
 $('shopReady').onclick=()=>playerAction({type:'purchase',purchase:{kind:state.ready[net.slot]?'unready':'ready'}});
 $('shopStart').onclick=()=>playerAction({type:'purchase',purchase:{kind:'start'}});
 $('intermissionReady').onclick=()=>playerAction({type:'continue'});
-$('startSolo').onclick=()=>{if(net.mode!=='solo')leaveLocal();startSoloWithAI()};
+$('startSolo').onclick=localMutationHandler('local-solo-start',()=>{if(net.mode!=='solo')leaveLocal();startSoloWithAI();});
 $('startMultiplayer').onclick=()=>{if(BUILD_MODE==='solo')return; $('mainMenu').hidden=true;$('lobby').hidden=false;uiStamp='';lobbyButtons()};
 
 function renderArmyRecoveryControls(){
@@ -888,7 +907,7 @@ function renderArmyRecoveryControls(){
  panel.hidden=!down.length||state.phase!=='combat';if(panel.dataset.stamp===stamp)return;panel.dataset.stamp=stamp;panel.replaceChildren();panel.hidden=!down.length||state.phase!=='combat';
  for(const u of down){const row=document.createElement('div');row.style.marginBottom='8px';const text=document.createElement('div');text.dataset.recoveryId=String(u.id);text.textContent=`${u.name} #${u.id} · P${u.owner+1} · ${(u.respawnProtectionRemaining||0)>0?`Protected ${Math.ceil(u.respawnProtectionRemaining)}s`:armyLifecycle(u)==='dbno'?`DBNO ${Math.ceil(u.dbnoRemaining)}s · Rescue ${Math.floor((u.resurrectionProgress||0)*100)}% (${u.rescueHelperCount||0})`:`Respawn ${Math.ceil(u.respawnRemaining)}s`}`;row.appendChild(text);
  if(armyLifecycle(u)==='dbno'){
-  const assist=document.createElement('button');assist.textContent='Assist with selected';assist.onclick=()=>{for(const h of selectedCommandableSquads())action(h.id,{type:'assist',targetId:u.id});};row.appendChild(assist);
+  const assist=document.createElement('button');assist.textContent='Assist with selected';assist.onclick=localMutationHandler('local-group-assist',()=>{for(const h of selectedCommandableSquads())action(h.id,{type:'assist',targetId:u.id});});row.appendChild(assist);
   if(u.owner===net.slot){const skip=document.createElement('button');skip.textContent='Skip DBNO → respawn';skip.title='Irreversible: cancels rescue and starts ordinary respawn';skip.onclick=()=>action(u.id,{type:'skip-dbno'});row.appendChild(skip);}
  }for(const b of row.querySelectorAll('button'))b.style.cssText='min-height:44px;padding:6px;margin:3px 3px 0 0;border-radius:5px';panel.appendChild(row);}
 }
@@ -904,7 +923,7 @@ for(const id of ['graphicsSettings0','graphicsSettings1','graphicsSettings2']){
  };
 }
 renderResolutionSelect.onchange=()=>{
- if(benchmarkRun||!validRenderResolution(renderResolutionSelect.value))return;
+ if(net.frameFatal||benchmarkRun||!validRenderResolution(renderResolutionSelect.value))return;
  renderResolutionPreference=renderResolutionSelect.value;
  try{window.localStorage.setItem(RENDER_RESOLUTION_KEY,renderResolutionPreference);}catch{}
  syncWebGLResolution();

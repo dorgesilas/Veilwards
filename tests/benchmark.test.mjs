@@ -7,6 +7,7 @@ const read=name=>readFileSync(new URL('../src/engine/'+name+'.part',import.meta.
 const resolutionSource=read('01_scene_assets_and_unit_meshes').split('const RENDER_RESOLUTIONS=')[1].split('renderer.outputColorSpace')[0];
 const captureSource=read('07c_benchmark_capture');
 const scenarioSource=read('07d_benchmark_scenarios');
+const mutationSource=read('02_terrain_state_draft_and_shop').split('function runLocalMutation')[1].split('// Viewer-local command intentions')[0];
 const boot=read('08_game_loop_and_boot');
 const loopSource=boot.slice(0,boot.indexOf('window.__VEILWARDS_DEV__='));
 const pathSource=read('03_pathfinding_ai_and_combat').split('function move(')[0];
@@ -42,7 +43,7 @@ function harness(){
   clamp:(x,min,max)=>Math.min(Math.max(min,x),max),
  });
  const run=source=>runInContext(source,context);
- run('const RENDER_RESOLUTIONS='+resolutionSource+'\n'+captureSource+'\n'+scenarioSource+'\n'+shadowMeshSource);
+ run('function runLocalMutation'+mutationSource+'\nconst RENDER_RESOLUTIONS='+resolutionSource+'\n'+captureSource+'\n'+scenarioSource+'\n'+shadowMeshSource);
  return {context,run,renderer,events,canvasEvents,setTime:value=>{now=value;},reads:()=>reads};
 }
 

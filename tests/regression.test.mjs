@@ -768,7 +768,7 @@ test('selected unit uses a screen-space edge mask; no body enlargement or recolo
  assert.ok(!assets.includes('UNIT_OUTLINE_WIDTH_SCALE')&&!assets.includes('drawUnitOutline('),'old enlarged mesh shell is gone');
  const draws=[];
  class Scene{constructor(){this.objects=[]}add(obj){this.objects.push(obj)}}
- class Color{constructor(hex){this.hex=hex}set(hex){this.hex=hex;return this}}
+ class Color{constructor(hex){this.hex=hex}set(hex){this.hex=hex;return this}equals(other){return this.hex===other.hex}}
  class Vector2{constructor(x=0,y=0){this.x=x;this.y=y}set(x,y){this.x=x;this.y=y;return this}}
  class Material{constructor(opts){Object.assign(this,opts)}}
  class Mesh{constructor(geometry,material){this.geometry=geometry;this.material=material;
@@ -780,18 +780,19 @@ test('selected unit uses a screen-space edge mask; no body enlargement or recolo
   setSize(w,h){this.width=w;this.height=h}}
  const previousTarget={};
  const rendererInstance={
-  autoClear:true,target:previousTarget,face:3,level:2,
+  autoClear:true,target:previousTarget,face:3,level:2,clearColor:'#1c2935',clearAlpha:1,
   getDrawingBufferSize(v){v.set(320,180)},getRenderTarget(){return this.target},
   getActiveCubeFace(){return this.face},getActiveMipmapLevel(){return this.level},
   setRenderTarget(t,face=0,level=0){this.target=t;this.face=face;this.level=level},
-  getClearColor(){return new Color('#1c2935')},getClearAlpha(){return 1},
-  setClearColor(){},clear(){draws.push({kind:'clear'})},
+  getClearColor(color){return color.set(this.clearColor)},getClearAlpha(){return this.clearAlpha},
+  setClearColor(color,alpha){this.clearColor=color instanceof Color?color.hex:color;this.clearAlpha=alpha;},clear(){draws.push({kind:'clear'})},
   render(scene){draws.push({kind:'render',scene})}
  };
  const ctx=createContext({
   THREE:{Scene,Mesh,MeshBasicMaterial:Material,ShaderMaterial:Material,
    Vector2,Color,WebGLRenderTarget:RenderTarget,PlaneGeometry:class {},OrthographicCamera:class {},
    RGBAFormat:1,LinearFilter:1,DoubleSide:2},
+  net:{frameRecovery:null},outlineRestorePending:null,outlineRestoreError:null,
   renderer:rendererInstance,mobileShadowDevice:false,camera:{},canvas:{clientWidth:320,clientHeight:180},autoRenderPixelRatio:()=>1,
  });
  runInContext(assets.slice(start,end),ctx);
@@ -808,6 +809,8 @@ test('selected unit uses a screen-space edge mask; no body enlargement or recolo
  assert.equal(rendererInstance.target,previousTarget,'framebuffer restored');
  assert.equal(rendererInstance.face,3,'cube face restored');
  assert.equal(rendererInstance.level,2,'mipmap level restored');
+ assert.equal(rendererInstance.clearColor,'#1c2935','clear color restored');
+ assert.equal(rendererInstance.clearAlpha,1,'clear alpha restored');
  const material=runInContext('selectedOutlineMaterial',ctx);
  const shader=material.fragmentShader;
  assert.match(shader,/float inside=texture2D\(uMask,vUv\)\.a/);
@@ -826,8 +829,10 @@ const renderer=read('04_world_camera_and_rendering.part');
  assert.match(renderer,/resetSelectedOutline\(\);startDraw\([^)]*\)/,'begin each frame with an empty outline mask');
  assert.match(renderer,/selected&&s\.alive&&!s\.retired&&owns\(s\.id\)/,'restrict outline owner to a living selected squad');
  assert.match(renderer,/addSelectedOutlinePart\(m,wx,wy,wz,sx\*k,sy\*k,sz\*k,angle\)/);
- assert.match(renderer,/renderer\.render\(scene,camera\);renderSelectedOutline\(\);renderVectorFX\(\)/,
-  'screen-space border must be composited after the normal 3D scene');
+ assert.match(renderer,/function submitBattlefieldScene\(\)\{[\s\S]*?renderer\.render\(scene,camera\)/);
+ assert.match(renderer,/function submitCanvasEffects\(\)\{\s*framePhase='canvas-effects';renderVectorFX\(\)/);
+ assert.match(renderer,/submitBattlefieldScene\(\);renderSelectedOutline\(\);submitCanvasEffects\(\)/,
+  'screen-space border must be composited after the normal 3D scene and before effects');
  const enemies=renderer.slice(renderer.indexOf('function drawEnemy(e,t){'),renderer.indexOf('let hudLast='));
  assert.match(enemies,/true,sc,0,false,null,0,walk\.phase\)/,'enemies must not generate selection masks');
 });
@@ -6495,8 +6500,17 @@ test('Lifecycle timing simultaneous DBNO expiry, helper recovery and grace expir
  const h=recovery2d('hero',1),a=h.a;h.wipe();a.skipArmyDBNO(0,0);h.u.respawnRemaining=.02;h.u.attack=99;const target=a.getUnit(1);Object.assign(target,{x:8,z:8,dbnoRemaining:.02});a.getState().respawnLocation={x:8,z:7};h.r().graceRemaining=.02;a.update(.05);assert.equal(h.u.alive,true);assert.equal(h.r().phase,'idle');assert.equal(h.r().lastStandAvailable,true);assert.equal(target.lifecycle,'respawning');assert.equal(target.respawnRemaining,10);assert.equal(target.resurrectionProgress,0);assert.equal(h.u.assistTargetId,undefined);
 });
 test('Lifecycle timing paused Last Stand updates the visible countdown through the actual HUD throttle',()=>{
- const h=recorderHarness(),gate=read('08_game_loop_and_boot.part').match(/if\(dirty&&t-hudLast>150\)\{syncHUD\(\);hudLast=t;dirty=false\}/);assert.ok(gate);h.hit('lethal');runInContext('updatePartyWipe(5);syncExpeditionRecoveryHUD();globalThis.hudLast=0;globalThis.t=0;syncHUD=()=>syncExpeditionRecoveryHUD();dirty=false',h.ctx);assert.match(h.el('expeditionRecoveryHUD').textContent,/LAST STAND.*5s/);
- for(let i=0;i<22;i++){h.api.update(.05);runInContext('t+=200',h.ctx);runInContext(gate[0],h.ctx);}assertNear(h.api.getState().expeditionRecovery.pauseRemaining,3.9);assert.equal(h.api.getState().time,0);assert.match(h.el('expeditionRecoveryHUD').textContent,/LAST STAND.*4s.*paused/);
+ const h=recorderHarness(),boot=read('08_game_loop_and_boot.part');
+ const start=boot.indexOf('function presentFrameHUD('),end=boot.indexOf('window.__VEILWARDS_DEV__=',start);
+ assert.ok(start>=0&&end>start);
+ h.hit('lethal');
+ runInContext(boot.slice(start,end),h.ctx);
+ runInContext('updatePartyWipe(5);syncExpeditionRecoveryHUD();globalThis.hudLast=0;globalThis.t=0;globalThis.perfSampleAt=Infinity;globalThis.toastEl={classList:{contains:()=>false}};syncHUD=()=>syncExpeditionRecoveryHUD();dirty=false',h.ctx);
+ assert.match(h.el('expeditionRecoveryHUD').textContent,/LAST STAND.*5s/);
+ for(let i=0;i<22;i++){h.api.update(.05);runInContext('presentFrameHUD(t+=200)',h.ctx);}
+ assertNear(h.api.getState().expeditionRecovery.pauseRemaining,3.9);
+ assert.equal(h.api.getState().time,0);
+ assert.match(h.el('expeditionRecoveryHUD').textContent,/LAST STAND.*4s.*paused/);
 });
 
 function rescueOverrideTraining(kaelX=10){

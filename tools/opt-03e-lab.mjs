@@ -28,8 +28,8 @@ const serve=source=>{
  const game=source.replaceAll('Math.random','seededGameRandom').replace("(()=>{'use strict';",`(()=>{'use strict';
 let seed=593548;
 function seededGameRandom(){return (seed=(Math.imul(seed,1664525)+1013904223)>>>0)/2**32;}`);
- const entry='requestAnimationFrame(frame);\n})();';
- const instrumented=game.replace(entry,'Object.assign(BENCHMARK_PRESETS.quick,{warmupMs:0,durationMs:334});\n'+entry);
+ const entry=/((?:requestAnimationFrame\(frame\)|scheduleFrame\(\));\n\}\)\(\);)/;
+ const instrumented=game.replace(entry,'Object.assign(BENCHMARK_PRESETS.quick,{warmupMs:0,durationMs:334});\n$1');
  assert.notEqual(instrumented,game);
  return instrumented;
 };
