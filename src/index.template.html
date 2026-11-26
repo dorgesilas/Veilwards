@@ -91,6 +91,14 @@
   <button type="submit">Done</button>
  </form>
 </dialog>
+<dialog id="frameFailureDialog" class="modal" aria-labelledby="frameFailureTitle" aria-describedby="frameFailureMessage">
+ <h2 id="frameFailureTitle">Session stopped</h2>
+ <p id="frameFailureMessage"></p>
+ <div class="frameFailureActions">
+  <button id="leaveFailedFrame" type="button" autofocus>Return to menu</button>
+  <button id="reloadFailedFrame" type="button">Reload game</button>
+ </div>
+</dialog>
 <script type="module" src="game3d.mjs"></script><script>
 window.addEventListener('error',e=>{if(/game3d|three|module|WebGL/i.test(String(e.message||''))){
 let n=document.getElementById('netStatus');if(n)n.textContent='The 3D renderer failed to load. Check WebGL 2 and Internet access for the Three.js library.';}});

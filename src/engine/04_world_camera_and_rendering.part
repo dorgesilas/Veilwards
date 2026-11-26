@@ -1172,7 +1172,10 @@ function render(capture=null){
  if(shadowsEnabled)for(const [key,pool] of dynamicPools){const used=usedPools.get(key)||0;
   for(let i=0;i<used;i++)if(pool[i].castShadow)lastShadowCasterCount++;
  }
- if(!capture){renderer.render(scene,camera);renderSelectedOutline();renderVectorFX();return;}
+ if(!capture){
+  framePhase='main-scene';renderer.render(scene,camera);renderSelectedOutline();
+  framePhase='canvas-effects';renderVectorFX();return;
+ }
  capture.add('scenePreparation',performance.now()-sceneStarted);
  capture.countShadowMeshes(sphereInstanceCasters,ordinaryTerrainFrame.receiverInstances,figureSilhouetteBatches.values());
  capture.stat('activeFigureSilhouetteInstances',figureSilhouetteFrame.instances);
@@ -1193,7 +1196,7 @@ function render(capture=null){
  capture.gpu.begin(now);
  try{
   const threeStarted=performance.now();
-  renderer.render(scene,camera);
+  framePhase='main-scene';renderer.render(scene,camera);
   capture.add('threeSubmission',performance.now()-threeStarted);
   const sceneCalls=renderer.info.render.calls;
   if(capture.shadowPassHook){
@@ -1207,7 +1210,7 @@ function render(capture=null){
   if(!hasOutline){capture.stat('outlineMaskCalls',0);capture.stat('outlineCompositeCalls',0);}
  }finally{capture.gpu.end();}
  const fxStarted=performance.now();
- renderVectorFX();
+ framePhase='canvas-effects';renderVectorFX();
  capture.add('canvasFx',performance.now()-fxStarted);
  const info=renderer.info;
  capture.stat('calls',info.render.calls);capture.stat('triangles',info.render.triangles);

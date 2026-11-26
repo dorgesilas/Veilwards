@@ -530,11 +530,14 @@ $('receiverPolicyBtn').onclick=()=>{
  notify(selectiveShadowReceiversEnabled?'Fast sphere rendering active':'Original sphere receiver shading restored',1.8);
 };
 updateReceiverPolicyToggle();
-$('pauseBtn').onclick=()=>{if(net.mode==='guest'||battlefieldRecoveryPaused()||state.phase!=='combat')return;state.paused=!state.paused;dirty=true;syncHUD()};
-$('speedBtn').onclick=()=>{if(net.mode==='guest'||battlefieldRecoveryPaused()||state.phase!=='combat')return;state.speed=state.speed===1?2:1;syncHUD()};
-$('resetBtn').onclick=()=>{if(net.mode==='guest')leaveLocal();else if(net.mode==='host')leaveLocal();else reset()};
-$('playAgain').onclick=()=>{if(net.mode==='guest')leaveLocal();else if(net.mode==='host')leaveLocal();else reset()};
+$('pauseBtn').onclick=()=>{if(net.frameFatal||net.mode==='guest'||battlefieldRecoveryPaused()||state.phase!=='combat')return;state.paused=!state.paused;dirty=true;syncHUD()};
+$('speedBtn').onclick=()=>{if(net.frameFatal||net.mode==='guest'||battlefieldRecoveryPaused()||state.phase!=='combat')return;state.speed=state.speed===1?2:1;syncHUD()};
+$('resetBtn').onclick=$('playAgain').onclick=()=>{
+ if(net.frameFatal)return exitFrameFailure();
+ if(net.mode==='guest'||net.mode==='host')leaveLocal();else reset();
+};
 window.addEventListener('keydown',e=>{
+ if(net.frameFatal)return;
  if(e.key.toLowerCase()==='escape'&&state?.phase==='shop'&&pendingShopPurchase){e.preventDefault();cancelShopPurchase();return}
  const active=document.activeElement,choiceInput=active?.tagName==='INPUT'&&['checkbox','radio','button'].includes(active.type);
  if((['INPUT','TEXTAREA','SELECT'].includes(active?.tagName)&&!choiceInput)||active?.isContentEditable||e.isComposing||!$('lobby').hidden||state.phase!=='combat'||state.ended)return;

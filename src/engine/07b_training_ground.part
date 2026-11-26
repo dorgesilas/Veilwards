@@ -105,6 +105,7 @@ function renderTrainingDamageControls(){
 }
 const TRAINING_MAX_DEPLOYMENTS=32,TRAINING_MAX_DUMMIES=36;
 function startTrainingGround(){
+ if(net.frameFatal)return false;
  if(net.mode!=='solo'){notify('Training Ground is local only. Leave the room first.',2);return false;}
  reset();trainingLogPrevious='';trainingLogCleared=false;state.training=true;state.trainingEnemyAttacks=false;state.trainingDummyInvincible=true;state.trainingFastActives=false;state.phase='combat';state.players=[0];
  renderTrainingUpgradeRows();

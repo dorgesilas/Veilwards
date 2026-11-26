@@ -18,8 +18,10 @@ function instrument(source,legacy){
  let captureSeed=593548;
  function captureRandom(){return (captureSeed=(Math.imul(captureSeed,1664525)+1013904223)>>>0)/2**32;}
  `);
- assert(source.includes('requestAnimationFrame(frame);\n})();'));
- return source.replace('requestAnimationFrame(frame);\n})();',`
+ const boot=source.includes('scheduleFrame();\n})();')?'scheduleFrame();':'requestAnimationFrame(frame);';
+ const entry=boot+'\n})();';
+ assert(source.includes(entry));
+ return source.replace(entry,`
  window.terrainLab={
   start(name,wall){
    Object.assign(BENCHMARK_PRESETS.quick,wall?{warmupMs:1800,durationMs:4500}:{warmupMs:80,durationMs:260});
@@ -79,7 +81,7 @@ function instrument(source,legacy){
    }finally{renderer.renderBufferDirect=direct;renderer.render=render;renderer.shadowMap.render=shadow;}
   }
  };
- requestAnimationFrame(frame);
+ ${boot}
  })();`);
 }
 

@@ -78,6 +78,7 @@ const KIND_NAMES={vanguard:'Swords',lancer:'Spears',archer:'Bows',knight:'Knight
 // v4.3 P2P: the peer who presses CREATE is the authoritative host.
 // Trystero only uses public signaling relays to discover peers; gameplay uses WebRTC.
 const net={mode:'solo',room:'',slot:0,members:[],channel:null,actions:null,hostPeer:null,
+ frameFatal:null,frameRecovery:null,
  peers:new Map(),disconnectedRunPeers:new Map(),sending:false,lastSend:0,session:0,waitingSince:0,waitingNotified:false,
  lastReceive:0,recvCount:0,txBytes:0,rxBytes:0,remoteTargets:new Map(),
  pendingMoves:new Map(),pendingTargets:new Map(),navigationVersion:1,manualTargetSupported:false,tacticalSupported:false,hostTacticalConfig:null,nextMoveSeq:0,moveAckMs:null,lastMoveAck:0,
@@ -231,7 +232,7 @@ function players(){return state.players||[0]}
 function roll(arr,rng=Math.random){return arr[Math.floor(rng()*arr.length)]}
 function randomDraft(rng){return{hero:roll(OFFENSIVE,rng),regiment:roll(REGIMENTS,rng)}}
 function makeState(){return{expeditionRecovery:newExpeditionRecovery(),training:false,trainingEnemyAttacks:false,trainingDummyInvincible:true,trainingFastActives:false,pendingSecondaryArrows:[],run:null,phase:'menu',time:0,wave:0,beacon:220,maxBeacon:220,paused:false,speed:1,ended:false,win:false,squads:[],enemies:[],nextId:0,queue:[],defeated:0,effects:[],strikes:[],terrainImpacts:[],skillAreas:[],players:[0],drafts:{},ready:{},wallet:{},upgradeLevels:{},upgradeOffers:{},rewardDone:{},rewardStage:0,offers:{},shopUsed:{},shopRolls:{},shopConsolationClaimed:{},shopVersion:0,roundDoneAt:0,wavePlan:null,aiOwners:[],aiNextThink:0,controlNextThink:0}}
-function reset(){if(typeof stopCombatRecording==='function')stopCombatRecording('battlefield-replaced');clearViewerControls();clearWalkingVisuals();disarmTacticalCommand();resetCameraView();localMoveTargets.clear();net.pendingTargets.clear();state=makeState();selected=-1;uiStamp='';cardsStamp='';lastTime=performance.now();$('endOverlay').hidden=true;dirty=true;makeCards();syncHUD();renderFlow()}
+function reset(){if(typeof stopCombatRecording==='function')stopCombatRecording('battlefield-replaced');clearViewerControls();clearWalkingVisuals();disarmTacticalCommand();resetCameraView();localMoveTargets.clear();net.pendingTargets.clear();state=makeState();selected=-1;uiStamp='';cardsStamp='';lastTime=performance.now();$('endOverlay').hidden=true;dirty=true;makeCards();syncHUD();renderFlow();net.frameRecovery=null;}
 function notify(str,sec=2){toastEl.textContent=str;toastEl.classList.add('show');toastTimeout=performance.now()+sec*1000}
 function spawnPoint(owner,idx){const starts=[{x:CRYSTAL_TILE.x-2,z:CRYSTAL_TILE.z},{x:CRYSTAL_TILE.x+1,z:CRYSTAL_TILE.z-1},{x:CRYSTAL_TILE.x-2,z:CRYSTAL_TILE.z+1},{x:CRYSTAL_TILE.x-1,z:CRYSTAL_TILE.z}];const p=starts[owner]||starts[0];const near=[[0,0],[1,0],[0,1],[-1,0],[0,-1],[1,1],[-1,-1]];for(let j=idx;j<near.length;j++){const x=p.x+near[j][0],z=p.z+near[j][1];if(!blocked(x,z)&&!state.squads.some(s=>!s.retired&&Math.hypot(s.x-x,s.z-z)<.55))return{x,z}}return p}
 function recruit(owner,archetype,type,options=null){const cost=archetype==='lone'?2:1;if(freeSlots(owner)<cost)return false;
@@ -247,7 +248,7 @@ function recruit(owner,archetype,type,options=null){const cost=archetype==='lone
  }
  reconcileViewerControls();
  if(owner===net.slot&&(selected<0||options?.select))replaceViewerSelection([s.id],s.id);cardsStamp='';dirty=true;return true}
-function startDraft(owners=[0],draftRandom){net.disconnectedRunPeers.clear();clearViewerControls();clearWalkingVisuals();disarmTacticalCommand();localMoveTargets.clear();net.pendingTargets.clear();state=makeState();state.run=createRun(owners);state.phase='draft';state.players=[...owners];for(const owner of owners){state.drafts[owner]=randomDraft(draftRandom);state.ready[owner]=false;state.wallet[owner]=0;state.upgradeLevels[owner]={};}selected=-1;uiStamp='';cardsStamp='';$('lobby').hidden=true;dirty=true;makeCards();syncHUD();renderFlow();}
+function startDraft(owners=[0],draftRandom){if(net.frameFatal)return;net.frameRecovery=null;net.disconnectedRunPeers.clear();clearViewerControls();clearWalkingVisuals();disarmTacticalCommand();localMoveTargets.clear();net.pendingTargets.clear();state=makeState();state.run=createRun(owners);state.phase='draft';state.players=[...owners];for(const owner of owners){state.drafts[owner]=randomDraft(draftRandom);state.ready[owner]=false;state.wallet[owner]=0;state.upgradeLevels[owner]={};}selected=-1;uiStamp='';cardsStamp='';$('lobby').hidden=true;dirty=true;makeCards();syncHUD();renderFlow();}
 function beginWave(){suspendTacticalOrders();state.phase='combat';state.paused=false;state.wave++;state.queue=[];state.roundDoneAt=0;
  // Every wave gives solo companions an immediate fresh tactical update.
  state.aiNextThink=state.time;state.controlNextThink=state.time;
@@ -319,13 +320,13 @@ function enterShop(){suspendTacticalOrders();state.phase='shop';state.shopVersio
   openEncounterUpgradeRewards();
  }else notify('Supply caravan arrived. Spend or save your supplies.',2);
  uiStamp='';dirty=true;if(state.phase==='shop')aiShop();renderFlow()}
-function draftPick(owner,choice){if(state.phase!=='draft'||!players().includes(owner)||state.ready[owner])return false;
+function draftPick(owner,choice){if(net.frameFatal||state.phase!=='draft'||!players().includes(owner)||state.ready[owner])return false;
  const d=state.drafts[owner];const ar=choice==='lone'?'lone':choice==='hero'?'hero':choice==='regiment'?'regiment':null;
  if(!ar)return false;const type=ar==='lone'?'vanguard':ar==='hero'?d.hero:d.regiment;
  if(!recruit(owner,ar,type))return false;state.ready[owner]=true;
  if(players().every(p=>state.ready[p]))beginWave();uiStamp='';dirty=true;return true}
 function processShop(owner,action){
- if(state.phase!=='shop'||!players().includes(owner)||!action)return false;
+ if(net.frameFatal||state.phase!=='shop'||!players().includes(owner)||!action)return false;
  if(action.kind==='ready'){
   if(state.ready[owner])return false;
   state.ready[owner]=true;uiStamp='';dirty=true;return true;

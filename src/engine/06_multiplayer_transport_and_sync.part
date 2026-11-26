@@ -117,7 +117,7 @@ function correctVisual(entity,target,oldVisual){
  return {entity,x:target.x,z:target.z};
 }
 function useGuestState(packet){
- if(net.mode!=='guest'||!packet||typeof packet!=='object'||!Array.isArray(packet.squads)||!Array.isArray(packet.players))return;
+ if(net.frameFatal||net.mode!=='guest'||!packet||typeof packet!=='object'||!Array.isArray(packet.squads)||!Array.isArray(packet.players))return;
  const capture=typeof benchmarkCapture==='undefined'?null:benchmarkCapture;
  const receiveStarted=capture?performance.now():0,previousTime=capture?state.time:0;
  const wireBytes=JSON.stringify(packet).length;
@@ -298,7 +298,7 @@ function updateRosterAfterDeparture(slot){
  uiStamp='';lobbyButtons();renderFlow();dirty=true;
 }
 function registerHostPeer(peerId,msg){
- if(net.mode!=='host'||!msg||msg.protocol!==PROTOCOL)return;
+ if(net.frameFatal||net.mode!=='host'||!msg||msg.protocol!==PROTOCOL)return;
  if(net.peers.has(peerId)){
   p2pSend('welcome',{slot:net.peers.get(peerId),members:net.members,protocol:PROTOCOL,manualTargetVersion:1,tacticalVersion:1,navigationVersion:2},peerId);
   return;
@@ -344,6 +344,7 @@ function registerHostPeer(peerId,msg){
  lobbyButtons();notify(name+' joined the room.',2);
 }
 function sendTargetedSnapshot(peerId){
+ if(net.frameFatal)return false;
  const capture=typeof benchmarkCapture==='undefined'?null:benchmarkCapture;
  if(!capture)return p2pSend('state',packState(),peerId);
  const start=performance.now();
@@ -374,7 +375,7 @@ function configureActions(room){
   lobbyButtons();uiStamp='';renderFlow();
  };
  acts.roster.onMessage=(msg,{peerId})=>{
-  if(net.mode!=='guest'||peerId!==net.hostPeer||!Array.isArray(msg?.members))return;
+  if(net.frameFatal||net.mode!=='guest'||peerId!==net.hostPeer||!Array.isArray(msg?.members))return;
   net.members=msg.members;lobbyButtons();uiStamp='';renderFlow();
  };
  acts.reject.onMessage=(msg,{peerId})=>{
@@ -385,7 +386,7 @@ function configureActions(room){
   }
  };
  acts.cmd.onMessage=(msg,{peerId})=>{
-  if(net.mode!=='host'||!msg||typeof msg!=='object')return;
+  if(net.frameFatal||net.mode!=='host'||!msg||typeof msg!=='object')return;
   const owner=net.peers.get(peerId),a=msg.action;
   if(!Number.isInteger(owner)||!a||typeof a!=='object')return;
   if(a.type==='draft'&&['lone','hero','regiment'].includes(a.choice))applyPlayerAction(owner,a);
@@ -418,7 +419,7 @@ function configureActions(room){
   }
  };
  acts.orderAck.onMessage=(msg,{peerId})=>{
-  if(net.mode!=='guest'||peerId!==net.hostPeer||!Number.isInteger(msg?.squadId))return;
+  if(net.frameFatal||net.mode!=='guest'||peerId!==net.hostPeer||!Number.isInteger(msg?.squadId))return;
   const targeting=net.pendingTargets.get(msg.squadId);
   if(targeting&&msg.seq===targeting.seq){
    net.pendingTargets.delete(msg.squadId);
@@ -452,7 +453,7 @@ function configureActions(room){
   useGuestState(packet);
  };
  acts.bye.onMessage=(msg,{peerId})=>{
-  if(net.mode==='guest'&&peerId===net.hostPeer){leaveLocal();netLabel('The host ended the room. Create or join another match.');}
+  if(!net.frameFatal&&net.mode==='guest'&&peerId===net.hostPeer){leaveLocal();netLabel('The host ended the room. Create or join another match.');}
  };
  room.onPeerJoin=peerId=>{
   if(net.mode==='connecting'&&net.intent==='guest'){
@@ -464,8 +465,8 @@ function configureActions(room){
  };
  room.onPeerLeave=peerId=>{
   net.candidates.delete(peerId);
-  if(net.mode==='guest'&&peerId===net.hostPeer){leaveLocal();netLabel('Connection lost. Rejoin the same room from this tab to resume if the host is still running.');}
-  else if(net.mode==='host'&&net.peers.has(peerId)){
+  if(!net.frameFatal&&net.mode==='guest'&&peerId===net.hostPeer){leaveLocal();netLabel('Connection lost. Rejoin the same room from this tab to resume if the host is still running.');}
+  else if(!net.frameFatal&&net.mode==='host'&&net.peers.has(peerId)){
    const slot=net.peers.get(peerId);
    if(state.run?.owners.includes(slot))net.disconnectedRunPeers.set(peerId,{slot,runId:state.run.id,member:net.members.find(m=>m.slot===slot)||{slot,name:'Commander'}});
    net.peers.delete(peerId);
@@ -475,19 +476,19 @@ function configureActions(room){
  };
 }
 async function room(mode){
- if(net.mode!=='solo')return;
+ if(net.frameFatal||net.mode!=='solo')return;
  const name=$('playerName').value.trim().slice(0,16)||'Commander';
  const code=mode==='host'?generateCode():$('roomCode').value.trim().toUpperCase();
  if(!/^[A-F0-9]{6}$/.test(code))return netLabel('Enter a six-character hexadecimal room code.');
  const session=++net.session;
- net.mode='connecting';net.intent=mode;net.room=code;net.myName=name;
+ net.frameRecovery=null;net.mode='connecting';net.intent=mode;net.room=code;net.myName=name;
  net.candidates.clear();net.lastNetError=null;net.lastHello=0;
  $('roomCode').value=code;clearViewerControls();state=makeState();state.phase='lobby';selected=-1;uiStamp='';cardsStamp='';
  net.waitingSince=performance.now();net.waitingNotified=false;$('mainMenu').hidden=true;$('lobby').hidden=false;
  netLabel(mode==='host'?'Preparing a peer-hosted room…':'Searching for the host through WebRTC…');
  lobbyButtons();makeCards();renderFlow();
  try{
-  const {joinRoom,selfId}=await loadP2P();if(net.session!==session)return;
+  const {joinRoom,selfId}=await loadP2P();if(net.frameFatal||net.session!==session)return;
   net.localPeer=selfId;
   const chan=joinRoom({appId:APP_ID},code,{
    onJoinError:({peerId,error})=>{
@@ -556,9 +557,10 @@ $('shareRoom').onclick=async()=>{
  try{await navigator.clipboard.writeText(invite);netLabel('Invite link copied · room '+net.room+' (keep this tab open).')}
  catch{netLabel('Room '+net.room+' · Copy this address: '+invite)}
 };
-$('beginOnline').onclick=()=>{if(net.mode!=='host'||state.phase!=='lobby')return;startDraft(net.members.map(m=>m.slot));lobbyButtons();sendSnapshot()};
+$('beginOnline').onclick=()=>{if(net.frameFatal||net.mode!=='host'||state.phase!=='lobby')return;startDraft(net.members.map(m=>m.slot));lobbyButtons();sendSnapshot()};
 $('leaveRoom').onclick=()=>leaveLocal();
 function sendSnapshot(){
+ if(net.frameFatal)return;
  const capture=typeof benchmarkCapture==='undefined'?null:benchmarkCapture;
  const start=capture?performance.now():0,probe=capture?.includes(start)?capture:null;
  if(probe)probe.count('sendAttempts');

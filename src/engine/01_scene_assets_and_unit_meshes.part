@@ -459,6 +459,7 @@ function addSelectedOutlinePart(shape,x,y,z,sx,sy,sz,rot){
 }
 function renderSelectedOutline(capture=null){
  if(!selectedOutlineParts)return;
+ framePhase='outline-mask';
  for(let i=selectedOutlineParts;i<selectedOutlineMaskMeshes.length;i++)selectedOutlineMaskMeshes[i].visible=false;
  renderer.getDrawingBufferSize(selectedOutlineDrawSize);
  // Half/three-quarter resolution is sufficient for a 1-2 screen-pixel stroke;
@@ -488,6 +489,7 @@ function renderSelectedOutline(capture=null){
   try{renderer.setRenderTarget(oldTarget,oldFace,oldLevel);}
   finally{renderer.setClearColor(oldClearColor,oldAlpha);}
  }
+ framePhase='outline-composite';
  const oldAutoClear=renderer.autoClear;
  try{
   renderer.autoClear=false; // composite the border; do not clear the gameplay image

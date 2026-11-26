@@ -5,14 +5,80 @@ const RENDER_INTERVAL_MS=1000/60;
 const RENDER_DEADLINE_TOLERANCE_MS=.1; // Allow for browser timestamp rounding.
 let renderDeadline=RENDER_INTERVAL_MS;
 const frameMetrics={simMs:0,drawMs:0,draws:0,casters:0,samples:0,frames:0,last:{}};
-function frame(t){
- if(!benchmarkRun)return drawFrame(t);
- try{return drawFrame(t);}
- catch(error){
-  try{benchmarkFailRender();}
-  finally{requestAnimationFrame(frame);}
-  throw error;
+// Two retries can absorb a transient failure. Rearm only after the failing
+// presentation path has completed ten times without another fault.
+const FRAME_PRESENTATION_FAILURE_LIMIT=3,FRAME_PRESENTATION_HEALTHY_PASSES=10;
+let framePending=false,framePhase='idle',frameInLab=false,frameLabPresentationFailure=false;
+let lastFrameFailure=null,lastFrameExitFailure=null;
+
+function scheduleFrame(){
+ if(framePending||net.frameFatal)return;
+ framePending=true;
+ requestAnimationFrame(frame);
+}
+function recordFrameFailure(classification,attempt,error){
+ let name='Error',message='';
+ try{
+  if(typeof error?.name==='string')name=error.name.slice(0,48);
+  if(typeof error?.message==='string')message=error.message.slice(0,200);
+  else if(typeof error==='string')message=error.slice(0,200);
+ }catch{}
+ const failure={phase:framePhase,classification,role:net.mode,attempt,
+  statePhase:state?.phase,gameTime:state?.time,name,message};
+ if(classification==='exit-failed')lastFrameExitFailure=failure;
+ else{lastFrameFailure=failure;lastFrameExitFailure=null;}
+ console.warn('[Veilwards] Frame failure',failure);
+}
+function stopFailedFrame(classification,attempt,error){
+ net.frameFatal=classification;
+ recordFrameFailure(classification,attempt,error);
+ $('frameFailureMessage').textContent=classification==='persistent-presentation'
+  ?'The battlefield could not be displayed reliably. Return to the menu or reload the game.'
+  :'This session has stopped. Return to the menu or reload the game.';
+ $('frameFailureDialog').showModal();
+}
+function exitFrameFailure(){
+ if(!net.frameFatal)return;
+ try{
+  if(net.mode==='solo')reset();else leaveLocal();
+ }catch(error){
+  framePhase='session-exit';
+  recordFrameFailure('exit-failed',1,error);
+  $('frameFailureMessage').textContent='The menu could not be restored. Reload the game to start again.';
+  return;
  }
+ net.frameFatal=null;
+ $('frameFailureDialog').close();
+ scheduleFrame();
+}
+function framePresentationPassed(group){
+ const recovery=net.frameRecovery;
+ if(recovery?.group===group&&++recovery.healthy>=FRAME_PRESENTATION_HEALTHY_PASSES)
+  net.frameRecovery=null;
+}
+function framePresentationFailed(group,error){
+ const attempts=(net.frameRecovery?.failures??0)+1;
+ net.frameRecovery={group,failures:attempts,healthy:0};
+ if(attempts>=FRAME_PRESENTATION_FAILURE_LIMIT)stopFailedFrame('persistent-presentation',attempts,error);
+ else recordFrameFailure('recoverable-presentation',attempts,error);
+ if(frameInLab){frameLabPresentationFailure=true;throw error;}
+}
+
+function frame(t){
+ framePending=false;
+ if(net.frameFatal)return;
+ frameInLab=!!benchmarkRun;
+ frameLabPresentationFailure=false;
+ framePhase='frame-start';
+ try{drawFrame(t);}
+ catch(error){
+  if(!frameLabPresentationFailure&&!net.frameFatal){
+   const classification=framePhase==='authority-update'?'authoritative-failure':
+    framePhase==='guest-update'?'guest-state-failure':'frame-runtime-failure';
+   stopFailedFrame(classification,1,error);
+  }
+  if(frameInLab){try{benchmarkFailRender();}finally{throw error;}}
+ }finally{scheduleFrame();}
 }
 function drawFrame(t){const frameDelta=Math.max(0,(t-lastTime)/1000),dt=Math.min(frameDelta,.06);lastTime=t;
  const callbackAt=benchmarkRun?performance.now():0;
@@ -22,9 +88,18 @@ function drawFrame(t){const frameDelta=Math.max(0,(t-lastTime)/1000),dt=Math.min
  const advancing=capture&&state.phase==='combat'&&!state.ended&&!state.paused&&!battlefieldRecoveryPaused();
  if(capture){capture.callbacks.record(callbackAt);capture.pathScope=guest?null:'authoritativeSimulation';}
  const simBegin=performance.now();
+ framePhase=guest?'guest-update':'authority-update';
  if(guest)updateGuestPresentation(dt);else update(dt,frameDelta);
  const cameraBegin=capture?performance.now():0;
- stepCameraFollow(dt);
+ framePhase='camera';
+ let cameraReady=true;
+ try{
+  stepCameraFollow(dt);
+  if(net.frameRecovery)framePresentationPassed('camera');
+ }catch(error){
+  framePresentationFailed('camera',error);cameraReady=false;
+  if(net.frameFatal)return;
+ }
  const simEnd=performance.now();
  frameMetrics.simMs+=simEnd-simBegin;
  if(capture){
@@ -36,19 +111,56 @@ function drawFrame(t){const frameDelta=Math.max(0,(t-lastTime)/1000),dt=Math.min
  }
  frameMetrics.frames++;
  perfFrames++;
- if(t>=renderDeadline-RENDER_DEADLINE_TOLERANCE_MS){
+ if(cameraReady&&t>=renderDeadline-RENDER_DEADLINE_TOLERANCE_MS){
   const drawBegin=performance.now(),renderCapture=capture?.includes(drawBegin)?capture:null;
   if(renderCapture)renderCapture.renders.record(drawBegin);
-  render(renderCapture);
+  framePhase='scene-preparation';
+  try{
+   render(renderCapture);
+   frameMetrics.drawMs+=performance.now()-drawBegin;
+   frameMetrics.draws+=renderer.info.render.calls;
+   frameMetrics.casters+=lastShadowCasterCount;
+   frameMetrics.samples++;
+   if(net.frameRecovery)framePresentationPassed('render');
+  }catch(error){
+   if(framePhase==='canvas-effects')fxLayer.width=fxLayer.width; // Clear any interrupted Canvas 2D save stack.
+   framePresentationFailed('render',error);
+   if(net.frameFatal)return;
+  }
   // Keep the fractional phase through normal callback jitter.
   renderDeadline+=RENDER_INTERVAL_MS;
   // A stall that leaves two more deadlines due starts a fresh interval.
   if(t>=renderDeadline+RENDER_INTERVAL_MS)renderDeadline=t+RENDER_INTERVAL_MS;
-  frameMetrics.drawMs+=performance.now()-drawBegin;
-  frameMetrics.draws+=renderer.info.render.calls;
-  frameMetrics.casters+=lastShadowCasterCount;
-  frameMetrics.samples++;
  }
+ framePhase='hud';
+ try{presentFrameHUD(t);}
+ catch(error){
+  // UI stamps can have changed before the failed DOM update completed.
+  uiStamp='';cardsStamp='';dirty=true;
+  framePresentationFailed('hud',error);
+  if(net.frameFatal)return;
+ }
+ framePhase='network';
+ if(net.mode==='host'&&t-net.lastSend>260){net.lastSend=t;sendSnapshot()}
+ if(net.mode==='guest'&&net.hostPeer&&t-net.lastPing>2100){
+  net.lastPing=t;net.pingSent=t;net.pingSequence++;
+  p2pSend('ping',{seq:net.pingSequence},net.hostPeer);
+ }
+ if(net.mode==='connecting'&&net.intent==='guest'){
+  // Guard against a missed hello/welcome exchange after a peer appears.
+  if(net.candidates.size&&t-net.lastHello>1800){
+   net.lastHello=t;
+   for(const peerId of net.candidates)p2pSend('hello',{protocol:PROTOCOL,name:net.myName},peerId);
+  }
+  // An empty room doesn't always trigger onJoinError. Show a useful next step.
+  if(!net.waitingNotified&&t-net.waitingSince>15000){
+   net.waitingNotified=true;
+   netLabel('Still waiting for a connection. Confirm the code and that the host has their tab open; tap Retry Join. Some networks need a TURN relay.');
+  }
+ }
+ if(capture)capture.add('wholeFrameCallback',performance.now()-callbackAt);
+}
+function presentFrameHUD(t){
  if(t-perfSampleAt>=1000){
   const fps=Math.round(perfFrames*1000/Math.max(1,t-perfSampleAt));
   const perf=$('netPerf');const inBattle=state.phase==='combat'&&
@@ -74,27 +186,11 @@ function drawFrame(t){const frameDelta=Math.max(0,(t-lastTime)/1000),dt=Math.min
   frameMetrics.simMs=0;frameMetrics.drawMs=0;frameMetrics.draws=0;frameMetrics.casters=0;frameMetrics.frames=0;frameMetrics.samples=0;
   perfSampleAt=t;perfFrames=0;recvSample=net.recvCount;
  }
- if(dirty&&t-hudLast>150){syncHUD();hudLast=t;dirty=false}
- if(net.mode==='host'&&t-net.lastSend>260){net.lastSend=t;sendSnapshot()}
- if(net.mode==='guest'&&net.hostPeer&&t-net.lastPing>2100){
-  net.lastPing=t;net.pingSent=t;net.pingSequence++;
-  p2pSend('ping',{seq:net.pingSequence},net.hostPeer);
- }
- if(net.mode==='connecting'&&net.intent==='guest'){
-  // Guard against a missed hello/welcome exchange after a peer appears.
-  if(net.candidates.size&&t-net.lastHello>1800){
-   net.lastHello=t;
-   for(const peerId of net.candidates)p2pSend('hello',{protocol:PROTOCOL,name:net.myName},peerId);
-  }
-  // An empty room doesn't always trigger onJoinError. Show a useful next step.
-  if(!net.waitingNotified&&t-net.waitingSince>15000){
-   net.waitingNotified=true;
-   netLabel('Still waiting for a connection. Confirm the code and that the host has their tab open; tap Retry Join. Some networks need a TURN relay.');
-  }
- }
+ const hudDue=dirty&&t-hudLast>150;
+ if(hudDue){hudLast=t;syncHUD();dirty=false;}
  if(toastEl.classList.contains('show')&&t>toastTimeout)toastEl.classList.remove('show');
- if(capture)capture.add('wholeFrameCallback',performance.now()-callbackAt);
- requestAnimationFrame(frame)}
+ if(hudDue&&net.frameRecovery)framePresentationPassed('hud');
+}
 window.__VEILWARDS_DEV__={read:()=>state,selection:()=>({ids:selectedCommandableSquads().map(s=>s.id),focus:selected,groups:controlGroups.map(g=>[...g]),roster:[...rosterOrder],armed:armedTacticalMode}),project,select:id=>setSelected(id),draft:(choice)=>draftPick(net.slot,choice),purchase:(purchase)=>processShop(net.slot,purchase),command:(id,a)=>action(id,a),
  difficulty:(wave,playerCount)=>waveDifficulty(wave,playerCount),
  ordinaryCadence:()=>({config:{...ORDINARY_ACTION_CONFIG},armies:state.squads.map(u=>({id:u.id,...ordinaryActionStats(u)}))}),
@@ -102,12 +198,17 @@ window.__VEILWARDS_DEV__={read:()=>state,selection:()=>({ids:selectedCommandable
  p2p:()=>({mode:net.mode,room:net.room,slot:net.slot,members:net.members,hostPeer:net.hostPeer,intent:net.intent,lastNetError:net.lastNetError,recvCount:net.recvCount,packetBytes:net.mode==='host'?net.txBytes:net.rxBytes,lastReceiveAge:net.lastReceive?performance.now()-net.lastReceive:null,rttMs:net.rttMs,moveAckMs:net.moveAckMs,pendingMoves:net.pendingMoves.size}),
  viewerPalette:()=>({mode:BUILD_MODE,localSlot:net.slot,teamColors:ALLY_COLORS,enemyColor:colors.enemy,viewedOwner:(owner)=>({tint:otherAllyColor(owner),robe:teamTint(otherAllyColor(owner)||colors.vanguard,otherAllyColor(owner),!!otherAllyColor(owner))}),plumbobTriangles:plumbob.count/3,glowSprite:!!crystalGlow}), cameraFollow:()=>({active:cameraFollow.active,target:selected,span:cameraRig.span,centering:!!cameraCenter.target}),training:()=>({active:!!state.training,placing:trainingPlacementArmed,enemyAttacks:!!state.trainingEnemyAttacks,squadCount:ownDeployments().length,dummyCount:state.enemies.length}),
  performance:()=>({...frameMetrics.last}),companionAI:()=>({owners:[...state.aiOwners],nextThink:state.aiNextThink,time:state.time,phase:state.phase,mode:net.mode,squads:state.squads.filter(s=>state.aiOwners.includes(s.owner)).map(s=>({id:s.id,alive:s.alive,retired:s.retired,routeLength:s.route?.length||0,aiGoalX:s.aiGoalX,aiGoalZ:s.aiGoalZ,x:s.x,z:s.z}))}),
+ runtimeFailure:()=>({fatal:net.frameFatal,last:lastFrameFailure?{...lastFrameFailure}:null,
+  exit:lastFrameExitFailure?{...lastFrameExitFailure}:null}),
  renderer:'Three.js r180',threeRevision:THREE.REVISION,scene,rendererInstance:renderer,shadowsEnabled:()=>shadowsEnabled,setShadows:on=>{shadowsEnabled=!!on;updateShadowToggle()},
  receiverPolicy:()=>({selectiveEnabled:selectiveShadowReceiversEnabled,effectiveVariant:activeShadowMeshVariant(),benchmarkOverride:!!benchmarkRun}),
  setReceiverPolicy:on=>setSelectiveReceiverPolicy(on),terrainMode:activeTerrainMode,
  setTerrainBatching:on=>{terrainBatchingEnabled=!!on;},
  figureSilhouetteMode:activeFigureSilhouetteMode,
  setFigureSilhouetteInstancing:on=>{figureSilhouetteInstancingEnabled=!!on;},benchmark:benchmarkDev};
+$('frameFailureDialog').oncancel=event=>event.preventDefault();
+$('leaveFailedFrame').onclick=exitFrameFailure;
+$('reloadFailedFrame').onclick=()=>window.location.reload();
 reset();lobbyButtons();resize();
 for(const id of ['menuPerformanceLab','lobbyPerformanceLab','battlePerformanceLab'])$(id).onclick=benchmarkOpen;
 const bootParams=new URLSearchParams(window.location.search);
@@ -123,5 +224,5 @@ if(BUILD_MODE==='solo'){
  const brand=document.querySelector('.brand small');if(brand)brand.textContent='SOLO · DEV CANDIDATE · OPT-04D';
  // No menu marketing copy or dynamic replacement. Intermission copy remains untouched.
 }
-requestAnimationFrame(frame);
+scheduleFrame();
 })();

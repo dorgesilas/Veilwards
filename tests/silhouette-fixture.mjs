@@ -12,7 +12,7 @@ export const buildName='Veilwards_opt-02c_Solo.html';
 
 function instrument(html){
  const seed="(()=>{'use strict';";
- const end='requestAnimationFrame(frame);\n})();';
+ const end='scheduleFrame();\n})();';
  assert(html.includes(seed)&&html.includes(end));
  return html.replaceAll('Math.random','captureRandom').replace(seed,seed+`
  let fixtureSeed=593548;
@@ -187,7 +187,7 @@ function instrument(html){
    }finally{gl.deleteBuffer=deleteBuffer;gl.bufferSubData=uploads;}
   }
  };
- requestAnimationFrame(frame);
+ scheduleFrame();
  })();`);
 }
 

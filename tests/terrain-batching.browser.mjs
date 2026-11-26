@@ -8,7 +8,7 @@ const require=createRequire(import.meta.url);
 const {chromium}=require('playwright-core');
 const three=process.env.THREE_BUILD_DIR||dirname(require.resolve('three'));
 const solo=await readFile(new URL('../dist/Veilwards_opt-02c_Solo.html',import.meta.url),'utf8');
-const html=solo.replace('requestAnimationFrame(frame);\n})();',`
+const html=solo.replace('scheduleFrame();\n})();',`
  window.terrainTest={
   measure(){
    const visible=scene.children.filter(obj=>obj.visible);
@@ -92,7 +92,7 @@ const html=solo.replace('requestAnimationFrame(frame);\n})();',`
    }finally{gl.deleteBuffer=original;}
   }
  };
- requestAnimationFrame(frame);
+ scheduleFrame();
  })();`);
 assert.notEqual(html,solo);
 

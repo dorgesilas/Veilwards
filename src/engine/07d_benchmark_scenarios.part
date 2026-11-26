@@ -202,6 +202,7 @@ function benchmarkText(value){
 }
 
 function benchmarkStart(options={}){
+ if(net.frameFatal)throw Error('Return to the menu before starting Performance Lab.');
  if(benchmarkRun)throw Error('A benchmark is already running.');
  const scenarioId=options.scenario||'training-50-idle',presetId=options.preset||'quick';
  const scenario=BENCHMARK_SCENARIOS[scenarioId],preset=BENCHMARK_PRESETS[presetId];

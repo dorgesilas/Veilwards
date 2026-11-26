@@ -31,7 +31,7 @@ print(json.dumps([
 
 test('Draft 2020-12 schema accepts runtime exports and rejects invalid reports',async t=>{
  const build=await readFile(process.env.BENCHMARK_SCHEMA_BUILD||new URL('../dist/'+buildName,import.meta.url),'utf8');
- const end='requestAnimationFrame(frame);\n})();';
+ const end='scheduleFrame();\n})();';
  assert.ok(build.includes(end),'Could not install the capture fault fixture');
  const html=build.replace(end,`
  window.failBenchmarkCaptureClose=()=>{
