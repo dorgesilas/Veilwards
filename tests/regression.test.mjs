@@ -768,7 +768,7 @@ test('selected unit uses a screen-space edge mask; no body enlargement or recolo
  assert.ok(!assets.includes('UNIT_OUTLINE_WIDTH_SCALE')&&!assets.includes('drawUnitOutline('),'old enlarged mesh shell is gone');
  const draws=[];
  class Scene{constructor(){this.objects=[]}add(obj){this.objects.push(obj)}}
- class Color{constructor(hex){this.hex=hex}set(hex){this.hex=hex;return this}}
+ class Color{constructor(hex){this.hex=hex}set(hex){this.hex=hex;return this}equals(other){return this.hex===other.hex}}
  class Vector2{constructor(x=0,y=0){this.x=x;this.y=y}set(x,y){this.x=x;this.y=y;return this}}
  class Material{constructor(opts){Object.assign(this,opts)}}
  class Mesh{constructor(geometry,material){this.geometry=geometry;this.material=material;
@@ -780,18 +780,19 @@ test('selected unit uses a screen-space edge mask; no body enlargement or recolo
   setSize(w,h){this.width=w;this.height=h}}
  const previousTarget={};
  const rendererInstance={
-  autoClear:true,target:previousTarget,face:3,level:2,
+  autoClear:true,target:previousTarget,face:3,level:2,clearColor:'#1c2935',clearAlpha:1,
   getDrawingBufferSize(v){v.set(320,180)},getRenderTarget(){return this.target},
   getActiveCubeFace(){return this.face},getActiveMipmapLevel(){return this.level},
   setRenderTarget(t,face=0,level=0){this.target=t;this.face=face;this.level=level},
-  getClearColor(){return new Color('#1c2935')},getClearAlpha(){return 1},
-  setClearColor(){},clear(){draws.push({kind:'clear'})},
+  getClearColor(color){return color.set(this.clearColor)},getClearAlpha(){return this.clearAlpha},
+  setClearColor(color,alpha){this.clearColor=color instanceof Color?color.hex:color;this.clearAlpha=alpha;},clear(){draws.push({kind:'clear'})},
   render(scene){draws.push({kind:'render',scene})}
  };
  const ctx=createContext({
   THREE:{Scene,Mesh,MeshBasicMaterial:Material,ShaderMaterial:Material,
    Vector2,Color,WebGLRenderTarget:RenderTarget,PlaneGeometry:class {},OrthographicCamera:class {},
    RGBAFormat:1,LinearFilter:1,DoubleSide:2},
+  net:{frameRecovery:null},outlineRestorePending:null,outlineRestoreError:null,
   renderer:rendererInstance,mobileShadowDevice:false,camera:{},canvas:{clientWidth:320,clientHeight:180},autoRenderPixelRatio:()=>1,
  });
  runInContext(assets.slice(start,end),ctx);
@@ -808,6 +809,8 @@ test('selected unit uses a screen-space edge mask; no body enlargement or recolo
  assert.equal(rendererInstance.target,previousTarget,'framebuffer restored');
  assert.equal(rendererInstance.face,3,'cube face restored');
  assert.equal(rendererInstance.level,2,'mipmap level restored');
+ assert.equal(rendererInstance.clearColor,'#1c2935','clear color restored');
+ assert.equal(rendererInstance.clearAlpha,1,'clear alpha restored');
  const material=runInContext('selectedOutlineMaterial',ctx);
  const shader=material.fragmentShader;
  assert.match(shader,/float inside=texture2D\(uMask,vUv\)\.a/);
@@ -826,8 +829,10 @@ const renderer=read('04_world_camera_and_rendering.part');
  assert.match(renderer,/resetSelectedOutline\(\);startDraw\([^)]*\)/,'begin each frame with an empty outline mask');
  assert.match(renderer,/selected&&s\.alive&&!s\.retired&&owns\(s\.id\)/,'restrict outline owner to a living selected squad');
  assert.match(renderer,/addSelectedOutlinePart\(m,wx,wy,wz,sx\*k,sy\*k,sz\*k,angle\)/);
- assert.match(renderer,/renderer\.render\(scene,camera\);renderSelectedOutline\(\);\s*framePhase='canvas-effects';renderVectorFX\(\)/,
-  'screen-space border must be composited after the normal 3D scene');
+ assert.match(renderer,/function submitBattlefieldScene\(\)\{[\s\S]*?renderer\.render\(scene,camera\)/);
+ assert.match(renderer,/function submitCanvasEffects\(\)\{\s*framePhase='canvas-effects';renderVectorFX\(\)/);
+ assert.match(renderer,/submitBattlefieldScene\(\);renderSelectedOutline\(\);submitCanvasEffects\(\)/,
+  'screen-space border must be composited after the normal 3D scene and before effects');
  const enemies=renderer.slice(renderer.indexOf('function drawEnemy(e,t){'),renderer.indexOf('let hudLast='));
  assert.match(enemies,/true,sc,0,false,null,0,walk\.phase\)/,'enemies must not generate selection masks');
 });

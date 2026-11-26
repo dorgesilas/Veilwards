@@ -152,6 +152,7 @@ function trainingStepPatrolEnemy(enemy,dt){
  return true;
 }
 function trainingSpawnAt(x,z){
+ if(net.frameFatal)return false;
  const diagnosticBefore=combatRecorderActive()?combatRecorderSnapshot():null;
  if(!state.training||state.phase!=='combat'||net.mode!=='solo'||!trainingPlacementArmed)return false;
  if(!Number.isInteger(x)||!Number.isInteger(z)||blocked(x,z))return false;

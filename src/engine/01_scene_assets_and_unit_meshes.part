@@ -457,6 +457,32 @@ function addSelectedOutlinePart(shape,x,y,z,sx,sy,sz,rot){
  obj.geometry=shape.geometry;obj.position.set(x,y,z);obj.rotation.set(0,rot,0);
  obj.scale.set(sx,sy,sz);obj.visible=true;selectedOutlineParts++;
 }
+const outlineRestoreColor=new THREE.Color();
+const outlineMaskState={target:null,face:0,level:0,color:new THREE.Color(),alpha:0,autoClear:true};
+const outlineCompositeState={autoClear:true};
+function restoreOutlineRendererState(){
+ const saved=outlineRestorePending;
+ if(!saved)return;
+ if('target' in saved){
+  try{
+   try{renderer.setRenderTarget(saved.target,saved.face,saved.level);}
+   finally{renderer.setClearColor(saved.color,saved.alpha);}
+  }finally{if(renderer.autoClear!==saved.autoClear)renderer.autoClear=saved.autoClear;}
+  if(renderer.getRenderTarget()!==saved.target||renderer.getActiveCubeFace()!==saved.face||
+    renderer.getActiveMipmapLevel()!==saved.level||renderer.getClearAlpha()!==saved.alpha||
+    !renderer.getClearColor(outlineRestoreColor).equals(saved.color))
+   throw Error('The outline mask left unexpected render target or clear state.');
+ }else renderer.autoClear=saved.autoClear;
+ if(renderer.autoClear!==saved.autoClear)throw Error('The outline left unexpected auto-clear state.');
+ outlineRestorePending=null;outlineRestoreError=null;
+}
+function finishOutlinePass(failed){
+ try{restoreOutlineRendererState();}
+ catch(error){
+  outlineRestoreError=error;
+  if(!failed)throw error;
+ }
+}
 function renderSelectedOutline(capture=null){
  if(!selectedOutlineParts)return;
  framePhase='outline-mask';
@@ -476,8 +502,14 @@ function renderSelectedOutline(capture=null){
  const strokeHeight=Math.max(1,Math.ceil(Math.floor(canvas.clientHeight*autoRatio)*ratio));
  selectedOutlineMaterial.uniforms.uTexel.value.set(1/strokeWidth,1/strokeHeight);
  selectedOutlineMaterial.uniforms.uColor.value.set(selectedOutlineColor);
- const oldTarget=renderer.getRenderTarget(),oldFace=renderer.getActiveCubeFace(),oldLevel=renderer.getActiveMipmapLevel();
- const oldClearColor=renderer.getClearColor(new THREE.Color()),oldAlpha=renderer.getClearAlpha();
+ outlineMaskState.target=renderer.getRenderTarget();
+ outlineMaskState.face=renderer.getActiveCubeFace();
+ outlineMaskState.level=renderer.getActiveMipmapLevel();
+ renderer.getClearColor(outlineMaskState.color);
+ outlineMaskState.alpha=renderer.getClearAlpha();
+ outlineMaskState.autoClear=renderer.autoClear;
+ outlineRestorePending=outlineMaskState;
+ let failed=false;
  try{
   renderer.setRenderTarget(selectedOutlineMaskTarget);
   renderer.setClearColor(0x000000,0);
@@ -485,18 +517,22 @@ function renderSelectedOutline(capture=null){
   const maskBefore=capture?renderer.info.render.calls:0;
   renderer.render(selectedOutlineMaskScene,camera);
   if(capture)capture.stat('outlineMaskCalls',renderer.info.render.calls-maskBefore);
- }finally{
-  try{renderer.setRenderTarget(oldTarget,oldFace,oldLevel);}
-  finally{renderer.setClearColor(oldClearColor,oldAlpha);}
- }
+ }catch(error){failed=true;throw error;}
+ finally{finishOutlinePass(failed);}
+ if(net.frameRecovery)framePresentationPassed('outline-mask');
  framePhase='outline-composite';
- const oldAutoClear=renderer.autoClear;
+ outlineCompositeState.autoClear=renderer.autoClear;outlineRestorePending=outlineCompositeState;
  try{
   renderer.autoClear=false; // composite the border; do not clear the gameplay image
   const compositeBefore=capture?renderer.info.render.calls:0;
   renderer.render(selectedOutlineScreenScene,selectedOutlineScreenCamera);
   if(capture)capture.stat('outlineCompositeCalls',renderer.info.render.calls-compositeBefore);
- }finally{renderer.autoClear=oldAutoClear;}
+ }catch(error){
+  failed=true;outlineRestorePending=outlineMaskState;
+  throw error;
+ }
+ finally{finishOutlinePass(failed);}
+ if(net.frameRecovery)framePresentationPassed('outline-composite');
 }
 function draw(shape,x,y,z,sx,sy,sz,color,rot=0,paintUnit=false,opacity=1){
  // Reject invalid transforms before they reach Three.js or the shadow map.

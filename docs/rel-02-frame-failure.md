@@ -1,34 +1,36 @@
-# REL-02 frame failure containment
+# REL-02B frame failure containment
 
-REL-02 starts from accepted commit `6d954627a201494a76abf6cb593e1f6776a1b571` on `dev/optimization-foundations`. The frame boundary is shared by the Solo and Multiplayer builds.
+REL-02B corrects the independently reviewed REL-02 candidate `435e20a4ee75a6885cc8f82f25d4e489f86a9d69` on its existing implementation branch. The accepted development baseline is `6d954627a201494a76abf6cb593e1f6776a1b571`. Solo and Multiplayer share the corrected runtime.
 
-## Frame ownership and recovery
+## Frame ownership and presentation
 
-`scheduleFrame()` owns the sole animation-frame request. It starts the chain, leaves at most one queued callback, and resumes scheduling after a successful exit from a stopped session. It refuses requests while a fatal failure is active. The simulation step runs once before presentation. The accepted fractional render deadline, per-callback clock clamp, and network thresholds still apply.
+`scheduleFrame()` owns the sole animation request. A queued callback from before a stop returns without drawing, updating or requeuing. An intentional successful exit reuses any still queued callback or starts one fresh callback. The simulation step runs once before presentation. The fractional render deadline, per-callback clock clamp and networking thresholds still apply.
 
-| Failure location | Disposition |
-|---|---|
-| Camera follow, scene preparation, main WebGL submission, outline mask, outline composite, Canvas 2D effects, normal throttled HUD | Drop the affected presentation. Camera failure skips the dependent render. Outline cleanup still unwinds applied renderer state. A Canvas effects fault resets the Canvas 2D surface to discard any interrupted save stack. A HUD fault invalidates view stamps for the next refresh. Normal host snapshot publication can proceed after a recoverable presentation fault. |
-| Authoritative update | Stop the session immediately. The update may have mutated state before throwing. There is no re-execution or partial snapshot publication. Incoming host gameplay commands, peer admission and departure changes, and local gameplay actions are guarded while stopped. |
-| Guest update | Stop locally. The presented copy, predicted orders or interpolation state may be partially updated. Exit uses ordinary room teardown. |
-| Other unclassified callback failures | Stop locally. |
+The first two presentation faults in a recovery episode allow another attempt at normal cadence. The third stops the session. Each failing path needs ten successful executions since its latest fault. Credit applies only to the actual path executed. Camera centering, follow and restoration are distinct. Selection mask and composite count only after their own cleanup. Main scene, scene preparation, Canvas effects and throttled HUD work have their own credit. The shared budget rearms when every outstanding path has recovered. A fresh session clears the budget.
 
-The first two presentation faults in a recovery episode allow another attempt at the normal callback cadence. The third stops the frame chain and opens the session dialog. The count is shared across presentation phases so alternating faults also consume the budget. Ten consecutive successful passes through the affected presentation path rearm it. A good render cannot rearm a HUD fault, and idle callbacks do not count as good HUD refreshes. This lets isolated faults recover while a repeating fault reaches the dialog after at most three failed attempts in the episode. Session reset clears the retry budget.
+The outline saves the caller's render target, cube face, mip level, clear color, alpha and auto-clear state. It restores and checks its owned state before awarding recovery credit. A failing composite also restores the saved target and clear state. Cleanup failure latches a renderer-state fault immediately. No subsequent main submission is allowed with the outline target bound or a restoration pending. Returning to the menu tries the saved restoration again. A failed restoration leaves the session stopped and Reload available. This uses existing Three.js resources.
 
-The modal offers **Return to menu** through the existing reset or room-leave path, and **Reload game** if reset or the renderer is still failing. Escape leaves the stopped session visible. A failed exit preserves the original failure and separately records the exit error. `window.__VEILWARDS_DEV__.runtimeFailure()` returns the local fatal classification, the most recent frame failure, and the most recent exit error where applicable. Records include phase, role, attempt, game phase and clock, plus bounded exception name and message. REL-02 sends no diagnostic payload.
+## Stopped-session boundary
 
-During a Performance Lab callback, faults still end the capture through the existing cleanup and propagate the original error for diagnostics. Runtime classification and the decision to reschedule remain in the frame owner. The Lab report keeps its existing failure status vocabulary.
+The fatal latch and room callback invalidation happen before recovery side effects. The stage is inert and also rejects gameplay input in the browser capture phase. Fatal entry clears tracked battlefield pointers, releases their capture, disarms Training placement and tactical orders, and cancels the pending formation timer and pointer. The battlefield completion and Training placement functions also check the latch.
 
-## Verification and follow-up
+A failed authoritative frame or authenticated host-command handler stops the session even if the handler already changed state. The partial state remains available for diagnosis. No new snapshot or command acknowledgment is sent from the failed mutation, and a replayed command is ignored. A failed guest frame update or snapshot handler similarly stops local progression and input. Gameplay handlers execute synchronously within the room callback boundary. The boundary applies to the current action set and the existing local room session ID. Late handshake messages, peer callbacks and a pending Retry Join cannot change a stopped or replacement session. The fatal latch still allows an intentional host goodbye during explicit leave.
 
-Run the following after building the clean candidate checkout. Chromium, Node with `playwright-core`, Three.js 0.180.0, and Python with Draft 2020-12 `jsonschema` support are used by the browser tests.
+The native failure dialog offers **Return to menu** and **Reload game**. If opening the native modal throws, the same controls open in a fixed fallback over the inert stage. Bounded diagnostics preserve the original phase, classification, role, attempt and exception, plus separate cleanup and exit errors where applicable. Logging, input cancellation, Performance Lab cleanup and the recovery UI are attempted independently. The Lab preserves its existing failure status vocabulary.
+
+A failed-session room exit detaches the channel locally before attempting closure. It waits for successful closure before replacing gameplay state or restarting callbacks. A rejected or throwing close preserves the stop and both original and close diagnostics. Return to menu can retry a failed close. Reload remains available during an unresolved close or if closure keeps failing. An ordinary intentional leave retains its existing local reset behavior. Application callbacks from a detached channel stay invalidated.
+
+## Independent verification
+
+Run the commands below from the corrected checkout after installing Chromium, Node with `playwright-core`, Three.js 0.180.0 and Python with Draft 2020-12 `jsonschema` support. Set `CHROMIUM_PATH` and `THREE_BUILD_DIR` if needed.
 
 ```sh
 python3 verify.py
 node --test --test-concurrency=1 tests/*.browser.mjs
-node tools/rel-02-compare.mjs /path/to/built-accepted-checkout /path/to/built-candidate-checkout
+REL02B_PREVIOUS_DIST=/path/to/built-REL-02/dist node --test tests/frame-failure-corrective.browser.mjs
+node tools/rel-02-compare.mjs /path/to/built-baseline /path/to/built-candidate
 ```
 
-The browser harnesses accept `CHROMIUM_PATH` and `THREE_BUILD_DIR`. The comparison runs fixed callback replays in host and guest roles, measures a reduced CPU-only callback boundary, and compares deterministic ordinary combat and Training output in software Chromium. The measured browser callback durations cover CPU-side work and submission.
+Build the predecessor, accepted and candidate checkouts with `python3 build.py` before using them as inputs. The predecessor mode asserts the old observed behavior, and the normal mode asserts containment. Browser network fault cases use local action channels, so they exercise game state and callback ordering with deterministic faults.
 
-REL-03 owns WebGL resource recovery, permanent context loss and physical-device checks. A Three.js failure that leaves its internal state unusable can exhaust the retries. REL-04 owns guest-visible authority freshness and fault signaling, room-scoped send lifetime, reconnect behavior and live WebRTC verification. A stopped host publishes no further snapshots. Its existing transport remains connected until the host leaves, so guests can still see a stale session. Exceptions outside the animation callback, including arbitrary asynchronous transport or UI handlers, are outside the frame boundary.
+REL-03 still owns full WebGL context and resource recreation and physical-device checks. REL-04 still owns guest-visible authority freshness, live reconnect, room-generation send ownership and host migration. A fatally stopped host can still look connected to guests until transport leaves. Failures before application boot or while the browser DOM is unavailable can require reload.
