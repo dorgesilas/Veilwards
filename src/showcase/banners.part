@@ -2,6 +2,10 @@
 // the direction of the wave, leaving the attachment edge rigid.
 const BANNER_TECHNIQUE='segmented-textured-plane';
 const BANNER_SEGMENTS=8;
+// Seat the top hem between the pole's front face and the crossbar's front edge.
+const BANNER_POLE_DEPTH=.035;
+const WARBAND_CROSSBAR_DEPTH=.046;
+const WARBAND_HEM_OFFSET=.021;
 const CLASS_STANDARDS={
  vanguard:{colors:['#ad4139','#ffe5ba'],pattern:'chevron',horizontal:'swallowtail',vertical:'fork'},
  lancer:{colors:['#246a73','#d2f5eb'],pattern:'stripe',horizontal:'pennant',vertical:'point'},
@@ -158,7 +162,9 @@ function deformBanner(entry,id,amplitude,speed){
  const {positions,cloth}=entry;
  for(let i=0;i<=BANNER_SEGMENTS;i++){
   const distance=i/BANNER_SEGMENTS,angle=distance*8.3-phase;
-  const displacement=amplitude*distance*(.79*Math.sin(angle)+.21*Math.sin(angle*1.63));
+  const wave=.79*Math.sin(angle)+.21*Math.sin(angle*1.63);
+  // Hanging cloth flutters away from the pole. Regiment waves stay symmetric.
+  const displacement=amplitude*distance*(entry.vertical?(1+wave)*.5:wave);
   positions[i*6+2]=positions[i*6+5]=displacement;
  }
  cloth.geometry.attributes.position.needsUpdate=true;
@@ -175,8 +181,8 @@ function drawShowcaseBanner(part,family,type,classColor,id,x,y,z,heading,scale){
  const {width,height,pole}=design,base=.435,top=pole-(vertical?.11:.10);
  const poleX=vertical?-.16:-.11,depth=-.025;
  const left=vertical?poleX-width/2:poleX;
- part(cube,poleX,(base+pole)/2,depth,.035,pole-base,.035,'#ead8b2');
- if(vertical)part(cube,poleX,top+.01,depth,width+.12,.035,.046,'#ead8b2');
+ part(cube,poleX,(base+pole)/2,depth,.035,pole-base,BANNER_POLE_DEPTH,'#ead8b2');
+ if(vertical)part(cube,poleX,top+.01,depth,width+.12,.035,WARBAND_CROSSBAR_DEPTH,'#ead8b2');
  part(ball,poleX,pole+.014,depth,.058,.060,.058,'#fff0cf');
 
  let entry=bannerCloths.get(id);
@@ -187,7 +193,8 @@ function drawShowcaseBanner(part,family,type,classColor,id,x,y,z,heading,scale){
  entry.design=design;
  entry.frame=bannerFrame;
  const {cloth}=entry,co=Math.cos(heading),si=Math.sin(heading);
- cloth.position.set(x+(left*co+depth*si)*scale,y+top*scale,z+(-left*si+depth*co)*scale);
+ const clothDepth=vertical?depth+WARBAND_HEM_OFFSET:depth;
+ cloth.position.set(x+(left*co+clothDepth*si)*scale,y+top*scale,z+(-left*si+clothDepth*co)*scale);
  cloth.rotation.y=heading;
  cloth.scale.set(width*scale,height*scale,scale);
  deformBanner(entry,id,showcaseVisuals.bannerAnimated?showcaseVisuals.bannerAmplitude:0,showcaseVisuals.bannerSpeed);

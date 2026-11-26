@@ -5,7 +5,7 @@ import {join} from 'node:path';
 import test from 'node:test';
 
 const {chromium}=createRequire(import.meta.url)('playwright-core');
-const html=await readFile(new URL('../dist/Veilwards_Visual_Showcase_04B.html',import.meta.url),'utf8');
+const html=await readFile(new URL('../dist/Veilwards_Visual_Showcase_04C.html',import.meta.url),'utf8');
 const output=process.env.SHOWCASE_CAPTURE_DIR;
 const origin='http://veilwards-showcase.test/';
 const cases=[[50,2,4],[100,7,14],[200,17,34]];
@@ -50,6 +50,7 @@ async function openShowcase(browser,options={},showMaterials=false){
  const body=showMaterials?html.replace("  draw(m,wx,wy,wz,sx*k,sy*k,sz*k,painted,angle,",`
   if(window.testParts&&group){
    window.testParts.push({archetype,type,hero,group,shade,region,
+    ...type==='lancer'&&m===ball&&group==='weapons'?{fitting:true}:{},
     color:typeof painted==='string'?painted:'#'+painted.painted.color.getHexString(),
     slot:typeof painted==='string'?null:painted.key});
   }
@@ -898,11 +899,21 @@ test('global slots cover all 13 weapon channels and preserve VIS-03 paints',asyn
   assert.deepEqual((await inspect(page)).appearance.materials,paletteBefore);
   assert.deepEqual(bannerIdentity(await inspect(page)),identity);
   assert.equal(edited.lanceViews,1);
+  const fittings=parts=>groupParts(parts,'weapons').filter(part=>part.fitting);
+  assert.deepEqual(unique(fittings(edited).map(part=>[part.archetype,part.hero].join(':'))),
+   ['hero:false','hero:true','regiment:false']);
+  assert.ok(fittings(edited).every(part=>part.region==='tip'&&part.shade==='dark'&&part.color===weaponTests.lance.tip));
   const shaftProof=await page.evaluate(()=>verifyShaft());
   assert.deepEqual(shaftProof.map(([min,max,hex])=>[+min.toFixed(2),+max.toFixed(2),hex]),[
    [-.5,.15,['663322']],[.15,.4,['1d9690']],[.4,.5,['e7d295']]
   ]);
   await weaponFamily(page,'lance');
+  await weaponHex(page,'lance','tip','#32c78c');
+  assert.ok(fittings(await rendered(page)).every(part=>part.color==='#32c78c'));
+  assert.deepEqual((await page.evaluate(()=>verifyShaft())).map(row=>row[2]),[['663322'],['1d9690'],['32c78c']]);
+  await page.locator('#weapon-lance-tip [data-field="reset"]').click();
+  assert.deepEqual(fittings(await rendered(page)),fittings(original));
+  await weaponHex(page,'lance','tip',weaponTests.lance.tip);
   const before=await rendered(page);
   await page.evaluate(()=>{
    const picker=document.querySelector('#weapon-lance-handle [data-field="picker"]');
@@ -928,6 +939,9 @@ test('global slots cover all 13 weapon channels and preserve VIS-03 paints',asyn
   await page.selectOption('#weaponMode','legacy');
   assert.equal((await inspect(page)).appearance.weapons.mode,'legacy');
   assert.ok(groupParts(await rendered(page),'weapons').some(p=>p.archetype==='lone'&&p.color==='#0000ff'));
+  const legacyFittingColors=parts=>unique(parts.filter(part=>part.fitting).map(({archetype,color})=>archetype+':'+color));
+  assert.ok(fittings(await rendered(page)).every(({archetype,color})=>color===(archetype==='regiment'?'#ff0000':'#00ff00')));
+  assert.ok(legacyFittingColors(legacyParts).every(key=>key==='regiment:#ff0000'||key==='hero:#00ff00'));
   assert.deepEqual(errors,[]);
   assert.deepEqual(auxiliary,[]);
  }finally{await browser.close();}
