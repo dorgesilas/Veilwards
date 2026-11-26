@@ -5,7 +5,7 @@ import {join} from 'node:path';
 import test from 'node:test';
 
 const {chromium}=createRequire(import.meta.url)('playwright-core');
-const html=await readFile(new URL('../dist/Veilwards_Visual_Showcase_04.html',import.meta.url),'utf8');
+const html=await readFile(new URL('../dist/Veilwards_Visual_Showcase_04A.html',import.meta.url),'utf8');
 const output=process.env.SHOWCASE_CAPTURE_DIR;
 const origin='http://veilwards-showcase.test/';
 const cases=[[50,2,4],[100,7,14],[200,17,34]];
@@ -28,6 +28,11 @@ const material=async(page,group)=>{
 const colorHex=(page,group,color)=>page.fill('#'+group+'-hex',color);
 const weaponFamily=(page,family)=>page.selectOption('#weaponFamily',family);
 const weaponHex=(page,family,region,color)=>page.locator('#weapon-'+family+'-'+region+' [data-field="hex"]').fill(color);
+const swordModel=async(page,model)=>{
+ await tab(page,'weapons');
+ await weaponFamily(page,'sword');
+ await page.selectOption('#swordModel',model);
+};
 const weaponTests={
  lance:{handle:'#663322',preTip:'#1d9690',tip:'#e7d295'},sword:{handle:'#315b53',guard:'#e1a943',blade:'#81b2d6'},
  bow:{body:'#944f2a',string:'#fff2ce'},staff:{handle:'#745388',fitting:'#d99040',orb:'#6bb2aa'},
@@ -48,7 +53,64 @@ async function openShowcase(browser,options={},showMaterials=false){
     color:typeof painted==='string'?painted:'#'+painted.painted.color.getHexString(),
     slot:typeof painted==='string'?null:painted.key});
   }
+  if(window.testSwords&&type==='vanguard'){
+   const sword=m.id.includes(':sword:'),mitt=m===ball&&group==='head'&&py===.600;
+   if(sword||mitt)window.testSwords.push({sword,squadId,archetype,hero,wx,wy,wz,k,angle,motion});
+  }
   draw(m,wx,wy,wz,sx*k,sy*k,sz*k,painted,angle,`).replace('window.__VEILWARDS_SHOWCASE__={',`
+  window.verifySwords=()=>{
+   window.testSwords=[];
+   let resources,placements;
+   try{
+    resources=window.verifyMaterials();
+    placements=window.testSwords;
+   }finally{window.testSwords=null;}
+   const parts=refinedSwordParts?.map(({name,region,triangles})=>{
+    const positions=triangles.flatMap(triangle=>triangle.map(([position])=>position));
+    const ys=positions.map(position=>position[1]);
+    return {name,region:SWORD_REGIONS[region],triangles:triangles.length,minY:Math.min(...ys),maxY:Math.max(...ys)};
+   });
+   const colors=swordFacingViews.map(({attribute,shading,regions,archetype})=>{
+    const painted=SWORD_REGIONS.map(()=>new Set());
+    for(let i=0;i<regions.length;i++){
+     const color=new THREE.Color(attribute.getX(i),attribute.getY(i),attribute.getZ(i));
+     painted[regions[i]].add('#'+color.multiplyScalar(1/shading[i]).getHexString());
+    }
+    return {archetype,regions:Object.fromEntries(SWORD_REGIONS.map((key,i)=>[key,[...painted[i]]]))};
+   });
+   const regions=Array.from(refinedSwordRegions??[]);
+   return {parts,placements,colors,regions,positions:refinedSwordMesh?.geometry.getAttribute('position').count,
+    variants:swordShapes.size,facings:swordFacingViews.length,originalTriangles:
+     [swordBlade,cube,cube,ball].map(({geometry})=>(geometry.index?.count??geometry.getAttribute('position').count)/3),
+    weaponSlots:resources.weaponSlots,pools:resources.pools,paintedCache:resources.paintedCache};
+  };
+  window.magnifySwordComparison=()=>{
+   // Artwork capture only. Keep the same pan and viewing angle past the interactive zoom limit.
+   const submit=renderer.render;
+   renderer.render=function(stage,view){
+    if(view===camera){
+     const span=2.65,aspect=canvas.clientWidth/canvas.clientHeight;
+     camera.left=-span*aspect/2;camera.right=span*aspect/2;
+     camera.top=span/2;camera.bottom=-span/2;
+     camera.updateProjectionMatrix();
+    }
+    return submit.call(this,stage,view);
+   };
+   return true;
+  };
+  window.trackFirstMovingSwordFrame=()=>{
+   const drawFrame=render;
+   render=(...args)=>{
+    window.testSwords=[];
+    try{
+     drawFrame(...args);
+     if(window.testSwords.some(part=>part.sword&&part.squadId===0&&part.motion)){
+      window.movingSwordFrame=window.testSwords;
+      render=drawFrame;
+     }
+    }finally{window.testSwords=null;}
+   };
+  };
   window.verifyShaft=()=>{
    const shape=getColoredLanceShaft();
    const positions=shape.geometry.getAttribute('position'),actual=lanceShaftViews[0];
@@ -235,7 +297,7 @@ test('standalone showcase preserves lineups and previews uniforms, physical stan
   assert.equal((await inspect(page)).appearance.animationEnabled,false);
   await page.selectOption('#appearancePreset','animated');
   const config=await downloadFrom(page,'exportAppearance');
-  assert.equal(config.version,'visual-showcase-04');
+  assert.equal(config.version,'visual-showcase-04a');
   assert.equal(config.population,50);
   assert.equal(config.bannerAnimated,true);
   assert.ok(config.bannerAmplitude>0);
@@ -305,6 +367,7 @@ test('Color Suite edits individual and mixed targets, reuses slots, and restores
  const browser=await launch();
  try{
   const {page,errors,auxiliary}=await openShowcase(browser,{},true);
+  await swordModel(page,'original');
   const baseline=await rendered(page),identity=bannerIdentity(await inspect(page));
   const originalSuite=await suite(page);
   await tab(page,'color');
@@ -417,7 +480,7 @@ test('Color Suite edits individual and mixed targets, reuses slots, and restores
   await page.selectOption('#terrainTint','slate');
   await tab(page,'color');
   const saved=await downloadFrom(page,'exportAppearance');
-  assert.equal(saved.version,'visual-showcase-04');
+  assert.equal(saved.version,'visual-showcase-04a');
   assert.equal(saved.materials.hero.uniform.master,'#35947c');
   assert.equal(saved.materials.hero.head.exposed,-23);
   assert.equal(saved.terrainTint,'slate');
@@ -465,6 +528,177 @@ function uploadJson(page,id,json,name='design.json'){
 
 const notice=(page,text)=>page.waitForFunction(text=>document.getElementById('appearanceNotice').value===text,text);
 
+const inspectSwords=page=>page.evaluate(()=>window.verifySwords());
+const swordDemo={handle:'#932d48',guard:'#e4ad42',blade:'#73c9de'};
+
+function verifySwordAttachments(placements,roster){
+ const swords=placements.filter(part=>part.sword);
+ for(const squad of roster.filter(squad=>squad.type==='vanguard')){
+  const held=swords.filter(part=>part.squadId===squad.id);
+  assert.equal(held.length,squad.soldiers+Number(squad.archetype!=='regiment'),squad.name);
+  assert.equal(held.filter(part=>part.hero).length,Number(squad.archetype!=='regiment'),squad.name);
+ }
+ assert.equal(swords.length,25);
+ for(const sword of swords){
+  const mitt=placements.find(part=>!part.sword&&part.squadId===sword.squadId&&part.wx===sword.wx&&part.wz===sword.wz);
+  assert.ok(mitt,'same horizontal attachment as the sword mitt');
+  assert.equal(mitt.angle,sword.angle);
+  assert.equal(mitt.k,sword.k);
+  assert.ok(Math.abs(sword.wy-mitt.wy-.025*sword.k)<1e-10);
+ }
+ return swords;
+}
+
+test('the refined sword separates three colors, follows Vanguard mitts and reuses geometry',async()=>{
+ if(output)await mkdir(output,{recursive:true});
+ const browser=await launch();
+ try{
+  const {page,errors,auxiliary}=await openShowcase(browser,{},true);
+  await swordModel(page,'refined');
+  const roster=(await inspect(page)).squads;
+  assert.deepEqual(unique(roster.filter(squad=>squad.archetype==='lone').map(squad=>squad.name)),
+   ['Champion Swordsman','Legendary Swordsman','Lone Swordsman']);
+  assert.equal((await inspect(page)).camera.span,12);
+  for(const [region,color] of Object.entries(swordDemo))await weaponHex(page,'sword',region,color);
+  const bladeOnly='#275c9c';
+  await weaponHex(page,'sword','blade',bladeOnly);
+  let view=await inspectSwords(page);
+  assert.deepEqual(view.colors[0].regions,{blade:[bladeOnly],guard:[swordDemo.guard],handle:[swordDemo.handle]});
+  await weaponHex(page,'sword','blade',swordDemo.blade);
+  view=await inspectSwords(page);
+  const initial=verifySwordAttachments(view.placements,roster);
+  assert.deepEqual(view.originalTriangles,[48,12,12,120]);
+  assert.deepEqual(view.parts.map(({name,region,triangles})=>[name,region,triangles]),
+   [['blade','blade',20],['crossguard','guard',28],['grip','handle',16],['pommel','guard',28]]);
+  for(let i=1;i<view.parts.length;i++)assert.equal(view.parts[i-1].maxY,view.parts[i].minY);
+  assert.equal(view.regions.length,view.positions);
+  for(let i=0;i<view.regions.length;i+=3){
+   assert.deepEqual(view.regions.slice(i,i+3),Array(3).fill(view.regions[i]),'material never interpolates across triangles');
+  }
+  const variantColors=palette=>Object.fromEntries(Object.entries(palette).map(([region,color])=>[region,[color]]));
+  assert.deepEqual(view.colors[0].regions,variantColors(swordDemo));
+
+  for(const region of ['guard','handle']){
+   const changed='#6e40a1';
+   await weaponHex(page,'sword',region,changed);
+   assert.deepEqual((await inspectSwords(page)).colors[0].regions,variantColors({...swordDemo,[region]:changed}));
+   await weaponHex(page,'sword',region,swordDemo[region]);
+  }
+  const baseline=await inspectSwords(page);
+  await page.evaluate(()=>{
+   const picker=document.querySelector('#weapon-sword-blade [data-field="picker"]');
+   for(let i=0;i<120;i++){
+    picker.value='#'+(0xa72740+i*7919).toString(16).padStart(6,'0');
+    picker.dispatchEvent(new Event('input',{bubbles:true}));
+    window.verifyMaterials();
+   }
+  });
+  const stress=await inspectSwords(page);
+  for(const key of ['facings','variants','weaponSlots','pools','paintedCache'])assert.equal(stress[key],baseline[key],key);
+  await weaponHex(page,'sword','blade',swordDemo.blade);
+
+  const {appearance:refined,camera:defaultCamera}=await inspect(page);
+  await swordModel(page,'original');
+  const original=await inspect(page);
+  assert.deepEqual(original.appearance,{...refined,swordModel:'original'});
+  assert.deepEqual(original.camera,defaultCamera);
+  assert.ok(!(await inspectSwords(page)).placements.some(part=>part.sword));
+  if(output)await page.screenshot({path:join(output,'original-tactical.png')});
+  await swordModel(page,'refined');
+  if(output)await page.screenshot({path:join(output,'refined-tactical.png')});
+
+  const initialLeader=initial.find(part=>part.squadId===0&&part.hero);
+  const hero=await screenPoint(page,3,.63,10),target=await screenPoint(page,2,0,11);
+  await page.mouse.click(hero.x,hero.y);
+  assert.equal((await inspect(page)).selected,0);
+  await page.evaluate(()=>window.trackFirstMovingSwordFrame());
+  await page.mouse.click(target.x,target.y);
+  await page.waitForFunction(()=>!!window.movingSwordFrame,undefined,{polling:150,timeout:15000});
+  verifySwordAttachments(await page.evaluate(()=>window.movingSwordFrame),roster);
+  await page.waitForFunction(()=>{
+   const leader=window.__VEILWARDS_SHOWCASE__.inspect().squads[0];
+   return leader.x===2&&leader.z===11&&leader.route.length===0&&!leader.moveVelocity;
+  },undefined,{polling:150,timeout:30000});
+  const moved=verifySwordAttachments((await inspectSwords(page)).placements,roster);
+  const movedLeader=moved.find(part=>part.squadId===0&&part.hero);
+  assert.notDeepEqual([movedLeader.wx,movedLeader.wz,movedLeader.angle],[initialLeader.wx,initialLeader.wz,initialLeader.angle]);
+  assert.notEqual(movedLeader.angle,initialLeader.angle);
+  await tab(page,'lineup');
+  await page.click('#rebuild');
+  await swordModel(page,'refined');
+
+  for(let i=0;i<9;i++)await page.click('#cameraOut');
+  assert.equal((await inspect(page)).camera.span,27);
+  verifySwordAttachments((await inspectSwords(page)).placements,roster);
+  if(output)await page.screenshot({path:join(output,'refined-distant.png')});
+  await page.click('#cameraHome');
+  await page.click('#cameraLeft');
+  assert.notEqual((await inspect(page)).camera.yaw,defaultCamera.yaw);
+  const point=await screenPoint(page,4,.57,12);
+  const stage=await page.locator('#scene').boundingBox();
+  const center={x:stage.x+stage.width*.5,y:stage.y+stage.height*.5};
+  await page.mouse.move(point.x,point.y);await page.mouse.down();
+  await page.mouse.move(center.x,center.y,{steps:4});await page.mouse.up();
+  await zoomAt(page,4,.57,12);
+  verifySwordAttachments((await inspectSwords(page)).placements,roster);
+  if(output){
+   await page.evaluate(()=>window.magnifySwordComparison());
+   const clip={x:Math.round(center.x-330),y:Math.round(center.y-320),width:660,height:640};
+   for(const model of ['original','refined']){
+    await swordModel(page,model);
+    await page.screenshot({path:join(output,model+'-close.png'),clip});
+   }
+  }
+  assert.deepEqual(errors,[]);
+  assert.deepEqual(auxiliary,[]);
+ }finally{await browser.close();}
+});
+
+test('VIS-04 preset, library, working design and VIS-04A exports preserve sword palettes',async()=>{
+ const [legacyPreset,legacyLibrary]=await Promise.all(['example-preset','example-library'].map(async file=>
+  JSON.parse(await readFile(new URL('../showcase-04-delivery/'+file+'.json',import.meta.url),'utf8'))));
+ const migrated=appearance=>({...appearance,version:'visual-showcase-04a',swordModel:'original'});
+ const browser=await launch();
+ try{
+  const {page,errors,auxiliary}=await openShowcase(browser);
+  await uploadJson(page,'appearanceFile',legacyPreset.preset.appearance);
+  await notice(page,'Appearance restored.');
+  assert.deepEqual(await downloadFrom(page,'exportAppearance'),migrated(legacyPreset.preset.appearance));
+  await tab(page,'presets');
+  await uploadJson(page,'presetFile',legacyPreset);
+  await notice(page,'Preset imported.');
+  assert.deepEqual((await downloadFrom(page,'exportPreset')).preset.appearance,migrated(legacyPreset.preset.appearance));
+  await uploadJson(page,'libraryFile',legacyLibrary);
+  await notice(page,'3 presets imported.');
+  const fileImport=await downloadFrom(page,'exportLibrary');
+  assert.deepEqual(fileImport.presets.slice(1).map(entry=>entry.appearance),legacyLibrary.presets.map(entry=>migrated(entry.appearance)));
+
+  await page.evaluate(([library,workingAppearance])=>{
+   localStorage.setItem('veilwards.visual-showcase.04',JSON.stringify({...library,workingAppearance}));
+  },[legacyLibrary,legacyPreset.preset.appearance]);
+  await page.reload();
+  await figuresAt(page,50,4,5);
+  assert.deepEqual(await downloadFrom(page,'exportAppearance'),migrated(legacyPreset.preset.appearance));
+  await tab(page,'presets');
+  assert.deepEqual((await downloadFrom(page,'exportLibrary')).presets,legacyLibrary.presets.map(entry=>
+   ({...entry,appearance:migrated(entry.appearance)})));
+  await swordModel(page,'refined');
+  const exported=await downloadFrom(page,'exportAppearance');
+  assert.deepEqual(exported,{...migrated(legacyPreset.preset.appearance),swordModel:'refined'});
+  await swordModel(page,'original');
+  await uploadJson(page,'appearanceFile',exported);
+  await notice(page,'Appearance restored.');
+  assert.deepEqual(await downloadFrom(page,'exportAppearance'),exported);
+  await tab(page,'presets');
+  await page.fill('#presetName','Refined delivery check');
+  await page.click('#savePreset');
+  await notice(page,'Preset saved.');
+  assert.deepEqual((await downloadFrom(page,'exportPreset')).preset.appearance,exported);
+  assert.deepEqual(errors,[]);
+  assert.deepEqual(auxiliary,[]);
+ }finally{await browser.close();}
+});
+
 test('global slots cover all 13 weapon channels and preserve VIS-03 paints',async t=>{
  if(output)await mkdir(output,{recursive:true});
  const browser=await launch();
@@ -473,11 +707,13 @@ test('global slots cover all 13 weapon channels and preserve VIS-03 paints',asyn
   const legacy=await downloadFrom(page,'exportAppearance');
   legacy.version='visual-showcase-03';
   delete legacy.weapons;
+  delete legacy.swordModel;
   for(const [archetype,hex,hue] of [['regiment','#ff0000',0],['hero','#00ff00',120],['lone','#0000ff',240]]){
    legacy.materials[archetype].weapons={master:hex,hsl:{hue,saturation:100,lightness:50},darker:12,lighter:15,exposed:null};
   }
   await uploadJson(page,'appearanceFile',legacy);
   await notice(page,'Appearance restored.');
+  assert.equal((await downloadFrom(page,'exportAppearance')).swordModel,'original');
   const legacyParts=groupParts(await rendered(page),'weapons');
   for(const [archetype,hex] of [['regiment','#ff0000'],['hero','#00ff00'],['lone','#0000ff']]){
    const affected=legacyParts.filter(p=>p.archetype===archetype&&p.shade==='main');
@@ -487,7 +723,17 @@ test('global slots cover all 13 weapon channels and preserve VIS-03 paints',asyn
   let current=(await inspect(page)).appearance.weapons;
   assert.equal(current.mode,'legacy');
   assert.deepEqual(current.legacy.hero,legacy.materials.hero.weapons);
-  await tab(page,'weapons');
+  await swordModel(page,'refined');
+  const legacyFacings=(await inspectSwords(page)).colors;
+  for(const archetype of ['regiment','hero','lone']){
+   const sword=legacyParts.filter(part=>part.archetype===archetype&&part.type==='vanguard');
+   const geometry=legacyFacings.find(view=>view.archetype===archetype);
+   assert.ok(geometry);
+   for(const region of ['blade','guard','handle']){
+    assert.deepEqual(geometry.regions[region],unique(sword.filter(part=>part.region===region).map(part=>part.color)));
+   }
+  }
+  await swordModel(page,'original');
   assert.equal(await page.locator('#weaponEditors').evaluate(node=>node.disabled),true);
   await weaponFamily(page,'shield');
   assert.equal((await inspect(page)).appearance.weapons.mode,'legacy');
@@ -678,7 +924,7 @@ test('Performance Lab compares original and global weapons at 200 figures',{skip
    await page.waitForFunction(()=>window.__VEILWARDS_SHOWCASE__.benchmark.status().phase==='complete',
     undefined,{polling:500,timeout:85000});
    await page.locator('#benchmarkPanel > summary').click();
-   const report=await downloadFrom(page,'benchmarkExport',join(output,'performance-'+label+'.json'));
+   const report=await downloadFrom(page,'benchmarkExport',join(output,'weapon-palette-'+label+'.json'));
    const capture=report.captures[0];
    assert.equal(report.status,'complete');
    assert.equal(report.captures.length,1);
@@ -704,6 +950,60 @@ test('Performance Lab compares original and global weapons at 200 figures',{skip
   assert.deepEqual(edited.rosterAtStart,original.rosterAtStart);
   assert.equal(edited.renderer.calls.mean,original.renderer.calls.mean);
   assert.equal(edited.renderer.colorSuiteMaterialSlots.max,original.renderer.colorSuiteMaterialSlots.max);
+  assert.deepEqual(errors,[]);
+  assert.deepEqual(auxiliary,[]);
+ }finally{await browser.close();}
+});
+
+test('Performance Lab compares original and refined swords at 200 figures',{skip:!output},async()=>{
+ await mkdir(output,{recursive:true});
+ const browser=await launch();
+ try{
+  const {page,errors,auxiliary}=await openShowcase(browser,{viewport:{width:1120,height:690}});
+  const captures=[];
+  for(const model of ['original','refined']){
+   await swordModel(page,model);
+   if(model==='original'){
+    for(const [family,regions] of Object.entries(weaponTests)){
+     await weaponFamily(page,family);
+     for(const [region,color] of Object.entries(regions))await weaponHex(page,family,region,color);
+    }
+   }
+   await tab(page,'performance');
+   await page.click('#showcasePerformanceLab');
+   await page.selectOption('#benchmarkScenario','showcase-200');
+   await page.click('#benchmarkStart');
+   await page.waitForFunction(()=>window.__VEILWARDS_SHOWCASE__.benchmark.status().phase==='complete',
+    undefined,{polling:500,timeout:85000});
+   await page.locator('#benchmarkPanel > summary').click();
+   const report=await downloadFrom(page,'benchmarkExport',join(output,'performance-'+model+'.json'));
+   assert.equal(report.status,'complete');
+   assert.equal(report.captures.length,1);
+   const capture=report.captures[0];
+   assert.equal(capture.settings.showcase.swordModel,model);
+   assert.equal(capture.durationMs,30000);
+   assert.deepEqual(capture.changedConditions,[]);
+   for(const [key,count] of [['renderedFriendlyFigures',200],['renderedRegimentBanners',34],
+    ['renderedWarbandBanners',5],['animatedBannerCloths',39]]){
+    assert.equal(capture.renderer[key].min,count);
+    assert.equal(capture.renderer[key].max,count);
+   }
+   for(const key of ['activeSceneGeometries','activeSceneMaterials']){
+    assert.equal(capture.renderer[key].samples,1);
+    assert.ok(capture.renderer[key].mean>0);
+   }
+   assert.ok(capture.populationTrajectory.every(sample=>sample.liveEnemies===0&&sample.queuedEnemies===0&&sample.ai===0));
+   assert.deepEqual(capture.battleWindows,[]);
+   await page.click('#benchmarkHide');
+   captures.push(capture);
+  }
+  const [original,refined]=captures;
+  assert.deepEqual(refined.settings,{...original.settings,showcase:{...original.settings.showcase,swordModel:'refined'}});
+  assert.deepEqual(refined.rosterAtStart,original.rosterAtStart);
+  assert.ok(refined.renderer.swordFacingGeometries.max>=1);
+  assert.ok(refined.renderer.calls.mean<original.renderer.calls.mean);
+  assert.ok(refined.renderer.triangles.mean<original.renderer.triangles.mean);
+  assert.equal(refined.renderer.weaponMaterialSlots.max,original.renderer.weaponMaterialSlots.max);
   assert.deepEqual(errors,[]);
   assert.deepEqual(auxiliary,[]);
  }finally{await browser.close();}
