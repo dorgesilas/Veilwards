@@ -3,7 +3,7 @@ import {spawnSync} from 'node:child_process';
 import {readFile} from 'node:fs/promises';
 import test from 'node:test';
 import {fileURLToPath} from 'node:url';
-import {buildName,chromium,launchOptions,openFixture} from './silhouette-fixture.mjs';
+import {buildName,chromium,fixtureBoot,launchOptions,openFixture} from './silhouette-fixture.mjs';
 
 const schemaPath=fileURLToPath(new URL('../docs/benchmark-report.schema.json',import.meta.url));
 
@@ -31,7 +31,7 @@ print(json.dumps([
 
 test('Draft 2020-12 schema accepts runtime exports and rejects invalid reports',async t=>{
  const build=await readFile(process.env.BENCHMARK_SCHEMA_BUILD||new URL('../dist/'+buildName,import.meta.url),'utf8');
- const end='scheduleFrame();\n})();';
+ const end=fixtureBoot(build)+'\n})();';
  assert.ok(build.includes(end),'Could not install the capture fault fixture');
  const html=build.replace(end,`
  window.failBenchmarkCaptureClose=()=>{

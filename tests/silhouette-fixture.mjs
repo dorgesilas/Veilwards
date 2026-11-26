@@ -10,9 +10,14 @@ export const launchOptions={executablePath:process.env.CHROMIUM_PATH||'/usr/bin/
  args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']};
 export const buildName='Veilwards_opt-02c_Solo.html';
 
+export function fixtureBoot(source){
+ return source.includes('scheduleFrame();\n})();')?'scheduleFrame();':'requestAnimationFrame(frame);';
+}
+
 function instrument(html){
+ const boot=fixtureBoot(html);
  const seed="(()=>{'use strict';";
- const end='scheduleFrame();\n})();';
+ const end=boot+'\n})();';
  assert(html.includes(seed)&&html.includes(end));
  return html.replaceAll('Math.random','captureRandom').replace(seed,seed+`
  let fixtureSeed=593548;
@@ -187,7 +192,7 @@ function instrument(html){
    }finally{gl.deleteBuffer=deleteBuffer;gl.bufferSubData=uploads;}
   }
  };
- scheduleFrame();
+ ${boot}
  })();`);
 }
 
