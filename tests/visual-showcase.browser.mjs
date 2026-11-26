@@ -940,8 +940,7 @@ test('global slots cover all 13 weapon channels and preserve VIS-03 paints',asyn
   assert.equal((await inspect(page)).appearance.weapons.mode,'legacy');
   assert.ok(groupParts(await rendered(page),'weapons').some(p=>p.archetype==='lone'&&p.color==='#0000ff'));
   const legacyFittingColors=parts=>unique(parts.filter(part=>part.fitting).map(({archetype,color})=>archetype+':'+color));
-  assert.ok(fittings(await rendered(page)).every(({archetype,color})=>color===(archetype==='regiment'?'#ff0000':'#00ff00')));
-  assert.ok(legacyFittingColors(legacyParts).every(key=>key==='regiment:#ff0000'||key==='hero:#00ff00'));
+  assert.deepEqual(legacyFittingColors(groupParts(await rendered(page),'weapons')),legacyFittingColors(legacyParts));
   assert.deepEqual(errors,[]);
   assert.deepEqual(auxiliary,[]);
  }finally{await browser.close();}
