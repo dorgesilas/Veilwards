@@ -384,7 +384,10 @@ $('trainingDamageTarget').onchange=()=>{
  const [kind,id]=value.split(':');
  selectTrainingDamageTarget(kind,Number(id));
 };
-for(const command of ['25','50','75','99'])$('trainingDamage'+command).onclick=()=>applyTrainingDamage(command);
+for(const command of ['25','50','75','99']){
+ const id='trainingDamage'+command;
+ $(id).onclick=localMutationHandler('local-training-'+id,()=>applyTrainingDamage(command));
+}
 $('trainingDamageLethal').onclick=()=>applyTrainingDamage('lethal');
 // Existing reset coordinates a shared clock, casts, delayed arrows and ledger.
 // Reuse it explicitly rather than introducing a fragile partial resurrection.
@@ -462,7 +465,7 @@ $('trainingCadenceApply').onclick=()=>{
 // Wrap after the recorder decorators so diagnostics following a mutation share
 // its failure boundary. Selection, placement arming and log controls are local UI.
 for(const id of ['startTraining','trainingHeal','trainingClearEnemies','trainingClearAll',
- 'trainingResetCombat','trainingResetUpgrades','trainingDamage25','trainingDamage50','trainingDamage99',
+ 'trainingResetCombat','trainingResetUpgrades',
  'trainingDamageLethal','trainingDamageReset','trainingDamageCustom','trainingRecoverDirect',
  'trainingRecoverSelf','trainingChangeMaxHP','trainingCadenceApply']){
  const control=$(id);
