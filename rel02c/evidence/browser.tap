@@ -1,0 +1,394 @@
+TAP version 13
+# Subtest: Draft 2020-12 schema accepts runtime exports and rejects invalid reports
+ok 1 - Draft 2020-12 schema accepts runtime exports and rejects invalid reports
+  ---
+  duration_ms: 16034.898356
+  type: 'test'
+  ...
+# Accepted completed runtime export
+# Accepted cleanup failure with retained capture
+# Accepted cleanup failure with zero captures
+# Rejected completed with zero captures
+# Rejected stopped with zero captures
+# Rejected empty cleanup failure missing endedUtc
+# Rejected empty cleanup failure missing cleanupErrors
+# Rejected empty cleanup failure with empty cleanupErrors
+# Rejected malformed capture
+# Rejected seven captures
+# Subtest: V01 inactive camera does not earn recovery credit
+ok 2 - V01 inactive camera does not earn recovery credit
+  ---
+  duration_ms: 4052.671009
+  type: 'test'
+  ...
+# [[1,null],[2,null],[3,"persistent-presentation"]]
+# Subtest: V01 inactive mask does not earn recovery credit
+ok 3 - V01 inactive mask does not earn recovery credit
+  ---
+  duration_ms: 6948.230959
+  type: 'test'
+  ...
+# [[1,null],[2,null],[3,"persistent-presentation"]]
+# Subtest: V01 inactive composite does not earn recovery credit
+ok 4 - V01 inactive composite does not earn recovery credit
+  ---
+  duration_ms: 6850.247929
+  type: 'test'
+  ...
+# [[1,null],[2,null],[3,"persistent-presentation"]]
+# Subtest: V01 alternating paths keep sharing the unresolved budget
+ok 5 - V01 alternating paths keep sharing the unresolved budget
+  ---
+  duration_ms: 5618.070508
+  type: 'test'
+  ...
+# {"fatal":"persistent-presentation","last":{"phase":"camera","classification":"persistent-presentation","role":"solo","attempt":3,"statePhase":"combat","gameTime":0.5000000000000001,"name":"Error","message":"injected camera"},"exit":null,"issues":null,"mode":"solo","phase":"combat","target":"screen","dialog":true,"menu":false,"time":0.5000000000000001,"beacon":220,"ratio":1,"shadows":true,"queue":0,"receive":0,"candidateCount":0,"enemies":0,"armed":"neutral","captures":0,"held":false,"popup":false,"placing":false,"closeLabel":"The battlefield could not be displayed reliably. Return to the menu or reload the game."}
+# Subtest: V01 ten executions of both outstanding paths rearm the episode
+ok 6 - V01 ten executions of both outstanding paths rearm the episode
+  ---
+  duration_ms: 6220.772857
+  type: 'test'
+  ...
+# Subtest: V02 failed outline restoration cannot feed another battlefield submission
+ok 7 - V02 failed outline restoration cannot feed another battlefield submission
+  ---
+  duration_ms: 6417.318624
+  type: 'test'
+  ...
+# {"after":{"fatal":"renderer-state-failure","last":{"phase":"outline-mask","classification":"renderer-state-failure","role":"solo","attempt":1,"statePhase":"combat","gameTime":0.02,"name":"Error","message":"injected outline target restoration"},"exit":null,"issues":{"outline":{"name":"Error","message":"injected outline target restoration"}},"mode":"solo","phase":"combat","target":"mask","dialog":true,"menu":false,"time":0.02,"beacon":220,"ratio":1,"shadows":true,"queue":0,"receive":0,"candidateCount":0,"enemies":0,"armed":"neutral","captures":0,"held":false,"popup":false,"placing":false,"closeLabel":"The battlefield could not be displayed reliably. Return to the menu or reload the game."},"continued":{"fatal":"renderer-state-failure","last":{"phase":"outline-mask","classification":"renderer-state-failure","role":"solo","attempt":1,"statePhase":"combat","gameTime":0.02,"name":"Error","message":"injected outline target restoration"},"exit":null,"issues":{"outline":{"name":"Error","message":"injected outline target restoration"}},"mode":"solo","phase":"combat","target":"mask","dialog":true,"menu":false,"time":0.02,"beacon":220,"ratio":1,"shadows":true,"queue":0,"receive":0,"candidateCount":0,"enemies":0,"armed":"neutral","captures":0,"held":false,"popup":false,"placing":false,"closeLabel":"The battlefield could not be displayed reliably. Return to the menu or reload the game."},"beforeExit":["screen"],"targets":["screen","screen","screen"],"exit":{"fatal":null,"last":{"phase":"outline-mask","classification":"renderer-state-failure","role":"solo","attempt":1,"statePhase":"combat","gameTime":0.02,"name":"Error","message":"injected outline target restoration"},"exit":null,"issues":{"outline":{"name":"Error","message":"injected outline target restoration"}},"mode":"solo","phase":"menu","target":"screen","dialog":false,"menu":true,"time":0,"beacon":220,"ratio":1,"shadows":true,"queue":1,"receive":0,"candidateCount":0,"enemies":0,"armed":"neutral","captures":0,"held":false,"popup":false,"placing":false,"closeLabel":"The battlefield could not be displayed reliably. Return to the menu or reload the game."}}
+# Subtest: V03 a real captured pointer and a hold timer cannot complete against a stopped Training session
+ok 8 - V03 a real captured pointer and a hold timer cannot complete against a stopped Training session
+  ---
+  duration_ms: 7787.685842
+  type: 'test'
+  ...
+# {"captured":{"fatal":null,"last":null,"exit":null,"issues":null,"mode":"solo","phase":"combat","target":"screen","dialog":false,"menu":false,"time":0,"beacon":220,"ratio":1,"shadows":true,"queue":1,"receive":0,"candidateCount":0,"enemies":0,"armed":"attackMove","captures":1,"held":true,"popup":false,"placing":true,"closeLabel":""},"stopped":{"fatal":"authoritative-failure","last":{"phase":"authority-update","classification":"authoritative-failure","role":"solo","attempt":1,"statePhase":"combat","gameTime":0.02,"name":"Error","message":"injected authority"},"exit":null,"issues":null,"mode":"solo","phase":"combat","target":"screen","dialog":true,"menu":false,"time":0.02,"beacon":219,"ratio":1,"shadows":true,"queue":0,"receive":0,"candidateCount":0,"enemies":0,"armed":"neutral","captures":0,"held":false,"popup":false,"placing":false,"closeLabel":"This session has stopped. Return to the menu or reload the game."}}
+# Subtest: V04 a throwing logger cannot block fatal controls or replace the cause
+ok 9 - V04 a throwing logger cannot block fatal controls or replace the cause
+  ---
+  duration_ms: 2389.044457
+  type: 'test'
+  ...
+# {"fatal":"authoritative-failure","last":{"phase":"authority-update","classification":"authoritative-failure","role":"solo","attempt":1,"statePhase":"combat","gameTime":0.02,"name":"Error","message":"injected authority"},"exit":null,"issues":null,"mode":"solo","phase":"combat","target":"screen","dialog":true,"menu":false,"time":0.02,"beacon":219,"ratio":1,"shadows":true,"queue":0,"receive":0,"candidateCount":0,"enemies":0,"armed":"neutral","captures":0,"held":false,"popup":false,"placing":false,"closeLabel":"This session has stopped. Return to the menu or reload the game."}
+# Subtest: V04 native modal failure leaves a usable fallback and always cleans up an active Lab
+ok 10 - V04 native modal failure leaves a usable fallback and always cleans up an active Lab
+  ---
+  duration_ms: 2907.780366
+  type: 'test'
+  ...
+# {"failure":{"fatal":"authoritative-failure","last":{"phase":"authority-update","classification":"authoritative-failure","role":"solo","attempt":1,"statePhase":"combat","gameTime":0.1,"name":"Error","message":"injected authority"},"exit":null,"issues":{"dialog":{"name":"Error","message":"injected showModal"}},"mode":"solo","phase":"combat","target":"screen","dialog":true,"menu":false,"time":0.1,"beacon":219,"ratio":1.4,"shadows":true,"queue":0,"receive":0,"candidateCount":0,"enemies":10,"armed":"neutral","captures":0,"held":false,"popup":false,"placing":false,"closeLabel":"This session has stopped. Return to the menu or reload the game.","bench":"render-failed"},"exit":{"fatal":null,"last":{"phase":"authority-update","classification":"authoritative-failure","role":"solo","attempt":1,"statePhase":"combat","gameTime":0.1,"name":"Error","message":"injected authority"},"exit":null,"issues":{"dialog":{"name":"Error","message":"injected showModal"}},"mode":"solo","phase":"menu","target":"screen","dialog":false,"menu":true,"time":0,"beacon":220,"ratio":1.4,"shadows":true,"queue":1,"receive":0,"candidateCount":0,"enemies":0,"armed":"neutral","captures":0,"held":false,"popup":false,"placing":false,"closeLabel":"This session has stopped. Return to the menu or reload the game."}}
+# Subtest: V05 a host command that throws after mutation blocks snapshots and sequence replay
+ok 11 - V05 a host command that throws after mutation blocks snapshots and sequence replay
+  ---
+  duration_ms: 2918.160779
+  type: 'test'
+  ...
+# {"partial":{"fatal":"authoritative-failure","last":{"phase":"host-command","classification":"authoritative-failure","role":"host","attempt":1,"statePhase":"combat","gameTime":0.06,"name":"Error","message":"injected host command"},"exit":null,"issues":null,"mode":"host","phase":"combat","target":"screen","dialog":true,"menu":false,"time":0.06,"beacon":213,"ratio":1,"shadows":true,"queue":1,"receive":0,"candidateCount":0,"enemies":0,"armed":"neutral","captures":0,"held":false,"popup":false,"placing":false,"closeLabel":"This session has stopped. Return to the menu or reload the game.","seq":null},"after":{"fatal":"authoritative-failure","last":{"phase":"host-command","classification":"authoritative-failure","role":"host","attempt":1,"statePhase":"combat","gameTime":0.06,"name":"Error","message":"injected host command"},"exit":null,"issues":null,"mode":"host","phase":"combat","target":"screen","dialog":true,"menu":false,"time":0.06,"beacon":213,"ratio":1,"shadows":true,"queue":0,"receive":0,"candidateCount":0,"enemies":0,"armed":"neutral","captures":0,"held":false,"popup":false,"placing":false,"closeLabel":"This session has stopped. Return to the menu or reload the game.","seq":null},"thrown":null,"snapshots":[220],"acks":[]}
+# Subtest: V05 a guest does not progress after partial snapshot application
+ok 12 - V05 a guest does not progress after partial snapshot application
+  ---
+  duration_ms: 3873.351406
+  type: 'test'
+  ...
+# {"thrown":null,"after":{"fatal":"guest-state-failure","last":{"phase":"guest-snapshot","classification":"guest-state-failure","role":"guest","attempt":1,"statePhase":"combat","gameTime":3,"name":"Error","message":"injected guest snapshot"},"exit":null,"issues":null,"mode":"guest","phase":"combat","target":"screen","dialog":true,"menu":false,"time":3,"beacon":111,"ratio":1,"shadows":true,"queue":1,"receive":1,"candidateCount":0,"enemies":0,"armed":"neutral","captures":0,"held":false,"popup":false,"placing":false,"closeLabel":"This session has stopped. Return to the menu or reload the game."},"later":{"fatal":"guest-state-failure","last":{"phase":"guest-snapshot","classification":"guest-state-failure","role":"guest","attempt":1,"statePhase":"combat","gameTime":3,"name":"Error","message":"injected guest snapshot"},"exit":null,"issues":null,"mode":"guest","phase":"combat","target":"screen","dialog":true,"menu":false,"time":3,"beacon":111,"ratio":1,"shadows":true,"queue":0,"receive":1,"candidateCount":0,"enemies":0,"armed":"neutral","captures":0,"held":false,"popup":false,"placing":false,"closeLabel":"This session has stopped. Return to the menu or reload the game."}}
+# Subtest: V06 stopped handshakes ignore discovery, welcome, reject and old hello
+ok 13 - V06 stopped handshakes ignore discovery, welcome, reject and old hello
+  ---
+  duration_ms: 2102.347643
+  type: 'test'
+  ...
+# {"stopped":{"fatal":"authoritative-failure","last":{"phase":"authority-update","classification":"authoritative-failure","role":"connecting","attempt":1,"statePhase":"combat","gameTime":0.02,"name":"Error","message":"injected authority"},"exit":null,"issues":null,"mode":"connecting","phase":"combat","target":"screen","dialog":true,"menu":false,"time":0.02,"beacon":219,"ratio":1,"shadows":true,"queue":0,"receive":0,"candidateCount":0,"enemies":0,"armed":"neutral","captures":0,"held":false,"popup":false,"placing":false,"closeLabel":"This session has stopped. Return to the menu or reload the game."},"discovery":{"fatal":"authoritative-failure","last":{"phase":"authority-update","classification":"authoritative-failure","role":"connecting","attempt":1,"statePhase":"combat","gameTime":0.02,"name":"Error","message":"injected authority"},"exit":null,"issues":null,"mode":"connecting","phase":"combat","target":"screen","dialog":true,"menu":false,"time":0.02,"beacon":219,"ratio":1,"shadows":true,"queue":0,"receive":0,"candidateCount":0,"enemies":0,"armed":"neutral","captures":0,"held":false,"popup":false,"placing":false,"closeLabel":"This session has stopped. Return to the menu or reload the game."},"rejection":{"fatal":"authoritative-failure","last":{"phase":"authority-update","classification":"authoritative-failure","role":"connecting","attempt":1,"statePhase":"combat","gameTime":0.02,"name":"Error","message":"injected authority"},"exit":null,"issues":null,"mode":"connecting","phase":"combat","target":"screen","dialog":true,"menu":false,"time":0.02,"beacon":219,"ratio":1,"shadows":true,"queue":0,"receive":0,"candidateCount":0,"enemies":0,"armed":"neutral","captures":0,"held":false,"popup":false,"placing":false,"closeLabel":"This session has stopped. Return to the menu or reload the game."},"welcomeAfterReject":{"fatal":"authoritative-failure","last":{"phase":"authority-update","classification":"authoritative-failure","role":"connecting","attempt":1,"statePhase":"combat","gameTime":0.02,"name":"Error","message":"injected authority"},"exit":null,"issues":null,"mode":"connecting","phase":"combat","target":"screen","dialog":true,"menu":false,"time":0.02,"beacon":219,"ratio":1,"shadows":true,"queue":0,"receive":0,"candidateCount":0,"enemies":0,"armed":"neutral","captures":0,"held":false,"popup":false,"placing":false,"closeLabel":"This session has stopped. Return to the menu or reload the game."},"welcome":{"fatal":"authoritative-failure","last":{"phase":"authority-update","classification":"authoritative-failure","role":"connecting","attempt":1,"statePhase":"combat","gameTime":0.02,"name":"Error","message":"injected authority"},"exit":null,"issues":null,"mode":"connecting","phase":"combat","target":"screen","dialog":true,"menu":false,"time":0.02,"beacon":219,"ratio":1,"shadows":true,"queue":0,"receive":0,"candidateCount":0,"enemies":0,"armed":"neutral","captures":0,"held":false,"popup":false,"placing":false,"closeLabel":"This session has stopped. Return to the menu or reload the game."},"first":[]}
+# Subtest: V06 late hello and peer departure cannot change a stopped host
+ok 14 - V06 late hello and peer departure cannot change a stopped host
+  ---
+  duration_ms: 1790.418134
+  type: 'test'
+  ...
+# Subtest: V07 a rejecting room close stays stopped, and a later successful exit detaches old callbacks
+ok 15 - V07 a rejecting room close stays stopped, and a later successful exit detaches old callbacks
+  ---
+  duration_ms: 1699.465051
+  type: 'test'
+  ...
+# {"rejected":{"fatal":"authoritative-failure","last":{"phase":"authority-update","classification":"authoritative-failure","role":"host","attempt":1,"statePhase":"combat","gameTime":0.02,"name":"Error","message":"injected authority"},"exit":{"phase":"room-close","classification":"exit-failed","role":"solo","attempt":1,"statePhase":"combat","gameTime":0.02,"name":"Error","message":"injected room close rejection"},"issues":null,"mode":"solo","phase":"combat","target":"screen","dialog":true,"menu":false,"time":0.02,"beacon":219,"ratio":1,"shadows":true,"queue":0,"receive":0,"candidateCount":0,"enemies":0,"armed":"neutral","captures":0,"held":false,"popup":false,"placing":false,"closeLabel":"The room could not be closed. Try returning to the menu again or reload the game.","closeCalls":1},"pending":{"fatal":"authoritative-failure","last":{"phase":"authority-update","classification":"authoritative-failure","role":"host","attempt":1,"statePhase":"combat","gameTime":0.02,"name":"Error","message":"injected authority"},"exit":{"phase":"room-close","classification":"exit-failed","role":"solo","attempt":1,"statePhase":"combat","gameTime":0.02,"name":"Error","message":"injected room close rejection"},"issues":null,"mode":"solo","phase":"combat","target":"screen","dialog":true,"menu":false,"time":0.02,"beacon":219,"ratio":1,"shadows":true,"queue":0,"receive":0,"candidateCount":0,"enemies":0,"armed":"neutral","captures":0,"held":false,"popup":false,"placing":false,"closeLabel":"Closing the room. You can reload the game if it stays here.","closeCalls":2},"resumed":{"fatal":null,"last":{"phase":"authority-update","classification":"authoritative-failure","role":"host","attempt":1,"statePhase":"combat","gameTime":0.02,"name":"Error","message":"injected authority"},"exit":{"phase":"room-close","classification":"exit-failed","role":"solo","attempt":1,"statePhase":"combat","gameTime":0.02,"name":"Error","message":"injected room close rejection"},"issues":null,"mode":"solo","phase":"menu","target":"screen","dialog":false,"menu":true,"time":0,"beacon":220,"ratio":1,"shadows":true,"queue":1,"receive":0,"candidateCount":0,"enemies":0,"armed":"neutral","captures":0,"held":false,"popup":false,"placing":false,"closeLabel":"Closing the room. You can reload the game if it stays here."},"replacement":{"fatal":null,"last":{"phase":"authority-update","classification":"authoritative-failure","role":"host","attempt":1,"statePhase":"combat","gameTime":0.02,"name":"Error","message":"injected authority"},"exit":{"phase":"room-close","classification":"exit-failed","role":"solo","attempt":1,"statePhase":"combat","gameTime":0.02,"name":"Error","message":"injected room close rejection"},"issues":null,"mode":"connecting","phase":"combat","target":"screen","dialog":false,"menu":false,"time":0,"beacon":220,"ratio":1,"shadows":true,"queue":1,"receive":0,"candidateCount":0,"enemies":0,"armed":"neutral","captures":0,"held":false,"popup":false,"placing":false,"closeLabel":"Closing the room. You can reload the game if it stays here."},"messages":[]}
+# Subtest: V02 a retry of renderer cleanup must succeed before the failed session can exit
+ok 16 - V02 a retry of renderer cleanup must succeed before the failed session can exit
+  ---
+  duration_ms: 2318.339257
+  type: 'test'
+  ...
+# Subtest: V07 a pending pre-fault Retry Join cannot reopen a room after the menu is restored
+ok 17 - V07 a pending pre-fault Retry Join cannot reopen a room after the menu is restored
+  ---
+  duration_ms: 2581.762864
+  type: 'test'
+  ...
+# {"before":{"fatal":null,"last":{"phase":"authority-update","classification":"authoritative-failure","role":"solo","attempt":1,"statePhase":"menu","gameTime":0,"name":"Error","message":"injected authority loop"},"exit":null,"issues":null,"mode":"solo","phase":"menu","target":"screen","dialog":false,"menu":true,"time":0,"beacon":220,"ratio":1,"shadows":true,"queue":1,"receive":0,"candidateCount":0,"enemies":0,"armed":"neutral","captures":0,"held":false,"popup":false,"placing":false,"closeLabel":"This session has stopped. Return to the menu or reload the game."},"after":{"fatal":null,"last":{"phase":"authority-update","classification":"authoritative-failure","role":"solo","attempt":1,"statePhase":"menu","gameTime":0,"name":"Error","message":"injected authority loop"},"exit":null,"issues":null,"mode":"solo","phase":"menu","target":"screen","dialog":false,"menu":true,"time":0,"beacon":220,"ratio":1,"shadows":true,"queue":1,"receive":0,"candidateCount":0,"enemies":0,"armed":"neutral","captures":0,"held":false,"popup":false,"placing":false,"closeLabel":"This session has stopped. Return to the menu or reload the game."},"calls":[]}
+# Subtest: scene-preparation recovers once, escalates a burst and restarts through the menu
+ok 18 - scene-preparation recovers once, escalates a burst and restarts through the menu
+  ---
+  duration_ms: 4353.61032
+  type: 'test'
+  ...
+# Subtest: main-scene recovers once, escalates a burst and restarts through the menu
+ok 19 - main-scene recovers once, escalates a burst and restarts through the menu
+  ---
+  duration_ms: 8478.781767
+  type: 'test'
+  ...
+# Subtest: outline-mask recovers once, escalates a burst and restarts through the menu
+ok 20 - outline-mask recovers once, escalates a burst and restarts through the menu
+  ---
+  duration_ms: 11386.203917
+  type: 'test'
+  ...
+# Subtest: outline-composite recovers once, escalates a burst and restarts through the menu
+ok 21 - outline-composite recovers once, escalates a burst and restarts through the menu
+  ---
+  duration_ms: 8069.798927
+  type: 'test'
+  ...
+# Subtest: canvas-effects recovers once, escalates a burst and restarts through the menu
+ok 22 - canvas-effects recovers once, escalates a burst and restarts through the menu
+  ---
+  duration_ms: 8869.681284
+  type: 'test'
+  ...
+# Subtest: hud recovers once, escalates a burst and restarts through the menu
+ok 23 - hud recovers once, escalates a burst and restarts through the menu
+  ---
+  duration_ms: 11804.451506
+  type: 'test'
+  ...
+# Subtest: a presentation retry does not replay an authoritative spawn
+ok 24 - a presentation retry does not replay an authoritative spawn
+  ---
+  duration_ms: 13854.863121
+  type: 'test'
+  ...
+# Subtest: a healthy presentation streak rearms the bounded retry policy
+ok 25 - a healthy presentation streak rearms the bounded retry policy
+  ---
+  duration_ms: 8125.730106
+  type: 'test'
+  ...
+# Subtest: host display failure preserves valid snapshots and failed authority blocks publication and commands
+ok 26 - host display failure preserves valid snapshots and failed authority blocks publication and commands
+  ---
+  duration_ms: 21432.448501
+  type: 'test'
+  ...
+# Subtest: guest rendering can recover, but a partial guest update stops local presentation
+ok 27 - guest rendering can recover, but a partial guest update stops local presentation
+  ---
+  duration_ms: 3336.419186
+  type: 'test'
+  ...
+# Subtest: an authoritative fault in Performance Lab also cleans up and stays stopped
+ok 28 - an authoritative fault in Performance Lab also cleans up and stays stopped
+  ---
+  duration_ms: 4629.476394
+  type: 'test'
+  ...
+# Subtest: a failed menu reset leaves the original fault and reload action available
+ok 29 - a failed menu reset leaves the original fault and reload action available
+  ---
+  duration_ms: 5031.060746
+  type: 'test'
+  ...
+# Subtest: V08 host real H key stops a partially applied group order
+ok 30 - V08 host real H key stops a partially applied group order
+  ---
+  duration_ms: 7356.062274
+  type: 'test'
+  ...
+# {"interrupted":{"fatal":"authoritative-failure","last":{"phase":"local-group-order","classification":"authoritative-failure","role":"host","attempt":1,"statePhase":"combat","gameTime":0,"name":"Error","message":"group order failed between squads"},"exit":null,"issues":null,"routes":[0,1],"time":0,"phase":"combat","queue":1,"dialog":true,"ready":true,"count":2,"snapshots":[[1,1]],"commands":[]},"later":{"fatal":"authoritative-failure","last":{"phase":"local-group-order","classification":"authoritative-failure","role":"host","attempt":1,"statePhase":"combat","gameTime":0,"name":"Error","message":"group order failed between squads"},"exit":null,"issues":null,"routes":[0,1],"time":0,"phase":"combat","queue":0,"dialog":true,"ready":true,"count":2,"snapshots":[[1,1]],"commands":[]},"errors":[]}
+# Subtest: V08 solo real H key stops a partially applied group order
+ok 31 - V08 solo real H key stops a partially applied group order
+  ---
+  duration_ms: 7178.154496
+  type: 'test'
+  ...
+# {"interrupted":{"fatal":"authoritative-failure","last":{"phase":"local-group-order","classification":"authoritative-failure","role":"solo","attempt":1,"statePhase":"combat","gameTime":0,"name":"Error","message":"group order failed between squads"},"exit":null,"issues":null,"routes":[0,1],"time":0,"phase":"combat","queue":1,"dialog":true,"ready":true,"count":2,"snapshots":[],"commands":[]},"later":{"fatal":"authoritative-failure","last":{"phase":"local-group-order","classification":"authoritative-failure","role":"solo","attempt":1,"statePhase":"combat","gameTime":0,"name":"Error","message":"group order failed between squads"},"exit":null,"issues":null,"routes":[0,1],"time":0,"phase":"combat","queue":0,"dialog":true,"ready":true,"count":2,"snapshots":[],"commands":[]},"errors":[]}
+# Subtest: V08 nested squad failure unwinds the group and fences immediate snapshot publication
+ok 32 - V08 nested squad failure unwinds the group and fences immediate snapshot publication
+  ---
+  duration_ms: 2736.174637
+  type: 'test'
+  ...
+# Subtest: V08 mouse Training placement failure contains the completed spawn
+ok 33 - V08 mouse Training placement failure contains the completed spawn
+  ---
+  duration_ms: 5133.718768
+  type: 'test'
+  ...
+# Subtest: V08 touch Training placement failure contains the completed spawn
+ok 34 - V08 touch Training placement failure contains the completed spawn
+  ---
+  duration_ms: 4019.174387
+  type: 'test'
+  ...
+# Subtest: V08 non-combat shop mutation failure stops the local host
+ok 35 - V08 non-combat shop mutation failure stops the local host
+  ---
+  duration_ms: 2269.518827
+  type: 'test'
+  ...
+# Subtest: V08 healthy partial acceptance and normal validation rejection stay nonfatal
+ok 36 - V08 healthy partial acceptance and normal validation rejection stay nonfatal
+  ---
+  duration_ms: 2166.337166
+  type: 'test'
+  ...
+# Subtest: V08 guest-local prediction failure stops before dispatch or later group members
+ok 37 - V08 guest-local prediction failure stops before dispatch or later group members
+  ---
+  duration_ms: 1594.753898
+  type: 'test'
+  ...
+# Subtest: V08 successful host draft start publishes its immediate snapshot after the local mutation
+ok 38 - V08 successful host draft start publishes its immediate snapshot after the local mutation
+  ---
+  duration_ms: 1608.508928
+  type: 'test'
+  ...
+# Subtest: V08 a partial automatic Lab setup stops the session and completes Lab cleanup
+ok 39 - V08 a partial automatic Lab setup stops the session and completes Lab cleanup
+  ---
+  duration_ms: 1957.49604
+  type: 'test'
+  ...
+# Subtest: checkerboard tiles submit one opaque draw and retain their double-sided shadow overlays
+ok 40 - checkerboard tiles submit one opaque draw and retain their double-sided shadow overlays
+  ---
+  duration_ms: 5442.624494
+  type: 'test'
+  ...
+# Subtest: ordinary Solo defaults to fast and supports keyboard rollback, camera rotation and independent shadows
+ok 41 - ordinary Solo defaults to fast and supports keyboard rollback, camera rotation and independent shadows
+  ---
+  duration_ms: 10845.400702
+  type: 'test'
+  ...
+# Solo draw calls 1373 fast, 1659 full. 72 sphere casters and 139 terrain receivers in both modes.
+# Subtest: touch controls stay reachable and recycled Training meshes use the current local policy
+ok 42 - touch controls stay reachable and recycled Training meshes use the current local policy
+  ---
+  duration_ms: 6188.268038
+  type: 'test'
+  ...
+# Subtest: figure spheres preserve transforms, tint and actual shadow submissions through pool changes
+ok 43 - figure spheres preserve transforms, tint and actual shadow submissions through pool changes
+  ---
+  duration_ms: 5448.541829
+  type: 'test'
+  ...
+# Subtest: Reference completion and menu interruption restore the local fast policy
+ok 44 - Reference completion and menu interruption restore the local fast policy
+  ---
+  duration_ms: 17160.524796
+  type: 'test'
+  ...
+# Subtest: multiplayer host and guest apply their own rendering policy across real game snapshots
+ok 45 - multiplayer host and guest apply their own rendering policy across real game snapshots
+  ---
+  duration_ms: 19341.701234
+  type: 'test'
+  ...
+# Subtest: normal outline and benchmark stop
+ok 46 - normal outline and benchmark stop
+  ---
+  duration_ms: 5173.803488
+  type: 'test'
+  ...
+# ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)
+# Canvas hashes 1102285034 before outline, 395976058 after outline
+# Subtest: mask render exception
+ok 47 - mask render exception
+  ---
+  duration_ms: 6023.729136
+  type: 'test'
+  ...
+# ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)
+# Canvas hashes 1102285034 before outline, 395976058 after outline
+# Subtest: composite render exception
+ok 48 - composite render exception
+  ---
+  duration_ms: 6404.724269
+  type: 'test'
+  ...
+# ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)
+# Canvas hashes 1102285034 before outline, 395976058 after outline
+# Subtest: mask render exception with a cube-face target
+ok 49 - mask render exception with a cube-face target
+  ---
+  duration_ms: 3537.369162
+  type: 'test'
+  ...
+# ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)
+# Subtest: composite render exception during Reference capture
+ok 50 - composite render exception during Reference capture
+  ---
+  duration_ms: 7496.458873
+  type: 'test'
+  ...
+# ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)
+# Canvas hashes 395596601 before outline, 1573536717 after outline
+# Subtest: fixed ratios resize only WebGL and keep desktop and mobile input and projection aligned
+ok 51 - fixed ratios resize only WebGL and keep desktop and mobile input and projection aligned
+  ---
+  duration_ms: 25562.933571
+  type: 'test'
+  ...
+# Subtest: invalid and unavailable preferences fall back, while Lab restores player settings
+ok 52 - invalid and unavailable preferences fall back, while Lab restores player settings
+  ---
+  duration_ms: 14323.515003
+  type: 'test'
+  ...
+# Subtest: Stop completes independent cleanup when player framebuffer restoration throws
+ok 53 - Stop completes independent cleanup when player framebuffer restoration throws
+  ---
+  duration_ms: 6383.187043
+  type: 'test'
+  ...
+# {"during":{"ratio":1,"shadows":true,"map":[512,512],"phase":"capture","listeners":[1,1]},"stopped":{"ratio":1,"shadows":false,"map":[1024,1024],"status":"cleanup-failed","endedUtc":true,"startEnabled":true,"listeners":[0,0],"cleanupErrors":["Restore player resolution: injected framebuffer restoration failure"],"panel":"cleanup-failed · Restore player resolution: injected framebuffer restoration failure"},"recoveredRatio":1.4,"injected":1,"next":{"status":"complete","ratio":1.4,"shadows":false,"listeners":[0,0]}}
+# Subtest: mixed classes and owners preserve silhouettes, motion, color, outlines and lifecycle
+ok 54 - mixed classes and owners preserve silhouettes, motion, color, outlines and lifecycle
+  ---
+  duration_ms: 18204.873634
+  type: 'test'
+  ...
+# mixed: 1072 → 736 draws, 224 silhouette parts
+# unselected: 1050 → 714 draws, 224 silhouette parts
+# moving-attacking-flash: 1072 → 736 draws, 224 silhouette parts
+# attack-recovered: 1072 → 736 draws, 224 silhouette parts
+# casualties: 924 → 642 draws, 193 silhouette parts
+# resurrected: 1011 → 699 draws, 212 silhouette parts
+# respawned: 1059 → 729 draws, 221 silhouette parts
+# retired: 994 → 694 draws, 206 silhouette parts
+# recruited: 1010 → 702 draws, 210 silhouette parts
+# shadows-off: 714 → 560 draws, 210 silhouette parts
+# cleared: 6 → 6 draws, 0 silhouette parts
+# normal-map-replacement: 1622 → 1470 draws, 80 silhouette parts
+# Subtest: independent colors share one batch and GPU buffers grow, shrink and dispose safely
+ok 55 - independent colors share one batch and GPU buffers grow, shrink and dispose safely
+  ---
+  duration_ms: 4757.952566
+  type: 'test'
+  ...
+# Subtest: terrain keeps matched geometry, ripples, shadows and input through map and renderer switches
+ok 56 - terrain keeps matched geometry, ripples, shadows and input through map and renderer switches
+  ---
+  duration_ms: 12186.954659
+  type: 'test'
+  ...
+1..56
+# tests 56
+# suites 0
+# pass 56
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 408930.943079
