@@ -158,6 +158,7 @@ function frame(t){
 function drawFrame(t){const frameDelta=Math.max(0,(t-lastTime)/1000),dt=Math.min(frameDelta,.06);lastTime=t;
  const callbackAt=benchmarkRun?performance.now():0;
  const capture=benchmarkRun?benchmarkTick(callbackAt):null;
+ if(net.frameFatal)return;
  const guest=net.mode==='guest';
  const simBefore=capture?state.time:0,speed=capture?state.speed:1;
  const advancing=capture&&state.phase==='combat'&&!state.ended&&!state.paused&&!battlefieldRecoveryPaused();
@@ -279,7 +280,7 @@ function presentFrameHUD(t){
   if(net.frameRecovery)framePresentationPassed('toast');
  }
 }
-window.__VEILWARDS_DEV__={read:()=>state,selection:()=>({ids:selectedCommandableSquads().map(s=>s.id),focus:selected,groups:controlGroups.map(g=>[...g]),roster:[...rosterOrder],armed:armedTacticalMode}),project,select:id=>setSelected(id),draft:(choice)=>draftPick(net.slot,choice),purchase:(purchase)=>processShop(net.slot,purchase),command:(id,a)=>action(id,a),
+window.__VEILWARDS_DEV__={read:()=>state,selection:()=>({ids:selectedCommandableSquads().map(s=>s.id),focus:selected,groups:controlGroups.map(g=>[...g]),roster:[...rosterOrder],armed:armedTacticalMode}),project,select:id=>setSelected(id),draft:localMutationHandler('local-draft',choice=>draftPick(net.slot,choice)),purchase:localMutationHandler('local-shop',purchase=>processShop(net.slot,purchase)),command:(id,a)=>action(id,a),
  difficulty:(wave,playerCount)=>waveDifficulty(wave,playerCount),
  ordinaryCadence:()=>({config:{...ORDINARY_ACTION_CONFIG},armies:state.squads.map(u=>({id:u.id,...ordinaryActionStats(u)}))}),
  upgradeFramework:()=>({catalog:[...upgradeRegistry.values()],levels:state.upgradeLevels,offers:state.upgradeOffers,events:combatLedger().events}),

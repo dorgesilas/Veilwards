@@ -78,13 +78,27 @@ const KIND_NAMES={vanguard:'Swords',lancer:'Spears',archer:'Bows',knight:'Knight
 // v4.3 P2P: the peer who presses CREATE is the authoritative host.
 // Trystero only uses public signaling relays to discover peers; gameplay uses WebRTC.
 const net={mode:'solo',room:'',slot:0,members:[],channel:null,actions:null,hostPeer:null,
- frameFatal:null,frameRecovery:null,
+ frameFatal:null,frameRecovery:null,localMutation:false,
  peers:new Map(),disconnectedRunPeers:new Map(),sending:false,lastSend:0,session:0,waitingSince:0,waitingNotified:false,
  lastReceive:0,recvCount:0,txBytes:0,rxBytes:0,remoteTargets:new Map(),
  pendingMoves:new Map(),pendingTargets:new Map(),navigationVersion:1,manualTargetSupported:false,tacticalSupported:false,hostTacticalConfig:null,nextMoveSeq:0,moveAckMs:null,lastMoveAck:0,
  lastPing:0,pingSequence:0,pingSent:0,rttMs:null,
  intent:null,candidates:new Set(),lastHello:0,lastNetError:null};
 let state,selected=-1,lastTime=performance.now(),hover=null,pointerDown=null,currentPopup=null,dirty=true,toastTimeout=0,uiStamp='',cardsStamp='';
+// A synchronous local operation owns the catch. Nested commands must unwind
+// to that owner so a group never resumes after a partially applied action.
+function runLocalMutation(phase,handler,...args){
+ if(net.frameFatal)return false;
+ if(net.localMutation)return handler(...args);
+ const classification=net.mode==='guest'?'guest-state-failure':'authoritative-failure';
+ net.localMutation=true;
+ try{return handler(...args);}
+ catch(error){stopFailedFrame(classification,1,error,phase);return false;}
+ finally{net.localMutation=false;}
+}
+function localMutationHandler(phase,handler){
+ return (...args)=>runLocalMutation(phase,handler,...args);
+}
 // Viewer-local command intentions: never serialized or shown to other players.
 const localMoveTargets=new Map();
 const TACTICAL_MODES=['neutral','attackMove','defend'];

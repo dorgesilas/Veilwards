@@ -367,6 +367,9 @@ function spacedSquadDestinations(squads,destination){
  return result;
 }
 function issueArmedBattlefieldOrder(a){
+ return runLocalMutation('local-group-order',applyArmedBattlefieldOrder,a);
+}
+function applyArmedBattlefieldOrder(a){
  if(!['move','hold','attack','tactical'].includes(a?.type)||(a.type!=='hold'&&(!Number.isInteger(a.x)||!Number.isInteger(a.z)||blocked(a.x,a.z)))){
   disarmTacticalCommand();updateTacticalDock();return false;
  }
@@ -498,14 +501,14 @@ function finishCanvasPointer(e,cancelled=false){
  else if(cameraGesture){cameraGesture.multi=true;cameraGesture.dragged=true;cameraGesture.pair=gesturePair();}
  hover=null;
 }
-canvas.addEventListener('pointerup',e=>finishCanvasPointer(e));
+canvas.addEventListener('pointerup',localMutationHandler('local-battlefield-pointer',finishCanvasPointer));
 canvas.addEventListener('pointercancel',e=>finishCanvasPointer(e,true));
 canvas.addEventListener('pointerleave',()=>{hover=null});
 canvas.addEventListener('wheel',e=>{
  if(e.cancelable)e.preventDefault();
  zoomCameraAt(Math.exp(clamp(e.deltaY,-260,260)*.0014),canvasPos(e));
 },{passive:false});
-canvas.addEventListener('contextmenu',e=>{e.preventDefault();commandAt(canvasPos(e),true)});
+canvas.addEventListener('contextmenu',localMutationHandler('local-battlefield-pointer',e=>{e.preventDefault();commandAt(canvasPos(e),true);}));
 // A compact camera dock is easier to reach on Android than keyboard modifiers.
 $('cameraIn').onclick=()=>zoomCameraAt(.83,{x:canvas.clientWidth/2,y:canvas.clientHeight/2});
 $('cameraOut').onclick=()=>zoomCameraAt(1.2,{x:canvas.clientWidth/2,y:canvas.clientHeight/2});
@@ -543,11 +546,11 @@ $('receiverPolicyBtn').onclick=()=>{
  notify(selectiveShadowReceiversEnabled?'Fast sphere rendering active':'Original sphere receiver shading restored',1.8);
 };
 updateReceiverPolicyToggle();
-$('pauseBtn').onclick=()=>{if(net.frameFatal||net.mode==='guest'||battlefieldRecoveryPaused()||state.phase!=='combat')return;state.paused=!state.paused;dirty=true;syncHUD()};
-$('speedBtn').onclick=()=>{if(net.frameFatal||net.mode==='guest'||battlefieldRecoveryPaused()||state.phase!=='combat')return;state.speed=state.speed===1?2:1;syncHUD()};
+$('pauseBtn').onclick=localMutationHandler('local-pause',()=>{if(net.mode==='guest'||battlefieldRecoveryPaused()||state.phase!=='combat')return;state.paused=!state.paused;dirty=true;syncHUD();});
+$('speedBtn').onclick=localMutationHandler('local-speed',()=>{if(net.mode==='guest'||battlefieldRecoveryPaused()||state.phase!=='combat')return;state.speed=state.speed===1?2:1;syncHUD();});
 $('resetBtn').onclick=$('playAgain').onclick=()=>{
  if(net.frameFatal)return exitFrameFailure();
- if(net.mode==='guest'||net.mode==='host')leaveLocal();else reset();
+ return runLocalMutation('local-return-to-menu',net.mode==='guest'||net.mode==='host'?leaveLocal:reset);
 };
 window.addEventListener('keydown',e=>{
  if(net.frameFatal)return;
@@ -882,16 +885,16 @@ $('shopReroll').onclick=()=>{if(state.phase==='shop'&&!pendingShopPurchase)playe
 $('shopManageToggle').onclick=()=>{shopManagementOpen=!shopManagementOpen;uiStamp='';renderFlow()};
 $('shopManageClose').onclick=()=>{shopManagementOpen=false;uiStamp='';renderFlow()};
 $('shopCancelPurchase').onclick=()=>cancelShopPurchase();
-$('shopConfirmPurchase').onclick=()=>{
+$('shopConfirmPurchase').onclick=localMutationHandler('local-shop-confirm',()=>{
  if(!pendingShopPurchase||state.phase!=='shop')return;
  const purchase=pendingShopPurchase;pendingShopPurchase=null;uiStamp='';
  playerAction({type:'purchase',purchase});renderFlow();
-};
+});
 $('shopScreen').addEventListener('contextmenu',e=>{if(pendingShopPurchase){e.preventDefault();cancelShopPurchase()}});
 $('shopReady').onclick=()=>playerAction({type:'purchase',purchase:{kind:state.ready[net.slot]?'unready':'ready'}});
 $('shopStart').onclick=()=>playerAction({type:'purchase',purchase:{kind:'start'}});
 $('intermissionReady').onclick=()=>playerAction({type:'continue'});
-$('startSolo').onclick=()=>{if(net.mode!=='solo')leaveLocal();startSoloWithAI()};
+$('startSolo').onclick=localMutationHandler('local-solo-start',()=>{if(net.mode!=='solo')leaveLocal();startSoloWithAI();});
 $('startMultiplayer').onclick=()=>{if(BUILD_MODE==='solo')return; $('mainMenu').hidden=true;$('lobby').hidden=false;uiStamp='';lobbyButtons()};
 
 function renderArmyRecoveryControls(){
@@ -904,7 +907,7 @@ function renderArmyRecoveryControls(){
  panel.hidden=!down.length||state.phase!=='combat';if(panel.dataset.stamp===stamp)return;panel.dataset.stamp=stamp;panel.replaceChildren();panel.hidden=!down.length||state.phase!=='combat';
  for(const u of down){const row=document.createElement('div');row.style.marginBottom='8px';const text=document.createElement('div');text.dataset.recoveryId=String(u.id);text.textContent=`${u.name} #${u.id} · P${u.owner+1} · ${(u.respawnProtectionRemaining||0)>0?`Protected ${Math.ceil(u.respawnProtectionRemaining)}s`:armyLifecycle(u)==='dbno'?`DBNO ${Math.ceil(u.dbnoRemaining)}s · Rescue ${Math.floor((u.resurrectionProgress||0)*100)}% (${u.rescueHelperCount||0})`:`Respawn ${Math.ceil(u.respawnRemaining)}s`}`;row.appendChild(text);
  if(armyLifecycle(u)==='dbno'){
-  const assist=document.createElement('button');assist.textContent='Assist with selected';assist.onclick=()=>{for(const h of selectedCommandableSquads())action(h.id,{type:'assist',targetId:u.id});};row.appendChild(assist);
+  const assist=document.createElement('button');assist.textContent='Assist with selected';assist.onclick=localMutationHandler('local-group-assist',()=>{for(const h of selectedCommandableSquads())action(h.id,{type:'assist',targetId:u.id});});row.appendChild(assist);
   if(u.owner===net.slot){const skip=document.createElement('button');skip.textContent='Skip DBNO → respawn';skip.title='Irreversible: cancels rescue and starts ordinary respawn';skip.onclick=()=>action(u.id,{type:'skip-dbno'});row.appendChild(skip);}
  }for(const b of row.querySelectorAll('button'))b.style.cssText='min-height:44px;padding:6px;margin:3px 3px 0 0;border-radius:5px';panel.appendChild(row);}
 }

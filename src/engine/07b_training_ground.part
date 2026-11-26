@@ -253,7 +253,7 @@ function renderTrainingUpgradeRows(){
   const down=document.createElement('button');down.textContent='−';down.type='button';down.disabled=rank===0;
   const current=document.createElement('output');current.textContent=String(rank);
   const up=document.createElement('button');up.textContent='+';up.type='button';up.disabled=rank>=upgradeRegistry.get(id).maxLevel;
-  down.onclick=()=>changeTrainingUpgrade(id,-1);up.onclick=()=>changeTrainingUpgrade(id,1);
+  down.onclick=localMutationHandler('local-training-upgrade',()=>changeTrainingUpgrade(id,-1));up.onclick=localMutationHandler('local-training-upgrade',()=>changeTrainingUpgrade(id,1));
   row.append(name,down,current,up);root.appendChild(row);
  }
 }
@@ -459,3 +459,16 @@ $('trainingCadenceApply').onclick=()=>{
  if(!u||!Number.isFinite(n)||!setTrainingAttackSpeed(u,n/100))return false;
  renderTrainingCadenceControls();return true;
 };
+// Wrap after the recorder decorators so diagnostics following a mutation share
+// its failure boundary. Selection, placement arming and log controls are local UI.
+for(const id of ['startTraining','trainingHeal','trainingClearEnemies','trainingClearAll',
+ 'trainingResetCombat','trainingResetUpgrades','trainingDamage25','trainingDamage50','trainingDamage99',
+ 'trainingDamageLethal','trainingDamageReset','trainingDamageCustom','trainingRecoverDirect',
+ 'trainingRecoverSelf','trainingChangeMaxHP','trainingCadenceApply']){
+ const control=$(id);
+ control.onclick=localMutationHandler('local-training-'+id,control.onclick);
+}
+for(const id of ['trainingInvincible','trainingEnemyAttacks','trainingFastActives']){
+ const control=$(id);
+ control.onchange=localMutationHandler('local-training-'+id,control.onchange);
+}

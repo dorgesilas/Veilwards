@@ -345,7 +345,7 @@ function registerHostPeer(peerId,msg){
  lobbyButtons();notify(name+' joined the room.',2);
 }
 function sendTargetedSnapshot(peerId){
- if(net.frameFatal)return false;
+ if(net.frameFatal||net.localMutation)return false;
  const capture=typeof benchmarkCapture==='undefined'?null:benchmarkCapture;
  if(!capture)return p2pSend('state',packState(),peerId);
  const start=performance.now();
@@ -488,12 +488,16 @@ async function room(mode){
  const code=mode==='host'?generateCode():$('roomCode').value.trim().toUpperCase();
  if(!/^[A-F0-9]{6}$/.test(code))return netLabel('Enter a six-character hexadecimal room code.');
  const session=++net.session;
- net.frameRecovery=null;net.mode='connecting';net.intent=mode;net.room=code;net.myName=name;
- net.candidates.clear();net.lastNetError=null;net.lastHello=0;
- $('roomCode').value=code;$('retryRoom').disabled=false;clearViewerControls();state=makeState();state.phase='lobby';selected=-1;uiStamp='';cardsStamp='';
- net.waitingSince=performance.now();net.waitingNotified=false;$('mainMenu').hidden=true;$('lobby').hidden=false;
- netLabel(mode==='host'?'Preparing a peer-hosted room…':'Searching for the host through WebRTC…');
- lobbyButtons();makeCards();renderFlow();
+ const prepared=runLocalMutation('local-room-entry',()=>{
+  net.frameRecovery=null;net.mode='connecting';net.intent=mode;net.room=code;net.myName=name;
+  net.candidates.clear();net.lastNetError=null;net.lastHello=0;
+  $('roomCode').value=code;$('retryRoom').disabled=false;clearViewerControls();state=makeState();state.phase='lobby';selected=-1;uiStamp='';cardsStamp='';
+  net.waitingSince=performance.now();net.waitingNotified=false;$('mainMenu').hidden=true;$('lobby').hidden=false;
+  netLabel(mode==='host'?'Preparing a peer-hosted room…':'Searching for the host through WebRTC…');
+  lobbyButtons();makeCards();renderFlow();
+  return true;
+ });
+ if(!prepared)return;
  try{
   const {joinRoom,selfId}=await loadP2P();if(net.frameFatal||net.session!==session)return;
   net.localPeer=selfId;
@@ -548,13 +552,14 @@ function leaveLocal(){
 }
 $('lobbyBtn').onclick=()=>{$('lobby').hidden=!$('lobby').hidden;uiStamp='';if(!$('lobby').hidden)$('mainMenu').hidden=true;else renderFlow()};
 $('lobbyClose').onclick=()=>{$('lobby').hidden=true;uiStamp='';renderFlow()};
-$('backFromLobby').onclick=()=>{if(net.mode!=='solo')leaveLocal();else{$('lobby').hidden=true;reset()}};
+$('backFromLobby').onclick=localMutationHandler('local-return-to-menu',()=>{if(net.mode!=='solo')leaveLocal();else{$('lobby').hidden=true;reset();}});
 $('hostRoom').onclick=()=>room('host');$('joinRoom').onclick=()=>room('guest');
 $('retryRoom').onclick=async()=>{
  if(net.frameFatal||net.mode!=='connecting'||net.intent!=='guest')return;
  const code=net.room,name=net.myName;
  $('retryRoom').disabled=true;netLabel('Restarting the peer connection…');
- const closing=leaveLocal(),session=net.session;
+ const closing=runLocalMutation('local-retry-leave',leaveLocal),session=net.session;
+ if(net.frameFatal)return;
  await closing;
  if(net.frameFatal||net.session!==session||net.mode!=='solo')return;
  $('playerName').value=name;$('roomCode').value=code;
@@ -574,10 +579,16 @@ $('shareRoom').onclick=async()=>{
  try{await navigator.clipboard.writeText(invite);if(!net.frameFatal&&net.session===session)netLabel('Invite link copied · room '+net.room+' (keep this tab open).')}
  catch{if(!net.frameFatal&&net.session===session)netLabel('Room '+net.room+' · Copy this address: '+invite)}
 };
-$('beginOnline').onclick=()=>{if(net.frameFatal||net.mode!=='host'||state.phase!=='lobby')return;startDraft(net.members.map(m=>m.slot));lobbyButtons();sendSnapshot()};
-$('leaveRoom').onclick=()=>leaveLocal();
+const startOnlineDraft=localMutationHandler('local-online-start',()=>{
+ startDraft(net.members.map(m=>m.slot));lobbyButtons();return true;
+});
+$('beginOnline').onclick=()=>{
+ if(net.frameFatal||net.mode!=='host'||state.phase!=='lobby')return;
+ if(startOnlineDraft())sendSnapshot();
+};
+$('leaveRoom').onclick=localMutationHandler('local-return-to-menu',leaveLocal);
 function sendSnapshot(){
- if(net.frameFatal)return;
+ if(net.frameFatal||net.localMutation)return;
  const capture=typeof benchmarkCapture==='undefined'?null:benchmarkCapture;
  const start=capture?performance.now():0,probe=capture?.includes(start)?capture:null;
  if(probe)probe.count('sendAttempts');
