@@ -12,6 +12,36 @@ let framePending=false,framePhase='idle',frameInLab=false,frameLabPresentationFa
 let lastFrameFailure=null,lastFrameExitFailure=null,frameRecoveryIssues=null;
 let outlineRestorePending=null,outlineRestoreError=null;
 let failedRoomChannel=null,frameExitPending=false;
+const WEBGL_RESTORE_SECONDS=10;
+let rendererLoss=null,verifyRestoredFrame=false;
+
+function onRendererContextLost(){
+ // Three handles preventDefault and marks the renderer lost first. Lab also
+ // listens for this event, including synthetic events used by diagnostics.
+ if(rendererLoss||!renderer.getContext().isContextLost())return;
+ rendererLoss={info:renderer.info,remaining:WEBGL_RESTORE_SECONDS};
+ verifyRestoredFrame=false;
+ try{releaseLostRenderResources();}
+ catch(error){stopFailedFrame('renderer-state-failure',1,error,'context-loss');}
+}
+function onRendererContextRestored(){
+ if(!rendererLoss)return;
+ try{
+  if(renderer.info===rendererLoss.info||renderer.getContext().isContextLost())
+   throw Error('Three.js did not restore the WebGL renderer.');
+  renderer.resetState();
+  renderer.setRenderTarget(null);
+  rendererLoss=null;
+  verifyRestoredFrame=true;
+ }catch(error){stopFailedFrame('renderer-state-failure',1,error,'context-restore');}
+}
+function checkRestoredFrame(){
+ const gl=renderer.getContext(),framebuffer=gl.checkFramebufferStatus(gl.FRAMEBUFFER),error=gl.getError();
+ if(gl.isContextLost()||error!==gl.NO_ERROR||framebuffer!==gl.FRAMEBUFFER_COMPLETE||
+    !renderer.info.render.calls||renderer.getRenderTarget()!==null)
+  throw Error('The first restored WebGL frame was invalid (WebGL error 0x'+error.toString(16)+').');
+ verifyRestoredFrame=false;
+}
 
 function scheduleFrame(){
  if(framePending||net.frameFatal)return;
@@ -58,7 +88,7 @@ function stopFailedFrame(classification,attempt,error,phase=framePhase){
  if(outlineRestoreError)(frameRecoveryIssues={}).outline=frameErrorDetails(outlineRestoreError);
  recordFrameFailure(classification,attempt,error,phase);
  tryFailureRecoveryStep('block-input',()=>{stage.inert=true;});
- tryFailureRecoveryStep('cancel-input',cancelStoppedSessionInput);
+ tryFailureRecoveryStep('cancel-input',cancelSessionInput);
  tryFailureRecoveryStep('performance-lab',benchmarkFailRender);
  tryFailureRecoveryStep('graphics-dialog',()=>{if(graphicsDialog.open)graphicsDialog.close();});
  tryFailureRecoveryStep('failure-message',()=>{
@@ -79,6 +109,7 @@ function reportFrameExitFailure(phase,error){
 }
 function completeFailedFrameExit(){
  try{
+  if(rendererLoss)throw Error('The WebGL renderer is still unavailable.');
   if(outlineRestorePending)restoreOutlineRendererState();
   if(renderer.getRenderTarget()===selectedOutlineMaskTarget)throw Error('The outline target is still bound.');
   $('lobby').hidden=true;
@@ -156,6 +187,15 @@ function frame(t){
  }finally{scheduleFrame();}
 }
 function drawFrame(t){const frameDelta=Math.max(0,(t-lastTime)/1000),dt=Math.min(frameDelta,.06);lastTime=t;
+ // Keep the existing authority/presentation clocks while WebGL is lost.
+ // Count visible callback time and cap gaps from suspension or a stalled tab.
+ if(rendererLoss&&!document.hidden){
+  rendererLoss.remaining-=Math.min(frameDelta,.25);
+  if(rendererLoss.remaining<=0){
+   stopFailedFrame('renderer-state-failure',1,Error('WebGL context restoration timed out.'),'context-restore');
+   return;
+  }
+ }
  const callbackAt=benchmarkRun?performance.now():0;
  const capture=benchmarkRun?benchmarkTick(callbackAt):null;
  if(net.frameFatal)return;
@@ -187,18 +227,19 @@ function drawFrame(t){const frameDelta=Math.max(0,(t-lastTime)/1000),dt=Math.min
  }
  frameMetrics.frames++;
  perfFrames++;
- if(cameraReady&&t>=renderDeadline-RENDER_DEADLINE_TOLERANCE_MS){
+ if(cameraReady&&!rendererLoss&&t>=renderDeadline-RENDER_DEADLINE_TOLERANCE_MS){
   const drawBegin=performance.now(),renderCapture=capture?.includes(drawBegin)?capture:null;
   if(renderCapture)renderCapture.renders.record(drawBegin);
   framePhase='scene-preparation';
   try{
    render(renderCapture);
+   if(verifyRestoredFrame){framePhase='context-restore';checkRestoredFrame();}
    frameMetrics.drawMs+=performance.now()-drawBegin;
    frameMetrics.draws+=renderer.info.render.calls;
    frameMetrics.casters+=lastShadowCasterCount;
    frameMetrics.samples++;
   }catch(error){
-   if(outlineRestorePending||framePhase==='renderer-state'){
+   if(verifyRestoredFrame||outlineRestorePending||framePhase==='renderer-state'){
     stopFailedFrame('renderer-state-failure',1,error);
     if(frameInLab)throw error;
     return;
@@ -304,6 +345,8 @@ for(const type of ['click','input','change','contextmenu','pointerdown','pointer
 $('frameFailureDialog').oncancel=event=>event.preventDefault();
 $('leaveFailedFrame').onclick=exitFrameFailure;
 $('reloadFailedFrame').onclick=()=>window.location.reload();
+canvas.addEventListener('webglcontextlost',onRendererContextLost);
+canvas.addEventListener('webglcontextrestored',onRendererContextRestored);
 reset();lobbyButtons();resize();
 for(const id of ['menuPerformanceLab','lobbyPerformanceLab','battlePerformanceLab'])$(id).onclick=benchmarkOpen;
 const bootParams=new URLSearchParams(window.location.search);
