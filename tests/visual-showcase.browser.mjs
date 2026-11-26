@@ -138,17 +138,24 @@ async function openShowcase(browser,options={},showMaterials=false){
    // Freeze idle bob and cloth at the same phase in every comparison.
    const [x,,z]=focus?world(focus[0],0,focus[1]):[cameraRig.x,0,cameraRig.z];
    Object.assign(cameraRig,{x,z,yaw:yaw??cameraRig.yaw});
-   updateCameraPose();
+   const submit=renderer.render;
    if(span){
     // Magnification for inspection past the interactive camera limit.
-    const aspect=canvas.clientWidth/canvas.clientHeight;
-    camera.left=-span*aspect/2;camera.right=span*aspect/2;
-    camera.top=span/2;camera.bottom=-span/2;
-    camera.updateProjectionMatrix();
+    renderer.render=function(stage,view){
+     if(view===camera){
+      const aspect=canvas.clientWidth/canvas.clientHeight;
+      camera.left=-span*aspect/2;camera.right=span*aspect/2;
+      camera.top=span/2;camera.bottom=-span/2;
+      camera.updateProjectionMatrix();
+     }
+     return submit.call(this,stage,view);
+    };
    }
    state.time=0;bannerTime=0;
-   render(null,showcasePresentation);
-   return canvas.toDataURL();
+   try{
+    render(null,showcasePresentation);
+    return canvas.toDataURL();
+   }finally{renderer.render=submit;}
   };
   window.trackFirstMovingSwordFrame=()=>{
    const drawFrame=render;
@@ -757,8 +764,9 @@ test('the refined sword separates three colors, follows Vanguard mitts and reuse
   verifySwordAttachments((await inspectSwords(page)).placements,roster);
   if(output){
    const {yaw}=defaultCamera;
-   await captureAttachmentPair(page,'soldier-close',{focus:[5.99,7.94],yaw,span:1.55});
+   await captureAttachmentPair(page,'soldier-close',{focus:[6.34,8.08],yaw,span:1.55});
    await captureAttachmentPair(page,'legendary-close',{focus:[8,11.68],yaw,span:2.4});
+   await captureAttachmentPair(page,'warband-alt',{focus:[3,9.72],yaw:yaw-1.05,span:2.4});
   }
   assert.deepEqual(errors,[]);
   assert.deepEqual(auxiliary,[]);
