@@ -32,6 +32,11 @@ function instrument(source){
     time:state.time,phase:state.phase};
   },
   schedule(){scheduleFrame();},
+  scheduleSpawn(){
+   state.queue.unshift({at:state.time+.01,kind:'wisp',side:0,position:{x:4,z:4}});
+   return state.nextId;
+  },
+  spawns(){return {nextId:state.nextId,ids:state.enemies.map(enemy=>enemy.id),queued:state.queue.length};},
   fault(phase,count=1){
    const failure=Error('injected '+phase);
    const fail=()=>{
@@ -192,6 +197,22 @@ for(const phase of ['scene-preparation','main-scene','outline-mask','outline-com
   assert.deepEqual(errors,[]);
  });
 }
+
+test('a presentation retry does not replay an authoritative spawn',async t=>{
+ const {page}=await newGame(t);
+ const result=await page.evaluate(()=>{
+  rel02.start();stepFrame();
+  const previousId=rel02.scheduleSpawn(),before=rel02.spawns();
+  const restore=rel02.fault('main-scene');stepFrame();restore();
+  const afterFailedRender=rel02.spawns();stepFrame();
+  return {previousId,before,afterFailedRender,afterRetry:rel02.spawns(),queue:frameQueue()};
+ });
+ assert.equal(result.afterFailedRender.nextId,result.previousId+1);
+ assert.deepEqual(result.afterFailedRender.ids,[result.previousId+1]);
+ assert.equal(result.afterFailedRender.queued,result.before.queued-1);
+ assert.deepEqual(result.afterRetry,result.afterFailedRender);
+ assert.equal(result.queue,1);
+});
 
 test('a healthy presentation streak rearms the bounded retry policy',async t=>{
  const {page}=await newGame(t);
