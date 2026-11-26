@@ -27,3 +27,13 @@ REL-03 still owns WebGL resource recreation, permanent context loss, and physica
 
 - The Node suites passed 1,028 gameplay and 31 benchmark tests, plus the Batch 1 numerical comparison. [Verification TAP](evidence/verify.tap)
 - The controlled callback replay matched accepted and candidate simulation progression, draw counts, and networking activity in host and guest modes at 30, 60, 75, 90, 120, 144, and 165 callbacks per second. The isolated synthetic callback measured medians of 2.559 µs on the baseline and 2.644 µs on the candidate. The 0.085 µs difference is within the run-to-run spread. [Callback replay and CPU sampling](evidence/callback-replay-and-cost.json)
+- The full Chromium suite passed all 29 cases on runtime source tree `82e4c3f241e910706fd56245ba8027b9e825ed18`. The final candidate keeps that source tree and adds test-only changes. Three focused reruns passed on the final candidate, including the added enemy-spawn check. Together these runs cover 30 distinct browser cases. The host and guest cases use local transport. [Full browser TAP](evidence/browser.tap) · [Final-candidate focused TAP](evidence/browser-final-focused.tap)
+
+The final-candidate comparison used a 480 × 270 viewport, default graphics, deterministic random seeds, fixed 60 Hz callback timestamps, 12 warmup callbacks and three interleaved blocks of 10 callbacks per revision and workload. The ordinary combat and Training checkpoints matched serialized state, full-canvas pixel hashes, draw calls and triangles, with zero sampled GL errors.
+
+| Software Chromium workload | Baseline median CPU ms per callback | Candidate median CPU ms per callback | Matched draws and triangles |
+|---|---:|---:|---|
+| Ordinary combat, hero and six enemies | 757.51 | 807.72 | 1,412 draws, 54,960 triangles |
+| Training 100 Active | 1,956.42 | 1,436.03 | 759 draws, 336,542 triangles |
+
+These elapsed samples include SwiftShader work and concurrent test load on the shared runner. The block ranges were wide, and the medians moved in opposite directions. Use the isolated callback benchmark to assess the failure boundary. Two pinned-source runs showed median differences of 0.085 µs and 0.533 µs per callback. The measurements establish no browser throughput or physical Android performance result. [Matched Chromium blocks and second CPU trial](evidence/matched-chromium.json)
