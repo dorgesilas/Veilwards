@@ -1,5 +1,5 @@
 // Figure-local units. Positive Y goes toward the pommel when the sword
-// points down. The grip interval encloses the existing mitt attachment.
+// points down. The grip interval encloses the mitt in either attachment.
 const SWORD_GRIP_ANCHOR=.625;
 const SWORD_JOINS={guardBottom:-.109,guardTop:-.066,pommel:.099};
 const SWORD_REGIONS=['blade','guard','handle'];
@@ -108,10 +108,19 @@ function drawRefinedSword(part,archetype,x,z){
  part(getRefinedSword(archetype),x,SWORD_GRIP_ANCHOR,z,1,1,1,'#ffffff');
 }
 
+// The soldier's more lateral grip starts further back. Move both grips along
+// +local Z before figure scaling, so the sword and mitt share the same offset.
+function refinedSwordForwardOffset(hero){
+ return hero?.050:.090;
+}
+
 function refreshSwordPreview(mode){
  if(refinedSwordMode!==mode){
   refinedSwordMode=mode;
   updateSwordFacings();
  }
- showcasePresentation.drawSword=$('swordModel').value==='refined'?drawRefinedSword:null;
+ const refined=$('swordModel').value==='refined';
+ $('swordAttachmentField').hidden=!refined;
+ showcasePresentation.drawSword=refined?drawRefinedSword:null;
+ showcasePresentation.swordForwardOffset=refined&&$('swordAttachment').value==='adjusted'?refinedSwordForwardOffset:null;
 }

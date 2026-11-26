@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
-import {mkdir,readFile} from 'node:fs/promises';
+import {mkdir,readFile,writeFile} from 'node:fs/promises';
 import {createRequire} from 'node:module';
 import {join} from 'node:path';
 import test from 'node:test';
 
 const {chromium}=createRequire(import.meta.url)('playwright-core');
-const html=await readFile(new URL('../dist/Veilwards_Visual_Showcase_04A.html',import.meta.url),'utf8');
+const html=await readFile(new URL('../dist/Veilwards_Visual_Showcase_04B.html',import.meta.url),'utf8');
 const output=process.env.SHOWCASE_CAPTURE_DIR;
 const origin='http://veilwards-showcase.test/';
 const cases=[[50,2,4],[100,7,14],[200,17,34]];
@@ -55,16 +55,24 @@ async function openShowcase(browser,options={},showMaterials=false){
   }
   if(window.testSwords&&type==='vanguard'){
    const sword=m.id.includes(':sword:'),mitt=m===ball&&group==='head'&&py===.600;
-   if(sword||mitt)window.testSwords.push({sword,squadId,archetype,hero,wx,wy,wz,k,angle,motion});
+   if(sword||mitt)window.testSwords.push({sword,squadId,archetype,hero,px,py,pz,x,y,z,wx,wy,wz,k,angle,motion,turnHop});
+   const geometryParts=window.testSwordGeometry?.[Number(hero)];
+   if(geometryParts&&(sword||mitt||group==='uniform')){
+    const name=sword?'sword':mitt?'mitt':m===cube?'front':m.id;
+    if(!geometryParts.has(name))geometryParts.set(name,{name,shape:m,px,py,pz,sx,sy,sz});
+   }
   }
   draw(m,wx,wy,wz,sx*k,sy*k,sz*k,painted,angle,`).replace('window.__VEILWARDS_SHOWCASE__={',`
   window.verifySwords=()=>{
    window.testSwords=[];
+   window.testSwordGeometry=[new Map(),new Map()];
    let resources,placements;
+   let clearance;
    try{
     resources=window.verifyMaterials();
     placements=window.testSwords;
-   }finally{window.testSwords=null;}
+    clearance=window.testSwordGeometry.map(parts=>window.measureSwordClearance([...parts.values()]));
+   }finally{window.testSwords=null;window.testSwordGeometry=null;}
    const parts=refinedSwordParts?.map(({name,region,triangles})=>{
     const positions=triangles.flatMap(triangle=>triangle.map(([position])=>position));
     const ys=positions.map(position=>position[1]);
@@ -79,24 +87,68 @@ async function openShowcase(browser,options={},showMaterials=false){
     return {archetype,regions:Object.fromEntries(SWORD_REGIONS.map((key,i)=>[key,[...painted[i]]]))};
    });
    const regions=Array.from(refinedSwordRegions??[]);
-   return {parts,placements,colors,regions,positions:refinedSwordMesh?.geometry.getAttribute('position').count,
+   return {parts,placements,clearance,colors,regions,positions:refinedSwordMesh?.geometry.getAttribute('position').count,
     variants:swordShapes.size,facings:swordFacingViews.length,originalTriangles:
      [swordBlade,cube,cube,ball].map(({geometry})=>(geometry.index?.count??geometry.getAttribute('position').count)/3),
     weaponSlots:resources.weaponSlots,pools:resources.pools,paintedCache:resources.paintedCache};
   };
-  window.magnifySwordComparison=()=>{
-   // Artwork capture only. Keep the same pan and viewing angle past the interactive zoom limit.
-   const submit=renderer.render;
-   renderer.render=function(stage,view){
-    if(view===camera){
-     const span=2.65,aspect=canvas.clientWidth/canvas.clientHeight;
-     camera.left=-span*aspect/2;camera.right=span*aspect/2;
-     camera.top=span/2;camera.bottom=-span/2;
-     camera.updateProjectionMatrix();
+  window.measureSwordClearance=parts=>{
+   const sword=parts.find(part=>part.name==='sword');
+   if(!sword)return null;
+   const mitt=parts.find(part=>part.name==='mitt');
+   const vertex=({px,py,pz,sx,sy,sz},[x,y,z])=>[px+x*sx,py+y*sy,pz+z*sz];
+   const torso=parts.filter(part=>part!==sword&&part!==mitt&&part.shape!==ball);
+   const distances=torso.map(part=>{
+    if(part.name==='front')return ([x,y,z])=>Math.max(
+     Math.abs(x-part.px)-part.sx/2,Math.abs(y-part.py)-part.sy/2,Math.abs(z-part.pz)-part.sz/2);
+    // The circumscribed lathe profile bounds the faceted torso at every angle.
+    const rings=new Map();
+    for(const triangle of part.shape.tris)for(const [position] of triangle){
+     const [x,y,z]=vertex(part,position);
+     rings.set(y,Math.max(rings.get(y)??0,Math.hypot(x,z)));
     }
-    return submit.call(this,stage,view);
+    const profile=[...rings].sort(([a],[b])=>a-b);
+    return ([x,y,z])=>{
+     for(let i=1;i<profile.length;i++){
+      const [[y0,r0],[y1,r1]]=profile.slice(i-1,i+1);
+      if(y>=y0&&y<=y1)return Math.hypot(x,z)-THREE.MathUtils.lerp(r0,r1,(y-y0)/(y1-y0));
+     }
+     return Infinity;
+    };
+   });
+   function sampledMinimum(part,triangles,distance){
+    let min=Infinity;
+    for(const triangle of triangles){
+     const [a,b,c]=triangle.map(([position])=>vertex(part,position));
+     for(let i=0;i<=20;i++)for(let j=0;j<=20-i;j++){
+      const point=a.map((v,axis)=>v+(i*(b[axis]-v)+j*(c[axis]-v))/20);
+      min=Math.min(min,distance(point));
+     }
+    }
+    return min;
+   }
+   return {
+    parts:Object.fromEntries(refinedSwordParts.map(({name,triangles})=>[name,
+     sampledMinimum(sword,triangles,point=>Math.min(...distances.map(distance=>distance(point))))])),
+    gripMitt:sampledMinimum(sword,refinedSwordParts.find(part=>part.name==='grip').triangles,([x,y,z])=>
+     Math.hypot((x-mitt.px)/mitt.sx,(y-mitt.py)/mitt.sy,(z-mitt.pz)/mitt.sz)-1)
    };
-   return true;
+  };
+  window.captureSwordView=({focus,yaw,span}={})=>{
+   // Freeze idle bob and cloth at the same phase in every comparison.
+   const [x,,z]=focus?world(focus[0],0,focus[1]):[cameraRig.x,0,cameraRig.z];
+   Object.assign(cameraRig,{x,z,yaw:yaw??cameraRig.yaw});
+   updateCameraPose();
+   if(span){
+    // Magnification for inspection past the interactive camera limit.
+    const aspect=canvas.clientWidth/canvas.clientHeight;
+    camera.left=-span*aspect/2;camera.right=span*aspect/2;
+    camera.top=span/2;camera.bottom=-span/2;
+    camera.updateProjectionMatrix();
+   }
+   state.time=0;bannerTime=0;
+   render(null,showcasePresentation);
+   return canvas.toDataURL();
   };
   window.trackFirstMovingSwordFrame=()=>{
    const drawFrame=render;
@@ -104,12 +156,21 @@ async function openShowcase(browser,options={},showMaterials=false){
     window.testSwords=[];
     try{
      drawFrame(...args);
-     if(window.testSwords.some(part=>part.sword&&part.squadId===0&&part.motion)){
+     if(window.testSwords.some(part=>part.sword&&part.squadId===0&&part.motion&&part.angle!==0)){
       window.movingSwordFrame=window.testSwords;
       render=drawFrame;
      }
     }finally{window.testSwords=null;}
    };
+  };
+  window.verifySwordTurn=()=>{
+   const squad=state.squads[0],rest={...squad};
+   try{
+    squad.route=[{x:squad.x-1,z:squad.z+1}];
+    stepMarchRoute(squad,.06,marchProfile(squad),squad.speed);
+    squad.bodyHeading=squad.heading;
+    return window.verifySwords().placements;
+   }finally{Object.assign(squad,rest);}
   };
   window.verifyShaft=()=>{
    const shape=getColoredLanceShaft();
@@ -145,7 +206,10 @@ async function openShowcase(browser,options={},showMaterials=false){
   auxiliary.push(route.request().url());return route.abort();
  });
  await page.goto(origin);
- await figuresAt(page,50,4,5);
+ await figuresAt(page,50,4,5).catch(error=>{
+  if(errors.length)throw Error(errors.join('\n'),{cause:error});
+  throw error;
+ });
  return {page,errors,auxiliary};
 }
 
@@ -531,7 +595,7 @@ const notice=(page,text)=>page.waitForFunction(text=>document.getElementById('ap
 const inspectSwords=page=>page.evaluate(()=>window.verifySwords());
 const swordDemo={handle:'#932d48',guard:'#e4ad42',blade:'#73c9de'};
 
-function verifySwordAttachments(placements,roster){
+function verifySwordAttachments(placements,roster,adjusted=true){
  const swords=placements.filter(part=>part.sword);
  for(const squad of roster.filter(squad=>squad.type==='vanguard')){
   const held=swords.filter(part=>part.squadId===squad.id);
@@ -545,8 +609,23 @@ function verifySwordAttachments(placements,roster){
   assert.equal(mitt.angle,sword.angle);
   assert.equal(mitt.k,sword.k);
   assert.ok(Math.abs(sword.wy-mitt.wy-.025*sword.k)<1e-10);
+  const {hero,px,pz,x,z,wx,wz,k,angle}=sword;
+  assert.equal(px,hero?.075:.165);
+  assert.equal(pz,(hero?.195:.105)+(adjusted?(hero?.050:.090):0));
+  assert.equal(px,mitt.px);
+  assert.equal(pz,mitt.pz);
+  assert.ok(Math.abs(wx-x-(px*Math.cos(angle)+pz*Math.sin(angle))*k)<1e-10);
+  assert.ok(Math.abs(wz-z-(-px*Math.sin(angle)+pz*Math.cos(angle))*k)<1e-10);
  }
  return swords;
+}
+
+async function captureAttachmentPair(page,name,view){
+ for(const [label,attachment] of [['before','vis04a'],['after','adjusted']]){
+  await page.selectOption('#swordAttachment',attachment);
+  const png=await page.evaluate(view=>window.captureSwordView(view),view);
+  await writeFile(join(output,name+'-'+label+'.png'),Buffer.from(png.split(',')[1],'base64'));
+ }
 }
 
 test('the refined sword separates three colors, follows Vanguard mitts and reuses geometry',async()=>{
@@ -555,6 +634,8 @@ test('the refined sword separates three colors, follows Vanguard mitts and reuse
  try{
   const {page,errors,auxiliary}=await openShowcase(browser,{},true);
   await swordModel(page,'refined');
+  assert.equal(await page.locator('#swordAttachment').inputValue(),'adjusted');
+  assert.ok(await page.locator('#swordAttachmentField').isVisible());
   const roster=(await inspect(page)).squads;
   assert.deepEqual(unique(roster.filter(squad=>squad.archetype==='lone').map(squad=>squad.name)),
    ['Champion Swordsman','Legendary Swordsman','Lone Swordsman']);
@@ -598,16 +679,47 @@ test('the refined sword separates three colors, follows Vanguard mitts and reuse
   await weaponHex(page,'sword','blade',swordDemo.blade);
 
   const {appearance:refined,camera:defaultCamera}=await inspect(page);
+  const appearanceFile=await downloadFrom(page,'exportAppearance');
+  assert.ok(!Object.hasOwn(appearanceFile,'swordAttachment'));
+  for(const pose of view.clearance){
+   for(const [part,margin] of Object.entries(pose.parts))assert.ok(margin>.004,`${part}: ${margin}`);
+   assert.ok(pose.gripMitt<-.15,'the grip penetrates the mitt volume');
+  }
+  await page.selectOption('#swordAttachment','vis04a');
+  const previous=await inspectSwords(page);
+  verifySwordAttachments(previous.placements,roster,false);
+  for(const pose of previous.clearance)assert.ok(pose.parts.blade<0);
+  assert.deepEqual((await inspect(page)).appearance,{...refined,swordAttachment:'vis04a'});
+  assert.deepEqual(await downloadFrom(page,'exportAppearance'),appearanceFile);
+  assert.deepEqual(previous.colors,view.colors);
+  const comparisonResources=await inspectSwords(page);
+  await page.evaluate(()=>{
+   const selector=document.getElementById('swordAttachment');
+   for(let i=0;i<24;i++){
+    selector.value=i%2?'vis04a':'adjusted';
+    selector.dispatchEvent(new Event('change',{bubbles:true}));
+    window.verifyMaterials();
+   }
+  });
+  const switched=await inspectSwords(page);
+  for(const key of ['facings','variants','weaponSlots','pools','paintedCache']){
+   assert.equal(switched[key],comparisonResources[key],key);
+  }
+  assert.deepEqual(switched.colors,comparisonResources.colors);
   await swordModel(page,'original');
   const original=await inspect(page);
-  assert.deepEqual(original.appearance,{...refined,swordModel:'original'});
+  assert.deepEqual(original.appearance,{...refined,swordModel:'original',swordAttachment:'vis04a'});
   assert.deepEqual(original.camera,defaultCamera);
+  assert.ok(!await page.locator('#swordAttachmentField').isVisible());
   assert.ok(!(await inspectSwords(page)).placements.some(part=>part.sword));
-  if(output)await page.screenshot({path:join(output,'original-tactical.png')});
   await swordModel(page,'refined');
-  if(output)await page.screenshot({path:join(output,'refined-tactical.png')});
+  assert.equal(await page.locator('#swordAttachment').inputValue(),'vis04a');
+  await page.selectOption('#swordAttachment','adjusted');
+  if(output)await captureAttachmentPair(page,'tactical');
 
   const initialLeader=initial.find(part=>part.squadId===0&&part.hero);
+  const turning=verifySwordAttachments(await page.evaluate(()=>window.verifySwordTurn()),roster);
+  assert.ok(turning.some(part=>part.squadId===0&&part.angle!==0&&part.turnHop>0));
   const hero=await screenPoint(page,3,.63,10),target=await screenPoint(page,2,0,11);
   await page.mouse.click(hero.x,hero.y);
   assert.equal((await inspect(page)).selected,0);
@@ -630,7 +742,7 @@ test('the refined sword separates three colors, follows Vanguard mitts and reuse
   for(let i=0;i<9;i++)await page.click('#cameraOut');
   assert.equal((await inspect(page)).camera.span,27);
   verifySwordAttachments((await inspectSwords(page)).placements,roster);
-  if(output)await page.screenshot({path:join(output,'refined-distant.png')});
+  if(output)await captureAttachmentPair(page,'distant');
   await page.click('#cameraHome');
   await page.click('#cameraLeft');
   assert.notEqual((await inspect(page)).camera.yaw,defaultCamera.yaw);
@@ -641,13 +753,12 @@ test('the refined sword separates three colors, follows Vanguard mitts and reuse
   await page.mouse.move(center.x,center.y,{steps:4});await page.mouse.up();
   await zoomAt(page,4,.57,12);
   verifySwordAttachments((await inspectSwords(page)).placements,roster);
+  for(let i=0;i<4;i++)await page.click('#cameraRight');
+  verifySwordAttachments((await inspectSwords(page)).placements,roster);
   if(output){
-   await page.evaluate(()=>window.magnifySwordComparison());
-   const clip={x:Math.round(center.x-330),y:Math.round(center.y-320),width:660,height:640};
-   for(const model of ['original','refined']){
-    await swordModel(page,model);
-    await page.screenshot({path:join(output,model+'-close.png'),clip});
-   }
+   const {yaw}=defaultCamera;
+   await captureAttachmentPair(page,'soldier-close',{focus:[5.99,7.94],yaw,span:1.55});
+   await captureAttachmentPair(page,'legendary-close',{focus:[8,11.68],yaw,span:2.4});
   }
   assert.deepEqual(errors,[]);
   assert.deepEqual(auxiliary,[]);
@@ -685,15 +796,21 @@ test('VIS-04 preset, library, working design and VIS-04A exports preserve sword 
   await swordModel(page,'refined');
   const exported=await downloadFrom(page,'exportAppearance');
   assert.deepEqual(exported,{...migrated(legacyPreset.preset.appearance),swordModel:'refined'});
+  await page.selectOption('#swordAttachment','vis04a');
   await swordModel(page,'original');
   await uploadJson(page,'appearanceFile',exported);
   await notice(page,'Appearance restored.');
   assert.deepEqual(await downloadFrom(page,'exportAppearance'),exported);
+  assert.equal(await page.locator('#swordAttachment').inputValue(),'vis04a');
   await tab(page,'presets');
   await page.fill('#presetName','Refined delivery check');
   await page.click('#savePreset');
   await notice(page,'Preset saved.');
   assert.deepEqual((await downloadFrom(page,'exportPreset')).preset.appearance,exported);
+  await page.reload();
+  await figuresAt(page,50,4,5);
+  assert.equal(await page.locator('#swordAttachment').inputValue(),'adjusted');
+  assert.deepEqual(await downloadFrom(page,'exportAppearance'),exported);
   assert.deepEqual(errors,[]);
   assert.deepEqual(auxiliary,[]);
  }finally{await browser.close();}
@@ -955,20 +1072,22 @@ test('Performance Lab compares original and global weapons at 200 figures',{skip
  }finally{await browser.close();}
 });
 
-test('Performance Lab compares original and refined swords at 200 figures',{skip:!output},async()=>{
+test('Performance Lab compares original and both refined sword placements at 200 figures',{skip:!output},async()=>{
  await mkdir(output,{recursive:true});
  const browser=await launch();
  try{
   const {page,errors,auxiliary}=await openShowcase(browser,{viewport:{width:1120,height:690}});
   const captures=[];
-  for(const model of ['original','refined']){
+  for(const [label,model,attachment] of [
+   ['original','original','adjusted'],['before','refined','vis04a'],['after','refined','adjusted']
+  ]){
    await swordModel(page,model);
    if(model==='original'){
     for(const [family,regions] of Object.entries(weaponTests)){
      await weaponFamily(page,family);
      for(const [region,color] of Object.entries(regions))await weaponHex(page,family,region,color);
     }
-   }
+   }else await page.selectOption('#swordAttachment',attachment);
    await tab(page,'performance');
    await page.click('#showcasePerformanceLab');
    await page.selectOption('#benchmarkScenario','showcase-200');
@@ -976,11 +1095,12 @@ test('Performance Lab compares original and refined swords at 200 figures',{skip
    await page.waitForFunction(()=>window.__VEILWARDS_SHOWCASE__.benchmark.status().phase==='complete',
     undefined,{polling:500,timeout:85000});
    await page.locator('#benchmarkPanel > summary').click();
-   const report=await downloadFrom(page,'benchmarkExport',join(output,'performance-'+model+'.json'));
+   const report=await downloadFrom(page,'benchmarkExport',join(output,'performance-'+label+'.json'));
    assert.equal(report.status,'complete');
    assert.equal(report.captures.length,1);
    const capture=report.captures[0];
    assert.equal(capture.settings.showcase.swordModel,model);
+   assert.equal(capture.settings.showcase.swordAttachment,attachment);
    assert.equal(capture.durationMs,30000);
    assert.deepEqual(capture.changedConditions,[]);
    for(const [key,count] of [['renderedFriendlyFigures',200],['renderedRegimentBanners',34],
@@ -997,13 +1117,19 @@ test('Performance Lab compares original and refined swords at 200 figures',{skip
    await page.click('#benchmarkHide');
    captures.push(capture);
   }
-  const [original,refined]=captures;
+  const [original,before,refined]=captures;
   assert.deepEqual(refined.settings,{...original.settings,showcase:{...original.settings.showcase,swordModel:'refined'}});
   assert.deepEqual(refined.rosterAtStart,original.rosterAtStart);
   assert.ok(refined.renderer.swordFacingGeometries.max>=1);
   assert.ok(refined.renderer.calls.mean<original.renderer.calls.mean);
   assert.ok(refined.renderer.triangles.mean<original.renderer.triangles.mean);
   assert.equal(refined.renderer.weaponMaterialSlots.max,original.renderer.weaponMaterialSlots.max);
+  assert.deepEqual(refined.settings,{...before.settings,showcase:{...before.settings.showcase,swordAttachment:'adjusted'}});
+  assert.deepEqual(refined.rosterAtStart,before.rosterAtStart);
+  for(const key of ['calls','triangles','mainSceneCallsIncludingReceivers','shadowMapCalls','geometries','textures',
+   'activeSceneGeometries','activeSceneMaterials','swordFacingGeometries','weaponMaterialSlots']){
+   for(const stat of ['min','max','mean'])assert.equal(refined.renderer[key][stat],before.renderer[key][stat],key);
+  }
   assert.deepEqual(errors,[]);
   assert.deepEqual(auxiliary,[]);
  }finally{await browser.close();}

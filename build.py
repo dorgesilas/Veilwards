@@ -104,7 +104,7 @@ def build():
     print(f"Built {len(artifacts)} artifacts in {output}", flush=True)
 
 
-SHOWCASE_FILENAME = "Veilwards_Visual_Showcase_04A.html"
+SHOWCASE_FILENAME = "Veilwards_Visual_Showcase_04B.html"
 THREE_PACKAGE = "https://cdn.jsdelivr.net/npm/three@0.180.0/"
 THREE_FILES = {
     "build/three.module.min.js": "e2b5ee6bccd38fd6d8a2428546b83c5f2426d84b152ef82be8055556e3b40eb6",

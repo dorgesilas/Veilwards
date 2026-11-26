@@ -495,7 +495,8 @@ function soldier(x,y,z,color,heading,hero,type,t,motion,enemy=false,scale=1,outl
  const weapon=(m,px,py,pz,sx,sy,sz,c,shade,region)=>part(m,px,py,pz,sx,sy,sz,c,'weapons',shade,region);
  // class-specific weapons in the actual game mesh
  if(type==='vanguard'){
-  const wx=hero?.075:.165,wz=hero?.195:.105;
+  const wx=hero?.075:.165;
+  const wz=(hero?.195:.105)+(visuals?.swordForwardOffset?.(hero)??0);
   if(visuals?.drawSword)visuals.drawSword(part,archetype,wx,wz);
   else{
    weapon(swordBlade,wx,.065,wz,hero?1.95:1.32,hero?1.25:1.00,hero?1.42:1.18,'#f4efe6','main','blade');

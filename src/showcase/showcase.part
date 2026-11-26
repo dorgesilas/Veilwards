@@ -104,7 +104,8 @@ const SHOWCASE_ENVIRONMENTS={
  bright:{background:'#9baeb5',scale:1,tint:'#b8c3b9'}
 };
 const SHOWCASE_TINTS={slate:'#718392',moss:'#74896c',sand:'#ac9171'};
-const SHOWCASE_VERSION='visual-showcase-04a';
+const SHOWCASE_VERSION='visual-showcase-04b';
+const SHOWCASE_APPEARANCE_FORMAT='visual-showcase-04a';
 const SHOWCASE_SELECT_IDS=[
  'terrainLayout','environment','terrainTint','cloth','bannerMode',
  'bannerPattern','bannerShape','bannerSize','bannerColor','swordModel'
@@ -119,7 +120,8 @@ const SHOWCASE_BANNER_COMPARISONS=['vis01','static','animated'];
 const showcasePresentation={
  terrainLayout:()=>terrainRenderLayout(state.flatTerrain),
  figures:0,banners:0,regimentBanners:0,warbandBannerCount:0,bannerUploads:0,
- materialPalettes:null,matteCloth:false,resolveWeapon:null,lanceShaft:null,drawSword:null,drawBanner:drawShowcaseBanner,warbandBanners:true,
+ materialPalettes:null,matteCloth:false,resolveWeapon:null,lanceShaft:null,drawSword:null,swordForwardOffset:null,
+ drawBanner:drawShowcaseBanner,warbandBanners:true,
  beginFigures(){
   this.figures=this.banners=this.regimentBanners=this.warbandBannerCount=0;
   beginBannerFrame();
@@ -181,6 +183,7 @@ function showcaseAppearance(){
  const globalScale=settings.bannerMode==='global'?BANNER_GLOBAL_SCALES[settings.bannerSize]:1;
  const physicalCloth=!legacy||settings.warbandEnabled;
  return {...settings,version:SHOWCASE_VERSION,
+  swordAttachment:$('swordAttachment').value,
   originalMaterials:$('originalMaterials').checked,materials:exportColorSuite(),weapons:exportWeaponPalette(),
   regimentProportions:legacy?{width:.38,height:.39,poleHeight:1.965}:{
    width:settings.regimentWidth*globalScale,height:settings.regimentHeight*globalScale,poleHeight:settings.regimentPole},
@@ -191,8 +194,8 @@ function showcaseAppearance(){
 }
 
 function showcaseMatchFingerprint(settings){
- const {terrainLayout,environment,terrainTint,originalMaterials,materials,weapons,cloth,regimentPair,swordModel}=settings;
- return {terrainLayout,environment,terrainTint,originalMaterials,materials,weapons,cloth,regimentPair,swordModel};
+ const {terrainLayout,environment,terrainTint,originalMaterials,materials,weapons,cloth,regimentPair,swordModel,swordAttachment}=settings;
+ return {terrainLayout,environment,terrainTint,originalMaterials,materials,weapons,cloth,regimentPair,swordModel,swordAttachment};
 }
 
 function setShowcaseTerrain(settings){
@@ -243,17 +246,17 @@ function applyColorPreview(){
 }
 
 function captureShowcaseAppearance(){
- return {schema:APPEARANCE_SCHEMA,schemaVersion:APPEARANCE_VERSION,version:SHOWCASE_VERSION,
+ return {schema:APPEARANCE_SCHEMA,schemaVersion:APPEARANCE_VERSION,version:SHOWCASE_APPEARANCE_FORMAT,
   ...readShowcaseControls(),population:showcasePopulation,regimentPair:$('regimentPair').value};
 }
 
 function exportShowcaseAppearance(){
- downloadAppearanceJson(captureShowcaseAppearance(),'veilwards-visual-showcase-04a-appearance.json');
+ downloadAppearanceJson(captureShowcaseAppearance(),'veilwards-visual-showcase-04b-appearance.json');
 }
 
 function parseShowcaseAppearance(appearance){
  const vis03=appearance?.version==='visual-showcase-03',vis04=appearance?.version==='visual-showcase-04';
- if(!vis03&&((!vis04&&appearance?.version!==SHOWCASE_VERSION)||appearance.schema!==APPEARANCE_SCHEMA||
+ if(!vis03&&((!vis04&&appearance?.version!==SHOWCASE_APPEARANCE_FORMAT)||appearance.schema!==APPEARANCE_SCHEMA||
     appearance.schemaVersion!==APPEARANCE_VERSION))throw Error('Choose a supported VIS-03, VIS-04 or VIS-04A appearance file.');
  if((vis03||vis04)&&appearance.swordModel===undefined)appearance={...appearance,swordModel:'original'};
  for(const id of [...SHOWCASE_SELECT_IDS,'regimentPair']){
@@ -274,7 +277,7 @@ function parseShowcaseAppearance(appearance){
  const weapons=vis03?migrateVis03Weapons(appearance.materials):parseWeaponPalette(appearance.weapons);
  const fields=[...SHOWCASE_SELECT_IDS,...SHOWCASE_RANGE_IDS,...SHOWCASE_TOGGLE_IDS,'regimentPair','population','originalMaterials'];
  const settings=Object.fromEntries(fields.map(key=>[key,appearance[key]]));
- return {appearance:{schema:APPEARANCE_SCHEMA,schemaVersion:APPEARANCE_VERSION,version:SHOWCASE_VERSION,
+ return {appearance:{schema:APPEARANCE_SCHEMA,schemaVersion:APPEARANCE_VERSION,version:SHOWCASE_APPEARANCE_FORMAT,
   ...settings,materials:exportColorSuite(suite),weapons:exportWeaponPalette(weapons)},suite,weapons};
 }
 
