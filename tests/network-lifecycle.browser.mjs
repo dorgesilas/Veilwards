@@ -6,8 +6,10 @@ import {after,before,test} from 'node:test';
 import {chromium,fixtureBoot,launchOptions} from './silhouette-fixture.mjs';
 
 const previous=process.env.REL04_PREVIOUS_DIST;
+const rel04b=process.env.REL04C_PREVIOUS_DIST;
+const screenshots=process.env.REL04C_SCREENSHOTS;
 const rejected=process.env.REL04B_PREVIOUS_DIST;
-const root=rejected??previous??new URL('../dist/',import.meta.url).pathname;
+const root=rel04b??rejected??previous??new URL('../dist/',import.meta.url).pathname;
 const [index,engine]=await Promise.all(['index.html','game3d.mjs'].map(name=>readFile(join(root,name),'utf8')));
 const boot=fixtureBoot(engine),end=boot+'\n})();';
 assert.ok(engine.includes(end));
@@ -64,7 +66,7 @@ const probe=`
   canJoin:!$('joinRoom').hidden,candidates:[...net.candidates]};}
  function snap(r){return r.messages.filter(m=>m.type==='state');}
  function freshness(){return {lobby:$('netAuthorityLobby')?.hidden===false?$('netAuthorityLobby').textContent:'',
-  battle:$('netAuthorityBattle')?.hidden===false?$('netAuthorityBattle').textContent:'',status:$('netStatus').textContent,
+  battle:$('netAuthorityBattle')?.hidden===false?$('netAuthorityBattle').textContent:'',status:$('netStatus').textContent,invite:$('netInvite')?.textContent??$('netStatus').textContent,
   perf:$('netPerf').textContent,stale:net.guestAuthorityStale};}
  window.rel04={rooms,calls,flush,deferred,emit,joinGuest,host,admit,welcome,packet,read,snap,
   publish:sendSnapshot,leave:()=>$('leaveRoom').onclick(),retry:()=>$('retryRoom').onclick(),
@@ -88,6 +90,7 @@ const probe=`
   order(id,order){return action(id,order);},
   sequences(id){return {next:net.nextMoveSeq,move:net.pendingMoves.get(id)?.seq??null,
    target:net.pendingTargets.get(id)?.seq??null,ack:net.moveAckMs};},
+  select(id){setSelected(id);},
   currentStatus(message){netLabel(message);}
  };
  `;
@@ -96,14 +99,14 @@ before(async()=>{browser=await chromium.launch(launchOptions);});
 after(()=>browser?.close());
 const candidateOnly=(name,run)=>{if(!previous)scenario(name,run);};
 function scenario(name,run){
- if(!rejected)browserCase(name,run);
+ if(!rejected&&!rel04b)browserCase(name,run);
 }
 function corrective(name,run){
- if(!previous)browserCase(name,run);
+ if(!previous&&!rel04b)browserCase(name,run);
 }
-function browserCase(name,run){
+function browserCase(name,run,options={viewport:{width:480,height:320}}){
  test(name,async t=>{
-  const page=await browser.newPage({viewport:{width:480,height:320}});
+  const page=await browser.newPage(options);
   t.after(()=>page.close());
   const errors=[];
   page.on('pageerror',e=>errors.push(e.message));
@@ -338,7 +341,7 @@ for(const reject of [false,true])corrective('REL04-V01 clipboard '+(reject?'reje
  },reject);
  t.diagnostic(JSON.stringify(result));
  assert.equal(result.shared.stale,true);
- assert.match(result.shared.status,reject?/Copy this address/:/Invite link copied/);
+ assert.match(result.shared.invite,reject?/Copy this address/:/Invite link copied/);
  if(rejected){
   assert.match(result.delayed.status,/Host updates are delayed/);
   assert.doesNotMatch(result.shared.status,/Host updates are delayed/);
@@ -347,6 +350,7 @@ for(const reject of [false,true])corrective('REL04-V01 clipboard '+(reject?'reje
   assert.equal(result.fresh.lobby,'');
   assert.match(result.delayed.lobby,/Host updates are delayed/);
   assert.equal(result.shared.lobby,result.delayed.lobby);
+  assert.equal(result.shared.status,result.delayed.status);
   assert.equal(result.unrelated.lobby,result.delayed.lobby);
   assert.equal(result.recovered.lobby,'');
   assert.match(result.delayedAgain.lobby,/Host updates are delayed/);
@@ -458,3 +462,134 @@ if(!rejected)corrective('Command allocator respects owned squad maxima, pending 
  assert.equal(result.newest.move,1000003);
  assert.equal(result.fresh.move,1);
 });
+
+if(!previous&&!rejected)browserCase('REL04-V05 keeps the manual invitation across current authority and retires it with the room',async (page,t)=>{
+ const result=await page.evaluate(async()=>{
+  const p=rel04;
+  await p.joinGuest('ABC123');const room=p.rooms[0];p.welcome(room);const packet=p.packet();
+  const snapshot=()=>p.emit(room,'state',structuredClone(packet));
+  snapshot();step(3001);
+  const failed=p.invite();failed.settle.reject(Error('clipboard denied'));await failed.pending;
+  const stale=p.freshness();
+  step(20);snapshot();const recovered=p.freshness();
+  step(20);snapshot();step(3001);const staleAgain=p.freshness();
+  snapshot();snapshot();const recoveredAgain=p.freshness();
+  const region=document.getElementById('netInvite');
+  const range=document.createRange();range.selectNodeContents(region??document.getElementById('netStatus'));
+  const selection=getSelection();selection.removeAllRanges();selection.addRange(range);
+  const selected=selection.toString();selection.removeAllRanges();
+  const delayed=p.invite();
+  await p.leave();const left=p.freshness();
+  await p.joinGuest('DEF456');p.welcome(p.rooms[1]);
+  delayed.settle.reject(Error('retired clipboard'));await delayed.pending;
+  const replaced=p.freshness();
+  const healthy=p.invite();healthy.settle.resolve();await healthy.pending;
+  return {stale,recovered,staleAgain,recoveredAgain,selected,left,replaced,healthy:p.freshness()};
+ });
+ t.diagnostic(JSON.stringify(result));
+ assert.match(result.stale.lobby,/Host updates are delayed/);
+ assert.match(result.stale.invite,/Copy this address: .*room=ABC123/);
+ assert.equal(result.recovered.lobby,'');
+ assert.equal(result.recovered.status,'Host updates resumed.');
+ if(rel04b){assert.doesNotMatch(result.recovered.invite,/room=ABC123/);return;}
+ assert.equal(result.recovered.invite,result.stale.invite);
+ assert.match(result.staleAgain.lobby,/Host updates are delayed/);
+ assert.equal(result.recoveredAgain.invite,result.stale.invite);
+ assert.equal(result.selected,result.stale.invite);
+ assert.equal(result.left.invite,'');
+ assert.equal(result.replaced.invite,'');
+ assert.match(result.healthy.invite,/Invite link copied · room DEF456/);
+});
+
+async function hudLayout(page){
+ return page.evaluate(()=>{
+  const box=el=>{
+   const {left,top,right,bottom}=el.getBoundingClientRect();
+   return {left,top,right,bottom};
+  };
+  const ids=['netAuthorityBattle','netPerf','lobbyBtn','upgradeBagToggle'];
+  const geometry=Object.fromEntries(ids.map(id=>{
+   const el=document.getElementById(id);
+   return [id,{...box(el),visible:el.checkVisibility(),pointer:getComputedStyle(el).pointerEvents}];
+  }));
+  const controls=[...document.querySelectorAll('.controls button,.cameraDock button,.tacticalDock button')].filter(button=>button.checkVisibility());
+  const overlaps=[];
+  for(const id of ids.slice(0,2)){
+   const {left,top,right,bottom,visible}=geometry[id];
+   if(!visible)continue;
+   for(const button of controls){
+    const b=box(button);
+    if(left<b.right&&right>b.left&&top<b.bottom&&bottom>b.top)overlaps.push([id,button.id]);
+   }
+  }
+  const hit=id=>{
+   const {left,top,right,bottom}=geometry[id];
+   return document.getElementById(id).contains(document.elementFromPoint((left+right)/2,(top+bottom)/2));
+  };
+  return {geometry,overlaps,roomHit:hit('lobbyBtn'),upgradesHit:hit('upgradeBagToggle'),coarse:matchMedia('(pointer: coarse)').matches};
+ });
+}
+
+if(!previous&&!rejected)for(const [width,height,touch] of [[320,568,true],[360,640,true],[390,844,true],[844,390,true],[1280,800,false]]){
+ browserCase(`REL04-V04 keeps diagnostics clear of controls at ${width}×${height}`,async(page,t)=>{
+  const screenshot=async phase=>{
+   if(screenshots)await page.screenshot({path:join(screenshots,`${width}x${height}-${phase}.png`)});
+  };
+  const awaiting=await page.evaluate(async()=>{
+   const p=rel04,{packet,guests:[id]}=p.combatPacket();
+   await p.joinGuest('ABC123');p.welcome(p.rooms[0]);
+   window.hudTest={packet,id};
+   return p.freshness();
+  });
+  assert.match(awaiting.lobby,/Waiting for the first Host update/);
+  await screenshot('awaiting');
+  await page.evaluate(()=>{
+   const p=rel04;
+   p.emit(p.rooms[0],'state',structuredClone(hudTest.packet));
+   p.select(hudTest.id);
+   for(let i=0;i<3;i++)step(1000);
+  });
+  const healthy=await hudLayout(page);
+  await screenshot('healthy');
+  await page.evaluate(()=>step(1));
+  const stale=await hudLayout(page);
+  await screenshot('stale');
+  t.diagnostic(JSON.stringify({healthy,stale}));
+  assert.equal(stale.coarse,touch);
+  assert.equal(stale.geometry.netAuthorityBattle.visible,true);
+  if(rel04b){
+   if(width===320||width===360)assert.ok(stale.overlaps.some(pair=>pair[1]==='lobbyBtn'));
+   return;
+  }
+  const verify=layout=>{
+   assert.deepEqual(layout.overlaps,[]);
+   assert.equal(layout.roomHit,true);
+   assert.equal(layout.upgradesHit,true);
+   assert.equal(layout.geometry.netPerf.pointer,'none');
+  };
+  verify(healthy);verify(stale);
+  await page.locator('#lobbyBtn').click();
+  assert.match(await page.locator('#netAuthorityLobby').innerText(),/Host updates are delayed/);
+  await screenshot('lobby');
+  await page.locator('#lobbyClose').click();
+  await page.locator('#upgradeBagToggle').click();
+  assert.equal(await page.locator('#upgradeLedger').isVisible(),true);
+  await page.locator('#upgradeBagClose').click();
+  await page.evaluate(()=>{
+   const p=rel04;
+   p.select(-1);
+   p.emit(p.rooms[0],'state',structuredClone(hudTest.packet));
+  });
+  const recovered=await hudLayout(page);
+  verify(recovered);
+  assert.equal(recovered.geometry.netAuthorityBattle.visible,false);
+  await screenshot('recovered');
+  if(width===390){
+   await page.setViewportSize({width:844,height:390});
+   await page.evaluate(()=>{rel04.select(hudTest.id);step(3001);});
+   verify(await hudLayout(page));
+   await page.setViewportSize({width,height});
+   verify(await hudLayout(page));
+  }
+ },{viewport:{width,height},isMobile:touch,hasTouch:touch});
+}

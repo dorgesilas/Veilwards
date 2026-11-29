@@ -8,6 +8,11 @@ let p2pLibrary=null;
 const closingRooms=new Map(),retiredChannels=new WeakSet();
 async function loadP2P(){if(BUILD_MODE==='solo')throw new Error('Networking disabled in standalone solo build');if(!p2pLibrary)p2pLibrary=import('./p2p_transport.mjs').catch(e=>{p2pLibrary=null;throw e});return p2pLibrary}
 function netLabel(str){$('netStatus').textContent=str}
+function inviteFeedback(message=''){
+ const feedback=$('netInvite');
+ feedback.textContent=message;
+ feedback.hidden=!message;
+}
 function generateCode(){const bytes=new Uint8Array(3);crypto.getRandomValues(bytes);return [...bytes].map(v=>v.toString(16).padStart(2,'0')).join('').toUpperCase()}
 function p2pSend(key,data,target){
  if(net.frameFatal&&key!=='bye')return false;
@@ -132,7 +137,8 @@ function presentGuestAuthority(){
   :!net.recvCount?'Waiting for the first Host update.':'';
  const lobby=$('netAuthorityLobby'),battle=$('netAuthorityBattle');
  lobby.hidden=!message;battle.hidden=!message||state.phase==='lobby';
- lobby.textContent=battle.textContent=message;
+ lobby.textContent=message;
+ battle.textContent=message&&net.guestAuthorityStale?'Host updates are delayed.':message;
 }
 function useGuestState(packet){
  if(net.frameFatal||net.mode!=='guest'||!packet||typeof packet!=='object'||!Array.isArray(packet.squads)||!Array.isArray(packet.players))return;
@@ -569,6 +575,7 @@ function detachLocalRoom(){
  net.moveAckMs=null;net.lastMoveAck=0;net.rttMs=null;net.lastPing=0;net.pingSent=0;net.pingSequence=0;net.nextMoveSeq=0;
  net.guestConnectedAt=null;net.guestAuthorityStale=false;
  presentGuestAuthority();
+ inviteFeedback();
  net.intent=null;net.candidates.clear();net.lastNetError=null;
  return retired;
 }
@@ -621,8 +628,8 @@ $('shareRoom').onclick=async()=>{
  if(navigator.share){try{await navigator.share({title:'Veilwards P2P co-op',text:'Join my Veilwards match · room '+net.room,url:invite});return}
   catch(e){if(e?.name==='AbortError')return}}
  if(net.frameFatal||net.session!==session)return;
- try{await navigator.clipboard.writeText(invite);if(!net.frameFatal&&net.session===session)netLabel('Invite link copied · room '+net.room+' (keep this tab open).')}
- catch{if(!net.frameFatal&&net.session===session)netLabel('Room '+net.room+' · Copy this address: '+invite)}
+ try{await navigator.clipboard.writeText(invite);if(!net.frameFatal&&net.session===session)inviteFeedback('Invite link copied · room '+net.room+' (keep this tab open).')}
+ catch{if(!net.frameFatal&&net.session===session)inviteFeedback('Room '+net.room+' · Copy this address: '+invite)}
 };
 const startOnlineDraft=localMutationHandler('local-online-start',()=>{
  startDraft(net.members.map(m=>m.slot));lobbyButtons();return true;
