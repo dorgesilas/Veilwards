@@ -126,6 +126,14 @@ function correctVisual(entity,target,oldVisual){
  entity.x=oldVisual.x;entity.z=oldVisual.z;
  return {entity,x:target.x,z:target.z};
 }
+function presentGuestAuthority(){
+ const active=net.mode==='guest'&&!net.frameFatal;
+ const message=!active?'':net.guestAuthorityStale?'Host updates are delayed. If the connection drops, try joining again.'
+  :!net.recvCount?'Waiting for the first Host update.':'';
+ const lobby=$('netAuthorityLobby'),battle=$('netAuthorityBattle');
+ lobby.hidden=!message;battle.hidden=!message||state.phase==='lobby';
+ lobby.textContent=battle.textContent=message;
+}
 function useGuestState(packet){
  if(net.frameFatal||net.mode!=='guest'||!packet||typeof packet!=='object'||!Array.isArray(packet.squads)||!Array.isArray(packet.players))return;
  const capture=typeof benchmarkCapture==='undefined'?null:benchmarkCapture;
@@ -161,6 +169,11 @@ function useGuestState(packet){
  for(const id of localMoveTargets.keys())if(!activeIds.has(id))localMoveTargets.delete(id);
  for(const id of guestMoveAuthority.keys())if(!activeIds.has(id))guestMoveAuthority.delete(id);
  for(const s of state.squads){
+  // The room owns one allocator. The Host tracks acceptance per squad and
+  // can retain it when the same peer reclaims its seat. Never rewind across
+  // snapshots or a stage change while this Guest admission remains active.
+  if(s.owner===net.slot&&Number.isSafeInteger(s.lastMoveSeq)&&s.lastMoveSeq>net.nextMoveSeq)
+   net.nextMoveSeq=s.lastMoveSeq;
   const order=packet.tacticalOrdersById?.[s.id];
   s.tacticalMode=net.tacticalSupported&&validTacticalMode(packet.tacticalModesById?.[s.id])?packet.tacticalModesById[s.id]:'neutral';
   if((state.phase==='combat'||(['shop','reward'].includes(state.phase)&&order?.kind!=='manualAttack'))&&s.alive&&!s.retired&&['manualAttack','attackMove','defend'].includes(order?.kind)&&
@@ -207,8 +220,10 @@ function useGuestState(packet){
   if(previous)e.heading=previous.heading??e.heading;
   targets.set('e'+e.id,correctVisual(e,{x:e.x,z:e.z},previous));
  }
+ const firstSnapshot=!net.recvCount,wasStale=net.guestAuthorityStale;
  net.remoteTargets=targets;net.lastReceive=now;net.recvCount++;
- if(net.guestAuthorityStale){net.guestAuthorityStale=false;netLabel('Host updates resumed.');}
+ if(wasStale){net.guestAuthorityStale=false;netLabel('Host updates resumed.');}
+ if(net.guestConnectedAt!=null&&(firstSnapshot||wasStale))presentGuestAuthority();
  net.rxBytes=wireBytes;
  if(wasWaiting&&state.phase!=='lobby')$('lobby').hidden=true;
  reconcileViewerControls();
@@ -378,6 +393,7 @@ function configureActions(room){
   net.manualTargetSupported=msg.manualTargetVersion===1;net.tacticalSupported=msg.tacticalVersion===1;
   net.waitingNotified=false;net.lastNetError=null;net.candidates.clear();
   netLabel(`Connected! You're player ${msg.slot+1}. Waiting for host to start.`);
+  presentGuestAuthority();
   lobbyButtons();uiStamp='';renderFlow();
  });
  acts.roster.onMessage=listen('guest-roster',(msg,{peerId})=>{
@@ -552,6 +568,7 @@ function detachLocalRoom(){
  net.remoteTargets.clear();net.pendingMoves.clear();net.pendingTargets.clear();net.navigationVersion=1;net.manualTargetSupported=false;net.tacticalSupported=false;net.hostTacticalConfig=null;net.lastReceive=0;net.recvCount=0;net.rxBytes=0;net.txBytes=0;
  net.moveAckMs=null;net.lastMoveAck=0;net.rttMs=null;net.lastPing=0;net.pingSent=0;net.pingSequence=0;net.nextMoveSeq=0;
  net.guestConnectedAt=null;net.guestAuthorityStale=false;
+ presentGuestAuthority();
  net.intent=null;net.candidates.clear();net.lastNetError=null;
  return retired;
 }

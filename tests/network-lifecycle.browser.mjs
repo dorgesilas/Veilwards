@@ -6,7 +6,8 @@ import {after,before,test} from 'node:test';
 import {chromium,fixtureBoot,launchOptions} from './silhouette-fixture.mjs';
 
 const previous=process.env.REL04_PREVIOUS_DIST;
-const root=previous??new URL('../dist/',import.meta.url).pathname;
+const rejected=process.env.REL04B_PREVIOUS_DIST;
+const root=rejected??previous??new URL('../dist/',import.meta.url).pathname;
 const [index,engine]=await Promise.all(['index.html','game3d.mjs'].map(name=>readFile(join(root,name),'utf8')));
 const boot=fixtureBoot(engine),end=boot+'\n})();';
 assert.ok(engine.includes(end));
@@ -25,7 +26,7 @@ const probe=`
   const acts={},messages=[],r={code,acts,messages,options,hold:new Set(),ops:[],close:'normal',closeCalls:0,
    makeAction(type){
     return acts[type]??={send(data,{target,signal}={}){
-     messages.push({type,target:target??'*',time:data.time});
+     messages.push({type,target:target??'*',time:data.time,...(type==='cmd'?{command:structuredClone(data)}:{})});
      if(type!=='state'||!r.hold.size)return;
      const peers=target?[target]:[...net.peers.keys()];
      return Promise.all(peers.map(peer=>{
@@ -62,13 +63,32 @@ const probe=`
   fatal:net.frameFatal,calls:[...calls],pending:net.snapshotTransfers?.size??Number(net.sending),error:net.lastNetError,
   canJoin:!$('joinRoom').hidden,candidates:[...net.candidates]};}
  function snap(r){return r.messages.filter(m=>m.type==='state');}
+ function freshness(){return {lobby:$('netAuthorityLobby')?.hidden===false?$('netAuthorityLobby').textContent:'',
+  battle:$('netAuthorityBattle')?.hidden===false?$('netAuthorityBattle').textContent:'',status:$('netStatus').textContent,
+  perf:$('netPerf').textContent,stale:net.guestAuthorityStale};}
  window.rel04={rooms,calls,flush,deferred,emit,joinGuest,host,admit,welcome,packet,read,snap,
   publish:sendSnapshot,leave:()=>$('leaveRoom').onclick(),retry:()=>$('retryRoom').onclick(),
   begin:()=>$('beginOnline').onclick(),
   fatal:()=>stopFailedFrame('authoritative-failure',1,Error('test fault')),
   menu:()=>$('leaveFailedFrame').onclick(),
   roomPending(){const gate=deferred();p2pLibrary=gate.promise;return ()=>gate.resolve(localLibrary);},
-  setState(fields){Object.assign(state,fields);}
+  setState(fields){Object.assign(state,fields);},freshness,
+  invite(native=false){
+   const promise=deferred();let writes=0;
+   Object.defineProperty(navigator,'share',{configurable:true,value:native?()=>promise.promise:undefined});
+   Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText(){writes++;return promise.promise;}}});
+   return {settle:promise,pending:$('shareRoom').onclick(),writes:()=>writes};
+  },
+  combatPacket(){
+   startDraft([0,1],benchmarkDraftRandom());draftPick(0,'hero');draftPick(1,'regiment');
+   const host=state.squads.find(s=>s.owner===0),guests=state.squads.filter(s=>s.owner===1);
+   return {packet:packet(),host:host.id,guests:guests.map(s=>s.id)};
+  },
+  setFloor(packet,id,value){packet.squads.find(row=>row[0]===id)[SQUAD_WIRE_KEYS.indexOf('lastMoveSeq')]=value;},
+  order(id,order){return action(id,order);},
+  sequences(id){return {next:net.nextMoveSeq,move:net.pendingMoves.get(id)?.seq??null,
+   target:net.pendingTargets.get(id)?.seq??null,ack:net.moveAckMs};},
+  currentStatus(message){netLabel(message);}
  };
  `;
 let browser;
@@ -76,6 +96,12 @@ before(async()=>{browser=await chromium.launch(launchOptions);});
 after(()=>browser?.close());
 const candidateOnly=(name,run)=>{if(!previous)scenario(name,run);};
 function scenario(name,run){
+ if(!rejected)browserCase(name,run);
+}
+function corrective(name,run){
+ if(!previous)browserCase(name,run);
+}
+function browserCase(name,run){
  test(name,async t=>{
   const page=await browser.newPage({viewport:{width:480,height:320}});
   t.after(()=>page.close());
@@ -250,11 +276,11 @@ candidateOnly('Guest status reports delayed authority and recovers on a fresh sn
  const result=await page.evaluate(async()=>{
   const p=rel04;await p.joinGuest('ABC123');const room=p.rooms[0];
   p.welcome(room);const packet=p.packet();
-  step(3001);const delayed=p.read();
+  step(3001);const delayed=p.freshness();
   p.emit(room,'state',packet);const fresh=p.read();
   room.onPeerLeave('host');return {delayed,fresh,disconnected:p.read()};
  });
- assert.match(result.delayed.status,/Host updates are delayed/);
+ assert.match(result.delayed.lobby,/Host updates are delayed/);
  assert.equal(result.fresh.status,'Host updates resumed.');
  assert.equal(result.disconnected.mode,'solo');
  assert.equal(result.disconnected.canJoin,true);
@@ -294,4 +320,141 @@ candidateOnly('A current peer rejection frees only that peer and the following s
  assert.deepEqual(result.sends.map(({target,time})=>[target,time]),[['busy',1],['retry',1],['retry',2]]);
  assert.equal(result.pending,0);
  assert.equal(result.fatal,null);
+});
+
+for(const reject of [false,true])corrective('REL04-V01 clipboard '+(reject?'rejection':'success')+' cannot erase stale authority',async (page,t)=>{
+ const result=await page.evaluate(async reject=>{
+  const p=rel04;await p.joinGuest('ABC123');const room=p.rooms[0];p.welcome(room);
+  const awaiting=p.freshness(),packet=p.packet();
+  p.emit(room,'state',structuredClone(packet));const fresh=p.freshness();
+  const share=p.invite();step(3001);const delayed=p.freshness();
+  if(reject)share.settle.reject(Error('clipboard blocked'));else share.settle.resolve();
+  await share.pending;step(20);const shared=p.freshness();
+  p.currentStatus('Other current-session status');const unrelated=p.freshness();
+  p.emit(room,'state',structuredClone(packet));const recovered=p.freshness();
+  const preThreshold=p.invite();preThreshold.settle.resolve();await preThreshold.pending;
+  step(3001);const delayedAgain=p.freshness();
+  return {awaiting,fresh,delayed,shared,unrelated,recovered,delayedAgain};
+ },reject);
+ t.diagnostic(JSON.stringify(result));
+ assert.equal(result.shared.stale,true);
+ assert.match(result.shared.status,reject?/Copy this address/:/Invite link copied/);
+ if(rejected){
+  assert.match(result.delayed.status,/Host updates are delayed/);
+  assert.doesNotMatch(result.shared.status,/Host updates are delayed/);
+ }else{
+  assert.match(result.awaiting.lobby,/Waiting for the first Host update/);
+  assert.equal(result.fresh.lobby,'');
+  assert.match(result.delayed.lobby,/Host updates are delayed/);
+  assert.equal(result.shared.lobby,result.delayed.lobby);
+  assert.equal(result.unrelated.lobby,result.delayed.lobby);
+  assert.equal(result.recovered.lobby,'');
+  assert.match(result.delayedAgain.lobby,/Host updates are delayed/);
+ }
+ assert.equal(result.recovered.stale,false);
+});
+
+corrective('REL04-V02 combat freshness updates between performance HUD samples',async (page,t)=>{
+ const result=await page.evaluate(async()=>{
+  const p=rel04,{packet}=p.combatPacket();await p.joinGuest('ABC123');const room=p.rooms[0];p.welcome(room);
+  p.emit(room,'state',structuredClone(packet));
+  for(let i=0;i<3;i++)step(1000);const normal=p.freshness();
+  step(1);const stale=p.freshness();step(998);const beforeHud=p.freshness();
+  step(1);const sample=p.freshness();
+  p.emit(room,'state',structuredClone(packet));const recovered=p.freshness();
+  return {normal,stale,beforeHud,sample,recovered};
+ });
+ assert.equal(result.stale.stale,true);
+ assert.equal(result.stale.perf,result.normal.perf);
+ assert.match(result.normal.perf,/callback FPS.*sim .*draw .*calls/);
+ assert.equal(result.beforeHud.perf,result.stale.perf);
+ assert.equal(result.recovered.stale,false);
+ assert.equal(result.recovered.perf,result.sample.perf);
+ t.diagnostic(JSON.stringify(result));
+ if(rejected){
+  assert.doesNotMatch(result.beforeHud.perf,/HOST UPDATES DELAYED/);
+  assert.match(result.sample.perf,/HOST UPDATES DELAYED/);
+ }else{
+  assert.match(result.stale.battle,/Host updates are delayed/);
+  assert.equal(result.beforeHud.battle,result.stale.battle);
+  assert.equal(result.recovered.battle,'');
+  assert.match(result.recovered.perf,/^GUEST · .*callback FPS/);
+ }
+});
+
+if(!rejected)corrective('Authority warning survives native share and retires on departure, replacement, and fatal stop',async page=>{
+ const result=await page.evaluate(async()=>{
+  const p=rel04;await p.joinGuest('ABC123');const room=p.rooms[0];p.welcome(room);
+  const share=p.invite(true);step(3001);share.settle.resolve();await share.pending;
+  const native=p.freshness();
+  const retired=p.invite(true);room.onPeerLeave('host');const departed=p.freshness();
+  await p.joinGuest('DEF456');const replacement=p.rooms[1];p.welcome(replacement);
+  retired.settle.reject(Error('retired native sharing'));await retired.pending;
+  const newRoom=p.freshness();p.emit(replacement,'bye',{});const goodbye=p.freshness();
+  await p.joinGuest('ABC123');p.welcome(p.rooms[2]);step(3001);p.fatal();
+  return {native,departed,newRoom,goodbye,stopped:p.freshness(),writes:retired.writes()};
+ });
+ assert.match(result.native.lobby,/Host updates are delayed/);
+ assert.equal(result.departed.lobby,'');
+ assert.match(result.departed.status,/Connection lost/);
+ assert.match(result.newRoom.lobby,/Waiting for the first Host update/);
+ assert.equal(result.writes,0);
+ assert.equal(result.goodbye.lobby,'');
+ assert.match(result.goodbye.status,/host ended the room/);
+ assert.equal(result.stopped.lobby,'');
+ assert.equal(result.stopped.stale,false);
+});
+
+corrective('REL04-V03 first actual Guest Hold allocates above retained Host history',async (page,t)=>{
+ const result=await page.evaluate(async()=>{
+  const p=rel04,{packet,guests:[id]}=p.combatPacket();p.setFloor(packet,id,3);
+  await p.joinGuest('ABC123');const room=p.rooms[0];p.welcome(room);p.emit(room,'state',packet);
+  const floor=p.sequences(id);
+  const issued=p.order(id,{type:'hold'});
+  return {id,floor,issued,command:room.messages.at(-1).command,sequences:p.sequences(id)};
+ });
+ t.diagnostic(JSON.stringify(result));assert.equal(result.issued,true);
+ assert.equal(result.floor.next,rejected?0:3);
+ assert.deepEqual(result.command,{squadId:result.id,action:{type:'hold'},seq:rejected?1:4});
+ assert.equal(result.sequences.move,rejected?1:4);
+});
+
+if(!rejected)corrective('Command allocator respects owned squad maxima, pending acks, stage changes, recruits and new rooms',async page=>{
+ const result=await page.evaluate(async()=>{
+  const p=rel04,{packet,host,guests:[one,two]}=p.combatPacket(),max=1000000;
+  p.setFloor(packet,one,max-10);p.setFloor(packet,two,max);p.setFloor(packet,host,max+1000);
+  await p.joinGuest('ABC123');const room=p.rooms[0];p.welcome(room);p.emit(room,'state',structuredClone(packet));
+  const anchored=p.sequences(one);
+  const s=window.__VEILWARDS_DEV__.read().squads[one];
+  const x=Math.round(s.x),z=Math.round(s.z);
+  const issuedMove=p.order(one,{type:'move',x,z});
+  p.setFloor(packet,two,1);p.emit(room,'state',structuredClone(packet));const older=p.sequences(one);
+  p.emit(room,'orderAck',{squadId:one,seq:max,accepted:false});const staleAck=p.sequences(one);
+  p.emit(room,'orderAck',{squadId:one,seq:max+1,accepted:true});const goodAck=p.sequences(one);
+  p.setFloor(packet,one,max+1);p.emit(room,'state',structuredClone(packet));const echoed=p.sequences(one);
+  const tactical=p.order(two,{type:'tactical',mode:'defend',x:Math.round(window.__VEILWARDS_DEV__.read().squads[two].x),z:Math.round(window.__VEILWARDS_DEV__.read().squads[two].z)});
+  const target=p.sequences(two);p.emit(room,'orderAck',{squadId:two,seq:max+2,accepted:true});const targetAck=p.sequences(two);
+  const later=structuredClone(packet);later.run.encounterIndex++;
+  later.squads=packet.squads.map(row=>row.slice());p.setFloor(later,one,0);p.setFloor(later,two,0);
+  const recruited=later.squads.find(row=>row[0]===one).slice();recruited[0]=later.squads.length;later.squads.push(recruited);
+  p.emit(room,'state',later);const stage=p.sequences(recruited[0]);const recruitedHold=p.order(recruited[0],{type:'hold'});
+  const newest=p.sequences(recruited[0]);
+  await p.leave();await p.joinGuest('DEF456');const next=p.rooms[1];p.welcome(next);
+  const freshPacket=structuredClone(packet);p.setFloor(freshPacket,one,0);p.setFloor(freshPacket,two,0);freshPacket.run.id='fresh';
+  p.emit(next,'state',freshPacket);p.order(one,{type:'hold'});const fresh=p.sequences(one);
+  return {anchored,issuedMove,older,staleAck,goodAck,echoed,tactical,target,targetAck,stage,recruitedHold,newest,fresh};
+ });
+ assert.equal(result.anchored.next,1000000);
+ assert.equal(result.issuedMove,true);
+ assert.equal(result.older.move,1000001);
+ assert.deepEqual(result.older,result.staleAck);
+ assert.equal(typeof result.goodAck.ack,'number');
+ assert.equal(result.echoed.move,null);
+ assert.equal(result.tactical,true);
+ assert.equal(result.target.target,1000002);
+ assert.equal(result.targetAck.target,null);
+ assert.equal(result.stage.next,1000002);
+ assert.equal(result.recruitedHold,true);
+ assert.equal(result.newest.move,1000003);
+ assert.equal(result.fresh.move,1);
 });

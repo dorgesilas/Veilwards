@@ -114,6 +114,8 @@ function stopFailedFrame(classification,attempt,error,phase=framePhase){
  if(outlineRestoreError)(frameRecoveryIssues={}).outline=frameErrorDetails(outlineRestoreError);
  recordFrameFailure(classification,attempt,error,phase);
  tryFailureRecoveryStep('network-publication',cancelSnapshotTransfers);
+ net.guestAuthorityStale=false;
+ tryFailureRecoveryStep('authority-status',()=>{if(net.mode==='guest')presentGuestAuthority();});
  if(rendererLoss)tryFailureRecoveryStep('context-visibility',stopRendererVisibilityTracking);
  tryFailureRecoveryStep('block-input',()=>{stage.inert=true;});
  tryFailureRecoveryStep('cancel-input',cancelSessionInput);
@@ -290,7 +292,7 @@ function drawFrame(t){const frameDelta=Math.max(0,(t-lastTime)/1000),dt=Math.min
  if(net.mode==='guest'&&net.guestConnectedAt!=null&&!net.guestAuthorityStale&&
     t-(net.recvCount?net.lastReceive:net.guestConnectedAt)>3000){
   net.guestAuthorityStale=true;
-  netLabel('Host updates are delayed. If the connection drops, try joining again.');
+  presentGuestAuthority();
  }
  if(net.mode==='guest'&&net.hostPeer&&t-net.lastPing>2100){
   net.lastPing=t;net.pingSent=t;net.pingSequence++;
@@ -330,7 +332,7 @@ function presentFrameHUD(t){
    enemies:state.enemies.length,shadows:shadowsEnabled,receiverPolicy,
    aiOwners:[...(state.aiOwners||[])],aiNextThink:state.aiNextThink,gameTime:state.time};
   if(inBattle){
-   const role=net.mode==='solo'?'SOLO + AI':net.mode==='host'?'HOST':net.guestAuthorityStale?'GUEST · HOST UPDATES DELAYED':'GUEST';
+   const role=net.mode==='solo'?'SOLO + AI':net.mode==='host'?'HOST':'GUEST';
    perf.textContent=`${role} · ${fps} callback FPS · ${frameMetrics.last.renderFps} render FPS · sim ${sim.toFixed(1)}ms · draw ${draw.toFixed(1)}ms · ${calls} calls · ${casters} casters · shadows ${shadowsEnabled?'ON':'OFF'} · sphere receivers ${frameMetrics.last.receiverPolicy}`;
    perf.title=`CPU update/draw averages (NOT GPU time). Renderer calls include outline/shadow passes. Units ${frameMetrics.last.squadCount}, enemies ${frameMetrics.last.enemies}.`;
   }
