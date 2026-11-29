@@ -1,0 +1,38 @@
+TAP version 13
+# Subtest: V09 explicit same-code Join and Host while the previous room is closing
+ok 1 - V09 explicit same-code Join and Host while the previous room is closing
+  ---
+  duration_ms: 4973.901143
+  type: 'test'
+  ...
+# {"join":{"mode":"connecting","code":"ABC123","slot":0,"beacon":220,"time":0,"received":0,"peers":[],"status":"Looking for room ABC123… A host must keep their game open.","fatal":null,"calls":["ABC123","ABC123"],"pending":0,"error":null,"canJoin":false,"candidates":[]},"same":true}
+# Subtest: Retired snapshot completion while a replacement send is pending
+ok 2 - Retired snapshot completion while a replacement send is pending
+  ---
+  duration_ms: 1677.854249
+  type: 'test'
+  ...
+# {"result":{"pending":1,"after":0,"sends":2,"done":0,"aborted":false},"warnings":[]}
+# Subtest: Retired snapshot rejection while a replacement send is pending
+ok 3 - Retired snapshot rejection while a replacement send is pending
+  ---
+  duration_ms: 1975.347891
+  type: 'test'
+  ...
+# {"result":{"pending":1,"after":0,"sends":2,"done":0,"aborted":false},"warnings":["P2P snapshot error Error: retired send rejection\\n    at eval (eval at evaluate (:290:30), <anonymous>:5:23)\\n    at async <anonymous>:316:30"]}
+# Subtest: Two admitted guests with one stalled snapshot transfer
+ok 4 - Two admitted guests with one stalled snapshot transfer
+  ---
+  duration_ms: 1841.031036
+  type: 'test'
+  ...
+# {"pending":1,"sends":[{"type":"state","target":"*","time":0.27}],"afterOld":0,"aborted":false,"replaced":false}
+1..4
+# tests 4
+# suites 0
+# pass 4
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 11217.103886

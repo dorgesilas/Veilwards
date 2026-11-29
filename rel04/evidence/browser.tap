@@ -1,0 +1,621 @@
+TAP version 13
+# Subtest: Draft 2020-12 schema accepts runtime exports and rejects invalid reports
+ok 1 - Draft 2020-12 schema accepts runtime exports and rejects invalid reports
+  ---
+  duration_ms: 15127.688189
+  type: 'test'
+  ...
+# Accepted completed runtime export
+# Accepted cleanup failure with retained capture
+# Accepted cleanup failure with zero captures
+# Rejected completed with zero captures
+# Rejected stopped with zero captures
+# Rejected empty cleanup failure missing endedUtc
+# Rejected empty cleanup failure missing cleanupErrors
+# Rejected empty cleanup failure with empty cleanupErrors
+# Rejected malformed capture
+# Rejected seven captures
+# Subtest: V01 inactive camera does not earn recovery credit
+ok 2 - V01 inactive camera does not earn recovery credit
+  ---
+  duration_ms: 9384.987685
+  type: 'test'
+  ...
+# [[1,null],[2,null],[3,"persistent-presentation"]]
+# Subtest: V01 inactive mask does not earn recovery credit
+ok 3 - V01 inactive mask does not earn recovery credit
+  ---
+  duration_ms: 7671.687937
+  type: 'test'
+  ...
+# [[1,null],[2,null],[3,"persistent-presentation"]]
+# Subtest: V01 inactive composite does not earn recovery credit
+ok 4 - V01 inactive composite does not earn recovery credit
+  ---
+  duration_ms: 6703.573476
+  type: 'test'
+  ...
+# [[1,null],[2,null],[3,"persistent-presentation"]]
+# Subtest: V01 alternating paths keep sharing the unresolved budget
+ok 5 - V01 alternating paths keep sharing the unresolved budget
+  ---
+  duration_ms: 8444.002334
+  type: 'test'
+  ...
+# {"fatal":"persistent-presentation","last":{"phase":"camera","classification":"persistent-presentation","role":"solo","attempt":3,"statePhase":"combat","gameTime":0.5000000000000001,"name":"Error","message":"injected camera"},"exit":null,"issues":null,"mode":"solo","phase":"combat","target":"screen","dialog":true,"menu":false,"time":0.5000000000000001,"beacon":220,"ratio":1,"shadows":true,"queue":0,"receive":0,"candidateCount":0,"enemies":0,"armed":"neutral","captures":0,"held":false,"popup":false,"placing":false,"closeLabel":"The battlefield could not be displayed reliably. Return to the menu or reload the game."}
+# Subtest: V01 ten executions of both outstanding paths rearm the episode
+ok 6 - V01 ten executions of both outstanding paths rearm the episode
+  ---
+  duration_ms: 10690.567147
+  type: 'test'
+  ...
+# Subtest: V02 failed outline restoration cannot feed another battlefield submission
+ok 7 - V02 failed outline restoration cannot feed another battlefield submission
+  ---
+  duration_ms: 5599.500055
+  type: 'test'
+  ...
+# {"after":{"fatal":"renderer-state-failure","last":{"phase":"outline-mask","classification":"renderer-state-failure","role":"solo","attempt":1,"statePhase":"combat","gameTime":0.02,"name":"Error","message":"injected outline target restoration"},"exit":null,"issues":{"outline":{"name":"Error","message":"injected outline target restoration"}},"mode":"solo","phase":"combat","target":"mask","dialog":true,"menu":false,"time":0.02,"beacon":220,"ratio":1,"shadows":true,"queue":0,"receive":0,"candidateCount":0,"enemies":0,"armed":"neutral","captures":0,"held":false,"popup":false,"placing":false,"closeLabel":"The battlefield could not be displayed reliably. Return to the menu or reload the game."},"continued":{"fatal":"renderer-state-failure","last":{"phase":"outline-mask","classification":"renderer-state-failure","role":"solo","attempt":1,"statePhase":"combat","gameTime":0.02,"name":"Error","message":"injected outline target restoration"},"exit":null,"issues":{"outline":{"name":"Error","message":"injected outline target restoration"}},"mode":"solo","phase":"combat","target":"mask","dialog":true,"menu":false,"time":0.02,"beacon":220,"ratio":1,"shadows":true,"queue":0,"receive":0,"candidateCount":0,"enemies":0,"armed":"neutral","captures":0,"held":false,"popup":false,"placing":false,"closeLabel":"The battlefield could not be displayed reliably. Return to the menu or reload the game."},"beforeExit":["screen"],"targets":["screen","screen","screen"],"exit":{"fatal":null,"last":{"phase":"outline-mask","classification":"renderer-state-failure","role":"solo","attempt":1,"statePhase":"combat","gameTime":0.02,"name":"Error","message":"injected outline target restoration"},"exit":null,"issues":{"outline":{"name":"Error","message":"injected outline target restoration"}},"mode":"solo","phase":"menu","target":"screen","dialog":false,"menu":true,"time":0,"beacon":220,"ratio":1,"shadows":true,"queue":1,"receive":0,"candidateCount":0,"enemies":0,"armed":"neutral","captures":0,"held":false,"popup":false,"placing":false,"closeLabel":"The battlefield could not be displayed reliably. Return to the menu or reload the game."}}
+# Subtest: V03 a real captured pointer and a hold timer cannot complete against a stopped Training session
+ok 8 - V03 a real captured pointer and a hold timer cannot complete against a stopped Training session
+  ---
+  duration_ms: 6520.18131
+  type: 'test'
+  ...
+# {"captured":{"fatal":null,"last":null,"exit":null,"issues":null,"mode":"solo","phase":"combat","target":"screen","dialog":false,"menu":false,"time":0,"beacon":220,"ratio":1,"shadows":true,"queue":1,"receive":0,"candidateCount":0,"enemies":0,"armed":"attackMove","captures":1,"held":true,"popup":false,"placing":true,"closeLabel":""},"stopped":{"fatal":"authoritative-failure","last":{"phase":"authority-update","classification":"authoritative-failure","role":"solo","attempt":1,"statePhase":"combat","gameTime":0.02,"name":"Error","message":"injected authority"},"exit":null,"issues":null,"mode":"solo","phase":"combat","target":"screen","dialog":true,"menu":false,"time":0.02,"beacon":219,"ratio":1,"shadows":true,"queue":0,"receive":0,"candidateCount":0,"enemies":0,"armed":"neutral","captures":0,"held":false,"popup":false,"placing":false,"closeLabel":"This session has stopped. Return to the menu or reload the game."}}
+# Subtest: V04 a throwing logger cannot block fatal controls or replace the cause
+ok 9 - V04 a throwing logger cannot block fatal controls or replace the cause
+  ---
+  duration_ms: 2557.321025
+  type: 'test'
+  ...
+# {"fatal":"authoritative-failure","last":{"phase":"authority-update","classification":"authoritative-failure","role":"solo","attempt":1,"statePhase":"combat","gameTime":0.02,"name":"Error","message":"injected authority"},"exit":null,"issues":null,"mode":"solo","phase":"combat","target":"screen","dialog":true,"menu":false,"time":0.02,"beacon":219,"ratio":1,"shadows":true,"queue":0,"receive":0,"candidateCount":0,"enemies":0,"armed":"neutral","captures":0,"held":false,"popup":false,"placing":false,"closeLabel":"This session has stopped. Return to the menu or reload the game."}
+# Subtest: V04 native modal failure leaves a usable fallback and always cleans up an active Lab
+ok 10 - V04 native modal failure leaves a usable fallback and always cleans up an active Lab
+  ---
+  duration_ms: 4027.032906
+  type: 'test'
+  ...
+# {"failure":{"fatal":"authoritative-failure","last":{"phase":"authority-update","classification":"authoritative-failure","role":"solo","attempt":1,"statePhase":"combat","gameTime":0.1,"name":"Error","message":"injected authority"},"exit":null,"issues":{"dialog":{"name":"Error","message":"injected showModal"}},"mode":"solo","phase":"combat","target":"screen","dialog":true,"menu":false,"time":0.1,"beacon":219,"ratio":1.4,"shadows":true,"queue":0,"receive":0,"candidateCount":0,"enemies":10,"armed":"neutral","captures":0,"held":false,"popup":false,"placing":false,"closeLabel":"This session has stopped. Return to the menu or reload the game.","bench":"render-failed"},"exit":{"fatal":null,"last":{"phase":"authority-update","classification":"authoritative-failure","role":"solo","attempt":1,"statePhase":"combat","gameTime":0.1,"name":"Error","message":"injected authority"},"exit":null,"issues":{"dialog":{"name":"Error","message":"injected showModal"}},"mode":"solo","phase":"menu","target":"screen","dialog":false,"menu":true,"time":0,"beacon":220,"ratio":1.4,"shadows":true,"queue":1,"receive":0,"candidateCount":0,"enemies":0,"armed":"neutral","captures":0,"held":false,"popup":false,"placing":false,"closeLabel":"This session has stopped. Return to the menu or reload the game."}}
+# Subtest: V05 a host command that throws after mutation blocks snapshots and sequence replay
+ok 11 - V05 a host command that throws after mutation blocks snapshots and sequence replay
+  ---
+  duration_ms: 2562.225723
+  type: 'test'
+  ...
+# {"partial":{"fatal":"authoritative-failure","last":{"phase":"host-command","classification":"authoritative-failure","role":"host","attempt":1,"statePhase":"combat","gameTime":0.06,"name":"Error","message":"injected host command"},"exit":null,"issues":null,"mode":"host","phase":"combat","target":"screen","dialog":true,"menu":false,"time":0.06,"beacon":213,"ratio":1,"shadows":true,"queue":1,"receive":0,"candidateCount":0,"enemies":0,"armed":"neutral","captures":0,"held":false,"popup":false,"placing":false,"closeLabel":"This session has stopped. Return to the menu or reload the game.","seq":null},"after":{"fatal":"authoritative-failure","last":{"phase":"host-command","classification":"authoritative-failure","role":"host","attempt":1,"statePhase":"combat","gameTime":0.06,"name":"Error","message":"injected host command"},"exit":null,"issues":null,"mode":"host","phase":"combat","target":"screen","dialog":true,"menu":false,"time":0.06,"beacon":213,"ratio":1,"shadows":true,"queue":0,"receive":0,"candidateCount":0,"enemies":0,"armed":"neutral","captures":0,"held":false,"popup":false,"placing":false,"closeLabel":"This session has stopped. Return to the menu or reload the game.","seq":null},"thrown":null,"snapshots":[220],"acks":[]}
+# Subtest: V05 a guest does not progress after partial snapshot application
+ok 12 - V05 a guest does not progress after partial snapshot application
+  ---
+  duration_ms: 2883.186118
+  type: 'test'
+  ...
+# {"thrown":null,"after":{"fatal":"guest-state-failure","last":{"phase":"guest-snapshot","classification":"guest-state-failure","role":"guest","attempt":1,"statePhase":"combat","gameTime":3,"name":"Error","message":"injected guest snapshot"},"exit":null,"issues":null,"mode":"guest","phase":"combat","target":"screen","dialog":true,"menu":false,"time":3,"beacon":111,"ratio":1,"shadows":true,"queue":1,"receive":1,"candidateCount":0,"enemies":0,"armed":"neutral","captures":0,"held":false,"popup":false,"placing":false,"closeLabel":"This session has stopped. Return to the menu or reload the game."},"later":{"fatal":"guest-state-failure","last":{"phase":"guest-snapshot","classification":"guest-state-failure","role":"guest","attempt":1,"statePhase":"combat","gameTime":3,"name":"Error","message":"injected guest snapshot"},"exit":null,"issues":null,"mode":"guest","phase":"combat","target":"screen","dialog":true,"menu":false,"time":3,"beacon":111,"ratio":1,"shadows":true,"queue":0,"receive":1,"candidateCount":0,"enemies":0,"armed":"neutral","captures":0,"held":false,"popup":false,"placing":false,"closeLabel":"This session has stopped. Return to the menu or reload the game."}}
+# Subtest: V06 stopped handshakes ignore discovery, welcome, reject and old hello
+ok 13 - V06 stopped handshakes ignore discovery, welcome, reject and old hello
+  ---
+  duration_ms: 2226.692287
+  type: 'test'
+  ...
+# {"stopped":{"fatal":"authoritative-failure","last":{"phase":"authority-update","classification":"authoritative-failure","role":"connecting","attempt":1,"statePhase":"combat","gameTime":0.02,"name":"Error","message":"injected authority"},"exit":null,"issues":null,"mode":"connecting","phase":"combat","target":"screen","dialog":true,"menu":false,"time":0.02,"beacon":219,"ratio":1,"shadows":true,"queue":0,"receive":0,"candidateCount":0,"enemies":0,"armed":"neutral","captures":0,"held":false,"popup":false,"placing":false,"closeLabel":"This session has stopped. Return to the menu or reload the game."},"discovery":{"fatal":"authoritative-failure","last":{"phase":"authority-update","classification":"authoritative-failure","role":"connecting","attempt":1,"statePhase":"combat","gameTime":0.02,"name":"Error","message":"injected authority"},"exit":null,"issues":null,"mode":"connecting","phase":"combat","target":"screen","dialog":true,"menu":false,"time":0.02,"beacon":219,"ratio":1,"shadows":true,"queue":0,"receive":0,"candidateCount":0,"enemies":0,"armed":"neutral","captures":0,"held":false,"popup":false,"placing":false,"closeLabel":"This session has stopped. Return to the menu or reload the game."},"rejection":{"fatal":"authoritative-failure","last":{"phase":"authority-update","classification":"authoritative-failure","role":"connecting","attempt":1,"statePhase":"combat","gameTime":0.02,"name":"Error","message":"injected authority"},"exit":null,"issues":null,"mode":"connecting","phase":"combat","target":"screen","dialog":true,"menu":false,"time":0.02,"beacon":219,"ratio":1,"shadows":true,"queue":0,"receive":0,"candidateCount":0,"enemies":0,"armed":"neutral","captures":0,"held":false,"popup":false,"placing":false,"closeLabel":"This session has stopped. Return to the menu or reload the game."},"welcomeAfterReject":{"fatal":"authoritative-failure","last":{"phase":"authority-update","classification":"authoritative-failure","role":"connecting","attempt":1,"statePhase":"combat","gameTime":0.02,"name":"Error","message":"injected authority"},"exit":null,"issues":null,"mode":"connecting","phase":"combat","target":"screen","dialog":true,"menu":false,"time":0.02,"beacon":219,"ratio":1,"shadows":true,"queue":0,"receive":0,"candidateCount":0,"enemies":0,"armed":"neutral","captures":0,"held":false,"popup":false,"placing":false,"closeLabel":"This session has stopped. Return to the menu or reload the game."},"welcome":{"fatal":"authoritative-failure","last":{"phase":"authority-update","classification":"authoritative-failure","role":"connecting","attempt":1,"statePhase":"combat","gameTime":0.02,"name":"Error","message":"injected authority"},"exit":null,"issues":null,"mode":"connecting","phase":"combat","target":"screen","dialog":true,"menu":false,"time":0.02,"beacon":219,"ratio":1,"shadows":true,"queue":0,"receive":0,"candidateCount":0,"enemies":0,"armed":"neutral","captures":0,"held":false,"popup":false,"placing":false,"closeLabel":"This session has stopped. Return to the menu or reload the game."},"first":[]}
+# Subtest: V06 late hello and peer departure cannot change a stopped host
+ok 14 - V06 late hello and peer departure cannot change a stopped host
+  ---
+  duration_ms: 1675.724047
+  type: 'test'
+  ...
+# Subtest: V07 a rejecting room close stays stopped, and a later successful exit detaches old callbacks
+ok 15 - V07 a rejecting room close stays stopped, and a later successful exit detaches old callbacks
+  ---
+  duration_ms: 1606.020458
+  type: 'test'
+  ...
+# {"rejected":{"fatal":"authoritative-failure","last":{"phase":"authority-update","classification":"authoritative-failure","role":"host","attempt":1,"statePhase":"combat","gameTime":0.02,"name":"Error","message":"injected authority"},"exit":{"phase":"room-close","classification":"exit-failed","role":"solo","attempt":1,"statePhase":"combat","gameTime":0.02,"name":"Error","message":"injected room close rejection"},"issues":null,"mode":"solo","phase":"combat","target":"screen","dialog":true,"menu":false,"time":0.02,"beacon":219,"ratio":1,"shadows":true,"queue":0,"receive":0,"candidateCount":0,"enemies":0,"armed":"neutral","captures":0,"held":false,"popup":false,"placing":false,"closeLabel":"The room could not be closed. Try returning to the menu again or reload the game.","closeCalls":1},"pending":{"fatal":"authoritative-failure","last":{"phase":"authority-update","classification":"authoritative-failure","role":"host","attempt":1,"statePhase":"combat","gameTime":0.02,"name":"Error","message":"injected authority"},"exit":{"phase":"room-close","classification":"exit-failed","role":"solo","attempt":1,"statePhase":"combat","gameTime":0.02,"name":"Error","message":"injected room close rejection"},"issues":null,"mode":"solo","phase":"combat","target":"screen","dialog":true,"menu":false,"time":0.02,"beacon":219,"ratio":1,"shadows":true,"queue":0,"receive":0,"candidateCount":0,"enemies":0,"armed":"neutral","captures":0,"held":false,"popup":false,"placing":false,"closeLabel":"Closing the room. You can reload the game if it stays here.","closeCalls":2},"resumed":{"fatal":null,"last":{"phase":"authority-update","classification":"authoritative-failure","role":"host","attempt":1,"statePhase":"combat","gameTime":0.02,"name":"Error","message":"injected authority"},"exit":{"phase":"room-close","classification":"exit-failed","role":"solo","attempt":1,"statePhase":"combat","gameTime":0.02,"name":"Error","message":"injected room close rejection"},"issues":null,"mode":"solo","phase":"menu","target":"screen","dialog":false,"menu":true,"time":0,"beacon":220,"ratio":1,"shadows":true,"queue":1,"receive":0,"candidateCount":0,"enemies":0,"armed":"neutral","captures":0,"held":false,"popup":false,"placing":false,"closeLabel":"Closing the room. You can reload the game if it stays here."},"replacement":{"fatal":null,"last":{"phase":"authority-update","classification":"authoritative-failure","role":"host","attempt":1,"statePhase":"combat","gameTime":0.02,"name":"Error","message":"injected authority"},"exit":{"phase":"room-close","classification":"exit-failed","role":"solo","attempt":1,"statePhase":"combat","gameTime":0.02,"name":"Error","message":"injected room close rejection"},"issues":null,"mode":"connecting","phase":"combat","target":"screen","dialog":false,"menu":false,"time":0,"beacon":220,"ratio":1,"shadows":true,"queue":1,"receive":0,"candidateCount":0,"enemies":0,"armed":"neutral","captures":0,"held":false,"popup":false,"placing":false,"closeLabel":"Closing the room. You can reload the game if it stays here."},"messages":[]}
+# Subtest: V02 a retry of renderer cleanup must succeed before the failed session can exit
+ok 16 - V02 a retry of renderer cleanup must succeed before the failed session can exit
+  ---
+  duration_ms: 2166.941022
+  type: 'test'
+  ...
+# Subtest: V07 a pending pre-fault Retry Join cannot reopen a room after the menu is restored
+ok 17 - V07 a pending pre-fault Retry Join cannot reopen a room after the menu is restored
+  ---
+  duration_ms: 2728.31133
+  type: 'test'
+  ...
+# {"before":{"fatal":null,"last":{"phase":"authority-update","classification":"authoritative-failure","role":"solo","attempt":1,"statePhase":"menu","gameTime":0,"name":"Error","message":"injected authority loop"},"exit":null,"issues":null,"mode":"solo","phase":"menu","target":"screen","dialog":false,"menu":true,"time":0,"beacon":220,"ratio":1,"shadows":true,"queue":1,"receive":0,"candidateCount":0,"enemies":0,"armed":"neutral","captures":0,"held":false,"popup":false,"placing":false,"closeLabel":"This session has stopped. Return to the menu or reload the game."},"after":{"fatal":null,"last":{"phase":"authority-update","classification":"authoritative-failure","role":"solo","attempt":1,"statePhase":"menu","gameTime":0,"name":"Error","message":"injected authority loop"},"exit":null,"issues":null,"mode":"solo","phase":"menu","target":"screen","dialog":false,"menu":true,"time":0,"beacon":220,"ratio":1,"shadows":true,"queue":1,"receive":0,"candidateCount":0,"enemies":0,"armed":"neutral","captures":0,"held":false,"popup":false,"placing":false,"closeLabel":"This session has stopped. Return to the menu or reload the game."},"calls":[]}
+# Subtest: scene-preparation recovers once, escalates a burst and restarts through the menu
+ok 18 - scene-preparation recovers once, escalates a burst and restarts through the menu
+  ---
+  duration_ms: 4009.197146
+  type: 'test'
+  ...
+# Subtest: main-scene recovers once, escalates a burst and restarts through the menu
+ok 19 - main-scene recovers once, escalates a burst and restarts through the menu
+  ---
+  duration_ms: 3407.066334
+  type: 'test'
+  ...
+# Subtest: outline-mask recovers once, escalates a burst and restarts through the menu
+ok 20 - outline-mask recovers once, escalates a burst and restarts through the menu
+  ---
+  duration_ms: 3654.521234
+  type: 'test'
+  ...
+# Subtest: outline-composite recovers once, escalates a burst and restarts through the menu
+ok 21 - outline-composite recovers once, escalates a burst and restarts through the menu
+  ---
+  duration_ms: 4315.08978
+  type: 'test'
+  ...
+# Subtest: canvas-effects recovers once, escalates a burst and restarts through the menu
+ok 22 - canvas-effects recovers once, escalates a burst and restarts through the menu
+  ---
+  duration_ms: 3567.389574
+  type: 'test'
+  ...
+# Subtest: hud recovers once, escalates a burst and restarts through the menu
+ok 23 - hud recovers once, escalates a burst and restarts through the menu
+  ---
+  duration_ms: 3916.46167
+  type: 'test'
+  ...
+# Subtest: a presentation retry does not replay an authoritative spawn
+ok 24 - a presentation retry does not replay an authoritative spawn
+  ---
+  duration_ms: 4529.320113
+  type: 'test'
+  ...
+# Subtest: a healthy presentation streak rearms the bounded retry policy
+ok 25 - a healthy presentation streak rearms the bounded retry policy
+  ---
+  duration_ms: 3455.860324
+  type: 'test'
+  ...
+# Subtest: host display failure preserves valid snapshots and failed authority blocks publication and commands
+ok 26 - host display failure preserves valid snapshots and failed authority blocks publication and commands
+  ---
+  duration_ms: 11639.238743
+  type: 'test'
+  ...
+# Subtest: guest rendering can recover, but a partial guest update stops local presentation
+ok 27 - guest rendering can recover, but a partial guest update stops local presentation
+  ---
+  duration_ms: 3146.811457
+  type: 'test'
+  ...
+# Subtest: an authoritative fault in Performance Lab also cleans up and stays stopped
+ok 28 - an authoritative fault in Performance Lab also cleans up and stays stopped
+  ---
+  duration_ms: 5034.734016
+  type: 'test'
+  ...
+# Subtest: a failed menu reset leaves the original fault and reload action available
+ok 29 - a failed menu reset leaves the original fault and reload action available
+  ---
+  duration_ms: 4071.420689
+  type: 'test'
+  ...
+# Subtest: V08 host real H key stops a partially applied group order
+ok 30 - V08 host real H key stops a partially applied group order
+  ---
+  duration_ms: 12817.400378
+  type: 'test'
+  ...
+# {"interrupted":{"fatal":"authoritative-failure","last":{"phase":"local-group-order","classification":"authoritative-failure","role":"host","attempt":1,"statePhase":"combat","gameTime":0,"name":"Error","message":"group order failed between squads"},"exit":null,"issues":null,"routes":[0,1],"time":0,"phase":"combat","queue":1,"dialog":true,"ready":true,"count":2,"snapshots":[[1,1]],"commands":[]},"later":{"fatal":"authoritative-failure","last":{"phase":"local-group-order","classification":"authoritative-failure","role":"host","attempt":1,"statePhase":"combat","gameTime":0,"name":"Error","message":"group order failed between squads"},"exit":null,"issues":null,"routes":[0,1],"time":0,"phase":"combat","queue":0,"dialog":true,"ready":true,"count":2,"snapshots":[[1,1]],"commands":[]},"errors":[]}
+# Subtest: V08 solo real H key stops a partially applied group order
+ok 31 - V08 solo real H key stops a partially applied group order
+  ---
+  duration_ms: 8815.232328
+  type: 'test'
+  ...
+# {"interrupted":{"fatal":"authoritative-failure","last":{"phase":"local-group-order","classification":"authoritative-failure","role":"solo","attempt":1,"statePhase":"combat","gameTime":0,"name":"Error","message":"group order failed between squads"},"exit":null,"issues":null,"routes":[0,1],"time":0,"phase":"combat","queue":1,"dialog":true,"ready":true,"count":2,"snapshots":[],"commands":[]},"later":{"fatal":"authoritative-failure","last":{"phase":"local-group-order","classification":"authoritative-failure","role":"solo","attempt":1,"statePhase":"combat","gameTime":0,"name":"Error","message":"group order failed between squads"},"exit":null,"issues":null,"routes":[0,1],"time":0,"phase":"combat","queue":0,"dialog":true,"ready":true,"count":2,"snapshots":[],"commands":[]},"errors":[]}
+# Subtest: V08 nested squad failure unwinds the group and fences immediate snapshot publication
+ok 32 - V08 nested squad failure unwinds the group and fences immediate snapshot publication
+  ---
+  duration_ms: 4801.760014
+  type: 'test'
+  ...
+# Subtest: V08 mouse Training placement failure contains the completed spawn
+ok 33 - V08 mouse Training placement failure contains the completed spawn
+  ---
+  duration_ms: 8511.042254
+  type: 'test'
+  ...
+# Subtest: V08 touch Training placement failure contains the completed spawn
+ok 34 - V08 touch Training placement failure contains the completed spawn
+  ---
+  duration_ms: 9575.521024
+  type: 'test'
+  ...
+# Subtest: V08 non-combat shop mutation failure stops the local host
+ok 35 - V08 non-combat shop mutation failure stops the local host
+  ---
+  duration_ms: 5127.921062
+  type: 'test'
+  ...
+# Subtest: V08 healthy partial acceptance and normal validation rejection stay nonfatal
+ok 36 - V08 healthy partial acceptance and normal validation rejection stay nonfatal
+  ---
+  duration_ms: 4395.332199
+  type: 'test'
+  ...
+# Subtest: V08 guest-local prediction failure stops before dispatch or later group members
+ok 37 - V08 guest-local prediction failure stops before dispatch or later group members
+  ---
+  duration_ms: 4544.283656
+  type: 'test'
+  ...
+# Subtest: V08 successful host draft start publishes its immediate snapshot after the local mutation
+ok 38 - V08 successful host draft start publishes its immediate snapshot after the local mutation
+  ---
+  duration_ms: 4047.692332
+  type: 'test'
+  ...
+# Subtest: V08 a partial automatic Lab setup stops the session and completes Lab cleanup
+ok 39 - V08 a partial automatic Lab setup stops the session and completes Lab cleanup
+  ---
+  duration_ms: 4574.921736
+  type: 'test'
+  ...
+# Subtest: V09 explicit same-code Join and Host while the previous room is closing
+ok 40 - V09 explicit same-code Join and Host while the previous room is closing
+  ---
+  duration_ms: 4521.602888
+  type: 'test'
+  ...
+# {"join":{"mode":"solo","code":"","slot":0,"beacon":220,"time":0,"received":0,"peers":[],"status":"This room is still closing. Try again shortly, join another room, or reload.","fatal":null,"calls":["ABC123"],"pending":0,"error":null,"canJoin":true,"candidates":[]},"host":{"mode":"solo","code":"","slot":0,"beacon":220,"time":0,"received":0,"peers":[],"status":"This room is still closing. Try again shortly, join another room, or reload.","fatal":null,"calls":["ABC123"],"pending":0,"error":null,"canJoin":true,"candidates":[]},"different":{"mode":"connecting","code":"DEF456","slot":0,"beacon":220,"time":0,"received":0,"peers":[],"status":"Looking for room DEF456… A host must keep their game open.","fatal":null,"calls":["ABC123","DEF456"],"pending":0,"error":null,"canJoin":false,"candidates":[]},"after":{"mode":"connecting","code":"DEF456","slot":0,"beacon":220,"time":0,"received":0,"peers":[],"status":"Looking for room DEF456… A host must keep their game open.","fatal":null,"calls":["ABC123","DEF456"],"pending":0,"error":null,"canJoin":false,"candidates":[]},"reopened":{"mode":"host","code":"ABC123","slot":0,"beacon":220,"time":0,"received":0,"peers":[],"status":"Hosting ABC123 · Share the invite, then start the draft. Keep this tab open.","fatal":null,"calls":["ABC123","DEF456","ABC123"],"pending":0,"error":null,"canJoin":false,"candidates":[]}}
+# Subtest: Retired snapshot completion while a replacement send is pending
+ok 41 - Retired snapshot completion while a replacement send is pending
+  ---
+  duration_ms: 5529.626399
+  type: 'test'
+  ...
+# {"result":{"pending":1,"after":1,"sends":1,"done":0,"aborted":true},"warnings":[]}
+# Subtest: Retired snapshot rejection while a replacement send is pending
+ok 42 - Retired snapshot rejection while a replacement send is pending
+  ---
+  duration_ms: 3757.175532
+  type: 'test'
+  ...
+# {"result":{"pending":1,"after":1,"sends":1,"done":0,"aborted":true},"warnings":[]}
+# Subtest: Two admitted guests with one stalled snapshot transfer
+ok 43 - Two admitted guests with one stalled snapshot transfer
+  ---
+  duration_ms: 3845.694766
+  type: 'test'
+  ...
+# {"pending":1,"sends":[{"type":"state","target":"slow","time":0.27},{"type":"state","target":"healthy","time":0.27},{"type":"state","target":"healthy","time":0.54},{"type":"state","target":"healthy","time":0.81},{"type":"state","target":"healthy","time":1.08},{"type":"state","target":"healthy","time":1.35},{"type":"state","target":"healthy","time":1.62}],"afterOld":1,"aborted":true,"replaced":true}
+# Subtest: Failed room close stays isolated and allows later recovery: reject
+ok 44 - Failed room close stays isolated and allows later recovery: reject
+  ---
+  duration_ms: 3066.91731
+  type: 'test'
+  ...
+# Subtest: Failed room close stays isolated and allows later recovery: throw
+ok 45 - Failed room close stays isolated and allows later recovery: throw
+  ---
+  duration_ms: 2673.337168
+  type: 'test'
+  ...
+# Subtest: Retry waits for its closure and yields ownership to an explicit replacement
+ok 46 - Retry waits for its closure and yields ownership to an explicit replacement
+  ---
+  duration_ms: 2958.149833
+  type: 'test'
+  ...
+# Subtest: Repeated join clicks, leaving pending import, and retired handshake callbacks
+ok 47 - Repeated join clicks, leaving pending import, and retired handshake callbacks
+  ---
+  duration_ms: 2502.49655
+  type: 'test'
+  ...
+# Subtest: Retired Host commands and Guest snapshots cannot take effect in their replacements
+ok 48 - Retired Host commands and Guest snapshots cannot take effect in their replacements
+  ---
+  duration_ms: 2546.316417
+  type: 'test'
+  ...
+# Subtest: Guest status reports delayed authority and recovers on a fresh snapshot
+ok 49 - Guest status reports delayed authority and recovers on a fresh snapshot
+  ---
+  duration_ms: 2718.908327
+  type: 'test'
+  ...
+# Subtest: Fatal containment aborts active snapshot work and accepts an intentional fresh room
+ok 50 - Fatal containment aborts active snapshot work and accepts an intentional fresh room
+  ---
+  duration_ms: 2719.698543
+  type: 'test'
+  ...
+# Subtest: A current peer rejection frees only that peer and the following snapshot is fresh
+ok 51 - A current peer rejection frees only that peer and the following snapshot is fresh
+  ---
+  duration_ms: 2205.966126
+  type: 'test'
+  ...
+# Subtest: checkerboard tiles submit one opaque draw and retain their double-sided shadow overlays
+ok 52 - checkerboard tiles submit one opaque draw and retain their double-sided shadow overlays
+  ---
+  duration_ms: 4323.705146
+  type: 'test'
+  ...
+# Subtest: ordinary Solo defaults to fast and supports keyboard rollback, camera rotation and independent shadows
+ok 53 - ordinary Solo defaults to fast and supports keyboard rollback, camera rotation and independent shadows
+  ---
+  duration_ms: 10525.58846
+  type: 'test'
+  ...
+# Solo draw calls 1413 fast, 1619 full. 52 sphere casters and 139 terrain receivers in both modes.
+# Subtest: touch controls stay reachable and recycled Training meshes use the current local policy
+ok 54 - touch controls stay reachable and recycled Training meshes use the current local policy
+  ---
+  duration_ms: 6517.643539
+  type: 'test'
+  ...
+# Subtest: figure spheres preserve transforms, tint and actual shadow submissions through pool changes
+ok 55 - figure spheres preserve transforms, tint and actual shadow submissions through pool changes
+  ---
+  duration_ms: 4560.873797
+  type: 'test'
+  ...
+# Subtest: Reference completion and menu interruption restore the local fast policy
+ok 56 - Reference completion and menu interruption restore the local fast policy
+  ---
+  duration_ms: 17295.929407
+  type: 'test'
+  ...
+# Subtest: multiplayer host and guest apply their own rendering policy across real game snapshots
+ok 57 - multiplayer host and guest apply their own rendering policy across real game snapshots
+  ---
+  duration_ms: 17493.593422
+  type: 'test'
+  ...
+# Subtest: normal outline and benchmark stop
+ok 58 - normal outline and benchmark stop
+  ---
+  duration_ms: 11253.176911
+  type: 'test'
+  ...
+# ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)
+# Canvas hashes 1102285034 before outline, 395976058 after outline
+# Subtest: mask render exception
+ok 59 - mask render exception
+  ---
+  duration_ms: 10317.593215
+  type: 'test'
+  ...
+# ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)
+# Canvas hashes 1102285034 before outline, 395976058 after outline
+# Subtest: composite render exception
+ok 60 - composite render exception
+  ---
+  duration_ms: 13297.795643
+  type: 'test'
+  ...
+# ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)
+# Canvas hashes 1102285034 before outline, 395976058 after outline
+# Subtest: mask render exception with a cube-face target
+ok 61 - mask render exception with a cube-face target
+  ---
+  duration_ms: 7553.861173
+  type: 'test'
+  ...
+# ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)
+# Subtest: composite render exception during Reference capture
+ok 62 - composite render exception during Reference capture
+  ---
+  duration_ms: 7664.261576
+  type: 'test'
+  ...
+# ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)
+# Canvas hashes 395596601 before outline, 1573536717 after outline
+# Subtest: fixed ratios resize only WebGL and keep desktop and mobile input and projection aligned
+ok 63 - fixed ratios resize only WebGL and keep desktop and mobile input and projection aligned
+  ---
+  duration_ms: 32115.661118
+  type: 'test'
+  ...
+# Subtest: invalid and unavailable preferences fall back, while Lab restores player settings
+ok 64 - invalid and unavailable preferences fall back, while Lab restores player settings
+  ---
+  duration_ms: 13197.101259
+  type: 'test'
+  ...
+# Subtest: Stop completes independent cleanup when player framebuffer restoration throws
+ok 65 - Stop completes independent cleanup when player framebuffer restoration throws
+  ---
+  duration_ms: 6041.587782
+  type: 'test'
+  ...
+# {"during":{"ratio":1,"shadows":true,"map":[512,512],"phase":"capture","listeners":[1,1]},"stopped":{"ratio":1,"shadows":false,"map":[1024,1024],"status":"cleanup-failed","endedUtc":true,"startEnabled":true,"listeners":[0,0],"cleanupErrors":["Restore player resolution: injected framebuffer restoration failure"],"panel":"cleanup-failed · Restore player resolution: injected framebuffer restoration failure"},"recoveredRatio":1.4,"injected":1,"next":{"status":"complete","ratio":1.4,"shadows":false,"listeners":[0,0]}}
+# Subtest: Real WebGL restoration preserves the selected instanced scene across repeated losses, desktop
+ok 66 - Real WebGL restoration preserves the selected instanced scene across repeated losses, desktop
+  ---
+  duration_ms: 11536.251258
+  type: 'test'
+  ...
+# {"before":{"time":0,"fatal":null,"dialog":false,"lost":false,"gl":0,"depth":1,"events":{"webglcontextlost":2,"webglcontextrestored":2,"visibilitychange":0},"hash":3685320533,"draws":1338,"triangles":35520,"dimensions":[480,270,1],"listeners":{"geometry":1,"baked":1,"material":1,"glow":1,"shadow":1,"mask":1,"sphere":1,"silhouette":1,"terrain":1},"disposals":{},"gpu":{"geometries":20,"textures":3},"target":null,"shadows":true,"shadowType":0,"outline":21,"caches":[17,16,11],"pools":[[25,178],[0,0],21],"instances":[1,64,4,128,259]},"rows":[{"lost":{"time":0,"fatal":null,"dialog":false,"lost":true,"gl":null,"depth":1,"events":{"webglcontextlost":2,"webglcontextrestored":2,"visibilitychange":1},"draws":1338,"triangles":35520,"dimensions":[0,0,1],"listeners":{"geometry":1,"baked":1,"material":1,"glow":1,"shadow":1,"mask":1,"sphere":1,"silhouette":1,"terrain":1},"disposals":{"geometry":1,"baked":1,"material":1,"glow":1,"shadow":1,"mask":1,"sphere":1,"silhouette":1,"terrain":1},"gpu":{"geometries":0,"textures":0},"target":null,"shadows":true,"shadowType":0,"outline":21,"caches":[17,16,11],"pools":[[25,178],[0,0],21],"instances":[1,64,4,128,259]},"restored":{"time":0,"fatal":null,"dialog":false,"lost":false,"gl":0,"depth":1,"events":{"webglcontextlost":2,"webglcontextrestored":2,"visibilitychange":0},"hash":3685320533,"draws":1338,"triangles":35520,"dimensions":[480,270,1],"listeners":{"geometry":2,"baked":2,"material":2,"glow":2,"shadow":2,"mask":2,"sphere":2,"silhouette":2,"terrain":2},"disposals":{"geometry":1,"baked":1,"material":1,"glow":1,"shadow":1,"mask":1,"sphere":1,"silhouette":1,"terrain":1},"gpu":{"geometries":20,"textures":3},"target":null,"shadows":true,"shadowType":0,"outline":21,"caches":[17,16,11],"pools":[[25,178],[0,0],21],"instances":[1,64,4,128,259]}},{"lost":{"time":0,"fatal":null,"dialog":false,"lost":true,"gl":null,"depth":1,"events":{"webglcontextlost":2,"webglcontextrestored":2,"visibilitychange":1},"draws":1338,"triangles":35520,"dimensions":[0,0,1],"listeners":{"geometry":1,"baked":1,"material":1,"glow":1,"shadow":1,"mask":1,"sphere":1,"silhouette":1,"terrain":1},"disposals":{"geometry":2,"baked":2,"material":2,"glow":2,"shadow":2,"mask":2,"sphere":2,"silhouette":2,"terrain":2},"gpu":{"geometries":0,"textures":0},"target":null,"shadows":true,"shadowType":0,"outline":21,"caches":[17,16,11],"pools":[[25,178],[0,0],21],"instances":[1,64,4,128,259]},"restored":{"time":0,"fatal":null,"dialog":false,"lost":false,"gl":0,"depth":1,"events":{"webglcontextlost":2,"webglcontextrestored":2,"visibilitychange":0},"hash":3685320533,"draws":1338,"triangles":35520,"dimensions":[480,270,1],"listeners":{"geometry":2,"baked":2,"material":2,"glow":2,"shadow":2,"mask":2,"sphere":2,"silhouette":2,"terrain":2},"disposals":{"geometry":2,"baked":2,"material":2,"glow":2,"shadow":2,"mask":2,"sphere":2,"silhouette":2,"terrain":2},"gpu":{"geometries":20,"textures":3},"target":null,"shadows":true,"shadowType":0,"outline":21,"caches":[17,16,11],"pools":[[25,178],[0,0],21],"instances":[1,64,4,128,259]}},{"lost":{"time":0,"fatal":null,"dialog":false,"lost":true,"gl":null,"depth":1,"events":{"webglcontextlost":2,"webglcontextrestored":2,"visibilitychange":1},"draws":1338,"triangles":35520,"dimensions":[0,0,1],"listeners":{"geometry":1,"baked":1,"material":1,"glow":1,"shadow":1,"mask":1,"sphere":1,"silhouette":1,"terrain":1},"disposals":{"geometry":3,"baked":3,"material":3,"glow":3,"shadow":3,"mask":3,"sphere":3,"silhouette":3,"terrain":3},"gpu":{"geometries":0,"textures":0},"target":null,"shadows":true,"shadowType":0,"outline":21,"caches":[17,16,11],"pools":[[25,178],[0,0],21],"instances":[1,64,4,128,259]},"restored":{"time":0,"fatal":null,"dialog":false,"lost":false,"gl":0,"depth":1,"events":{"webglcontextlost":2,"webglcontextrestored":2,"visibilitychange":0},"hash":3685320533,"draws":1338,"triangles":35520,"dimensions":[480,270,1],"listeners":{"geometry":2,"baked":2,"material":2,"glow":2,"shadow":2,"mask":2,"sphere":2,"silhouette":2,"terrain":2},"disposals":{"geometry":3,"baked":3,"material":3,"glow":3,"shadow":3,"mask":3,"sphere":3,"silhouette":3,"terrain":3},"gpu":{"geometries":20,"textures":3},"target":null,"shadows":true,"shadowType":0,"outline":21,"caches":[17,16,11],"pools":[[25,178],[0,0],21],"instances":[1,64,4,128,259]}},{"lost":{"time":0,"fatal":null,"dialog":false,"lost":true,"gl":null,"depth":1,"events":{"webglcontextlost":2,"webglcontextrestored":2,"visibilitychange":1},"draws":1338,"triangles":35520,"dimensions":[0,0,1],"listeners":{"geometry":1,"baked":1,"material":1,"glow":1,"shadow":1,"mask":1,"sphere":1,"silhouette":1,"terrain":1},"disposals":{"geometry":4,"baked":4,"material":4,"glow":4,"shadow":4,"mask":4,"sphere":4,"silhouette":4,"terrain":4},"gpu":{"geometries":0,"textures":0},"target":null,"shadows":true,"shadowType":0,"outline":21,"caches":[17,16,11],"pools":[[25,178],[0,0],21],"instances":[1,64,4,128,259]},"restored":{"time":0,"fatal":null,"dialog":false,"lost":false,"gl":0,"depth":1,"events":{"webglcontextlost":2,"webglcontextrestored":2,"visibilitychange":0},"hash":3685320533,"draws":1338,"triangles":35520,"dimensions":[480,270,1],"listeners":{"geometry":2,"baked":2,"material":2,"glow":2,"shadow":2,"mask":2,"sphere":2,"silhouette":2,"terrain":2},"disposals":{"geometry":4,"baked":4,"material":4,"glow":4,"shadow":4,"mask":4,"sphere":4,"silhouette":4,"terrain":4},"gpu":{"geometries":20,"textures":3},"target":null,"shadows":true,"shadowType":0,"outline":21,"caches":[17,16,11],"pools":[[25,178],[0,0],21],"instances":[1,64,4,128,259]}},{"lost":{"time":0.02,"fatal":null,"dialog":false,"lost":true,"gl":null,"depth":1,"events":{"webglcontextlost":2,"webglcontextrestored":2,"visibilitychange":1},"draws":1338,"triangles":35520,"dimensions":[0,0,1],"listeners":{"geometry":1,"baked":1,"material":1,"glow":1,"shadow":1,"mask":1,"sphere":1,"silhouette":1,"terrain":1},"disposals":{"geometry":5,"baked":5,"material":5,"glow":5,"shadow":5,"mask":5,"sphere":5,"silhouette":5,"terrain":5},"gpu":{"geometries":0,"textures":0},"target":null,"shadows":true,"shadowType":0,"outline":21,"caches":[17,16,11],"pools":[[25,178],[0,0],21],"instances":[1,64,4,128,259]},"restored":{"time":0.02,"fatal":null,"dialog":false,"lost":false,"gl":0,"depth":1,"events":{"webglcontextlost":2,"webglcontextrestored":2,"visibilitychange":0},"hash":3638381443,"draws":1338,"triangles":35520,"dimensions":[480,270,1],"listeners":{"geometry":2,"baked":2,"material":2,"glow":2,"shadow":2,"mask":2,"sphere":2,"silhouette":2,"terrain":2},"disposals":{"geometry":5,"baked":5,"material":5,"glow":5,"shadow":5,"mask":5,"sphere":5,"silhouette":5,"terrain":5},"gpu":{"geometries":20,"textures":3},"target":null,"shadows":true,"shadowType":0,"outline":21,"caches":[17,16,11],"pools":[[25,178],[0,0],21],"instances":[1,64,4,128,259]}}],"stableBefore":{"time":0.02,"fatal":null,"dialog":false,"lost":false,"gl":0,"depth":1,"events":{"webglcontextlost":2,"webglcontextrestored":2,"visibilitychange":0},"hash":3638381443,"draws":1338,"triangles":35520,"dimensions":[480,270,1],"listeners":{"geometry":2,"baked":2,"material":2,"glow":2,"shadow":2,"mask":2,"sphere":2,"silhouette":2,"terrain":2},"disposals":{"geometry":5,"baked":5,"material":5,"glow":5,"shadow":5,"mask":5,"sphere":5,"silhouette":5,"terrain":5},"gpu":{"geometries":20,"textures":3},"target":null,"shadows":true,"shadowType":0,"outline":21,"caches":[17,16,11],"pools":[[25,178],[0,0],21],"instances":[1,64,4,128,259]},"first":{"time":0.02,"fatal":null,"dialog":false,"lost":false,"gl":0,"depth":1,"events":{"webglcontextlost":2,"webglcontextrestored":2,"visibilitychange":0},"hash":3200657375,"draws":1316,"triangles":31738,"dimensions":[480,270,1],"listeners":{"geometry":2,"baked":2,"material":2,"glow":2,"shadow":2,"mask":2,"sphere":2,"silhouette":2,"terrain":2},"disposals":{"geometry":5,"baked":5,"material":5,"glow":5,"shadow":5,"mask":5,"sphere":5,"silhouette":5,"terrain":5},"gpu":{"geometries":20,"textures":3},"target":null,"shadows":true,"shadowType":0,"outline":0,"caches":[17,16,11],"pools":[[25,178],[0,0],21],"instances":[1,64,4,128,259]},"rest":{"time":0.02,"fatal":null,"dialog":false,"lost":false,"gl":0,"depth":1,"events":{"webglcontextlost":2,"webglcontextrestored":2,"visibilitychange":0},"hash":3638381443,"draws":1338,"triangles":35520,"dimensions":[480,270,1],"listeners":{"geometry":2,"baked":2,"material":2,"glow":2,"shadow":2,"mask":2,"sphere":2,"silhouette":2,"terrain":2},"disposals":{"geometry":5,"baked":5,"material":5,"glow":5,"shadow":5,"mask":5,"sphere":5,"silhouette":5,"terrain":5},"gpu":{"geometries":20,"textures":3},"target":null,"shadows":true,"shadowType":0,"outline":21,"caches":[17,16,11],"pools":[[25,178],[0,0],21],"instances":[1,64,4,128,259]},"errors":[],"warnings":[]}
+# Subtest: Real WebGL restoration preserves the selected instanced scene across repeated losses, coarse DPR
+ok 67 - Real WebGL restoration preserves the selected instanced scene across repeated losses, coarse DPR
+  ---
+  duration_ms: 8948.697388
+  type: 'test'
+  ...
+# {"before":{"time":0,"fatal":null,"dialog":false,"lost":false,"gl":0,"depth":1,"events":{"webglcontextlost":2,"webglcontextrestored":2,"visibilitychange":0},"hash":1686385837,"draws":1338,"triangles":35520,"dimensions":[768,432,1.6],"listeners":{"geometry":1,"baked":1,"material":1,"glow":1,"shadow":1,"mask":1,"sphere":1,"silhouette":1,"terrain":1},"disposals":{},"gpu":{"geometries":20,"textures":3},"target":null,"shadows":true,"shadowType":0,"outline":21,"caches":[17,16,11],"pools":[[25,178],[0,0],21],"instances":[1,64,4,128,259]},"rows":[{"lost":{"time":0,"fatal":null,"dialog":false,"lost":true,"gl":null,"depth":1,"events":{"webglcontextlost":2,"webglcontextrestored":2,"visibilitychange":1},"draws":1338,"triangles":35520,"dimensions":[0,0,1.6],"listeners":{"geometry":1,"baked":1,"material":1,"glow":1,"shadow":1,"mask":1,"sphere":1,"silhouette":1,"terrain":1},"disposals":{"geometry":1,"baked":1,"material":1,"glow":1,"shadow":1,"mask":1,"sphere":1,"silhouette":1,"terrain":1},"gpu":{"geometries":0,"textures":0},"target":null,"shadows":true,"shadowType":0,"outline":21,"caches":[17,16,11],"pools":[[25,178],[0,0],21],"instances":[1,64,4,128,259]},"restored":{"time":0,"fatal":null,"dialog":false,"lost":false,"gl":0,"depth":1,"events":{"webglcontextlost":2,"webglcontextrestored":2,"visibilitychange":0},"hash":1686385837,"draws":1338,"triangles":35520,"dimensions":[768,432,1.6],"listeners":{"geometry":2,"baked":2,"material":2,"glow":2,"shadow":2,"mask":2,"sphere":2,"silhouette":2,"terrain":2},"disposals":{"geometry":1,"baked":1,"material":1,"glow":1,"shadow":1,"mask":1,"sphere":1,"silhouette":1,"terrain":1},"gpu":{"geometries":20,"textures":3},"target":null,"shadows":true,"shadowType":0,"outline":21,"caches":[17,16,11],"pools":[[25,178],[0,0],21],"instances":[1,64,4,128,259]}},{"lost":{"time":0,"fatal":null,"dialog":false,"lost":true,"gl":null,"depth":1,"events":{"webglcontextlost":2,"webglcontextrestored":2,"visibilitychange":1},"draws":1338,"triangles":35520,"dimensions":[0,0,1.6],"listeners":{"geometry":1,"baked":1,"material":1,"glow":1,"shadow":1,"mask":1,"sphere":1,"silhouette":1,"terrain":1},"disposals":{"geometry":2,"baked":2,"material":2,"glow":2,"shadow":2,"mask":2,"sphere":2,"silhouette":2,"terrain":2},"gpu":{"geometries":0,"textures":0},"target":null,"shadows":true,"shadowType":0,"outline":21,"caches":[17,16,11],"pools":[[25,178],[0,0],21],"instances":[1,64,4,128,259]},"restored":{"time":0,"fatal":null,"dialog":false,"lost":false,"gl":0,"depth":1,"events":{"webglcontextlost":2,"webglcontextrestored":2,"visibilitychange":0},"hash":1686385837,"draws":1338,"triangles":35520,"dimensions":[768,432,1.6],"listeners":{"geometry":2,"baked":2,"material":2,"glow":2,"shadow":2,"mask":2,"sphere":2,"silhouette":2,"terrain":2},"disposals":{"geometry":2,"baked":2,"material":2,"glow":2,"shadow":2,"mask":2,"sphere":2,"silhouette":2,"terrain":2},"gpu":{"geometries":20,"textures":3},"target":null,"shadows":true,"shadowType":0,"outline":21,"caches":[17,16,11],"pools":[[25,178],[0,0],21],"instances":[1,64,4,128,259]}},{"lost":{"time":0,"fatal":null,"dialog":false,"lost":true,"gl":null,"depth":1,"events":{"webglcontextlost":2,"webglcontextrestored":2,"visibilitychange":1},"draws":1338,"triangles":35520,"dimensions":[0,0,1.6],"listeners":{"geometry":1,"baked":1,"material":1,"glow":1,"shadow":1,"mask":1,"sphere":1,"silhouette":1,"terrain":1},"disposals":{"geometry":3,"baked":3,"material":3,"glow":3,"shadow":3,"mask":3,"sphere":3,"silhouette":3,"terrain":3},"gpu":{"geometries":0,"textures":0},"target":null,"shadows":true,"shadowType":0,"outline":21,"caches":[17,16,11],"pools":[[25,178],[0,0],21],"instances":[1,64,4,128,259]},"restored":{"time":0,"fatal":null,"dialog":false,"lost":false,"gl":0,"depth":1,"events":{"webglcontextlost":2,"webglcontextrestored":2,"visibilitychange":0},"hash":1686385837,"draws":1338,"triangles":35520,"dimensions":[768,432,1.6],"listeners":{"geometry":2,"baked":2,"material":2,"glow":2,"shadow":2,"mask":2,"sphere":2,"silhouette":2,"terrain":2},"disposals":{"geometry":3,"baked":3,"material":3,"glow":3,"shadow":3,"mask":3,"sphere":3,"silhouette":3,"terrain":3},"gpu":{"geometries":20,"textures":3},"target":null,"shadows":true,"shadowType":0,"outline":21,"caches":[17,16,11],"pools":[[25,178],[0,0],21],"instances":[1,64,4,128,259]}},{"lost":{"time":0,"fatal":null,"dialog":false,"lost":true,"gl":null,"depth":1,"events":{"webglcontextlost":2,"webglcontextrestored":2,"visibilitychange":1},"draws":1338,"triangles":35520,"dimensions":[0,0,1.6],"listeners":{"geometry":1,"baked":1,"material":1,"glow":1,"shadow":1,"mask":1,"sphere":1,"silhouette":1,"terrain":1},"disposals":{"geometry":4,"baked":4,"material":4,"glow":4,"shadow":4,"mask":4,"sphere":4,"silhouette":4,"terrain":4},"gpu":{"geometries":0,"textures":0},"target":null,"shadows":true,"shadowType":0,"outline":21,"caches":[17,16,11],"pools":[[25,178],[0,0],21],"instances":[1,64,4,128,259]},"restored":{"time":0,"fatal":null,"dialog":false,"lost":false,"gl":0,"depth":1,"events":{"webglcontextlost":2,"webglcontextrestored":2,"visibilitychange":0},"hash":1686385837,"draws":1338,"triangles":35520,"dimensions":[768,432,1.6],"listeners":{"geometry":2,"baked":2,"material":2,"glow":2,"shadow":2,"mask":2,"sphere":2,"silhouette":2,"terrain":2},"disposals":{"geometry":4,"baked":4,"material":4,"glow":4,"shadow":4,"mask":4,"sphere":4,"silhouette":4,"terrain":4},"gpu":{"geometries":20,"textures":3},"target":null,"shadows":true,"shadowType":0,"outline":21,"caches":[17,16,11],"pools":[[25,178],[0,0],21],"instances":[1,64,4,128,259]}},{"lost":{"time":0.02,"fatal":null,"dialog":false,"lost":true,"gl":null,"depth":1,"events":{"webglcontextlost":2,"webglcontextrestored":2,"visibilitychange":1},"draws":1338,"triangles":35520,"dimensions":[0,0,1.6],"listeners":{"geometry":1,"baked":1,"material":1,"glow":1,"shadow":1,"mask":1,"sphere":1,"silhouette":1,"terrain":1},"disposals":{"geometry":5,"baked":5,"material":5,"glow":5,"shadow":5,"mask":5,"sphere":5,"silhouette":5,"terrain":5},"gpu":{"geometries":0,"textures":0},"target":null,"shadows":true,"shadowType":0,"outline":21,"caches":[17,16,11],"pools":[[25,178],[0,0],21],"instances":[1,64,4,128,259]},"restored":{"time":0.02,"fatal":null,"dialog":false,"lost":false,"gl":0,"depth":1,"events":{"webglcontextlost":2,"webglcontextrestored":2,"visibilitychange":0},"hash":1516098467,"draws":1338,"triangles":35520,"dimensions":[768,432,1.6],"listeners":{"geometry":2,"baked":2,"material":2,"glow":2,"shadow":2,"mask":2,"sphere":2,"silhouette":2,"terrain":2},"disposals":{"geometry":5,"baked":5,"material":5,"glow":5,"shadow":5,"mask":5,"sphere":5,"silhouette":5,"terrain":5},"gpu":{"geometries":20,"textures":3},"target":null,"shadows":true,"shadowType":0,"outline":21,"caches":[17,16,11],"pools":[[25,178],[0,0],21],"instances":[1,64,4,128,259]}}],"stableBefore":{"time":0.02,"fatal":null,"dialog":false,"lost":false,"gl":0,"depth":1,"events":{"webglcontextlost":2,"webglcontextrestored":2,"visibilitychange":0},"hash":1516098467,"draws":1338,"triangles":35520,"dimensions":[768,432,1.6],"listeners":{"geometry":2,"baked":2,"material":2,"glow":2,"shadow":2,"mask":2,"sphere":2,"silhouette":2,"terrain":2},"disposals":{"geometry":5,"baked":5,"material":5,"glow":5,"shadow":5,"mask":5,"sphere":5,"silhouette":5,"terrain":5},"gpu":{"geometries":20,"textures":3},"target":null,"shadows":true,"shadowType":0,"outline":21,"caches":[17,16,11],"pools":[[25,178],[0,0],21],"instances":[1,64,4,128,259]},"first":{"time":0.02,"fatal":null,"dialog":false,"lost":false,"gl":0,"depth":1,"events":{"webglcontextlost":2,"webglcontextrestored":2,"visibilitychange":0},"hash":3287729907,"draws":1316,"triangles":31738,"dimensions":[768,432,1.6],"listeners":{"geometry":2,"baked":2,"material":2,"glow":2,"shadow":2,"mask":2,"sphere":2,"silhouette":2,"terrain":2},"disposals":{"geometry":5,"baked":5,"material":5,"glow":5,"shadow":5,"mask":5,"sphere":5,"silhouette":5,"terrain":5},"gpu":{"geometries":20,"textures":3},"target":null,"shadows":true,"shadowType":0,"outline":0,"caches":[17,16,11],"pools":[[25,178],[0,0],21],"instances":[1,64,4,128,259]},"rest":{"time":0.02,"fatal":null,"dialog":false,"lost":false,"gl":0,"depth":1,"events":{"webglcontextlost":2,"webglcontextrestored":2,"visibilitychange":0},"hash":1516098467,"draws":1338,"triangles":35520,"dimensions":[768,432,1.6],"listeners":{"geometry":2,"baked":2,"material":2,"glow":2,"shadow":2,"mask":2,"sphere":2,"silhouette":2,"terrain":2},"disposals":{"geometry":5,"baked":5,"material":5,"glow":5,"shadow":5,"mask":5,"sphere":5,"silhouette":5,"terrain":5},"gpu":{"geometries":20,"textures":3},"target":null,"shadows":true,"shadowType":0,"outline":21,"caches":[17,16,11],"pools":[[25,178],[0,0],21],"instances":[1,64,4,128,259]},"errors":[],"warnings":[]}
+# Subtest: Retired formation timers, popup callbacks and pointer events cannot affect replacement sessions
+ok 68 - Retired formation timers, popup callbacks and pointer events cannot affect replacement sessions
+  ---
+  duration_ms: 2069.493947
+  type: 'test'
+  ...
+# {"result":{"started":{"phase":"combat","formation":"balanced","popup":true,"hold":true,"timer":true,"pointers":1,"gesture":true,"timers":1},"menu":{"phase":"menu","formation":null,"popup":false,"hold":false,"timer":false,"pointers":0,"gesture":false,"timers":0},"fired":{"phase":"menu","formation":null,"popup":false,"hold":false,"timer":false,"pointers":0,"gesture":false},"replacement":{"phase":"combat","formation":"balanced","popup":false,"hold":false,"timer":false,"pointers":0,"gesture":false},"stale":{"phase":"combat","formation":"balanced","popup":false,"hold":true,"timer":true,"pointers":0,"gesture":false},"released":{"phase":"combat","formation":"spear","popup":false,"hold":false,"timer":false,"pointers":0,"gesture":false}},"errors":[]}
+# Subtest: Failed WebGL restoration stops the session and permits intentional recovery, main-scene
+ok 69 - Failed WebGL restoration stops the session and permits intentional recovery, main-scene
+  ---
+  duration_ms: 4315.968299
+  type: 'test'
+  ...
+# Subtest: Failed WebGL restoration stops the session and permits intentional recovery, context-restore
+ok 70 - Failed WebGL restoration stops the session and permits intentional recovery, context-restore
+  ---
+  duration_ms: 4794.850702
+  type: 'test'
+  ...
+# Subtest: A context that stays lost reaches the existing failure controls and waits for a real restoration
+ok 71 - A context that stays lost reaches the existing failure controls and waits for a real restoration
+  ---
+  duration_ms: 3416.06749
+  type: 'test'
+  ...
+# Subtest: Repeated Training, Solo and Lab transitions preserve the resource plateau and viewer resolution
+ok 72 - Repeated Training, Solo and Lab transitions preserve the resource plateau and viewer resolution
+  ---
+  duration_ms: 15043.559499
+  type: 'test'
+  ...
+# {"rows":[{"training":{"depth":1,"events":{"webglcontextlost":2,"webglcontextrestored":2,"visibilitychange":0},"gl":0,"gpu":{"geometries":15,"textures":2},"caches":[4,25,9],"pools":[[18,1400],[0,0],20],"instances":[1,2048,3,768,285],"dimensions":[768,432,1.6],"listeners":{"geometry":1,"baked":1,"material":1,"glow":0,"shadow":1,"mask":1,"sphere":1,"silhouette":1,"terrain":1}},"menu":{"depth":1,"events":{"webglcontextlost":2,"webglcontextrestored":2,"visibilitychange":0},"gl":0,"gpu":{"geometries":19,"textures":3},"caches":[19,27,11],"pools":[[35,1546],[0,0],20],"instances":[1,2048,0,0,259],"dimensions":[768,432,1.6],"listeners":{"geometry":1,"baked":1,"material":1,"glow":1,"shadow":1,"mask":1,"sphere":1,"silhouette":0,"terrain":1}},"solo":{"depth":1,"events":{"webglcontextlost":2,"webglcontextrestored":2,"visibilitychange":0},"gl":0,"gpu":{"geometries":21,"textures":3},"caches":[19,28,12],"pools":[[35,1546],[0,0],21],"instances":[1,2048,4,128,259],"dimensions":[768,432,1.6],"listeners":{"geometry":1,"baked":1,"material":1,"glow":1,"shadow":1,"mask":1,"sphere":1,"silhouette":1,"terrain":1}}},{"training":{"depth":1,"events":{"webglcontextlost":2,"webglcontextrestored":2,"visibilitychange":0},"gl":0,"gpu":{"geometries":21,"textures":3},"caches":[19,28,12],"pools":[[35,1546],[0,0],21],"instances":[1,2048,3,384,285],"dimensions":[576,324,1.2],"listeners":{"geometry":1,"baked":1,"material":1,"glow":1,"shadow":1,"mask":1,"sphere":1,"silhouette":1,"terrain":1}},"menu":{"depth":1,"events":{"webglcontextlost":2,"webglcontextrestored":2,"visibilitychange":0},"gl":0,"gpu":{"geometries":21,"textures":3},"caches":[19,28,12],"pools":[[35,1546],[0,0],21],"instances":[1,2048,0,0,259],"dimensions":[576,324,1.2],"listeners":{"geometry":1,"baked":1,"material":1,"glow":1,"shadow":1,"mask":1,"sphere":1,"silhouette":0,"terrain":1}},"solo":{"depth":1,"events":{"webglcontextlost":2,"webglcontextrestored":2,"visibilitychange":0},"gl":0,"gpu":{"geometries":21,"textures":3},"caches":[19,28,12],"pools":[[35,1546],[0,0],21],"instances":[1,2048,4,128,259],"dimensions":[576,324,1.2],"listeners":{"geometry":1,"baked":1,"material":1,"glow":1,"shadow":1,"mask":1,"sphere":1,"silhouette":1,"terrain":1}}},{"training":{"depth":1,"events":{"webglcontextlost":2,"webglcontextrestored":2,"visibilitychange":0},"gl":0,"gpu":{"geometries":21,"textures":3},"caches":[19,28,12],"pools":[[35,1546],[0,0],21],"instances":[1,2048,3,384,285],"dimensions":[480,270,1],"listeners":{"geometry":1,"baked":1,"material":1,"glow":1,"shadow":1,"mask":1,"sphere":1,"silhouette":1,"terrain":1}},"menu":{"depth":1,"events":{"webglcontextlost":2,"webglcontextrestored":2,"visibilitychange":0},"gl":0,"gpu":{"geometries":21,"textures":3},"caches":[19,28,12],"pools":[[35,1546],[0,0],21],"instances":[1,2048,0,0,259],"dimensions":[480,270,1],"listeners":{"geometry":1,"baked":1,"material":1,"glow":1,"shadow":1,"mask":1,"sphere":1,"silhouette":0,"terrain":1}},"solo":{"depth":1,"events":{"webglcontextlost":2,"webglcontextrestored":2,"visibilitychange":0},"gl":0,"gpu":{"geometries":21,"textures":3},"caches":[19,28,12],"pools":[[35,1546],[0,0],21],"instances":[1,2048,4,128,259],"dimensions":[480,270,1],"listeners":{"geometry":1,"baked":1,"material":1,"glow":1,"shadow":1,"mask":1,"sphere":1,"silhouette":1,"terrain":1}}},{"training":{"depth":1,"events":{"webglcontextlost":2,"webglcontextrestored":2,"visibilitychange":0},"gl":0,"gpu":{"geometries":21,"textures":3},"caches":[19,28,12],"pools":[[35,1546],[0,0],21],"instances":[1,2048,3,384,285],"dimensions":[768,432,1.6],"listeners":{"geometry":1,"baked":1,"material":1,"glow":1,"shadow":1,"mask":1,"sphere":1,"silhouette":1,"terrain":1}},"menu":{"depth":1,"events":{"webglcontextlost":2,"webglcontextrestored":2,"visibilitychange":0},"gl":0,"gpu":{"geometries":21,"textures":3},"caches":[19,28,12],"pools":[[35,1546],[0,0],21],"instances":[1,2048,0,0,259],"dimensions":[768,432,1.6],"listeners":{"geometry":1,"baked":1,"material":1,"glow":1,"shadow":1,"mask":1,"sphere":1,"silhouette":0,"terrain":1}},"solo":{"depth":1,"events":{"webglcontextlost":2,"webglcontextrestored":2,"visibilitychange":0},"gl":0,"gpu":{"geometries":21,"textures":3},"caches":[19,28,12],"pools":[[35,1546],[0,0],21],"instances":[1,2048,4,128,259],"dimensions":[768,432,1.6],"listeners":{"geometry":1,"baked":1,"material":1,"glow":1,"shadow":1,"mask":1,"sphere":1,"silhouette":1,"terrain":1}}},{"training":{"depth":1,"events":{"webglcontextlost":2,"webglcontextrestored":2,"visibilitychange":0},"gl":0,"gpu":{"geometries":21,"textures":3},"caches":[19,28,12],"pools":[[35,1546],[0,0],21],"instances":[1,2048,3,384,285],"dimensions":[576,324,1.2],"listeners":{"geometry":1,"baked":1,"material":1,"glow":1,"shadow":1,"mask":1,"sphere":1,"silhouette":1,"terrain":1}},"menu":{"depth":1,"events":{"webglcontextlost":2,"webglcontextrestored":2,"visibilitychange":0},"gl":0,"gpu":{"geometries":21,"textures":3},"caches":[19,28,12],"pools":[[35,1546],[0,0],21],"instances":[1,2048,0,0,259],"dimensions":[576,324,1.2],"listeners":{"geometry":1,"baked":1,"material":1,"glow":1,"shadow":1,"mask":1,"sphere":1,"silhouette":0,"terrain":1}},"solo":{"depth":1,"events":{"webglcontextlost":2,"webglcontextrestored":2,"visibilitychange":0},"gl":0,"gpu":{"geometries":21,"textures":3},"caches":[19,28,12],"pools":[[35,1546],[0,0],21],"instances":[1,2048,4,128,259],"dimensions":[576,324,1.2],"listeners":{"geometry":1,"baked":1,"material":1,"glow":1,"shadow":1,"mask":1,"sphere":1,"silhouette":1,"terrain":1}}},{"training":{"depth":1,"events":{"webglcontextlost":2,"webglcontextrestored":2,"visibilitychange":0},"gl":0,"gpu":{"geometries":21,"textures":3},"caches":[19,28,12],"pools":[[35,1546],[0,0],21],"instances":[1,2048,3,384,285],"dimensions":[480,270,1],"listeners":{"geometry":1,"baked":1,"material":1,"glow":1,"shadow":1,"mask":1,"sphere":1,"silhouette":1,"terrain":1}},"menu":{"depth":1,"events":{"webglcontextlost":2,"webglcontextrestored":2,"visibilitychange":0},"gl":0,"gpu":{"geometries":21,"textures":3},"caches":[19,28,12],"pools":[[35,1546],[0,0],21],"instances":[1,2048,0,0,259],"dimensions":[480,270,1],"listeners":{"geometry":1,"baked":1,"material":1,"glow":1,"shadow":1,"mask":1,"sphere":1,"silhouette":0,"terrain":1}},"solo":{"depth":1,"events":{"webglcontextlost":2,"webglcontextrestored":2,"visibilitychange":0},"gl":0,"gpu":{"geometries":21,"textures":3},"caches":[19,28,12],"pools":[[35,1546],[0,0],21],"instances":[1,2048,4,128,259],"dimensions":[480,270,1],"listeners":{"geometry":1,"baked":1,"material":1,"glow":1,"shadow":1,"mask":1,"sphere":1,"silhouette":1,"terrain":1}}},{"training":{"depth":1,"events":{"webglcontextlost":2,"webglcontextrestored":2,"visibilitychange":0},"gl":0,"gpu":{"geometries":21,"textures":3},"caches":[19,28,12],"pools":[[35,1546],[0,0],21],"instances":[1,2048,3,384,285],"dimensions":[768,432,1.6],"listeners":{"geometry":1,"baked":1,"material":1,"glow":1,"shadow":1,"mask":1,"sphere":1,"silhouette":1,"terrain":1}},"menu":{"depth":1,"events":{"webglcontextlost":2,"webglcontextrestored":2,"visibilitychange":0},"gl":0,"gpu":{"geometries":21,"textures":3},"caches":[19,28,12],"pools":[[35,1546],[0,0],21],"instances":[1,2048,0,0,259],"dimensions":[768,432,1.6],"listeners":{"geometry":1,"baked":1,"material":1,"glow":1,"shadow":1,"mask":1,"sphere":1,"silhouette":0,"terrain":1}},"solo":{"depth":1,"events":{"webglcontextlost":2,"webglcontextrestored":2,"visibilitychange":0},"gl":0,"gpu":{"geometries":21,"textures":3},"caches":[19,28,12],"pools":[[35,1546],[0,0],21],"instances":[1,2048,4,128,259],"dimensions":[768,432,1.6],"listeners":{"geometry":1,"baked":1,"material":1,"glow":1,"shadow":1,"mask":1,"sphere":1,"silhouette":1,"terrain":1}}},{"training":{"depth":1,"events":{"webglcontextlost":2,"webglcontextrestored":2,"visibilitychange":0},"gl":0,"gpu":{"geometries":21,"textures":3},"caches":[19,28,12],"pools":[[35,1546],[0,0],21],"instances":[1,2048,3,384,285],"dimensions":[576,324,1.2],"listeners":{"geometry":1,"baked":1,"material":1,"glow":1,"shadow":1,"mask":1,"sphere":1,"silhouette":1,"terrain":1}},"menu":{"depth":1,"events":{"webglcontextlost":2,"webglcontextrestored":2,"visibilitychange":0},"gl":0,"gpu":{"geometries":21,"textures":3},"caches":[19,28,12],"pools":[[35,1546],[0,0],21],"instances":[1,2048,0,0,259],"dimensions":[576,324,1.2],"listeners":{"geometry":1,"baked":1,"material":1,"glow":1,"shadow":1,"mask":1,"sphere":1,"silhouette":0,"terrain":1}},"solo":{"depth":1,"events":{"webglcontextlost":2,"webglcontextrestored":2,"visibilitychange":0},"gl":0,"gpu":{"geometries":21,"textures":3},"caches":[19,28,12],"pools":[[35,1546],[0,0],21],"instances":[1,2048,4,128,259],"dimensions":[576,324,1.2],"listeners":{"geometry":1,"baked":1,"material":1,"glow":1,"shadow":1,"mask":1,"sphere":1,"silhouette":1,"terrain":1}}}],"lab":{"depth":1,"events":{"webglcontextlost":3,"webglcontextrestored":2,"visibilitychange":1},"gl":0,"gpu":{"geometries":21,"textures":3},"caches":[19,28,12],"pools":[[43,1904],[8,358],21],"instances":[1,2048,3,192,285],"dimensions":[768,432,1.6],"listeners":{"geometry":1,"baked":1,"material":1,"glow":1,"shadow":1,"mask":1,"sphere":1,"silhouette":1,"terrain":1}},"restored":{"depth":1,"events":{"webglcontextlost":2,"webglcontextrestored":2,"visibilitychange":0},"gl":0,"gpu":{"geometries":15,"textures":2},"caches":[19,28,12],"pools":[[43,1904],[8,358],21],"instances":[1,2048,3,192,285],"dimensions":[480,270,1],"listeners":{"geometry":1,"baked":1,"material":1,"glow":0,"shadow":1,"mask":1,"sphere":1,"silhouette":1,"terrain":1}},"errors":[],"warnings":[]}
+# Subtest: mixed classes and owners preserve silhouettes, motion, color, outlines and lifecycle
+ok 73 - mixed classes and owners preserve silhouettes, motion, color, outlines and lifecycle
+  ---
+  duration_ms: 19335.961421
+  type: 'test'
+  ...
+# mixed: 1072 → 736 draws, 224 silhouette parts
+# unselected: 1050 → 714 draws, 224 silhouette parts
+# moving-attacking-flash: 1072 → 736 draws, 224 silhouette parts
+# attack-recovered: 1072 → 736 draws, 224 silhouette parts
+# casualties: 924 → 642 draws, 193 silhouette parts
+# resurrected: 1011 → 699 draws, 212 silhouette parts
+# respawned: 1059 → 729 draws, 221 silhouette parts
+# retired: 994 → 694 draws, 206 silhouette parts
+# recruited: 1010 → 702 draws, 210 silhouette parts
+# shadows-off: 714 → 560 draws, 210 silhouette parts
+# cleared: 6 → 6 draws, 0 silhouette parts
+# normal-map-replacement: 1622 → 1470 draws, 80 silhouette parts
+# Subtest: independent colors share one batch and GPU buffers grow, shrink and dispose safely
+ok 74 - independent colors share one batch and GPU buffers grow, shrink and dispose safely
+  ---
+  duration_ms: 4762.126907
+  type: 'test'
+  ...
+# Subtest: terrain keeps matched geometry, ripples, shadows and input through map and renderer switches
+ok 75 - terrain keeps matched geometry, ripples, shadows and input through map and renderer switches
+  ---
+  duration_ms: 11475.225254
+  type: 'test'
+  ...
+# Subtest: V10 Training 25 preserves damage and contains a post-mutation exception
+ok 76 - V10 Training 25 preserves damage and contains a post-mutation exception
+  ---
+  duration_ms: 8068.269127
+  type: 'test'
+  ...
+# {"before":{"hp":185,"soldiers":4,"phase":"combat","time":0,"fatal":null,"last":null,"exit":null,"issues":null,"open":false},"healthy":{"hp":138.75,"soldiers":3,"phase":"combat","time":0,"fatal":null,"last":null,"exit":null,"issues":null,"open":false},"stopped":{"hp":138.75,"soldiers":3,"phase":"combat","time":0,"fatal":"authoritative-failure","last":{"phase":"local-training-trainingDamage25","classification":"authoritative-failure","role":"solo","attempt":1,"statePhase":"combat","gameTime":0,"name":"Error","message":"injected after Training damage mutation"},"exit":null,"issues":null,"open":true},"later":{"hp":138.75,"soldiers":3,"phase":"combat","time":0,"fatal":"authoritative-failure","last":{"phase":"local-training-trainingDamage25","classification":"authoritative-failure","role":"solo","attempt":1,"statePhase":"combat","gameTime":0,"name":"Error","message":"injected after Training damage mutation"},"exit":null,"issues":null,"open":true},"errors":[]}
+# Subtest: V10 Training 50 preserves damage and contains a post-mutation exception
+ok 77 - V10 Training 50 preserves damage and contains a post-mutation exception
+  ---
+  duration_ms: 6530.250246
+  type: 'test'
+  ...
+# {"before":{"hp":185,"soldiers":4,"phase":"combat","time":0,"fatal":null,"last":null,"exit":null,"issues":null,"open":false},"healthy":{"hp":92.5,"soldiers":1,"phase":"combat","time":0,"fatal":null,"last":null,"exit":null,"issues":null,"open":false},"stopped":{"hp":92.5,"soldiers":1,"phase":"combat","time":0,"fatal":"authoritative-failure","last":{"phase":"local-training-trainingDamage50","classification":"authoritative-failure","role":"solo","attempt":1,"statePhase":"combat","gameTime":0,"name":"Error","message":"injected after Training damage mutation"},"exit":null,"issues":null,"open":true},"later":{"hp":92.5,"soldiers":1,"phase":"combat","time":0,"fatal":"authoritative-failure","last":{"phase":"local-training-trainingDamage50","classification":"authoritative-failure","role":"solo","attempt":1,"statePhase":"combat","gameTime":0,"name":"Error","message":"injected after Training damage mutation"},"exit":null,"issues":null,"open":true},"errors":[]}
+# Subtest: V10 Training 75 preserves damage and contains a post-mutation exception
+ok 78 - V10 Training 75 preserves damage and contains a post-mutation exception
+  ---
+  duration_ms: 5739.715732
+  type: 'test'
+  ...
+# {"before":{"hp":185,"soldiers":4,"phase":"combat","time":0,"fatal":null,"last":null,"exit":null,"issues":null,"open":false},"healthy":{"hp":46.25,"soldiers":0,"phase":"combat","time":0,"fatal":null,"last":null,"exit":null,"issues":null,"open":false},"stopped":{"hp":46.25,"soldiers":0,"phase":"combat","time":0,"fatal":"authoritative-failure","last":{"phase":"local-training-trainingDamage75","classification":"authoritative-failure","role":"solo","attempt":1,"statePhase":"combat","gameTime":0,"name":"Error","message":"injected after Training damage mutation"},"exit":null,"issues":null,"open":true},"later":{"hp":46.25,"soldiers":0,"phase":"combat","time":0,"fatal":"authoritative-failure","last":{"phase":"local-training-trainingDamage75","classification":"authoritative-failure","role":"solo","attempt":1,"statePhase":"combat","gameTime":0,"name":"Error","message":"injected after Training damage mutation"},"exit":null,"issues":null,"open":true},"errors":[]}
+# Subtest: V10 Training 99 preserves damage and contains a post-mutation exception
+ok 79 - V10 Training 99 preserves damage and contains a post-mutation exception
+  ---
+  duration_ms: 6945.446686
+  type: 'test'
+  ...
+# {"before":{"hp":185,"soldiers":4,"phase":"combat","time":0,"fatal":null,"last":null,"exit":null,"issues":null,"open":false},"healthy":{"hp":1.8499999999999943,"soldiers":0,"phase":"combat","time":0,"fatal":null,"last":null,"exit":null,"issues":null,"open":false},"stopped":{"hp":1.8499999999999943,"soldiers":0,"phase":"combat","time":0,"fatal":"authoritative-failure","last":{"phase":"local-training-trainingDamage99","classification":"authoritative-failure","role":"solo","attempt":1,"statePhase":"combat","gameTime":0,"name":"Error","message":"injected after Training damage mutation"},"exit":null,"issues":null,"open":true},"later":{"hp":1.8499999999999943,"soldiers":0,"phase":"combat","time":0,"fatal":"authoritative-failure","last":{"phase":"local-training-trainingDamage99","classification":"authoritative-failure","role":"solo","attempt":1,"statePhase":"combat","gameTime":0,"name":"Error","message":"injected after Training damage mutation"},"exit":null,"issues":null,"open":true},"errors":[]}
+# Subtest: V10 Training Custom preserves damage and contains a post-mutation exception
+ok 80 - V10 Training Custom preserves damage and contains a post-mutation exception
+  ---
+  duration_ms: 5941.680316
+  type: 'test'
+  ...
+# {"before":{"hp":185,"soldiers":4,"phase":"combat","time":0,"fatal":null,"last":null,"exit":null,"issues":null,"open":false},"healthy":{"hp":175.75,"soldiers":4,"phase":"combat","time":0,"fatal":null,"last":null,"exit":null,"issues":null,"open":false},"stopped":{"hp":175.75,"soldiers":4,"phase":"combat","time":0,"fatal":"authoritative-failure","last":{"phase":"local-training-trainingDamageCustom","classification":"authoritative-failure","role":"solo","attempt":1,"statePhase":"combat","gameTime":0,"name":"Error","message":"injected after Training damage mutation"},"exit":null,"issues":null,"open":true},"later":{"hp":175.75,"soldiers":4,"phase":"combat","time":0,"fatal":"authoritative-failure","last":{"phase":"local-training-trainingDamageCustom","classification":"authoritative-failure","role":"solo","attempt":1,"statePhase":"combat","gameTime":0,"name":"Error","message":"injected after Training damage mutation"},"exit":null,"issues":null,"open":true},"errors":[]}
+# Subtest: V10 Training Lethal preserves damage and contains a post-mutation exception
+ok 81 - V10 Training Lethal preserves damage and contains a post-mutation exception
+  ---
+  duration_ms: 4785.061031
+  type: 'test'
+  ...
+# {"before":{"hp":185,"soldiers":4,"phase":"combat","time":0,"fatal":null,"last":null,"exit":null,"issues":null,"open":false},"healthy":{"hp":0,"soldiers":0,"phase":"combat","time":0,"fatal":null,"last":null,"exit":null,"issues":null,"open":false},"stopped":{"hp":0,"soldiers":0,"phase":"combat","time":0,"fatal":"authoritative-failure","last":{"phase":"local-training-trainingDamageLethal","classification":"authoritative-failure","role":"solo","attempt":1,"statePhase":"combat","gameTime":0,"name":"Error","message":"injected after Training damage mutation"},"exit":null,"issues":null,"open":true},"later":{"hp":0,"soldiers":0,"phase":"combat","time":0,"fatal":"authoritative-failure","last":{"phase":"local-training-trainingDamageLethal","classification":"authoritative-failure","role":"solo","attempt":1,"statePhase":"combat","gameTime":0,"name":"Error","message":"injected after Training damage mutation"},"exit":null,"issues":null,"open":true},"errors":[]}
+# Subtest: V10 Training Reset preserves damage and contains a post-mutation exception
+ok 82 - V10 Training Reset preserves damage and contains a post-mutation exception
+  ---
+  duration_ms: 5684.158972
+  type: 'test'
+  ...
+# {"before":{"hp":92.5,"soldiers":1,"phase":"combat","time":0,"fatal":null,"last":null,"exit":null,"issues":null,"open":false},"healthy":{"hp":185,"soldiers":4,"phase":"combat","time":0,"fatal":null,"last":null,"exit":null,"issues":null,"open":false},"stopped":{"hp":185,"soldiers":4,"phase":"combat","time":0,"fatal":"authoritative-failure","last":{"phase":"local-training-trainingDamageReset","classification":"authoritative-failure","role":"solo","attempt":1,"statePhase":"combat","gameTime":0,"name":"Error","message":"injected after Training damage mutation"},"exit":null,"issues":null,"open":true},"later":{"hp":185,"soldiers":4,"phase":"combat","time":0,"fatal":"authoritative-failure","last":{"phase":"local-training-trainingDamageReset","classification":"authoritative-failure","role":"solo","attempt":1,"statePhase":"combat","gameTime":0,"name":"Error","message":"injected after Training damage mutation"},"exit":null,"issues":null,"open":true},"errors":[]}
+# Subtest: REL03-V01 A: Three hidden seconds and one foreground millisecond
+ok 83 - REL03-V01 A: Three hidden seconds and one foreground millisecond
+  ---
+  duration_ms: 5693.59757
+  type: 'test'
+  ...
+# {"first":{"remaining":249,"fatal":null,"last":null,"dialog":false,"frames":1,"listeners":1,"draws":1274,"phase":"menu"},"restored":{"remaining":null,"fatal":null,"last":null,"dialog":false,"frames":1,"listeners":0,"draws":1274,"phase":"menu"}}
+# Subtest: REL03-V01 B: Forty hidden intervals consume only forty visible milliseconds
+ok 84 - REL03-V01 B: Forty hidden intervals consume only forty visible milliseconds
+  ---
+  duration_ms: 3431.17033
+  type: 'test'
+  ...
+# {"afterTransitions":{"remaining":9960.000000000022,"fatal":null,"last":null,"dialog":false,"frames":1,"listeners":1,"draws":0,"phase":"menu"},"nearlyExhausted":{"remaining":1.0000000000221776,"fatal":null,"last":null,"dialog":false,"frames":1,"listeners":1,"draws":0,"phase":"menu"},"stopped":{"remaining":-0.9999999999778224,"fatal":"renderer-state-failure","last":{"phase":"context-restore","classification":"renderer-state-failure","role":"solo","attempt":1,"statePhase":"menu","gameTime":0,"name":"Error","message":"WebGL context restoration timed out."},"dialog":true,"frames":0,"listeners":0,"draws":0,"phase":"menu"}}
+# Subtest: A loss that starts hidden charges only time after foregrounding
+ok 85 - A loss that starts hidden charges only time after foregrounding
+  ---
+  duration_ms: 2979.212635
+  type: 'test'
+  ...
+# Subtest: A loss shortly before a callback excludes the preceding visible time
+ok 86 - A loss shortly before a callback excludes the preceding visible time
+  ---
+  duration_ms: 2754.634565
+  type: 'test'
+  ...
+# Subtest: Visibility segments accumulate once even when the last segment is hidden
+ok 87 - Visibility segments accumulate once even when the last segment is hidden
+  ---
+  duration_ms: 2072.2975
+  type: 'test'
+  ...
+# Subtest: Visible callback gaps retain a single 250 ms cap per callback
+ok 88 - Visible callback gaps retain a single 250 ms cap per callback
+  ---
+  duration_ms: 1850.245412
+  type: 'test'
+  ...
+# Subtest: Uninterrupted visible time still exhausts the existing recovery allowance
+ok 89 - Uninterrupted visible time still exhausts the existing recovery allowance
+  ---
+  duration_ms: 2034.026581
+  type: 'test'
+  ...
+# Subtest: Restoration while hidden retires the listener and the next loss starts a fresh budget
+ok 90 - Restoration while hidden retires the listener and the next loss starts a fresh budget
+  ---
+  duration_ms: 2856.495393
+  type: 'test'
+  ...
+# Subtest: A first-restored-frame fault after foregrounding preserves fatal containment
+ok 91 - A first-restored-frame fault after foregrounding preserves fatal containment
+  ---
+  duration_ms: 3376.815551
+  type: 'test'
+  ...
+1..91
+# tests 91
+# suites 0
+# pass 91
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 582984.707073
