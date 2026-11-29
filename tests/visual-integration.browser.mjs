@@ -66,7 +66,8 @@ const contents=async name=>JSON.parse(await readFile(new URL(name,fixtures),'utf
 async function upload(page,id,data){
  await page.evaluate(()=>{document.getElementById('appearanceNotice').hidden=true;});
  await page.locator('#'+id).setInputFiles({name:'appearance.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(data))});
- await page.waitForFunction(()=>!document.getElementById('appearanceNotice').hidden);
+ // The fixture advances requestAnimationFrame only when a test steps it.
+ await page.waitForFunction(()=>!document.getElementById('appearanceNotice').hidden,null,{polling:25});
 }
 function setting(page,id,value){
  return page.evaluate(([id,value])=>{
@@ -159,7 +160,7 @@ test('explicitly applied appearance renders in combat and survives editor change
  assert.deepEqual(await page.evaluate(()=>visualIntegration.applied()),applied);
  await page.locator('#exitShowcase').click();
  await page.reload();
- await page.waitForFunction(()=>!!window.visualIntegration);
+ await page.waitForFunction(()=>!!window.visualIntegration,null,{polling:25});
  assert.deepEqual(await page.evaluate(()=>visualIntegration.applied()),applied);
  await page.locator('#startSolo').click();
  await page.locator('.draftChoice').filter({hasText:'Soldiers only'}).click();
@@ -219,7 +220,7 @@ test('semantic attachment geometry, banner clearance, movement and Showcase Lab 
  assert.ok(report.captures[0].renderer.animatedBannerCloths.mean>0);
 });
 
-test('WebGL restoration rebuilds Showcase artwork and equipment without duplicating carriers',async t=>{
+test('WebGL restoration rebuilds Showcase artwork and equipment without duplicating carriers',{timeout:25000},async t=>{
  const page=await pageFor(t);
  await page.locator('#startShowcase').click();
  await upload(page,'appearanceFile',await contents('vis-04c.json'));
@@ -227,12 +228,19 @@ test('WebGL restoration rebuilds Showcase artwork and equipment without duplicat
   const canvas=document.getElementById('scene'),renderer=__VEILWARDS_DEV__.rendererInstance;
   stepFrame();
   const before=visualIntegration.resources();
-  const wait=type=>new Promise(resolve=>canvas.addEventListener(type,resolve,{once:true}));
+  const wait=type=>new Promise((resolve,reject)=>{
+   const timer=setTimeout(()=>reject(Error('Missing '+type)),8000);
+   canvas.addEventListener(type,()=>{clearTimeout(timer);resolve();},{once:true});
+  });
+  const extension=renderer.getContext().getExtension('WEBGL_lose_context');
+  if(!extension)throw Error('Missing WEBGL_lose_context');
   const lost=wait('webglcontextlost');
-  renderer.forceContextLoss();
+  extension.loseContext();
   await lost;
+  // Match the inherited recovery fixtures and allow Chromium to process the loss.
+  await new Promise(resolve=>setTimeout(resolve,80));
   const restored=wait('webglcontextrestored');
-  renderer.forceContextRestore();
+  extension.restoreContext();
   await restored;
   stepFrame();
   return {before,after:visualIntegration.resources(),error:renderer.getContext().getError(),

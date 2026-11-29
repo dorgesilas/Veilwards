@@ -1,6 +1,6 @@
 # Veilwards performance benchmarks
 
-On PC, download the OPT-01B.2 Solo HTML and open it in a WebGL 2 browser with internet access. On Android, open the private hosted Multiplayer build in Chrome and tap **Run game**. Select **Performance Lab** from the main menu or multiplayer lobby. The battlefield camera dock has a **Lab** button for reopening the panel. **Start** warms up before capturing, **Stop** saves a partial case, and **Export JSON** downloads the result. The [JSON schema](https://github.com/dorgesilas/Veilwards/blob/dev/optimization-foundations/docs/benchmark-report.schema.json) describes the export.
+Open the v4.47 candidate in a WebGL 2 browser with internet access. Enter **Training Ground** and use the camera dock's **Lab** button, or enter **Visual Showcase** and open **Performance Lab** from the Performance tab. For explicit developer captures during ordinary gameplay or in the lobby, open the game URL with `?benchmark=1` to open the panel or `?diagnostics=1` to mount the Lab button and telemetry. Use **Start** to warm up and capture, **Stop** to save a partial case, and **Export JSON** to download the result. [JSON schema](benchmark-report.schema.json) · [Candidate acceptance guide](vis-int-01.md)
 
 ## Physical-device checklist
 
@@ -13,11 +13,11 @@ On PC, download the OPT-01B.2 Solo HTML and open it in a WebGL 2 browser with in
 ## Private itch.io deployment
 
 1. Create a separate itch.io test project or edit the authorized private test project. Set **Kind of project** to **HTML**. Leave **Visibility & access** at **Draft** while uploading.
-2. In **Uploads**, upload `Veilwards_opt-01b.2_Itch_Multiplayer.zip` as a ZIP and mark **This file will be played in the browser**. The ZIP already has `index.html`, `game3d.mjs`, and `p2p_transport.mjs` at its root.
-3. In **Embed options**, enable **Mobile friendly** and choose **Click to launch in fullscreen**. Save and preview the page. Check that the game boots and **Performance Lab** opens in the menu.
+2. In **Uploads**, upload `Veilwards_v4.47_Itch_Multiplayer.zip` as a ZIP and mark **This file will be played in the browser**. The ZIP already has `index.html`, `game3d.mjs`, and `p2p_transport.mjs` at its root.
+3. In **Embed options**, enable **Mobile friendly** and choose **Click to launch in fullscreen**. Save and preview the page. Check that the game boots and **Performance Lab** opens in Training Ground.
 4. Set **Visibility & access** to **Restricted** and configure tester access with a password or authorized keys. Save and test the restricted link with an authorized non-owner account before sharing it. Keep the project restricted. [HTML5 hosting](https://itch.io/docs/creators/html5) · [Access controls](https://itch.io/docs/creators/access-control)
 
-For a same-network check, extract the Multiplayer ZIP to a directory and run `python3 -m http.server 8000 --bind 0.0.0.0 --directory <extracted-directory>` on the PC. On Android, open `http://<PC-LAN-IP>:8000/` over the same Wi-Fi and tap **Performance Lab**. Use the private HTTPS itch.io page for acceptance and cross-device WebRTC.
+For a same-network check, extract the Multiplayer ZIP to a directory and run `python3 -m http.server 8000 --bind 0.0.0.0 --directory <extracted-directory>` on the PC. On Android, open `http://<PC-LAN-IP>:8000/` over the same Wi-Fi and enter **Training Ground** to open the Lab. Use the private HTTPS itch.io page for acceptance and cross-device WebRTC.
 
 ## Reading an export
 
