@@ -1,0 +1,160 @@
+const APPEARANCE_SCHEMA='veilwards-appearance',APPEARANCE_VERSION=1;
+const PRESET_SCHEMA='veilwards-appearance-preset',LIBRARY_SCHEMA='veilwards-appearance-library';
+const LIBRARY_STORAGE_KEY='veilwards.visual-showcase.04';
+const GAMEPLAY_APPEARANCE_KEY='veilwards.gameplayAppearance';
+const SHOWCASE_APPEARANCE_FORMAT='visual-showcase-04a';
+const APPEARANCE_FORMATS=['visual-showcase-03','visual-showcase-04',SHOWCASE_APPEARANCE_FORMAT,
+ 'visual-showcase-04b','visual-showcase-04c','veilwards-v4.47'];
+const SHOWCASE_CHOICES={
+ terrainLayout:['open','battlefield'],environment:['original','dark','bright'],terrainTint:['none','slate','moss','sand'],
+ cloth:['original','matte'],bannerMode:['class','global','legacy'],bannerPattern:['original','plain','stripe','cross'],
+ bannerShape:['original','swallowtail','pennant'],bannerSize:['original','small','large'],
+ bannerColor:['original','ink','rust','linen'],swordModel:['original','refined'],swordAttachment:['vis04a','adjusted']
+};
+const SHOWCASE_RANGES={
+ regimentWidth:[.25,2.8],regimentHeight:[.18,1.20],regimentPole:[1.55,3.65],
+ warbandWidth:[.22,1.2],warbandHeight:[.45,2],warbandPole:[1.75,4.2],
+ bannerSpeed:[.20,2.60],bannerAmplitude:[0,.40]
+};
+const SHOWCASE_SELECT_IDS=Object.keys(SHOWCASE_CHOICES),SHOWCASE_RANGE_IDS=Object.keys(SHOWCASE_RANGES);
+const SHOWCASE_TOGGLE_IDS=['warbandEnabled','bannerAnimated'];
+const SHOWCASE_ENVIRONMENTS={
+ original:{background:'#273847',scale:1},
+ dark:{background:'#192124',scale:.51,tint:'#3a4440'},
+ bright:{background:'#9baeb5',scale:1,tint:'#b8c3b9'}
+};
+const SHOWCASE_TINTS={slate:'#718392',moss:'#74896c',sand:'#ac9171'};
+const SHOWCASE_TERRAIN_COLORS=[
+ ...GROUND_TILE_COLORS,'#6e8290','#607784','#79909d','#8e9a96','#efe1bc','#ddd4ad','#c6d7ca','#6a8a81'
+];
+
+function parseShowcaseAppearance(value){
+ const version=value?.version,vis03=version==='visual-showcase-03',vis04=version==='visual-showcase-04';
+ if(!APPEARANCE_FORMATS.includes(version)||(!vis03&&(value.schema!==APPEARANCE_SCHEMA||value.schemaVersion!==APPEARANCE_VERSION))){
+  throw Error('Choose a supported VIS-03 through VIS-04C or Veilwards v4.47 appearance file.');
+ }
+ const input={...value};
+ if((vis03||vis04)&&input.swordModel===undefined)input.swordModel='original';
+ // VIS-04A through VIS-04C wrote the same version and omitted the attachment.
+ // An explicit legacy comparison or a VIS-04B/C version is accepted too.
+ if(input.swordAttachment===undefined)input.swordAttachment='adjusted';
+ for(const [id,options] of Object.entries(SHOWCASE_CHOICES)){
+  if(!options.includes(input[id]))throw Error('Invalid setting for '+id+'.');
+ }
+ if(!['0','1','2','3','4','5'].includes(input.regimentPair))throw Error('Invalid Regiment pair.');
+ for(const [id,[min,max]] of Object.entries(SHOWCASE_RANGES)){
+  const n=input[id],steps=(n-min)*100;
+  if(!Number.isFinite(n)||n<min||n>max||Math.abs(steps-Math.round(steps))>1e-6)throw Error('Invalid value for '+id+'.');
+ }
+ for(const id of [...SHOWCASE_TOGGLE_IDS,'originalMaterials']){
+  if(typeof input[id]!=='boolean')throw Error('Invalid setting for '+id+'.');
+ }
+ if(![50,100,200].includes(input.population))throw Error('Choose a population of 50, 100, or 200.');
+ const fields=[...SHOWCASE_SELECT_IDS,...SHOWCASE_RANGE_IDS,...SHOWCASE_TOGGLE_IDS,'regimentPair','population','originalMaterials'];
+ const known=new Set([...fields,'schema','schemaVersion','version','materials','weapons',
+  // VIS-03 included computed presentation fields alongside the source settings.
+  'regimentProportions','warbandProportions','animationEnabled','animationTechnique']);
+ for(const key of Object.keys(input))if(!known.has(key))throw Error('Unsupported appearance setting '+key+'.');
+ const suite=parseColorSuite(input.materials);
+ const weapons=vis03?migrateVis03Weapons(input.materials):parseWeaponPalette(input.weapons);
+ const settings=Object.fromEntries(fields.map(key=>[key,input[key]]));
+ return {appearance:{schema:APPEARANCE_SCHEMA,schemaVersion:APPEARANCE_VERSION,version:'veilwards-v4.47',
+  ...settings,materials:exportColorSuite(suite),weapons:exportWeaponPalette(weapons)},suite,weapons};
+}
+
+function loadGameplayAppearance(){
+ try{
+  const saved=JSON.parse(localStorage.getItem(GAMEPLAY_APPEARANCE_KEY)??'null');
+  if(saved&&typeof saved.name==='string')return {name:saved.name,...parseShowcaseAppearance(saved.appearance)};
+ }catch(error){console.warn('Gameplay appearance could not be restored:',error.message);}
+ return null;
+}
+let gameplayAppearance=loadGameplayAppearance();
+let renderAppearance=null;
+let renderEnvironment=null;
+const appearanceEnvironmentColor=new THREE.Color(),appearanceTintColor=new THREE.Color();
+
+function applyAppearanceEnvironment(settings){
+ const environment=settings?.environment??'original',terrainTint=settings?.terrainTint??'none';
+ const key=environment+'|'+terrainTint;
+ if(renderEnvironment===key||(!renderEnvironment&&key==='original|none'))return;
+ renderEnvironment=key;
+ const palette=SHOWCASE_ENVIRONMENTS[environment],accent=SHOWCASE_TINTS[terrainTint];
+ scene.background.set(palette.background);
+ for(const original of SHOWCASE_TERRAIN_COLORS){
+  const color=appearanceEnvironmentColor.set(palette.tint?blendHex(original,palette.tint,environment==='dark'?.54:.56):original);
+  if(accent)color.lerp(appearanceTintColor.set(accent),.38);
+  color.multiplyScalar(palette.scale);
+  const material=paintedBlockMaterial(original);
+  if(Array.isArray(material))material.forEach((face,i)=>face.color.copy(color).multiplyScalar(facePalette[i]));
+  else material.color.copy(color);
+ }
+ for(const pool of dynamicPools.values()){
+  for(const obj of pool){
+   const {baseMaterial,fadeMaterials}=obj.userData;
+   if(!fadeMaterials)continue;
+   if(Array.isArray(baseMaterial))baseMaterial.forEach((mat,i)=>fadeMaterials[i].color.copy(mat.color));
+   else fadeMaterials.color.copy(baseMaterial.color);
+  }
+ }
+}
+
+function presentAppearance(definition,allowEnvironment){
+ const previous=renderAppearance;
+ renderAppearance=definition?.appearance??null;
+ if(definition){
+  setRenderColorSuite(definition.suite);
+  setRenderWeaponPalette(definition.weapons,renderAppearance.originalMaterials);
+  if(!previous||['bannerMode','bannerSize','bannerShape','bannerPattern','bannerColor',
+   'regimentWidth','regimentHeight','regimentPole','warbandWidth','warbandHeight','warbandPole']
+   .some(key=>previous[key]!==renderAppearance[key]))prepareBannerDesigns(renderAppearance);
+ }else if(previous)clearBannerCloths();
+ applyAppearanceEnvironment(allowEnvironment?renderAppearance:null);
+}
+
+function presentGameplayAppearance(){
+ // Only the local owner's models consume the preset. Other allies and enemies
+ // keep their existing viewer-relative tints and the online arena stays fixed.
+ const active=state.phase!=='menu'&&!state.training?gameplayAppearance:null;
+ const appearance=active?.appearance??null;
+ const environment=net.mode==='solo';
+ if(renderAppearance!==appearance||renderEnvironment&&!environment&&renderEnvironment!=='original|none')
+  presentAppearance(active,environment);
+}
+
+function releaseShowcaseRenderResources(){
+ clearBannerCloths();
+ terrainBatches?.dispose();
+ terrainBatches=terrainBatchLayout=null;
+ for(const pool of dynamicPools.values()){
+  for(const obj of pool){
+   const {fadeMaterials}=obj.userData;
+   if(fadeMaterials){
+    for(const material of (Array.isArray(fadeMaterials)?fadeMaterials:[fadeMaterials]))material.dispose();
+   }
+   scene.remove(obj);
+  }
+ }
+ dynamicPools.clear();paintedSpherePools.clear();usedPools.clear();shadowReceivers.length=0;
+ for(const batches of [figureSphereBatches,figureSilhouetteBatches,appearanceEquipmentBatches]){
+  for(const batch of batches.values()){scene.remove(batch);batch.dispose();}
+  batches.clear();
+ }
+ figureSphereInstanceCapacity=0;
+ for(const mask of selectedOutlineMaskMeshes)selectedOutlineMaskScene.remove(mask);
+ selectedOutlineMaskMeshes.length=0;
+ resetSelectedOutline();
+ const customGeometryIds=[coloredLanceShaft?.id,...[...swordShapes.values()].map(shape=>shape.id)].filter(Boolean);
+ for(const [key,geometry] of paintedUnitGeometryCache){
+  if(customGeometryIds.some(id=>key.startsWith(id+':'))){geometry.dispose();paintedUnitGeometryCache.delete(key);}
+ }
+ lanceShaftViews.length=0;swordFacingViews.length=0;
+ for(const groups of Object.values(colorPalettes)){
+  for(const palette of Object.values(groups))palette.clear();
+ }
+ for(const palette of Object.values(legacyWeaponSlots))palette.clear();
+ for(const [family,regions] of Object.entries(weaponSlots)){
+  for(const key of Object.keys(regions)){disposeAppearanceSlot(regions[key]);weaponSlots[family][key]=null;}
+ }
+ presentAppearance(null,false);
+}

@@ -23,7 +23,7 @@ function harness(){
  }};
  const shapes=['cube','ceramicBody','ceramicHeroCape','ceramicHead','ceramicHat','rookBody','rookLip','rookTop','cone','ball'];
  const context=createContext({
-  window:{devicePixelRatio:1},performance:{now(){reads++;return now;}},console,renderer,rendererLoss:null,AbortController,
+  developmentDiagnostics:false,window:{devicePixelRatio:1},performance:{now(){reads++;return now;}},console,renderer,rendererLoss:null,AbortController,
   ...Object.fromEntries(shapes.map(shape=>[shape,{id:shape}])),
   usedPools:new Map(),dynamicPools:new Map(),paintedSpherePools:new Map(),innerWidth:900,innerHeight:600,devicePixelRatio:1,
   canvas:{width:900,height:600,clientWidth:900,clientHeight:600,
@@ -68,7 +68,7 @@ test('callback statistics use wall duration and bounded numeric percentiles',()=
 test('the render budget, delta clamp and disabled clock reads are reflected in the HUD',()=>{
  const h=harness(),{run,context}=h;
  let draws=0,sim=0;
- Object.assign(context,{lastTime:0,dirty:false,stepCameraFollow(){},update(dt){sim+=dt;},
+ Object.assign(context,{developmentDiagnostics:true,lastTime:0,dirty:false,stepCameraFollow(){},update(dt){sim+=dt;},
   render(){draws++;},lastShadowCasterCount:0,$:()=>({}),
   toastEl:{classList:{contains:()=>false}},requestAnimationFrame(){}});
  run(loopSource);

@@ -4,6 +4,7 @@ const BENCHMARK_PRESETS={
  thermal:{warmupMs:15000,durationMs:300000,repetitions:1,windowMs:30000}
 };
 const BENCHMARK_SCENARIOS={
+ 'visual-showcase':{label:'Visual Showcase · current lineup',showcase:true},
  'training-50-idle':{label:'Training · 50 idle',armies:4,active:false},
  'training-100-active':{label:'Training · 100 active',armies:9,active:true},
  'training-200-idle':{label:'Training · 200 idle',armies:19,active:false},
@@ -28,7 +29,7 @@ const BENCHMARK_RENDER_VARIANTS={
  'framebuffer-75':'75% of selected WebGL ratio'
 };
 const BENCHMARK_SHADOW_BASELINE='2074db0669329cc3b978aff9c8833b903fb89f7f';
-let benchmarkRun=null,benchmarkReport=null,benchmarkPanel=null;
+let benchmarkRun=null,benchmarkReport=null,benchmarkPanel=null,benchmarkTrainingSetup=false;
 
 function benchmarkPlan(preset,shadowMode,current){
  const sides=shadowMode==='compare'?[true,false]:[shadowMode==='current'?current:shadowMode==='on'];
@@ -119,6 +120,7 @@ function benchmarkRoster(){
 
 function benchmarkReady(run){
  const {scenario}=run;
+ if(scenario.showcase)return state.phase==='showcase';
  if(state.phase!=='combat'||state.ended)return false;
  if(run.nextWave&&benchmarkSameWave(run.armedWave,benchmarkWaveIdentity()))return false;
  if(scenario.armies)return state.training;
@@ -171,10 +173,14 @@ function benchmarkPrepare(run,now){
  const {scenario}=run;
  run.armedWave=benchmarkWaveIdentity();
  run.layout=null;run.held=null;
+ if(scenario.showcase)run.layout={allies:state.squads.map(({x,z})=>[x,z]),enemies:[]};
  if(scenario.armies||scenario.companion){
   const prepared=runLocalMutation('local-benchmark-setup',()=>{
-   if(scenario.armies)run.layout=benchmarkPrepareTraining(scenario);
-   else{
+   if(scenario.armies){
+    benchmarkTrainingSetup=true;
+    try{run.layout=benchmarkPrepareTraining(scenario);}
+    finally{benchmarkTrainingSetup=false;}
+   }else{
     $('soloAiCount').value='3';
     startSoloWithAI(benchmarkDraftRandom());
     if(!draftPick(0,'regiment'))throw Error('The opening companion draft failed.');
@@ -216,8 +222,9 @@ function benchmarkStart(options={}){
  const scenarioId=options.scenario||'training-50-idle',presetId=options.preset||'quick';
  const scenario=BENCHMARK_SCENARIOS[scenarioId],preset=BENCHMARK_PRESETS[presetId];
  if(!Object.hasOwn(BENCHMARK_SCENARIOS,scenarioId)||!Object.hasOwn(BENCHMARK_PRESETS,presetId))throw Error('Choose a valid scenario and preset.');
- const automatic=!!(scenario.armies||scenario.companion);
- if(automatic&&(net.mode!=='solo'||(state.phase!=='menu'&&!state.training)))
+ const automatic=!!(scenario.armies||scenario.companion||scenario.showcase);
+ if(!!scenario.showcase!==(state.phase==='showcase'))throw Error('Choose a scenario for the current level.');
+ if(automatic&&!scenario.showcase&&(net.mode!=='solo'||(state.phase!=='menu'&&!state.training)))
   throw Error('Return to the main menu or Training Ground before starting an automatic scenario.');
  if(scenario.online&&(!['host','guest'].includes(net.mode)||(scenario.role&&net.mode!==scenario.role)))
   throw Error('Join the multiplayer session in the requested role first.');
@@ -375,7 +382,7 @@ function benchmarkTick(now){
    const start=performance.now();
    benchmarkCapture=new BenchmarkCapture(start,run.preset.durationMs,run.preset.windowMs);
    benchmarkCapture.observe(start,true);
-   benchmarkCapture.markBattle(start);
+   if(!run.scenario.showcase)benchmarkCapture.markBattle(start);
    benchmarkCompareCases(run,benchmarkCapture);
    run.phase='capture';run.nextUi=start+1000;
    if(benchmarkPanel)benchmarkPanel.open=false;
@@ -417,6 +424,7 @@ function benchmarkDownload(){
 function benchmarkUpdatePanel(message){
  if(!benchmarkPanel)return;
  const state=benchmarkStatus();
+ if($('showcaseControls'))$('showcaseControls').disabled=!!benchmarkRun;
  const times=state.remainingMs===undefined?'':' · '+Math.ceil(state.remainingMs/1000)+' s left';
  const condition=state.shadows===undefined?'':' · shadows '+(state.shadows?'on':'off');
  const label=state.phase==='between'?(benchmarkRun?.automatic?'Preparing next case':'Prepare a fresh run and continue'):
@@ -430,7 +438,24 @@ function benchmarkUpdatePanel(message){
  $('benchmarkExport').disabled=(!state.captures&&!cleanupMessage)||benchmarkReport.captures.some(c=>c.network.transportStatus==='pending');
 }
 
+function syncPerformanceLabAccess(){
+ const dock=stage.querySelector('.cameraDock');
+ const available=state.training||developmentDiagnostics&&state.phase!=='showcase';
+ let button=$('battlePerformanceLab');
+ if(available&&!button){
+  button=document.createElement('button');
+  button.type='button';button.id='battlePerformanceLab';
+  button.setAttribute('aria-label','Open Performance Lab');
+  button.textContent='Lab';button.onclick=benchmarkOpen;dock.append(button);
+ }else if(!available)button?.remove();
+ if(benchmarkPanel&&!benchmarkTrainingSetup&&!state.training&&state.phase!=='showcase'&&!developmentDiagnostics){
+  if(benchmarkRun)benchmarkFinishRun('mode-changed');
+  benchmarkPanel.remove();benchmarkPanel=null;
+ }
+}
+
 function benchmarkOpen(){
+ if(!state.training&&state.phase!=='showcase'&&!developmentDiagnostics)return false;
  if(!benchmarkPanel){
   benchmarkPanel=document.createElement('details');
   benchmarkPanel.id='benchmarkPanel';
@@ -456,7 +481,6 @@ function benchmarkOpen(){
     <div class="benchmarkActions"><button id="benchmarkStart">Start</button><button type="button" id="benchmarkContinue" hidden>Continue</button><button type="button" id="benchmarkStop">Stop</button><button type="button" id="benchmarkExport">Export JSON</button><button type="button" id="benchmarkHide">Hide</button></div>
    </form>`;
   document.body.append(benchmarkPanel);
-  for(const [id,scenario] of Object.entries(BENCHMARK_SCENARIOS))$('benchmarkScenario').add(new Option(scenario.label,id));
   addRenderResolutionOptions($('benchmarkResolution'));
   const variants=$('benchmarkRenderVariant'),shadowSelect=$('benchmarkShadows');
   for(const [id,label] of Object.entries(BENCHMARK_RENDER_VARIANTS))variants.add(new Option(label,id));
@@ -480,6 +504,11 @@ function benchmarkOpen(){
   $('benchmarkHide').onclick=()=>{benchmarkPanel.hidden=true;};
   for(const type of ['keydown','pointerdown','pointerup'])benchmarkPanel.addEventListener(type,event=>event.stopPropagation());
  }
+ const scenarios=Object.entries(BENCHMARK_SCENARIOS).filter(([,scenario])=>
+  state.phase==='showcase'?scenario.showcase:!scenario.showcase&&(developmentDiagnostics||scenario.armies));
+ const select=$('benchmarkScenario'),selectedId=select.value;
+ select.replaceChildren(...scenarios.map(([id,scenario])=>new Option(scenario.label,id)));
+ if(scenarios.some(([id])=>id===selectedId))select.value=selectedId;
  benchmarkPanel.hidden=false;benchmarkPanel.open=true;
  benchmarkUpdatePanel();
 }

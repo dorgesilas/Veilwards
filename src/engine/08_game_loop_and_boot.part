@@ -229,9 +229,10 @@ function drawFrame(t){const frameDelta=Math.max(0,(t-lastTime)/1000),dt=Math.min
  const simBefore=capture?state.time:0,speed=capture?state.speed:1;
  const advancing=capture&&state.phase==='combat'&&!state.ended&&!state.paused&&!battlefieldRecoveryPaused();
  if(capture){capture.callbacks.record(callbackAt);capture.pathScope=guest?null:'authoritativeSimulation';}
- const simBegin=performance.now();
+ const simBegin=developmentDiagnostics||capture?performance.now():0;
  framePhase=guest?'guest-update':'authority-update';
- if(guest)updateGuestPresentation(dt);else update(dt,frameDelta);
+ if(state.phase==='showcase')updateVisualShowcase(dt);
+ else if(guest)updateGuestPresentation(dt);else update(dt,frameDelta);
  const cameraBegin=capture?performance.now():0;
  framePhase='camera';
  let cameraReady=true;
@@ -242,8 +243,11 @@ function drawFrame(t){const frameDelta=Math.max(0,(t-lastTime)/1000),dt=Math.min
   framePresentationFailed(error);cameraReady=false;
   if(net.frameFatal)return;
  }
- const simEnd=performance.now();
- frameMetrics.simMs+=simEnd-simBegin;
+ const simEnd=developmentDiagnostics||capture?performance.now():0;
+ if(developmentDiagnostics){
+  frameMetrics.simMs+=simEnd-simBegin;
+  frameMetrics.frames++;perfFrames++;
+ }
  if(capture){
   capture.pathScope=null;
   capture.add(guest?'guestPresentation':'authoritativeSimulation',cameraBegin-simBegin);
@@ -251,19 +255,20 @@ function drawFrame(t){const frameDelta=Math.max(0,(t-lastTime)/1000),dt=Math.min
   const elapsedSec=Math.min(frameDelta,(callbackAt-capture.start)/1000);
   capture.progression(elapsedSec,Math.min(dt,elapsedSec),advancing,speed,simBefore,state.time);
  }
- frameMetrics.frames++;
- perfFrames++;
  if(cameraReady&&!rendererLoss&&t>=renderDeadline-RENDER_DEADLINE_TOLERANCE_MS){
-  const drawBegin=performance.now(),renderCapture=capture?.includes(drawBegin)?capture:null;
+  const drawBegin=developmentDiagnostics||capture?performance.now():0;
+  const renderCapture=capture?.includes(drawBegin)?capture:null;
   if(renderCapture)renderCapture.renders.record(drawBegin);
   framePhase='scene-preparation';
   try{
    render(renderCapture);
    if(verifyRestoredFrame){framePhase='context-restore';checkRestoredFrame();}
-   frameMetrics.drawMs+=performance.now()-drawBegin;
-   frameMetrics.draws+=renderer.info.render.calls;
-   frameMetrics.casters+=lastShadowCasterCount;
-   frameMetrics.samples++;
+   if(developmentDiagnostics){
+    frameMetrics.drawMs+=performance.now()-drawBegin;
+    frameMetrics.draws+=renderer.info.render.calls;
+    frameMetrics.casters+=lastShadowCasterCount;
+    frameMetrics.samples++;
+   }
   }catch(error){
    if(verifyRestoredFrame||outlineRestorePending||framePhase==='renderer-state'){
     stopFailedFrame('renderer-state-failure',1,error);
@@ -313,7 +318,7 @@ function drawFrame(t){const frameDelta=Math.max(0,(t-lastTime)/1000),dt=Math.min
  if(capture)capture.add('wholeFrameCallback',performance.now()-callbackAt);
 }
 function presentFrameHUD(t){
- if(t-perfSampleAt>=1000){
+ if(t-perfSampleAt>=1000&&developmentDiagnostics){
   framePhase='performance-hud';
   const fps=Math.round(perfFrames*1000/Math.max(1,t-perfSampleAt));
   const perf=$('netPerf');const inBattle=state.phase==='combat'&&
@@ -340,6 +345,7 @@ function presentFrameHUD(t){
   perfSampleAt=t;perfFrames=0;recvSample=net.recvCount;
   if(net.frameRecovery)framePresentationPassed('performance-hud');
  }
+ if(state.phase==='showcase')syncShowcaseCounts();
  if(dirty&&t-hudLast>150){
   framePhase='hud';hudLast=t;syncHUD();dirty=false;
   if(net.frameRecovery)framePresentationPassed('hud');
@@ -378,9 +384,10 @@ $('leaveFailedFrame').onclick=exitFrameFailure;
 $('reloadFailedFrame').onclick=()=>window.location.reload();
 canvas.addEventListener('webglcontextlost',onRendererContextLost);
 canvas.addEventListener('webglcontextrestored',onRendererContextRestored);
-reset();lobbyButtons();resize();
-for(const id of ['menuPerformanceLab','lobbyPerformanceLab','battlePerformanceLab'])$(id).onclick=benchmarkOpen;
 const bootParams=new URLSearchParams(window.location.search);
+const developmentDiagnostics=bootParams.get('benchmark')==='1'||bootParams.get('diagnostics')==='1';
+$('startShowcase').onclick=localMutationHandler('local-showcase-start',startVisualShowcase);
+reset();lobbyButtons();resize();
 const inviteCode=bootParams.get('room');
 if(bootParams.get('benchmark')==='1')benchmarkOpen();
 if(BUILD_MODE==='online'&&inviteCode&&/^[A-F0-9]{6}$/i.test(inviteCode)){
@@ -390,7 +397,7 @@ if(BUILD_MODE==='online'&&inviteCode&&/^[A-F0-9]{6}$/i.test(inviteCode)){
 }
 if(BUILD_MODE==='solo'){
  $('startMultiplayer').hidden=true;$('lobbyBtn').hidden=true;$('lobby').hidden=true;
- const brand=document.querySelector('.brand small');if(brand)brand.textContent='SOLO · DEV CANDIDATE · OPT-04D';
+ const brand=document.querySelector('.brand small');if(brand)brand.textContent='SOLO · v4.47 RELEASE CANDIDATE';
  // No menu marketing copy or dynamic replacement. Intermission copy remains untouched.
 }
 scheduleFrame();

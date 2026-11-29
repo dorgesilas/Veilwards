@@ -1,0 +1,324 @@
+let showcasePopulation=50,showcaseDefaults=null,showcaseLifetime=null;
+let editorColorSuite,editorWeaponPalette;
+
+const SHOWCASE_REGIMENT_COUNTS={50:2,100:7,200:17};
+const SHOWCASE_REGIMENT_PAIRS=[[0,1],[0,2],[0,3],[1,2],[1,3],[2,3]];
+const SHOWCASE_REGIMENT_POSITIONS=[
+ [6,8],[11,8],[3,8],[14,8],[5,6],[8,6],[12,6],
+ [2,6],[15,6],[2,4],[7,4],[10,4],[14,4],[3,2],[6,2],[9,2],[13,2]
+];
+const SHOWCASE_LONES=[
+ ['Lone Swordsman',2],['Champion Swordsman',3],['Legendary Swordsman',4],
+ ['Champion Swordsman',3],['Lone Swordsman',2]
+];
+const SHOWCASE_HEROES=[...specs,specs[0]];
+const SHOWCASE_HERO_X=[3,6,9,12,15];
+const SHOWCASE_LONE_X=[4,6,8,10,13];
+const className=type=>type[0].toUpperCase()+type.slice(1);
+const SHOWCASE_CAMERA_SPANS={50:12,100:14,200:16.6};
+
+function addShowcaseSquad(archetype,type,name,x,z,soldiers,regimentHalf=null,cost=regimentHalf===1?0:1){
+ if(blocked(x,z))throw Error('Showcase formation is on blocked terrain.');
+ const id=state.squads.length;
+ const speed=archetype==='lone'?2.7:specs.find(entry=>entry.type===type)?.speed??2;
+ state.nextId=id+1;
+ state.squads.push({id,owner:0,archetype,type,name,x,z,soldiers,regimentHalf,speed,
+  cost,level:0,alive:true,formation:'balanced',
+  hp:1,maxHp:1,route:[],moveVelocity:0,heading:0,bodyHeading:0,turnTo:0,turnProgress:1});
+}
+
+function showcaseHome(){
+ resetCameraView();
+ const aspect=canvas.clientWidth/Math.max(1,canvas.clientHeight);
+ cameraRig.span=SHOWCASE_CAMERA_SPANS[showcasePopulation]*Math.max(1,1.15/Math.max(.1,aspect));
+ cameraRig.z=showcasePopulation===50?2:showcasePopulation===100?1:0;
+ resize();
+}
+
+function selectShowcaseSquad(id){
+ selected=id;
+ selectedSquadIds.clear();
+ if(id>=0)selectedSquadIds.add(id);
+ $('unitPicker').value=String(id);
+ dirty=true;
+}
+
+function rebuildShowcase(population,regimentPair){
+ showcasePopulation=population;
+ state.flatTerrain=$('terrainLayout').value==='open';
+ state.squads=[];
+ state.nextId=0;
+ clearWalkingVisuals();
+ cancelSessionInput();
+ SHOWCASE_HEROES.forEach(({name,type},i)=>{
+  addShowcaseSquad('hero',type,name+' · '+className(type),SHOWCASE_HERO_X[i],10,4);
+ });
+ SHOWCASE_LONES.forEach(([name,tier],i)=>{
+  addShowcaseSquad('lone','vanguard',name,SHOWCASE_LONE_X[i],12,0,null,tier);
+ });
+ const regimentCount=SHOWCASE_REGIMENT_COUNTS[population];
+ for(let i=0;i<regimentCount;i++){
+  const [x,z]=SHOWCASE_REGIMENT_POSITIONS[i];
+  const type=REGIMENTS[population===50?SHOWCASE_REGIMENT_PAIRS[regimentPair][i]:i%REGIMENTS.length];
+  const name=className(type)+' Regiment '+(i+1);
+  addShowcaseSquad('regiment',type,name+' · Alpha',x,z,5,0);
+  addShowcaseSquad('regiment',type,name+' · Bravo',x+1,z,5,1);
+ }
+ const picker=$('unitPicker');
+ picker.replaceChildren(new Option('None','-1'));
+ for(const [archetype,label] of [['hero','Hero + Army'],['lone','Lone Hero'],['regiment','Regiment']]){
+  const group=document.createElement('optgroup');
+  group.label=label;
+  const units=state.squads.filter(unit=>unit.archetype===archetype);
+  for(const squad of units){
+   const matches=units.filter(unit=>unit.name===squad.name);
+   const label=matches.length>1?squad.name+' '+(matches.indexOf(squad)+1):squad.name;
+   group.append(new Option(label,squad.id));
+  }
+  picker.append(group);
+ }
+ selectShowcaseSquad(-1);
+ $('population').value=String(population);
+ $('regimentPair').value=String(regimentPair);
+ $('regimentPairField').hidden=population!==50;
+ $('heroCount').textContent=SHOWCASE_HEROES.length*5;
+ $('loneCount').textContent=SHOWCASE_LONES.length;
+ $('regimentCount').textContent=regimentCount*10;
+ showcaseHome();
+}
+
+
+function readShowcaseOptions(){
+ const settings={};
+ for(const id of SHOWCASE_SELECT_IDS)settings[id]=$(id).value;
+ for(const id of SHOWCASE_RANGE_IDS)settings[id]=$(id).valueAsNumber;
+ for(const id of SHOWCASE_TOGGLE_IDS)settings[id]=$(id).checked;
+ return settings;
+}
+
+function readShowcaseControls(){
+ return {...readShowcaseOptions(),originalMaterials:$('originalMaterials').checked,materials:exportColorSuite(editorColorSuite),weapons:exportWeaponPalette(editorWeaponPalette)};
+}
+
+function writeShowcaseControls(settings,parsedSuite=parseColorSuite(settings.materials),parsedWeapons=parseWeaponPalette(settings.weapons)){
+ for(const id of [...SHOWCASE_SELECT_IDS,...SHOWCASE_RANGE_IDS])$(id).value=settings[id];
+ for(const id of SHOWCASE_TOGGLE_IDS)$(id).checked=settings[id];
+ $('originalMaterials').checked=settings.originalMaterials;
+ editorColorSuite=parsedSuite;
+ editorWeaponPalette=parsedWeapons;
+ renderColorEditors();renderWeaponEditors();
+ applyShowcaseAppearance();
+}
+
+function setShowcaseComparison(condition,swordModel=condition==='vis01'?'original':showcaseDefaults.swordModel){
+ const legacy=condition==='vis01';
+ writeShowcaseControls({...showcaseDefaults,swordModel,bannerMode:legacy?'legacy':'class',
+  swordAttachment:'adjusted',warbandEnabled:!legacy,bannerAnimated:condition==='animated'});
+ $('appearancePreset').value=condition;
+}
+
+
+function captureShowcaseAppearance(){
+ return {schema:APPEARANCE_SCHEMA,schemaVersion:APPEARANCE_VERSION,version:'veilwards-v4.47',
+  ...readShowcaseControls(),population:showcasePopulation,regimentPair:$('regimentPair').value};
+}
+
+function exportShowcaseAppearance(){
+ downloadAppearanceJson(captureShowcaseAppearance(),'veilwards-v4.47-appearance.json');
+}
+
+function applyShowcaseAppearance(){
+ const settings=readShowcaseOptions(),flat=settings.terrainLayout==='open';
+ if(state.flatTerrain!==flat){
+  const blockedOnBattlefield=unit=>[unit,...unit.route].some(({x,z})=>obstacles.has(Math.round(x)+','+Math.round(z)));
+  if(!flat&&state.squads.some(blockedOnBattlefield))rebuildShowcase(showcasePopulation,Number($('regimentPair').value));
+  else state.flatTerrain=flat;
+ }
+ presentAppearance({
+  appearance:{...settings,originalMaterials:$('originalMaterials').checked},
+  suite:editorColorSuite,weapons:editorWeaponPalette
+ },true);
+ $('globalBannerControls').hidden=settings.bannerMode!=='global';
+ $('regimentDimensions').disabled=settings.bannerMode==='legacy';
+ $('warbandDimensions').disabled=!settings.warbandEnabled;
+ $('animationDimensions').disabled=!settings.bannerAnimated;
+ $('swordAttachmentField').hidden=settings.swordModel!=='refined';
+ for(const id of SHOWCASE_RANGE_IDS)$(id+'Value').value=settings[id].toFixed(2);
+ $('appearancePreset').selectedIndex=-1;
+}
+function reportAppearance(message,error=false){
+ const notice=$('appearanceNotice');
+ notice.value=message;
+ notice.dataset.error=String(error);
+ notice.hidden=false;
+}
+
+function restoreShowcaseAppearance({appearance,suite,weapons}){
+ $('regimentPair').value=appearance.regimentPair;
+ rebuildShowcase(appearance.population,Number(appearance.regimentPair));
+ writeShowcaseControls(appearance,suite,weapons);
+}
+
+function bindShowcaseTabs(){
+ const tabs=[...document.querySelectorAll('.showcase-tabs [role="tab"]')];
+ function selectTab(tab){
+  for(const item of tabs){
+   const active=item===tab;
+   item.setAttribute('aria-selected',String(active));
+   item.tabIndex=active?0:-1;
+   $(item.getAttribute('aria-controls')).hidden=!active;
+  }
+ }
+ for(const [index,tab] of tabs.entries()){
+  tab.onclick=()=>selectTab(tab);
+  tab.onkeydown=event=>{
+   const offset={ArrowRight:1,ArrowLeft:-1}[event.key];
+   const next=event.key==='Home'?tabs[0]:event.key==='End'?tabs.at(-1):
+    offset?tabs[(index+offset+tabs.length)%tabs.length]:null;
+   if(next){event.preventDefault();selectTab(next);next.focus();}
+  };
+ }
+}
+
+function bindShowcaseControls(){
+ $('unitPicker').onchange=()=>selectShowcaseSquad(Number($('unitPicker').value));
+ const rebuildFromControls=()=>rebuildShowcase(Number($('population').value),Number($('regimentPair').value));
+ for(const id of ['population','regimentPair'])$(id).onchange=rebuildFromControls;
+ $('rebuild').onclick=rebuildFromControls;
+ bindShowcaseTabs();
+ bindColorSuite();
+ bindWeaponPalettes();
+ bindAppearanceLibrary();
+ for(const id of [...SHOWCASE_SELECT_IDS,...SHOWCASE_TOGGLE_IDS])$(id).onchange=applyShowcaseAppearance;
+ for(const id of SHOWCASE_RANGE_IDS)$(id).oninput=applyShowcaseAppearance;
+ $('appearancePreset').onchange=()=>setShowcaseComparison($('appearancePreset').value);
+ $('resetAppearance').onclick=()=>{
+  setShowcaseComparison('animated');
+  scheduleWorkingAppearance();
+ };
+ $('exportAppearance').onclick=exportShowcaseAppearance;
+ $('importAppearance').onclick=()=>$('appearanceFile').click();
+ bindAppearanceUpload('appearanceFile',data=>{
+  restoreShowcaseAppearance(parseShowcaseAppearance(data));
+  scheduleWorkingAppearance();
+  reportAppearance('Appearance restored.');
+ });
+ $('originalProportions').onclick=()=>{
+  $('regimentWidth').value=.38;$('regimentHeight').value=.39;$('regimentPole').value=1.97;
+  $('bannerSize').value='original';
+  applyShowcaseAppearance();
+  scheduleWorkingAppearance();
+ };
+ $('showcasePerformanceLab').onclick=benchmarkOpen;
+ $('exitShowcase').onclick=localMutationHandler('local-showcase-exit',()=>reset());
+
+}
+
+function startVisualShowcase(){
+ if(net.frameFatal||net.mode!=='solo'||state.phase!=='menu'||benchmarkRun)return false;
+ reset();
+ benchmarkPanel?.remove();benchmarkPanel=null;
+ state.phase='showcase';
+ state.flatTerrain=true;
+ stage.classList.add('showcase-active');
+ canvas.tabIndex=0;
+ stage.append($('visualShowcaseTemplate').content.cloneNode(true));
+ document.documentElement.classList.add('showcase-open');
+ showcaseLifetime=new AbortController();
+ syncPerformanceLabAccess();
+ $('mainMenu').hidden=true;
+ $('lobby').hidden=true;
+ editorColorSuite=defaultColorSuite();
+ editorWeaponPalette=defaultWeaponPalette();
+ showcaseDefaults=readShowcaseControls();
+ bindShowcaseControls();
+ rebuildShowcase(50,0);
+ setShowcaseComparison('animated');
+ restoreAppearanceLibrary();
+ refreshGameplayAppearanceStatus();
+ $('lineupTab').focus();
+ return true;
+}
+
+function closeVisualShowcase(){
+ if(benchmarkRun)benchmarkFinishRun('mode-changed');
+ benchmarkPanel?.remove();benchmarkPanel=null;
+ flushWorkingAppearance();
+ showcaseLifetime?.abort();
+ showcaseLifetime=null;
+ $('visualShowcasePanel')?.remove();
+ for(const group of Object.keys(colorEditors))delete colorEditors[group];
+ editorColorSuite=null;editorWeaponPalette=null;showcaseDefaults=null;
+ stage.classList.remove('showcase-active');
+ canvas.removeAttribute('tabindex');
+ document.documentElement.classList.remove('showcase-open');
+ releaseShowcaseRenderResources();
+}
+
+function showcaseCommandAt(point,forced,pressedId){
+ if(benchmarkRun)return false;
+ const tile=pickTile(point);
+ const unit=!forced&&(state.squads[pressedId]??findSquad(point)??squadOnOccupiedTile(tile,point));
+ if(unit){selectShowcaseSquad(unit.id);return true;}
+ const squad=state.squads[selected];
+ if(!squad||!tile||blocked(tile.x,tile.z))return false;
+ if(state.squads.some(other=>other!==squad&&(dist(other,tile)<.7||(other.route.length&&dist(other.route.at(-1),tile)<.7)))){
+  notify('That tile is occupied.',1.2);return false;
+ }
+ const route=pf(squad,tile,null,true,'showcaseCommand');
+ if(!route.length&&dist(squad,tile)>.7){notify('Choose a reachable tile.',1.2);return false;}
+ squad.route=route;
+ return true;
+}
+
+function showcaseKeyCommand(event){
+ if(benchmarkRun||document.activeElement!==canvas||event.altKey||event.ctrlKey||event.metaKey)return;
+ const center={x:canvas.clientWidth/2,y:canvas.clientHeight/2};
+ const pan=(x,y)=>panCameraPixels(center,{x:center.x+x,y:center.y+y});
+ const commands={
+  ArrowLeft:()=>pan(30,0),ArrowRight:()=>pan(-30,0),ArrowUp:()=>pan(0,30),ArrowDown:()=>pan(0,-30),
+  q:()=>turnCamera(-Math.PI/8),e:()=>turnCamera(Math.PI/8),r:showcaseHome,Home:showcaseHome,
+  '+':()=>zoomCameraAt(.83,center),'-':()=>zoomCameraAt(1.2,center),Escape:()=>selectShowcaseSquad(-1)
+ };
+ if(Object.hasOwn(commands,event.key)){event.preventDefault();commands[event.key]();}
+}
+
+function updateVisualShowcase(dt){
+ if(benchmarkRun)return;
+ state.time+=dt;
+ for(const squad of state.squads){
+  if(!squad.route.length&&!squad.moveVelocity)continue;
+  stepSquadMovement(squad,dt);
+  squad.bodyHeading=squad.heading;
+ }
+}
+
+function syncShowcaseCounts(){
+ let regiment=0,warband=0;
+ for(const {design} of bannerCloths.values()){
+  if(design.family==='regiment')regiment++;
+  else warband++;
+ }
+ if(renderAppearance?.bannerMode==='legacy')regiment=SHOWCASE_REGIMENT_COUNTS[showcasePopulation]*2;
+ for(const [id,count] of [['bannerCount',regiment],['warbandCount',warband]]){
+  const label=$(id);
+  if(label.textContent!==String(count))label.textContent=count;
+ }
+}
+
+function showGameplayAppearance(entry){
+ let stored=true;
+ try{
+  if(entry)localStorage.setItem(GAMEPLAY_APPEARANCE_KEY,JSON.stringify({name:entry.name,appearance:entry.appearance}));
+  else localStorage.removeItem(GAMEPLAY_APPEARANCE_KEY);
+ }catch{stored=false;}
+ gameplayAppearance=entry;
+ refreshGameplayAppearanceStatus();
+ reportAppearance(stored?'Gameplay appearance updated.':'Applied for this tab. Browser storage is unavailable.',!stored);
+}
+
+function refreshGameplayAppearanceStatus(){
+ $('activeGameplayAppearance').textContent=gameplayAppearance?
+  'Active in gameplay: '+gameplayAppearance.name:'Active in gameplay: Production colors';
+ $('clearGameplayAppearance').disabled=!gameplayAppearance;
+}
