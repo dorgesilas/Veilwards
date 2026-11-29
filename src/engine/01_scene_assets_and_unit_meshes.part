@@ -28,6 +28,7 @@ let renderResolutionPreference=readRenderResolution();
 function autoRenderPixelRatio(){return Math.min(window.devicePixelRatio||1,1.6);}
 function activeRenderResolution(){return benchmarkRun?.renderResolution??renderResolutionPreference;}
 function syncWebGLResolution(w=Math.max(1,canvas.clientWidth),h=Math.max(1,canvas.clientHeight)){
+ if(rendererLoss)return;
  const ratio=(RENDER_RESOLUTIONS[activeRenderResolution()].ratio??autoRenderPixelRatio())*
   (benchmarkRun?.renderVariant==='framebuffer-75'?.75:1);
  if(renderer.getPixelRatio()!==ratio||canvas.width!==Math.floor(w*ratio)||canvas.height!==Math.floor(h*ratio))
@@ -444,6 +445,36 @@ const selectedOutlineScreenQuad=new THREE.Mesh(new THREE.PlaneGeometry(2,2),sele
 selectedOutlineScreenQuad.frustumCulled=false;
 selectedOutlineScreenScene.add(selectedOutlineScreenQuad);
 const selectedOutlineDrawSize=new THREE.Vector2();
+// Three r180 creates new GPU managers on restoration. Dispose their old
+// registrations while the lost generation still owns them. These objects
+// keep their CPU data and their existing scene/cache owners for lazy upload.
+function releaseLostRenderResources(){
+ const geometries=new Set(paintedUnitGeometryCache.values());
+ const materials=new Set(paintedVertexMaterialCache.values());
+ const instances=new Set();
+ function collectMaterials(value){
+  if(Array.isArray(value))for(const material of value)materials.add(material);
+  else if(value)materials.add(value);
+ }
+ for(const material of materialCache.values())collectMaterials(material);
+ function collect(obj){
+  if(obj.geometry)geometries.add(obj.geometry);
+  if(obj.isInstancedMesh)instances.add(obj);
+  collectMaterials(obj.material);
+  collectMaterials(obj.userData.baseMaterial);
+  collectMaterials(obj.userData.fadeMaterials);
+ }
+ scene.traverse(collect);
+ selectedOutlineMaskScene.traverse(collect);
+ selectedOutlineScreenScene.traverse(collect);
+ for(const instance of instances)instance.dispose();
+ for(const geometry of geometries)geometry.dispose();
+ for(const material of materials)material.dispose();
+ crystalGlow?.material.map.dispose();
+ sun.shadow.dispose();
+ selectedOutlineMaskTarget.dispose();
+ for(const batch of figureSilhouetteBatches.values())batch.userData.allocateInstanceBuffers=true;
+}
 function resetSelectedOutline(){selectedOutlineParts=0}
 function addSelectedOutlinePart(shape,x,y,z,sx,sy,sz,rot){
  if(![x,y,z,sx,sy,sz,rot].every(Number.isFinite))return;

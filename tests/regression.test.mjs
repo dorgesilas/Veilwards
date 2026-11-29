@@ -97,7 +97,7 @@ function makeHarness(){
  globalThis.resize=()=>cameraOperations.push(['resize']);
  `,ctx);
  runInContext('globalThis.pickTile=()=>({x:8,z:6})',ctx);
- const pickStart=ui.indexOf('function canvasPos(e){');
+ const pickStart=ui.indexOf('let hold=null;');
  const pickEnd=ui.indexOf('// User-controlled A/B test:',pickStart);
  assert.ok(pickStart>=0&&pickEnd>pickStart,'unit picker and pointer events must exist');
  runInContext(ui.slice(pickStart,pickEnd),ctx);

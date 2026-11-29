@@ -23,7 +23,7 @@ function harness(){
  }};
  const shapes=['cube','ceramicBody','ceramicHeroCape','ceramicHead','ceramicHat','rookBody','rookLip','rookTop','cone','ball'];
  const context=createContext({
-  window:{devicePixelRatio:1},performance:{now(){reads++;return now;}},console,renderer,
+  window:{devicePixelRatio:1},performance:{now(){reads++;return now;}},console,renderer,rendererLoss:null,
   ...Object.fromEntries(shapes.map(shape=>[shape,{id:shape}])),
   usedPools:new Map(),dynamicPools:new Map(),paintedSpherePools:new Map(),innerWidth:900,innerHeight:600,devicePixelRatio:1,
   canvas:{width:900,height:600,clientWidth:900,clientHeight:600,
