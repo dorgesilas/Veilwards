@@ -70,11 +70,13 @@
 .lobby #netInvite{overflow-wrap:anywhere;user-select:text}
 @media(orientation:portrait) and (pointer:coarse){
  /* The camera dock ends at 80px and the tactical dock starts 46px
-    from the right. Reserve both lanes before the first HUD sample. */
- .stage:has(#leaveRoom:not([hidden])):has(.selectionTools:not([hidden]),.netPerf:not([hidden])) .controls{left:84px;right:53px;width:auto;max-width:none;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:stretch;gap:4px;pointer-events:none}
- .stage:has(#leaveRoom:not([hidden])):has(.selectionTools:not([hidden]),.netPerf:not([hidden])) .controls>.controlBtn{min-width:0;min-height:35px;padding:3px;line-height:1.15}
- .netPerfStack{padding-inline:68px 0}
- .stage:has(#leaveRoom:not([hidden])) .netPerfStack{grid-column:1/-1;padding-inline:0}
+    from the right. Selection tools mark combat even with no squad selected,
+    so the side lanes are reserved before diagnostics appear. */
+ .stage:has(.selectionTools:not([hidden]),.netPerf:not([hidden])) .controls{left:84px;right:var(--portrait-controls-right,53px);width:auto;max-width:none;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:stretch;gap:4px;pointer-events:none}
+ .stage:has(.selectionTools:not([hidden]),.netPerf:not([hidden])) .controls>.controlBtn{min-width:0;min-height:35px;padding:3px;line-height:1.15}
+ .netPerfStack{grid-column:1/-1;padding-inline:0}
+ .stage.training-active{--portrait-controls-right:calc(62px + env(safe-area-inset-right))}
+ .stage:has(.selectionTools:not([hidden]),.netPerf:not([hidden])) .cameraDock #battlePerformanceLab{grid-column:auto;width:35px}
  #netPerf{font-size:9px;padding-block:3px}
  #netAuthorityBattle{font:600 11px/1.35 system-ui,sans-serif}
 }
@@ -85,7 +87,7 @@
 .cameraDock button{appearance:none;display:grid;place-items:center;width:32px;height:32px;border:1px solid #718e9c;border-radius:8px;background:#102739dd;color:#d8f3ed;font-size:18px;font-weight:800;cursor:pointer;touch-action:manipulation;box-shadow:0 2px 10px #06121b88}
 .cameraDock button:active{background:#437381;color:white}
 @media(pointer:coarse){.cameraDock{left:6px;top:38%;grid-template-columns:repeat(2,35px);gap:4px}.cameraDock button{width:35px;height:35px;font-size:20px}}
-@media(orientation:portrait) and (pointer:coarse){.cameraDock{top:27%}.stage:has(#leaveRoom:not([hidden])) .cameraDock #battlePerformanceLab{grid-column:auto;width:35px}}
+@media(orientation:portrait) and (pointer:coarse){.cameraDock{top:27%}}
 
 @media(orientation:portrait) and (pointer:coarse){#fxLayer{height:min(60dvh,85vw);top:11%;bottom:auto}}
 

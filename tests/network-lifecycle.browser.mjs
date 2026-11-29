@@ -10,8 +10,10 @@ const rel04b=process.env.REL04C_PREVIOUS_DIST;
 const screenshots=process.env.REL04C_SCREENSHOTS;
 const rel04c=process.env.REL04D_PREVIOUS_DIST;
 const portraitScreenshots=process.env.REL04D_SCREENSHOTS;
+const rel04d=process.env.REL04E_PREVIOUS_DIST;
+const crossScreenshots=process.env.REL04E_SCREENSHOTS;
 const rejected=process.env.REL04B_PREVIOUS_DIST;
-const root=rel04c??rel04b??rejected??previous??new URL('../dist/',import.meta.url).pathname;
+const root=rel04d??rel04c??rel04b??rejected??previous??new URL('../dist/',import.meta.url).pathname;
 const [index,engine]=await Promise.all(['index.html','game3d.mjs'].map(name=>readFile(join(root,name),'utf8')));
 const boot=fixtureBoot(engine),end=boot+'\n})();';
 assert.ok(engine.includes(end));
@@ -88,6 +90,10 @@ const probe=`
    const host=state.squads.find(s=>s.owner===0),guests=state.squads.filter(s=>s.owner===1);
    return {packet:packet(),host:host.id,guests:guests.map(s=>s.id)};
   },
+  trainingUnit(){
+   $('trainingFaction').value='ally';$('trainingUnit').value='hero:vanguard';
+   $('trainingPlace').click();const spawned=trainingSpawnAt(9,7);$('trainingPlace').click();return spawned;
+  },
   setFloor(packet,id,value){packet.squads.find(row=>row[0]===id)[SQUAD_WIRE_KEYS.indexOf('lastMoveSeq')]=value;},
   order(id,order){return action(id,order);},
   sequences(id){return {next:net.nextMoveSeq,move:net.pendingMoves.get(id)?.seq??null,
@@ -109,18 +115,21 @@ function scenario(name,run){
 function corrective(name,run){
  if(!previous&&!rel04b)browserCase(name,run);
 }
-function browserCase(name,run,options={viewport:{width:480,height:320}}){
+function browserCase(name,run,options={viewport:{width:480,height:320}},solo=false){
+ if(rel04d&&!name.startsWith('REL04-V07'))return;
  if(rel04c&&!name.startsWith('REL04-V06')&&!name.endsWith('844×390'))return;
  test(name,async t=>{
   const page=await browser.newPage(options);
   t.after(()=>page.close());
+  const html=solo?await readFile(join(root,'Veilwards_opt-02c_Solo.html'),'utf8'):index;
+  if(solo)assert.ok(html.includes(end));
   const errors=[];
   page.on('pageerror',e=>errors.push(e.message));
   await page.route('https://cdn.jsdelivr.net/npm/three@0.180.0/build/**',async route=>{
    const name=new URL(route.request().url()).pathname.split('/').at(-1);
    await route.fulfill({contentType:'text/javascript',headers:{'Access-Control-Allow-Origin':'*'},body:await readFile(join(three,name))});
   });
-  await page.route('http://veilwards.test/',route=>route.fulfill({contentType:'text/html',body:index}));
+  await page.route('http://veilwards.test/',route=>route.fulfill({contentType:'text/html',body:solo?html.replace(end,probe+end):html}));
   await page.route('http://veilwards.test/game3d.mjs',route=>route.fulfill({contentType:'text/javascript',body:engine.replace(end,probe+end)}));
   await page.addInitScript(()=>{
    let clock=0;const frames=[];performance.now=()=>clock;
@@ -507,8 +516,8 @@ if(!previous&&!rejected)browserCase('REL04-V05 keeps the manual invitation acros
  assert.match(result.healthy.invite,/Invite link copied · room DEF456/);
 });
 
-async function hudLayout(page){
- return page.evaluate(()=>{
+async function hudLayout(page,includeTraining=false){
+ return page.evaluate(includeTraining=>{
   const box=el=>{
    const {left,top,right,bottom}=el.getBoundingClientRect();
    return {left,top,right,bottom};
@@ -518,14 +527,17 @@ async function hudLayout(page){
    const el=document.getElementById(id);
    return [id,{...box(el),visible:el.checkVisibility(),pointer:getComputedStyle(el).pointerEvents}];
   }));
-  const controls=[...document.querySelectorAll('.controls button,.cameraDock button,.tacticalDock button,.selectionTools button,.selectionTools select,.topHud button,.skillDock button,.bar button,.bar input')].filter(button=>button.checkVisibility());
+  const selector='.controls button,.cameraDock button,.tacticalDock button,.selectionTools button,.selectionTools select,.topHud button,.skillDock button,.bar button,.bar input';
+  const trainingSelector=',.trainingPanel button,.trainingPanel input,.trainingPanel select';
+  const controls=[...document.querySelectorAll(selector+(includeTraining?trainingSelector:''))].filter(button=>button.checkVisibility());
+  const controlLabel=button=>button.id||[button.closest('.card')?.id,button.getAttribute('aria-label')||button.title||button.textContent.trim()].filter(Boolean).join('/');
   const overlaps=[];
   for(const id of ids.slice(0,2)){
    const {left,top,right,bottom,visible}=geometry[id];
    if(!visible)continue;
    for(const button of controls){
     const b=box(button);
-    if(left<b.right&&right>b.left&&top<b.bottom&&bottom>b.top)overlaps.push([id,button.id]);
+    if(left<b.right&&right>b.left&&top<b.bottom&&bottom>b.top)overlaps.push([id,controlLabel(button)]);
    }
   }
   const hit=id=>{
@@ -533,8 +545,8 @@ async function hudLayout(page){
    return document.getElementById(id).contains(document.elementFromPoint((left+right)/2,(top+bottom)/2));
   };
   const touches=controls.map(button=>{
-   const label=button.id||[button.closest('.card')?.id,button.getAttribute('aria-label')||button.title].filter(Boolean).join('/');
-   const b=box(button),bar=button.closest('.bar');
+   const label=controlLabel(button);
+   const b=box(button),bar=button.closest('.bar,.trainingPanel');
    const clip=bar?box(bar):{left:0,top:0,right:innerWidth,bottom:innerHeight};
    const clipped={left:Math.max(b.left,clip.left),top:Math.max(b.top,clip.top),right:Math.min(b.right,clip.right),bottom:Math.min(b.bottom,clip.bottom)};
    return {label,button,box:clipped};
@@ -547,8 +559,21 @@ async function hudLayout(page){
    const height=Math.min(a.box.bottom,b.box.bottom)-Math.max(a.box.top,b.box.top);
    if(width>0&&height>0)collisions.push({controls:[a.label,b.label],width,height,centerHits:[centerHit(a),centerHit(b)]});
   }
-  return {geometry,overlaps,collisions,rectangles:Object.fromEntries(touches.filter(({button})=>button.id).map(({label,box})=>[label,box])),
+  return {geometry,overlaps,collisions,controlsBox:box(document.querySelector('.controls')),rectangles:Object.fromEntries(touches.filter(({button})=>button.id).map(({label,box})=>[label,box])),
    roomHit:hit('lobbyBtn'),upgradesHit:hit('upgradeBagToggle'),coarse:matchMedia('(pointer: coarse)').matches};
+ },includeTraining);
+}
+
+async function diagnosticsCanvasPoint(page){
+ return page.evaluate(()=>{
+  const b=document.getElementById('netPerf').getBoundingClientRect();
+  // Chromium adjusts finger taps near buttons. Leave a free canvas margin
+  // around the point to test the diagnostics' own pointer behavior.
+  for(let y=Math.ceil(b.top)+20;y<b.bottom-20;y+=4)for(let x=Math.ceil(b.left)+20;x<b.right-20;x+=4){
+   const free=[-20,0,20].every(dx=>[-20,0,20].every(dy=>document.elementFromPoint(x+dx,y+dy)?.id==='scene'));
+   if(free)return {x,y};
+  }
+  return null;
  });
 }
 
@@ -679,16 +704,7 @@ if(!previous&&!rejected&&!rel04b)browserCase('REL04-V06 trusted portrait Menu an
   return;
  }
  for(const layout of [healthy,stale,recovered])assert.equal(menuCollision(layout),undefined);
- const passThrough=await page.evaluate(()=>{
-  const b=document.getElementById('netPerf').getBoundingClientRect();
-  // Chromium can adjust a finger tap near a button. Use a point well inside
-  // the diagnostics with a free canvas area around it.
-  for(let y=Math.ceil(b.top)+20;y<b.bottom-20;y+=4)for(let x=Math.ceil(b.left)+20;x<b.right-20;x+=4){
-   const free=[-20,0,20].every(dx=>[-20,0,20].every(dy=>document.elementFromPoint(x+dx,y+dy)?.id==='scene'));
-   if(free)return {x,y};
-  }
-  return null;
- });
+ const passThrough=await diagnosticsCanvasPoint(page);
  assert.ok(passThrough);
  await page.touchscreen.tap(passThrough.x,passThrough.y);
  assert.deepEqual(await page.evaluate(()=>touchFixture.touches.at(-1)),{id:'scene',trusted:true,pointer:'touch'});
@@ -734,3 +750,181 @@ if(!previous&&!rejected&&!rel04b)browserCase('REL04-V06 a trusted Host Menu touc
  assert.deepEqual(after,{mode:'solo',touch:{trusted:true,pointer:'touch'},menu:true});
  t.diagnostic(JSON.stringify({before,layout,point,after}));
 },{viewport:{width:320,height:568},isMobile:true,hasTouch:true});
+
+const phone=(width=320,height=568)=>({viewport:{width,height},isMobile:true,hasTouch:true});
+async function startNormalSolo(page,ai=1,kind='Soldiers only'){
+ await page.locator('#soloAiCount').selectOption(String(ai));
+ await page.locator('#startSolo').tap();
+ const draft=page.locator('#draftChoices .draftChoice').filter({hasText:kind}).first();
+ await draft.tap();
+ await page.waitForFunction(()=>window.__VEILWARDS_DEV__.read().phase==='combat',null,{polling:25});
+ const owners=await page.evaluate(()=>window.__VEILWARDS_DEV__.read().aiOwners.length);
+ assert.equal(owners,ai);
+}
+async function touchResult(page,x,y){
+ await page.evaluate(()=>{
+  window.lastControlTouch=null;
+  window.addEventListener('pointerdown',e=>{
+   window.lastControlTouch={id:e.target.closest('button,input,select')?.id||e.target.id,trusted:e.isTrusted,pointer:e.pointerType};
+  },{capture:true,once:true});
+ });
+ await page.touchscreen.tap(x,y);
+ return page.evaluate(()=>({touch:window.lastControlTouch,armed:window.__VEILWARDS_DEV__.selection().armed,
+  phase:window.__VEILWARDS_DEV__.read().phase,lobby:!document.getElementById('lobby').hidden,
+  menu:!document.getElementById('mainMenu').hidden,upgrades:!document.getElementById('upgradeLedger').hidden,
+  lab:document.getElementById('benchmarkPanel')?.open??false,span:rel04.cameraSpan()}));
+}
+function centerOf(r){return [(r.left+r.right)/2,(r.top+r.bottom)/2];}
+
+if(!previous&&!rejected&&!rel04b&&!rel04c)for(const {solo,width,height,id} of [
+ {solo:false,width:320,height:568,id:'lobbyBtn'},
+ {solo:true,width:320,height:568,id:'resetBtn'},
+ {solo:false,width:360,height:640,id:'upgradeBagToggle'},
+])browserCase(`REL04-V07 ${solo?'Solo HTML':'Multiplayer Single player'} trusted ${id} at ${width}×${height}`,async(page,t)=>{
+ await startNormalSolo(page);
+ await page.evaluate(()=>step(1000));
+ const layout=await hudLayout(page),box=layout.rectangles[id];
+ assert.equal(layout.geometry.netPerf.visible,true);
+ const hit=layout.collisions.find(row=>row.controls.includes(id)&&row.controls.includes('tactical-attackMove'));
+ if(crossScreenshots)await page.screenshot({path:join(crossScreenshots,`${solo?'solo':'online'}-${id}-${width}x${height}.png`)});
+ const point=id==='lobbyBtn'?centerOf(box):[box.right-13,(box.top+box.bottom)/2];
+ const result=await touchResult(page,...point);
+ t.diagnostic(JSON.stringify({layout,point,result}));
+ if(rel04d){
+  assert.ok(hit,JSON.stringify(layout.collisions));
+  assert.equal(hit.width,31);
+  assert.ok(Math.abs(hit.height-(width===320?23.11:29))<.1);
+  assert.deepEqual(result.touch,{id:'tactical-attackMove',trusted:true,pointer:'touch'});
+  assert.equal(result.armed,'attackMove');
+  assert.equal(result.phase,'combat');
+  assert.equal(result.lobby,false);
+  assert.equal(result.upgrades,false);
+ }else{
+  assert.equal(hit,undefined);
+  assert.deepEqual(result.touch,{id,trusted:true,pointer:'touch'});
+  assert.equal(result.armed,'neutral');
+  if(id==='resetBtn')assert.deepEqual([result.phase,result.menu],['menu',true]);
+  if(id==='lobbyBtn')assert.equal(result.lobby,true);
+  if(id==='upgradeBagToggle')assert.equal(result.upgrades,true);
+ }
+},phone(width,height),solo);
+
+const crossModes=[
+ ...[true,false].flatMap(solo=>[0,1,3].map(ai=>({solo,mode:'single',ai}))),
+ {solo:false,mode:'host'},{solo:false,mode:'guest'},
+ {solo:true,mode:'training'},{solo:false,mode:'training'},
+];
+const portraitSizes=[[312,568],[320,568],[328,568],[360,640],[390,844]];
+async function settleSelection(page){
+ await page.waitForFunction(()=>{
+  const tools=document.getElementById('selectionTools');
+  if(tools.hidden)return true;
+  const frame=document.getElementById('stage').getBoundingClientRect();
+  const bar=document.getElementById('bar').getBoundingClientRect();
+  const b=tools.getBoundingClientRect();
+  return Math.abs(b.top-Math.max(frame.top,bar.top-b.height-7))<1&&Math.abs(b.width-Math.min(bar.width,frame.width*.98))<1;
+ },null,{polling:25});
+}
+if(!previous&&!rejected&&!rel04b&&!rel04c&&(!rel04d||process.env.REL04E_BASELINE_MATRIX))for(const {solo,mode,ai} of crossModes){
+ const label=`${solo?'solo-html':'multiplayer'}-${mode}${ai===undefined?'':'-'+ai}`;
+ browserCase(`REL04-V07 cross-mode portrait lanes ${label}`,async(page,t)=>{
+  if(mode==='single')await startNormalSolo(page,ai);
+  else if(mode==='training'){
+   await page.locator('#startTraining').tap();
+   assert.equal(await page.evaluate(()=>rel04.trainingUnit()),true);
+  }else if(mode==='host'){
+   await page.evaluate(async()=>{await rel04.host('ABC123');rel04.admit(rel04.rooms[0],'guest');rel04.combatPacket();});
+  }else{
+   const initial=await page.evaluate(async()=>{
+    const {packet}=rel04.combatPacket();await rel04.joinGuest('ABC123');const room=rel04.rooms[0];rel04.welcome(room);
+    window.crossPacket=packet;
+    return rel04.freshness();
+   });
+   assert.match(initial.lobby,/Waiting for the first Host update/);
+   await page.evaluate(()=>rel04.emit(rel04.rooms[0],'state',structuredClone(crossPacket)));
+  }
+  const selected=await page.evaluate(()=>{
+   const dev=window.__VEILWARDS_DEV__,slot=rel04.read().slot;
+   const id=dev.read().squads.find(unit=>unit.owner===slot&&unit.alive)?.id;
+   rel04.select(id);step(200);return {id,selection:rel04.selection()};
+  });
+  assert.deepEqual(selected.selection,{focus:selected.id,ids:[selected.id]});
+  const rows=[];
+  const take=async(state,sizes=portraitSizes)=>{
+   for(const [width,height] of sizes){
+    await page.setViewportSize({width,height});
+    await settleSelection(page);
+    const layout=await hudLayout(page,mode==='training');
+    rows.push({width,height,state,layout});
+    if(crossScreenshots&&width===320&&height===568&&state==='sampled')
+     await page.screenshot({path:join(crossScreenshots,`${label}-320x568.png`)});
+   }
+  };
+  await take('early');
+  await page.evaluate(()=>step(800));
+  await take('sampled');
+  await page.evaluate(()=>rel04.deselect());
+  assert.deepEqual(await page.evaluate(()=>rel04.selection()),{focus:-1,ids:[]});
+  await take('deselected');
+  if(ai===1&&mode==='single'){
+   await take('rotation',[[390,844],[844,390],[390,844]]);
+  }
+  t.diagnostic(JSON.stringify({label,selected,empty:{focus:-1,ids:[]},rows}));
+  assert.equal(rows[0].layout.geometry.netPerf.visible,false);
+  for(const row of rows.filter(row=>row.state==='sampled'))
+   assert.equal(row.layout.geometry.netPerf.visible,mode==='host'||mode==='guest'||mode==='single'&&ai>0);
+  if(rel04d)return;
+  for(const {width,height,layout} of rows){
+   const inherited=row=>{
+    if(!row.centerHits.every(Boolean))return false;
+    const [a,b]=row.controls;
+    if(height<=width)return knownEdge(row)||a==='battlePerformanceLab'&&
+     /^card-\d+\/Select Alpha detachment$/.test(b)&&row.width<=41.08&&row.height<=4.3;
+    if(mode==='host')return a==='tactical-neutral'&&b==='Ready'&&row.width<=38&&row.height<=23.74;
+    return mode==='training'&&width<=328&&b==='Ready'&&row.width<=15.05&&
+     (a==='trainingUnit'&&row.height<=23||a==='trainingPlace'&&row.height<=6);
+   };
+   assert.deepEqual(layout.collisions.filter(row=>!inherited(row)),[],label+' '+width+'×'+height);
+   assert.deepEqual(layout.overlaps.filter(([panel,control])=>!(mode==='host'&&panel==='netPerf'&&control==='Ready')),[]);
+   if(height>width){
+    assert.ok(layout.controlsBox.left>=84);
+    assert.ok(layout.controlsBox.right<=width-(mode==='training'?62:53));
+   }
+   if(layout.geometry.lobbyBtn.visible)assert.equal(layout.roomHit,true);
+   if(layout.geometry.upgradeBagToggle.visible)assert.equal(layout.upgradesHit,true);
+  }
+ },phone(),solo);
+}
+
+if(!previous&&!rejected&&!rel04b&&!rel04c&&!rel04d)browserCase('REL04-V07 trusted Solo combat controls and squad selection',async(page,t)=>{
+ await startNormalSolo(page);
+ await page.evaluate(()=>step(1000));
+ const layout=await hudLayout(page),actions={};
+ for(const id of ['tactical-attackMove','cameraOut','battlePerformanceLab']){
+  actions[id]=await touchResult(page,...centerOf(layout.rectangles[id]));
+  assert.deepEqual(actions[id].touch,{id,trusted:true,pointer:'touch'});
+ }
+ assert.equal(actions['tactical-attackMove'].armed,'attackMove');
+ assert.ok(actions.cameraOut.span>actions['tactical-attackMove'].span);
+ assert.equal(actions.battlePerformanceLab.lab,true);
+ await page.locator('#benchmarkHide').tap();
+ const passThrough=await diagnosticsCanvasPoint(page);
+ assert.ok(passThrough);
+ const battlefield=await touchResult(page,passThrough.x,passThrough.y);
+ assert.deepEqual(battlefield.touch,{id:'scene',trusted:true,pointer:'touch'});
+ await page.evaluate(()=>rel04.deselect());
+ const checkbox=page.locator('.bar input.selectionCheck:visible').first();
+ const id=Number(await checkbox.getAttribute('data-select-id'));
+ await checkbox.evaluate(button=>{
+  window.selectionTouches=[];
+  button.addEventListener('pointerdown',e=>window.selectionTouches.push({trusted:e.isTrusted,pointer:e.pointerType}));
+ });
+ await checkbox.tap();
+ assert.deepEqual(await page.evaluate(()=>rel04.selection()),{focus:id,ids:[id]});
+ await checkbox.tap();
+ const empty=await page.evaluate(()=>rel04.selection());
+ assert.deepEqual(empty,{focus:-1,ids:[]});
+ const selectionTouches=await page.evaluate(()=>window.selectionTouches);
+ assert.deepEqual(selectionTouches,Array(2).fill({trusted:true,pointer:'touch'}));
+ t.diagnostic(JSON.stringify({actions,passThrough,battlefield,checkbox:id,selectionTouches,empty}));
+},phone(),true);
