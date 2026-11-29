@@ -8,8 +8,10 @@ import {chromium,fixtureBoot,launchOptions} from './silhouette-fixture.mjs';
 const previous=process.env.REL04_PREVIOUS_DIST;
 const rel04b=process.env.REL04C_PREVIOUS_DIST;
 const screenshots=process.env.REL04C_SCREENSHOTS;
+const rel04c=process.env.REL04D_PREVIOUS_DIST;
+const portraitScreenshots=process.env.REL04D_SCREENSHOTS;
 const rejected=process.env.REL04B_PREVIOUS_DIST;
-const root=rel04b??rejected??previous??new URL('../dist/',import.meta.url).pathname;
+const root=rel04c??rel04b??rejected??previous??new URL('../dist/',import.meta.url).pathname;
 const [index,engine]=await Promise.all(['index.html','game3d.mjs'].map(name=>readFile(join(root,name),'utf8')));
 const boot=fixtureBoot(engine),end=boot+'\n})();';
 assert.ok(engine.includes(end));
@@ -91,6 +93,9 @@ const probe=`
   sequences(id){return {next:net.nextMoveSeq,move:net.pendingMoves.get(id)?.seq??null,
    target:net.pendingTargets.get(id)?.seq??null,ack:net.moveAckMs};},
   select(id){setSelected(id);},
+  deselect(){replaceViewerSelection([]);refreshSelectionUI();},
+  selection(){return {focus:selected,ids:[...selectedSquadIds]};},
+  cameraSpan(){return cameraRig.span;},
   currentStatus(message){netLabel(message);}
  };
  `;
@@ -105,6 +110,7 @@ function corrective(name,run){
  if(!previous&&!rel04b)browserCase(name,run);
 }
 function browserCase(name,run,options={viewport:{width:480,height:320}}){
+ if(rel04c&&!name.startsWith('REL04-V06')&&!name.endsWith('844×390'))return;
  test(name,async t=>{
   const page=await browser.newPage(options);
   t.after(()=>page.close());
@@ -512,7 +518,7 @@ async function hudLayout(page){
    const el=document.getElementById(id);
    return [id,{...box(el),visible:el.checkVisibility(),pointer:getComputedStyle(el).pointerEvents}];
   }));
-  const controls=[...document.querySelectorAll('.controls button,.cameraDock button,.tacticalDock button')].filter(button=>button.checkVisibility());
+  const controls=[...document.querySelectorAll('.controls button,.cameraDock button,.tacticalDock button,.selectionTools button,.selectionTools select,.topHud button,.skillDock button,.bar button,.bar input')].filter(button=>button.checkVisibility());
   const overlaps=[];
   for(const id of ids.slice(0,2)){
    const {left,top,right,bottom,visible}=geometry[id];
@@ -526,12 +532,38 @@ async function hudLayout(page){
    const {left,top,right,bottom}=geometry[id];
    return document.getElementById(id).contains(document.elementFromPoint((left+right)/2,(top+bottom)/2));
   };
-  return {geometry,overlaps,roomHit:hit('lobbyBtn'),upgradesHit:hit('upgradeBagToggle'),coarse:matchMedia('(pointer: coarse)').matches};
+  const touches=controls.map(button=>{
+   const label=button.id||[button.closest('.card')?.id,button.getAttribute('aria-label')||button.title].filter(Boolean).join('/');
+   const b=box(button),bar=button.closest('.bar');
+   const clip=bar?box(bar):{left:0,top:0,right:innerWidth,bottom:innerHeight};
+   const clipped={left:Math.max(b.left,clip.left),top:Math.max(b.top,clip.top),right:Math.min(b.right,clip.right),bottom:Math.min(b.bottom,clip.bottom)};
+   return {label,button,box:clipped};
+  }).filter(({box:b})=>b.left<b.right&&b.top<b.bottom);
+  const centerHit=({button,box:b})=>button.contains(document.elementFromPoint((b.left+b.right)/2,(b.top+b.bottom)/2));
+  const collisions=[];
+  for(const [i,a] of touches.entries())for(const b of touches.slice(i+1)){
+   if(a.button.contains(b.button)||b.button.contains(a.button))continue;
+   const width=Math.min(a.box.right,b.box.right)-Math.max(a.box.left,b.box.left);
+   const height=Math.min(a.box.bottom,b.box.bottom)-Math.max(a.box.top,b.box.top);
+   if(width>0&&height>0)collisions.push({controls:[a.label,b.label],width,height,centerHits:[centerHit(a),centerHit(b)]});
+  }
+  return {geometry,overlaps,collisions,rectangles:Object.fromEntries(touches.filter(({button})=>button.id).map(({label,box})=>[label,box])),
+   roomHit:hit('lobbyBtn'),upgradesHit:hit('upgradeBagToggle'),coarse:matchMedia('(pointer: coarse)').matches};
  });
 }
 
-if(!previous&&!rejected)for(const [width,height,touch] of [[320,568,true],[360,640,true],[390,844,true],[844,390,true],[1280,800,false]]){
- browserCase(`REL04-V04 keeps diagnostics clear of controls at ${width}×${height}`,async(page,t)=>{
+const adjacentWidths=[312,328];
+const landscapeEdges=new Map([
+ ['upgradeBagToggle/tactical-attackMove',2.1],
+ ['battlePerformanceLab/card-1/Select Alpha detachment',4.3],
+]);
+const knownEdge=row=>row.height<=(landscapeEdges.get(row.controls.join('/'))??0)&&row.centerHits.every(Boolean);
+function assertControlClear(layout){assert.deepEqual(layout.collisions.filter(row=>!knownEdge(row)),[]);}
+
+const hudViewports=[[320,568,true],[360,640,true],[390,844,true],[844,390,true],[1280,800,false]];
+if(!previous&&!rejected)for(const [width,height,touch] of rel04c?[[844,390,true]]:[...hudViewports,...(rel04b?[]:adjacentWidths.map(width=>[width,568,true]))]){
+ const finding=adjacentWidths.includes(width)?'REL04-V06':'REL04-V04';
+ browserCase(`${finding} keeps diagnostics clear of controls at ${width}×${height}`,async(page,t)=>{
   const screenshot=async phase=>{
    if(screenshots)await page.screenshot({path:join(screenshots,`${width}x${height}-${phase}.png`)});
   };
@@ -547,8 +579,11 @@ if(!previous&&!rejected)for(const [width,height,touch] of [[320,568,true],[360,6
    const p=rel04;
    p.emit(p.rooms[0],'state',structuredClone(hudTest.packet));
    p.select(hudTest.id);
-   for(let i=0;i<3;i++)step(1000);
+   step(200); // Place the selection tools before the first performance sample.
   });
+  assert.deepEqual(await page.evaluate(()=>rel04.selection()),await page.evaluate(()=>({focus:hudTest.id,ids:[hudTest.id]})));
+  const early=await hudLayout(page);
+  await page.evaluate(()=>{for(const ms of [800,1000,1000])step(ms);});
   const healthy=await hudLayout(page);
   await screenshot('healthy');
   await page.evaluate(()=>step(1));
@@ -563,11 +598,12 @@ if(!previous&&!rejected)for(const [width,height,touch] of [[320,568,true],[360,6
   }
   const verify=layout=>{
    assert.deepEqual(layout.overlaps,[]);
+   assertControlClear(layout);
    assert.equal(layout.roomHit,true);
    assert.equal(layout.upgradesHit,true);
    assert.equal(layout.geometry.netPerf.pointer,'none');
   };
-  verify(healthy);verify(stale);
+  verify(early);verify(healthy);verify(stale);
   await page.locator('#lobbyBtn').click();
   assert.match(await page.locator('#netAuthorityLobby').innerText(),/Host updates are delayed/);
   await screenshot('lobby');
@@ -577,19 +613,124 @@ if(!previous&&!rejected)for(const [width,height,touch] of [[320,568,true],[360,6
   await page.locator('#upgradeBagClose').click();
   await page.evaluate(()=>{
    const p=rel04;
-   p.select(-1);
+   p.deselect();
    p.emit(p.rooms[0],'state',structuredClone(hudTest.packet));
   });
+  assert.deepEqual(await page.evaluate(()=>rel04.selection()),{focus:-1,ids:[]});
   const recovered=await hudLayout(page);
   verify(recovered);
+  t.diagnostic(JSON.stringify({early,recovered,selection:await page.evaluate(()=>rel04.selection())}));
   assert.equal(recovered.geometry.netAuthorityBattle.visible,false);
   await screenshot('recovered');
   if(width===390){
+   const settledSelection=()=>page.waitForFunction(()=>{
+    const tools=document.getElementById('selectionTools').getBoundingClientRect();
+    const bar=document.getElementById('bar').getBoundingClientRect();
+    const stage=document.getElementById('stage').getBoundingClientRect();
+    return Math.abs(tools.top-Math.max(stage.top,bar.top-tools.height-7))<1;
+   },null,{polling:20});
    await page.setViewportSize({width:844,height:390});
    await page.evaluate(()=>{rel04.select(hudTest.id);step(3001);});
+   await settledSelection();
    verify(await hudLayout(page));
    await page.setViewportSize({width,height});
+   await settledSelection();
    verify(await hudLayout(page));
   }
  },{viewport:{width,height},isMobile:touch,hasTouch:touch});
 }
+
+if(!previous&&!rejected&&!rel04b)browserCase('REL04-V06 trusted portrait Menu and Zoom Out touches reach separate controls',async(page,t)=>{
+ const screenshot=async phase=>{
+  if(portraitScreenshots)await page.screenshot({path:join(portraitScreenshots,`320x568-${phase}.png`)});
+ };
+ await page.evaluate(async()=>{
+  const p=rel04,{packet,guests:[id]}=p.combatPacket();
+  await p.joinGuest('ABC123');p.welcome(p.rooms[0]);window.touchFixture={packet,id,touches:[]};
+  window.addEventListener('pointerdown',event=>{
+   touchFixture.touches.push({id:event.target.closest('button')?.id??event.target.id,trusted:event.isTrusted,pointer:event.pointerType});
+  },true);
+  window.refreshTouchGuest=()=>{
+   p.emit(p.rooms[0],'state',structuredClone(packet));p.select(id);
+  };
+  refreshTouchGuest();for(let i=0;i<3;i++)step(1000);
+ });
+ const healthy=await hudLayout(page);
+ await screenshot('healthy');
+ await page.evaluate(()=>step(1));
+ const stale=await hudLayout(page);
+ await screenshot('stale');
+ await page.evaluate(()=>refreshTouchGuest());
+ const recovered=await hudLayout(page);
+ await screenshot('recovered');
+ const menuCollision=layout=>layout.collisions.find(row=>row.controls.includes('resetBtn')&&row.controls.includes('cameraOut'));
+ if(rel04c){
+  for(const layout of [healthy,stale,recovered]){
+   const hit=menuCollision(layout);assert.ok(hit);
+   assert.ok(Math.abs(hit.width-22.92)<1&&Math.abs(hit.height-10.64)<1,JSON.stringify(hit));
+  }
+  const before=await page.evaluate(()=>({span:rel04.cameraSpan(),disabled:document.getElementById('resetBtn').disabled}));
+  await page.touchscreen.tap(74,158);
+  const after=await page.evaluate(()=>({span:rel04.cameraSpan(),hit:touchFixture.touches.at(-1),mode:rel04.read().mode}));
+  t.diagnostic(JSON.stringify({healthy,stale,recovered,before,after,point:[74,158]}));
+  assert.deepEqual(after.hit,{id:'cameraOut',trusted:true,pointer:'touch'});
+  assert.equal(after.mode,'guest');
+  assert.ok(after.span>before.span);
+  return;
+ }
+ for(const layout of [healthy,stale,recovered])assert.equal(menuCollision(layout),undefined);
+ const passThrough=await page.evaluate(()=>{
+  const b=document.getElementById('netPerf').getBoundingClientRect();
+  // Chromium can adjust a finger tap near a button. Use a point well inside
+  // the diagnostics with a free canvas area around it.
+  for(let y=Math.ceil(b.top)+20;y<b.bottom-20;y+=4)for(let x=Math.ceil(b.left)+20;x<b.right-20;x+=4){
+   const free=[-20,0,20].every(dx=>[-20,0,20].every(dy=>document.elementFromPoint(x+dx,y+dy)?.id==='scene'));
+   if(free)return {x,y};
+  }
+  return null;
+ });
+ assert.ok(passThrough);
+ await page.touchscreen.tap(passThrough.x,passThrough.y);
+ assert.deepEqual(await page.evaluate(()=>touchFixture.touches.at(-1)),{id:'scene',trusted:true,pointer:'touch'});
+ const zoom=recovered.rectangles.cameraOut,menu=recovered.rectangles.resetBtn;
+ const zoomPoint=[Math.ceil(zoom.left)+4,Math.ceil(zoom.top)+4],menuPoint=[Math.ceil(menu.left)+4,Math.ceil(menu.top)+4];
+ const span=await page.evaluate(()=>rel04.cameraSpan());
+ await page.touchscreen.tap(...zoomPoint);
+ const zoomed=await page.evaluate(()=>({span:rel04.cameraSpan(),hit:touchFixture.touches.at(-1),mode:rel04.read().mode}));
+ assert.deepEqual(zoomed.hit,{id:'cameraOut',trusted:true,pointer:'touch'});
+ assert.equal(zoomed.mode,'guest');
+ assert.ok(zoomed.span>span);
+ // An inherited Guest permission disables Menu. Enable it only in this test
+ // to exercise the real leave handler at the same Guest layout.
+ const guestMenuDisabled=await page.evaluate(()=>{
+  const button=document.getElementById('resetBtn'),disabled=button.disabled;
+  button.disabled=false;return disabled;
+ });
+ assert.equal(guestMenuDisabled,true);
+ await page.touchscreen.tap(...menuPoint);
+ const left=await page.evaluate(()=>({mode:rel04.read().mode,hit:touchFixture.touches.at(-1),menu:!document.getElementById('mainMenu').hidden}));
+ assert.deepEqual(left,{mode:'solo',hit:{id:'resetBtn',trusted:true,pointer:'touch'},menu:true});
+ t.diagnostic(JSON.stringify({healthy,stale,recovered,passThrough,zoomPoint,menuPoint,span,zoomed,guestMenuDisabled,left}));
+},{viewport:{width:320,height:568},isMobile:true,hasTouch:true});
+
+if(!previous&&!rejected&&!rel04b)browserCase('REL04-V06 a trusted Host Menu touch follows the enabled production leave path',async(page,t)=>{
+ const before=await page.evaluate(async()=>{
+  const p=rel04;await p.host('ABC123');p.admit(p.rooms[0],'guest');p.combatPacket();step(1000);
+  window.lastMenuTouch=null;
+  const menu=document.getElementById('resetBtn');
+  menu.addEventListener('pointerdown',event=>{
+   window.lastMenuTouch={trusted:event.isTrusted,pointer:event.pointerType};
+  },{once:true});
+  return {state:p.read().mode,disabled:menu.disabled};
+ });
+ assert.deepEqual(before,{state:'host',disabled:false});
+ const layout=await hudLayout(page);
+ if(rel04c){t.diagnostic(JSON.stringify({before,layout}));return;}
+ assert.deepEqual(layout.collisions.filter(row=>row.controls.includes('resetBtn')),[]);
+ const menu=layout.rectangles.resetBtn;
+ const point=[Math.ceil(menu.right)-5,Math.ceil(menu.top)+4];
+ await page.touchscreen.tap(...point);
+ const after=await page.evaluate(()=>({mode:rel04.read().mode,touch:window.lastMenuTouch,menu:!document.getElementById('mainMenu').hidden}));
+ assert.deepEqual(after,{mode:'solo',touch:{trusted:true,pointer:'touch'},menu:true});
+ t.diagnostic(JSON.stringify({before,layout,point,after}));
+},{viewport:{width:320,height:568},isMobile:true,hasTouch:true});
