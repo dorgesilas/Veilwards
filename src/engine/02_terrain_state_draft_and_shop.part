@@ -79,8 +79,9 @@ const KIND_NAMES={vanguard:'Swords',lancer:'Spears',archer:'Bows',knight:'Knight
 // Trystero only uses public signaling relays to discover peers; gameplay uses WebRTC.
 const net={mode:'solo',room:'',slot:0,members:[],channel:null,actions:null,hostPeer:null,
  frameFatal:null,frameRecovery:null,localMutation:false,
- peers:new Map(),disconnectedRunPeers:new Map(),sending:false,lastSend:0,session:0,waitingSince:0,waitingNotified:false,
+ peers:new Map(),disconnectedRunPeers:new Map(),snapshotTransfers:new Map(),lastSend:0,session:0,waitingSince:0,waitingNotified:false,
  lastReceive:0,recvCount:0,txBytes:0,rxBytes:0,remoteTargets:new Map(),
+ guestConnectedAt:null,guestAuthorityStale:false,
  pendingMoves:new Map(),pendingTargets:new Map(),navigationVersion:1,manualTargetSupported:false,tacticalSupported:false,hostTacticalConfig:null,nextMoveSeq:0,moveAckMs:null,lastMoveAck:0,
  lastPing:0,pingSequence:0,pingSent:0,rttMs:null,
  intent:null,candidates:new Set(),lastHello:0,lastNetError:null};

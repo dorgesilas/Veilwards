@@ -899,6 +899,7 @@ function sendGuestCommand(sid,a){
  // Only the room creator decides authoritative combat. A guest predicts the
  // visual route of their OWN squad and sends the same command to that host.
  const sequenced=['move','hold','attack','tactical'].includes(a.type);
+ if(sequenced&&net.nextMoveSeq>=Number.MAX_SAFE_INTEGER){notify('The order sequence limit has been reached.',2);return false;}
  const seq=sequenced?++net.nextMoveSeq:undefined;
  if(a.type==='attack'||a.type==='tactical'){
   if(a.type==='tactical'&&!net.tacticalSupported){notify('This host does not support tactical modes.',1.8);return false;}

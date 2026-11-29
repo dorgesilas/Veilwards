@@ -3,13 +3,27 @@
 const APP_ID='io.itch.veilwards.p2p.v438';
 const PROTOCOL=438;
 let p2pLibrary=null;
+// Only the current net.session owns live room callbacks. Retiring channels
+// remain keyed by their room code until their close succeeds.
+const closingRooms=new Map(),retiredChannels=new WeakSet();
 async function loadP2P(){if(BUILD_MODE==='solo')throw new Error('Networking disabled in standalone solo build');if(!p2pLibrary)p2pLibrary=import('./p2p_transport.mjs').catch(e=>{p2pLibrary=null;throw e});return p2pLibrary}
 function netLabel(str){$('netStatus').textContent=str}
+function inviteFeedback(message=''){
+ const feedback=$('netInvite');
+ feedback.textContent=message;
+ feedback.hidden=!message;
+}
 function generateCode(){const bytes=new Uint8Array(3);crypto.getRandomValues(bytes);return [...bytes].map(v=>v.toString(16).padStart(2,'0')).join('').toUpperCase()}
 function p2pSend(key,data,target){
  if(net.frameFatal&&key!=='bye')return false;
- const act=net.actions?.[key];if(!act)return false;
- try{const result=target?act.send(data,{target}):act.send(data);if(result?.catch)result.catch(e=>console.warn('P2P send failed',key,e));return true;}
+ const actions=net.actions,session=net.session,act=actions?.[key];if(!act)return false;
+ try{
+  const result=target?act.send(data,{target}):act.send(data);
+  if(result?.catch)result.catch(e=>{
+   if(!net.frameFatal&&net.session===session&&net.actions===actions)console.warn('P2P send failed',key,e);
+  });
+  return true;
+ }
  catch(e){console.warn('P2P send failed',key,e);return false;}
 }
 function lobbyButtons(){
@@ -117,6 +131,15 @@ function correctVisual(entity,target,oldVisual){
  entity.x=oldVisual.x;entity.z=oldVisual.z;
  return {entity,x:target.x,z:target.z};
 }
+function presentGuestAuthority(){
+ const active=net.mode==='guest'&&!net.frameFatal;
+ const message=!active?'':net.guestAuthorityStale?'Host updates are delayed. If the connection drops, try joining again.'
+  :!net.recvCount?'Waiting for the first Host update.':'';
+ const lobby=$('netAuthorityLobby'),battle=$('netAuthorityBattle');
+ lobby.hidden=!message;battle.hidden=!message||state.phase==='lobby';
+ lobby.textContent=message;
+ battle.textContent=message&&net.guestAuthorityStale?'Host updates are delayed.':message;
+}
 function useGuestState(packet){
  if(net.frameFatal||net.mode!=='guest'||!packet||typeof packet!=='object'||!Array.isArray(packet.squads)||!Array.isArray(packet.players))return;
  const capture=typeof benchmarkCapture==='undefined'?null:benchmarkCapture;
@@ -152,6 +175,11 @@ function useGuestState(packet){
  for(const id of localMoveTargets.keys())if(!activeIds.has(id))localMoveTargets.delete(id);
  for(const id of guestMoveAuthority.keys())if(!activeIds.has(id))guestMoveAuthority.delete(id);
  for(const s of state.squads){
+  // The room owns one allocator. The Host tracks acceptance per squad and
+  // can retain it when the same peer reclaims its seat. Never rewind across
+  // snapshots or a stage change while this Guest admission remains active.
+  if(s.owner===net.slot&&Number.isSafeInteger(s.lastMoveSeq)&&s.lastMoveSeq>net.nextMoveSeq)
+   net.nextMoveSeq=s.lastMoveSeq;
   const order=packet.tacticalOrdersById?.[s.id];
   s.tacticalMode=net.tacticalSupported&&validTacticalMode(packet.tacticalModesById?.[s.id])?packet.tacticalModesById[s.id]:'neutral';
   if((state.phase==='combat'||(['shop','reward'].includes(state.phase)&&order?.kind!=='manualAttack'))&&s.alive&&!s.retired&&['manualAttack','attackMove','defend'].includes(order?.kind)&&
@@ -198,7 +226,10 @@ function useGuestState(packet){
   if(previous)e.heading=previous.heading??e.heading;
   targets.set('e'+e.id,correctVisual(e,{x:e.x,z:e.z},previous));
  }
+ const firstSnapshot=!net.recvCount,wasStale=net.guestAuthorityStale;
  net.remoteTargets=targets;net.lastReceive=now;net.recvCount++;
+ if(wasStale){net.guestAuthorityStale=false;netLabel('Host updates resumed.');}
+ if(net.guestConnectedAt!=null&&(firstSnapshot||wasStale))presentGuestAuthority();
  net.rxBytes=wireBytes;
  if(wasWaiting&&state.phase!=='lobby')$('lobby').hidden=true;
  reconcileViewerControls();
@@ -345,19 +376,7 @@ function registerHostPeer(peerId,msg){
  lobbyButtons();notify(name+' joined the room.',2);
 }
 function sendTargetedSnapshot(peerId){
- if(net.frameFatal||net.localMutation)return false;
- const capture=typeof benchmarkCapture==='undefined'?null:benchmarkCapture;
- if(!capture)return p2pSend('state',packState(),peerId);
- const start=performance.now();
- const packet=packState(),sendAt=performance.now();
- const sent=p2pSend('state',packet,peerId);
- if(capture.includes(start)){
-  capture.count('sendAttempts');capture.count('targetedAttempts');
-  capture.add('hostSnapshotPreparation',sendAt-start);
-  capture.add('hostSnapshotSendInvocation',performance.now()-sendAt);
-  if(sent)capture.snapshot('send',null,sendAt);else capture.count('sendFailures');
- }
- return sent;
+ return publishSnapshot(peerId);
 }
 function configureActions(room){
  const keys=['hello','welcome','roster','cmd','state','reject','bye','orderAck','ping','pong'];
@@ -375,10 +394,12 @@ function configureActions(room){
   // Only accept a host that is identified as the original room creator (slot 0).
   if(!Array.isArray(msg.members)||!msg.members.some(m=>m.slot===0&&m.peerId===peerId))return;
   net.mode='guest';net.hostPeer=peerId;net.slot=msg.slot;net.members=msg.members;
+  net.guestConnectedAt=performance.now();
   net.navigationVersion=msg.navigationVersion===2?2:1;
   net.manualTargetSupported=msg.manualTargetVersion===1;net.tacticalSupported=msg.tacticalVersion===1;
   net.waitingNotified=false;net.lastNetError=null;net.candidates.clear();
   netLabel(`Connected! You're player ${msg.slot+1}. Waiting for host to start.`);
+  presentGuestAuthority();
   lobbyButtons();uiStamp='';renderFlow();
  });
  acts.roster.onMessage=listen('guest-roster',(msg,{peerId})=>{
@@ -460,7 +481,7 @@ function configureActions(room){
   useGuestState(packet);
  },'guest-state-failure');
  acts.bye.onMessage=listen('room-bye',(msg,{peerId})=>{
-  if(net.mode==='guest'&&peerId===net.hostPeer){leaveLocal();netLabel('The host ended the room. Create or join another match.');}
+  if(net.mode==='guest'&&peerId===net.hostPeer)leaveGuestRoom('The host ended the room. Create or join another match.');
  });
  room.onPeerJoin=listen('room-discovery',peerId=>{
   if(net.mode==='connecting'&&net.intent==='guest'){
@@ -472,11 +493,12 @@ function configureActions(room){
  });
  room.onPeerLeave=listen('room-peer-departure',peerId=>{
   net.candidates.delete(peerId);
-  if(net.mode==='guest'&&peerId===net.hostPeer){leaveLocal();netLabel('Connection lost. Rejoin the same room from this tab to resume if the host is still running.');}
+  if(net.mode==='guest'&&peerId===net.hostPeer)leaveGuestRoom('Connection lost. Try joining from this tab if the host is still running.');
   else if(net.mode==='host'&&net.peers.has(peerId)){
    const slot=net.peers.get(peerId);
    if(state.run?.owners.includes(slot))net.disconnectedRunPeers.set(peerId,{slot,runId:state.run.id,member:net.members.find(m=>m.slot===slot)||{slot,name:'Commander'}});
    net.peers.delete(peerId);
+   cancelSnapshotTransfer(peerId);
    updateRosterAfterDeparture(slot);p2pSend('roster',{members:net.members});
    notify('Player '+(slot+1)+' disconnected.',2);
   }
@@ -487,6 +509,16 @@ async function room(mode){
  const name=$('playerName').value.trim().slice(0,16)||'Commander';
  const code=mode==='host'?generateCode():$('roomCode').value.trim().toUpperCase();
  if(!/^[A-F0-9]{6}$/.test(code))return netLabel('Enter a six-character hexadecimal room code.');
+ const retired=closingRooms.get(code);
+ if(retired){
+  if(retired.pending)return netLabel('This room is still closing. Try again shortly, join another room, or reload.');
+  const session=net.session;
+  const closed=await closeLocalRoom(retired);
+  if(net.mode==='solo'&&net.session===session&&!net.frameFatal)
+   netLabel(closed?'The previous connection closed. Try entering the room again.'
+    :'The previous connection could not close. Try again, join another room, or reload.');
+  return; // A retry only closes the old channel. The next entry uses current form values.
+ }
  const session=++net.session;
  const prepared=runLocalMutation('local-room-entry',()=>{
   net.frameRecovery=null;net.mode='connecting';net.intent=mode;net.room=code;net.myName=name;
@@ -515,6 +547,7 @@ async function room(mode){
     }
    }
   });
+  if(retiredChannels.has(chan))throw Error('The transport returned a retired room. Try another room or reload');
   net.channel=chan;configureActions(chan);
   if(mode==='host'){
    net.mode='host';net.slot=0;net.members=[{slot:0,name,peerId:selfId}];
@@ -531,24 +564,41 @@ async function room(mode){
 // game. A failed-session exit waits for closure before resetting gameplay.
 function detachLocalRoom(){
  guestImpactClock.clear();guestAreaClock.clear();guestMoveAuthority.clear();
- net.session++;const channel=net.channel;
+ const channel=net.channel,code=net.room;
+ const retired=channel?{channel,code,pending:null}:null;
+ if(retired){retiredChannels.add(channel);if(code)closingRooms.set(code,retired);}
+ net.session++;cancelSnapshotTransfers();
  if(net.mode==='host'){try{p2pSend('bye',{reason:'Host ended room'});}catch{}}
  net.channel=null;net.actions=null;net.mode='solo';net.room='';net.slot=0;net.members=[];
- net.hostPeer=null;net.peers=new Map();net.disconnectedRunPeers.clear();net.sending=false;net.waitingNotified=false;
+ net.hostPeer=null;net.peers=new Map();net.disconnectedRunPeers.clear();net.lastSend=0;net.waitingNotified=false;
  net.remoteTargets.clear();net.pendingMoves.clear();net.pendingTargets.clear();net.navigationVersion=1;net.manualTargetSupported=false;net.tacticalSupported=false;net.hostTacticalConfig=null;net.lastReceive=0;net.recvCount=0;net.rxBytes=0;net.txBytes=0;
- net.moveAckMs=null;net.rttMs=null;net.lastPing=0;net.pingSequence=0;net.nextMoveSeq=0;
+ net.moveAckMs=null;net.lastMoveAck=0;net.rttMs=null;net.lastPing=0;net.pingSent=0;net.pingSequence=0;net.nextMoveSeq=0;
+ net.guestConnectedAt=null;net.guestAuthorityStale=false;
+ presentGuestAuthority();
+ inviteFeedback();
  net.intent=null;net.candidates.clear();net.lastNetError=null;
- return channel;
+ return retired;
+}
+function closeRoom(retired){
+ if(retired.pending)return retired.pending;
+ const release=()=>{if(closingRooms.get(retired.code)===retired)closingRooms.delete(retired.code);};
+ const result=retired.channel.leave();
+ if(!result?.then){release();return;}
+ retired.pending=Promise.resolve(result).then(release).finally(()=>{retired.pending=null;});
+ return retired.pending;
+}
+async function closeLocalRoom(retired){
+ try{if(retired)await closeRoom(retired);return true;}
+ catch(error){console.warn('P2P close:',error);return false;}
 }
 function leaveLocal(){
  if(net.frameFatal)return Promise.resolve();
- const channel=detachLocalRoom();
- // Wait for the old room to close before rejoining with the same app ID / room ID.
- // Trystero may otherwise return the old (closed) room from its internal cache.
- let closing=Promise.resolve();
- if(channel){try{closing=Promise.resolve(channel.leave()).catch(e=>console.warn('P2P close:',e))}catch(e){console.warn('P2P close:',e)}}
+ const closing=closeLocalRoom(detachLocalRoom());
  $('lobby').hidden=true;reset();lobbyButtons();
  return closing;
+}
+function leaveGuestRoom(message){
+ leaveLocal();$('lobby').hidden=false;$('mainMenu').hidden=true;netLabel(message);
 }
 $('lobbyBtn').onclick=()=>{$('lobby').hidden=!$('lobby').hidden;uiStamp='';if(!$('lobby').hidden)$('mainMenu').hidden=true;else renderFlow()};
 $('lobbyClose').onclick=()=>{$('lobby').hidden=true;uiStamp='';renderFlow()};
@@ -560,11 +610,12 @@ $('retryRoom').onclick=async()=>{
  $('retryRoom').disabled=true;netLabel('Restarting the peer connection…');
  const closing=runLocalMutation('local-retry-leave',leaveLocal),session=net.session;
  if(net.frameFatal)return;
- await closing;
+ const closed=await closing;
  if(net.frameFatal||net.session!==session||net.mode!=='solo')return;
  $('playerName').value=name;$('roomCode').value=code;
  $('mainMenu').hidden=true;$('lobby').hidden=false;
  $('retryRoom').disabled=false;
+ if(closed===false)return netLabel('The previous connection could not close. Try Join again, choose another room, or reload.');
  await room('guest');
 };
 $('shareRoom').onclick=async()=>{
@@ -576,8 +627,9 @@ $('shareRoom').onclick=async()=>{
  const invite=url.toString();
  if(navigator.share){try{await navigator.share({title:'Veilwards P2P co-op',text:'Join my Veilwards match · room '+net.room,url:invite});return}
   catch(e){if(e?.name==='AbortError')return}}
- try{await navigator.clipboard.writeText(invite);if(!net.frameFatal&&net.session===session)netLabel('Invite link copied · room '+net.room+' (keep this tab open).')}
- catch{if(!net.frameFatal&&net.session===session)netLabel('Room '+net.room+' · Copy this address: '+invite)}
+ if(net.frameFatal||net.session!==session)return;
+ try{await navigator.clipboard.writeText(invite);if(!net.frameFatal&&net.session===session)inviteFeedback('Invite link copied · room '+net.room+' (keep this tab open).')}
+ catch{if(!net.frameFatal&&net.session===session)inviteFeedback('Room '+net.room+' · Copy this address: '+invite)}
 };
 const startOnlineDraft=localMutationHandler('local-online-start',()=>{
  startDraft(net.members.map(m=>m.slot));lobbyButtons();return true;
@@ -588,30 +640,61 @@ $('beginOnline').onclick=()=>{
 };
 $('leaveRoom').onclick=localMutationHandler('local-return-to-menu',leaveLocal);
 function sendSnapshot(){
- if(net.frameFatal||net.localMutation)return;
+ publishSnapshot();
+}
+function publishSnapshot(target=null){
+ if(net.frameFatal||net.localMutation)return false;
  const capture=typeof benchmarkCapture==='undefined'?null:benchmarkCapture;
  const start=capture?performance.now():0,probe=capture?.includes(start)?capture:null;
- if(probe)probe.count('sendAttempts');
- if(net.mode!=='host'||net.sending||net.members.length<2||!net.channel){
-  if(probe)probe.count(net.mode!=='host'?'skippedRole':net.sending?'skippedInFlight':net.members.length<2?'skippedNoPeers':'skippedNoChannel');
-  return;
+ if(probe){probe.count('sendAttempts');if(target!==null)probe.count('targetedAttempts');}
+ const peers=target===null?[...net.peers.keys()]:net.peers.has(target)?[target]:[];
+ if(net.mode!=='host'||!peers.length||!net.channel||!net.actions?.state){
+  if(probe)probe.count(net.mode!=='host'?'skippedRole':!peers.length?'skippedNoPeers':'skippedNoChannel');
+  return false;
  }
- net.sending=true;
+ const available=peers.filter(peer=>!net.snapshotTransfers.has(peer));
+ if(!available.length){if(probe)probe.count('skippedInFlight');return false;}
  try{
   const packet=packState();
   const serializeAt=probe?performance.now():0;
-  net.txBytes=JSON.stringify(packet).length;
+  if(target===null)net.txBytes=JSON.stringify(packet).length;
   const sendAt=probe?performance.now():0;
-  const sent=net.actions.state.send(packet);
+  let invoked=false;
+  for(const peer of available)if(sendPeerSnapshot(peer,packet,probe))invoked=true;
   if(probe){
    probe.add('hostSnapshotPreparation',serializeAt-start);
-   probe.add('hostSnapshotSerialization',sendAt-serializeAt);
+   if(target===null)probe.add('hostSnapshotSerialization',sendAt-serializeAt);
    probe.add('hostSnapshotSendInvocation',performance.now()-sendAt);
-   probe.snapshot('send',net.txBytes,sendAt);
+   if(invoked)probe.snapshot('send',target===null?net.txBytes:null,sendAt);
   }
-  Promise.resolve(sent).catch(e=>{
+  return invoked;
+ }catch(error){
+  if(target!==null)throw error; // Targeted preparation runs inside host-hello containment.
+  if(probe)probe.count('sendFailures');console.warn('P2P snapshot error',error);return false;
+ }
+}
+function sendPeerSnapshot(peer,packet,probe){
+ const session=net.session,actions=net.actions,transfer=new AbortController();
+ net.snapshotTransfers.set(peer,transfer);
+ const finish=(failed,error)=>{
+  if(net.frameFatal||net.session!==session||net.actions!==actions||net.snapshotTransfers.get(peer)!==transfer)return;
+  net.snapshotTransfers.delete(peer);
+  if(failed){
    if(probe&&benchmarkCapture===probe&&probe.includes(performance.now()))probe.count('sendFailures');
-   console.warn('P2P snapshot error',e);
-  }).finally(()=>{net.sending=false});
- }catch(e){net.sending=false;if(probe)probe.count('sendFailures');console.warn('P2P snapshot error',e)}
+   console.warn('P2P snapshot error',peer,error);
+  }
+ };
+ try{
+  const sent=actions.state.send(packet,{target:peer,signal:transfer.signal});
+  Promise.resolve(sent).then(()=>finish(false),error=>finish(true,error));
+  return true;
+ }catch(error){finish(true,error);return false;}
+}
+function cancelSnapshotTransfer(peer){
+ const transfer=net.snapshotTransfers.get(peer);
+ net.snapshotTransfers.delete(peer);
+ transfer?.abort();
+}
+function cancelSnapshotTransfers(){
+ for(const peer of net.snapshotTransfers.keys())cancelSnapshotTransfer(peer);
 }

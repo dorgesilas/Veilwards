@@ -11,7 +11,7 @@ const FRAME_PRESENTATION_FAILURE_LIMIT=3,FRAME_PRESENTATION_HEALTHY_PASSES=10;
 let framePending=false,framePhase='idle',frameInLab=false,frameLabPresentationFailure=false;
 let lastFrameFailure=null,lastFrameExitFailure=null,frameRecoveryIssues=null;
 let outlineRestorePending=null,outlineRestoreError=null;
-let failedRoomChannel=null,frameExitPending=false;
+let failedRoom=null,frameExitPending=false;
 const WEBGL_RESTORE_SECONDS=10,WEBGL_VISIBLE_GAP_MS=250;
 let rendererLoss=null,verifyRestoredFrame=false;
 
@@ -113,6 +113,9 @@ function stopFailedFrame(classification,attempt,error,phase=framePhase){
  frameRecoveryIssues=null;
  if(outlineRestoreError)(frameRecoveryIssues={}).outline=frameErrorDetails(outlineRestoreError);
  recordFrameFailure(classification,attempt,error,phase);
+ tryFailureRecoveryStep('network-publication',cancelSnapshotTransfers);
+ net.guestAuthorityStale=false;
+ tryFailureRecoveryStep('authority-status',()=>{if(net.mode==='guest')presentGuestAuthority();});
  if(rendererLoss)tryFailureRecoveryStep('context-visibility',stopRendererVisibilityTracking);
  tryFailureRecoveryStep('block-input',()=>{stage.inert=true;});
  tryFailureRecoveryStep('cancel-input',cancelSessionInput);
@@ -157,17 +160,17 @@ function exitFrameFailure(){
  if(!net.frameFatal||frameExitPending)return;
  frameExitPending=true;
  try{
-  if(!failedRoomChannel&&net.mode!=='solo')failedRoomChannel=detachLocalRoom();
-  if(failedRoomChannel){
-   const closing=failedRoomChannel.leave();
+  if(!failedRoom&&net.mode!=='solo')failedRoom=detachLocalRoom();
+  if(failedRoom){
+   const closing=closeRoom(failedRoom);
    if(closing?.then){
     tryFailureRecoveryStep('exit-message',()=>{$('frameFailureMessage').textContent='Closing the room. You can reload the game if it stays here.';});
     Promise.resolve(closing).then(()=>{
-     failedRoomChannel=null;completeFailedFrameExit();
+     failedRoom=null;completeFailedFrameExit();
     },error=>reportFrameExitFailure('room-close',error));
     return;
    }
-   failedRoomChannel=null;
+   failedRoom=null;
   }
  }catch(error){
   reportFrameExitFailure('room-close',error);
@@ -286,6 +289,11 @@ function drawFrame(t){const frameDelta=Math.max(0,(t-lastTime)/1000),dt=Math.min
  }
  framePhase='network';
  if(net.mode==='host'&&t-net.lastSend>260){net.lastSend=t;sendSnapshot()}
+ if(net.mode==='guest'&&net.guestConnectedAt!=null&&!net.guestAuthorityStale&&
+    t-(net.recvCount?net.lastReceive:net.guestConnectedAt)>3000){
+  net.guestAuthorityStale=true;
+  presentGuestAuthority();
+ }
  if(net.mode==='guest'&&net.hostPeer&&t-net.lastPing>2100){
   net.lastPing=t;net.pingSent=t;net.pingSequence++;
   p2pSend('ping',{seq:net.pingSequence},net.hostPeer);

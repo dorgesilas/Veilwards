@@ -28,7 +28,8 @@ function instrument(source){
    for(const s of state.squads.slice(0,2))s.route=[{x:3,z:3}];
    window.snapshots=[];window.commands=[];
    if(role==='solo')return;
-   net.mode=role;net.slot=0;net.members=[{slot:0},{slot:1}];net.channel={leave(){}};
+   net.mode=role;net.slot=0;net.members=[{slot:0,peerId:'host'},{slot:1,peerId:'guest'}];net.channel={leave(){}};
+   if(role==='host')net.peers.set('guest',1);
    net.hostPeer=role==='guest'?'host':null;
    net.actions={state:{send(packet){snapshots.push(packet.squads.slice(0,2).map(row=>row.at(-1).length));}},
     cmd:{send(command){commands.push(command);}},bye:{send(){}}};
