@@ -1,0 +1,38 @@
+TAP version 13
+# Subtest: REL04-V01 clipboard success cannot erase stale authority
+ok 1 - REL04-V01 clipboard success cannot erase stale authority
+  ---
+  duration_ms: 3940.815587
+  type: 'test'
+  ...
+# {"awaiting":{"lobby":"","battle":"","status":"Connected! You're player 2. Waiting for host to start.","perf":"","stale":false},"fresh":{"lobby":"","battle":"","status":"Connected! You're player 2. Waiting for host to start.","perf":"","stale":false},"delayed":{"lobby":"","battle":"","status":"Host updates are delayed. If the connection drops, try joining again.","perf":"","stale":true},"shared":{"lobby":"","battle":"","status":"Invite link copied · room ABC123 (keep this tab open).","perf":"","stale":true},"unrelated":{"lobby":"","battle":"","status":"Other current-session status","perf":"","stale":true},"recovered":{"lobby":"","battle":"","status":"Host updates resumed.","perf":"","stale":false},"delayedAgain":{"lobby":"","battle":"","status":"Host updates are delayed. If the connection drops, try joining again.","perf":"","stale":true}}
+# Subtest: REL04-V01 clipboard rejection cannot erase stale authority
+ok 2 - REL04-V01 clipboard rejection cannot erase stale authority
+  ---
+  duration_ms: 2572.301189
+  type: 'test'
+  ...
+# {"awaiting":{"lobby":"","battle":"","status":"Connected! You're player 2. Waiting for host to start.","perf":"","stale":false},"fresh":{"lobby":"","battle":"","status":"Connected! You're player 2. Waiting for host to start.","perf":"","stale":false},"delayed":{"lobby":"","battle":"","status":"Host updates are delayed. If the connection drops, try joining again.","perf":"","stale":true},"shared":{"lobby":"","battle":"","status":"Room ABC123 · Copy this address: http://veilwards.test/?room=ABC123","perf":"","stale":true},"unrelated":{"lobby":"","battle":"","status":"Other current-session status","perf":"","stale":true},"recovered":{"lobby":"","battle":"","status":"Host updates resumed.","perf":"","stale":false},"delayedAgain":{"lobby":"","battle":"","status":"Host updates are delayed. If the connection drops, try joining again.","perf":"","stale":true}}
+# Subtest: REL04-V02 combat freshness updates between performance HUD samples
+ok 3 - REL04-V02 combat freshness updates between performance HUD samples
+  ---
+  duration_ms: 2731.339197
+  type: 'test'
+  ...
+# {"normal":{"lobby":"","battle":"","status":"Connected! You're player 2. Waiting for host to start.","perf":"GUEST · 1 callback FPS · 1 render FPS · sim 0.0ms · draw 0.0ms · 1397 calls · 181 casters · shadows ON · sphere receivers selective","stale":false},"stale":{"lobby":"","battle":"","status":"Host updates are delayed. If the connection drops, try joining again.","perf":"GUEST · 1 callback FPS · 1 render FPS · sim 0.0ms · draw 0.0ms · 1397 calls · 181 casters · shadows ON · sphere receivers selective","stale":true},"beforeHud":{"lobby":"","battle":"","status":"Host updates are delayed. If the connection drops, try joining again.","perf":"GUEST · 1 callback FPS · 1 render FPS · sim 0.0ms · draw 0.0ms · 1397 calls · 181 casters · shadows ON · sphere receivers selective","stale":true},"sample":{"lobby":"","battle":"","status":"Host updates are delayed. If the connection drops, try joining again.","perf":"GUEST · HOST UPDATES DELAYED · 3 callback FPS · 1 render FPS · sim 0.0ms · draw 0.0ms · 1397 calls · 181 casters · shadows ON · sphere receivers selective","stale":true},"recovered":{"lobby":"","battle":"","status":"Host updates resumed.","perf":"GUEST · HOST UPDATES DELAYED · 3 callback FPS · 1 render FPS · sim 0.0ms · draw 0.0ms · 1397 calls · 181 casters · shadows ON · sphere receivers selective","stale":false}}
+# Subtest: REL04-V03 first actual Guest Hold allocates above retained Host history
+ok 4 - REL04-V03 first actual Guest Hold allocates above retained Host history
+  ---
+  duration_ms: 3803.2415
+  type: 'test'
+  ...
+# {"floor":{"next":0,"move":null,"target":null,"ack":null},"issued":true,"command":{"squadId":1,"action":{"type":"hold"},"seq":1},"sequences":{"next":1,"move":1,"target":null,"ack":null}}
+1..4
+# tests 4
+# suites 0
+# pass 4
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 13895.586695
