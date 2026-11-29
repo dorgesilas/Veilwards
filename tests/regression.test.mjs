@@ -6044,6 +6044,9 @@ test('CF2D replaying a completed checkpoint cannot duplicate Last Stand consumpt
 function recoveryReconnect2d(){
  const h=groupNetwork();
  runInContext(network.slice(network.indexOf('function updateRosterAfterDeparture('),network.indexOf('function configureActions(')),h.host.ctx);
+ h.host.ctx.AbortController=AbortController;
+ runInContext(network.slice(network.indexOf('function sendSnapshot(){')),h.host.ctx);
+ runInContext("net.channel=groupRoom;net.actions.state.send=(packet,{target})=>p2pSend('state',packet,target)",h.host.ctx);
  runInContext("const PROTOCOL=438;globalThis.lobbyButtons=()=>{};net.localPeer='host';net.members=[{slot:0,name:'Host',peerId:'host'},{slot:1,name:'Guest',peerId:'guest'}]",h.host.ctx);
  runInContext("const PROTOCOL=438;globalThis.netLabel=()=>{};globalThis.lobbyButtons=()=>{}",h.guest.ctx);
  return {...h,disconnect(){runInContext("groupRoom.onPeerLeave('guest')",h.host.ctx)},rejoin(peer='guest'){h.host.ctx.rejoinPeer=peer;runInContext('registerHostPeer(rejoinPeer,{protocol:438,name:"Guest",slot:1})',h.host.ctx)}};

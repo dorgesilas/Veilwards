@@ -23,7 +23,7 @@ function harness(){
  }};
  const shapes=['cube','ceramicBody','ceramicHeroCape','ceramicHead','ceramicHat','rookBody','rookLip','rookTop','cone','ball'];
  const context=createContext({
-  window:{devicePixelRatio:1},performance:{now(){reads++;return now;}},console,renderer,rendererLoss:null,
+  window:{devicePixelRatio:1},performance:{now(){reads++;return now;}},console,renderer,rendererLoss:null,AbortController,
   ...Object.fromEntries(shapes.map(shape=>[shape,{id:shape}])),
   usedPools:new Map(),dynamicPools:new Map(),paintedSpherePools:new Map(),innerWidth:900,innerHeight:600,devicePixelRatio:1,
   canvas:{width:900,height:600,clientWidth:900,clientHeight:600,
@@ -261,12 +261,12 @@ test('snapshot instrumentation leaves payload identity intact and distinguishes 
  const h=harness(),{run,context}=h;
  const packet={wireVersion:10,name:'é🐈',squads:[],players:[0,1]},sent=[];
  Object.assign(context,{packState:()=>packet});
- Object.assign(context.net,{mode:'host',sends:0,sending:true,members:[0,1],channel:{},
+ Object.assign(context.net,{mode:'host',peers:new Map([['guest',1]]),snapshotTransfers:new Map([['guest',new AbortController()]]),members:[0,1],channel:{},
   actions:{state:{send(value){sent.push(value);return Promise.resolve();}}}});
  run('function sendSnapshot(){'+networkSource+'\nbenchmarkCapture=new BenchmarkCapture(0,100);');
- run('sendSnapshot();net.sending=false;sendSnapshot();');
+ run('sendSnapshot();cancelSnapshotTransfer("guest");sendSnapshot();');
  await new Promise(resolve=>setImmediate(resolve));
- assert.equal(context.net.sending,false);
+ assert.equal(context.net.snapshotTransfers.size,0);
  assert.deepEqual(sent,[packet]);
  assert.equal(sent[0],packet);
  const {network,cpuWallMs}=plain(run('benchmarkCapture.close(100)'));
