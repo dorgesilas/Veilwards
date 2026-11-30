@@ -63,7 +63,9 @@ function makeHarness(){
  const wireEnd=network.indexOf('function correctVisual(',wireStart);
  assert.ok(wireStart>=0&&wireEnd>wireStart);
  runInContext(network.slice(wireStart,wireEnd),ctx);
- runInContext(renderer.slice(renderer.indexOf("function swordAttachment("),renderer.indexOf("function soldier(")),ctx);
+ runInContext(renderer.slice(renderer.indexOf("function useRefinedSword("),renderer.indexOf("function soldier(")),ctx);
+ const equipment=read('04a_appearance_rendering.part');
+ runInContext(equipment.match(/const SWORD_GRIP_ANCHOR=.*?;/)[0]+equipment.match(/function refinedSwordForwardOffset\(hero\)\{[^}]+\}/)[0],ctx);
  const formationStart=renderer.indexOf('function localOff(lx,lz,heading){');
  const formationEnd=renderer.indexOf('function drawEnemy(e,t){',formationStart);
  assert.ok(formationStart>=0&&formationEnd>formationStart);
@@ -4083,7 +4085,10 @@ function patrolRefinement(kind='hero'){
 function actualSoldier(h){
  for(const name of ['cube','ball','cone','ceramicBody','ceramicSkirtBand','ceramicHeroCape','ceramicShoulder','ceramicHead','ceramicHat','swordBlade','spearTip','curvedBow','ceramicRidge'])h.ctx[name]=name;
  h.ctx.blendHex=(a,b,t)=>a;h.ctx.addSelectedOutlinePart=()=>{};
- runInContext(renderer.slice(renderer.indexOf('function swordAttachment('),renderer.indexOf('function localOff(')),h.ctx);
+ h.ctx.drawAppearanceBanner=()=>{};
+ h.ctx.lanceShaft=()=>({id:'segmented-shaft'});
+ h.ctx.drawRefinedSword=(part,archetype,x,z)=>part('swordBlade',x,.625,z,1,1,1,'#ffffff');
+ runInContext(renderer.slice(renderer.indexOf('function useRefinedSword('),renderer.indexOf('function localOff(')),h.ctx);
 }
 
 test('v4.44 input: Z issues Attack-Move once, rearms Neutral, then an ordinary click retreats',()=>{

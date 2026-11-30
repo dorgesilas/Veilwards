@@ -50,7 +50,13 @@ async function openGame(page,html=solo,query=''){
 async function exerciseOutline(fault,offscreen,reference){
  const page=await browser.newPage({viewport:{width:640,height:360},ignoreHTTPSErrors:true});
  try{
-  await openGame(page);
+  // Freeze the banner pose while comparing exact pixels across recovery frames.
+  const boot='scheduleFrame();\n})();';
+  const fixture=solo.replace(boot,`
+   const advanceBannerFrame=beginBannerFrame;
+   beginBannerFrame=()=>{advanceBannerFrame();bannerTime=0;};
+  `+boot);
+  await openGame(page,fixture);
   return await page.evaluate(async({fault,offscreen,reference,scenario,variant})=>{
    const {Color,WebGLCubeRenderTarget}=await import('https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js');
    const dev=window.__VEILWARDS_DEV__,{benchmark,rendererInstance:renderer}=dev;
@@ -472,7 +478,8 @@ test('figure spheres preserve transforms, tint and actual shadow submissions thr
   assert.ok(frames['turned-and-moved'].batches>frames['selected-fast'].batches);
   assert.ok(frames.defeated.parts.length<frames.resurrected.parts.length);
   assert.equal(frames.resurrected.parts.length,frames['selected-fast'].parts.length);
-  assert.ok(frames['stress-spawned'].parts.length>=1400);
+  // The refined sword incorporates its pommel in the sword mesh.
+  assert.ok(frames['stress-spawned'].parts.length>=1200);
   assert.notDeepEqual(frames['stress-moving'].parts,frames['stress-spawned'].parts);
   assert.equal(frames.cleared.parts.length+frames['stress-cleared'].parts.length,0);
 
@@ -992,7 +999,7 @@ phase2ResolveLoneSpin=(s,cast,bonus)=>{
 const observedDraw=draw;
 draw=(shape,...args)=>{
  const result=observedDraw(shape,...args);
- if(shape===swordBlade&&Math.abs(args[11])>.02){
+ if(shape.appearanceEquipment&&shape.id.includes(':sword:')&&Math.abs(args[11])>.02){
   castProbe.visible??=performance.now();
  }
  return result;

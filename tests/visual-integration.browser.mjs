@@ -38,16 +38,53 @@ const instrumented=html.replace(end,`
    spawn({kind:'brute',trainingDummy:true,invulnerable:true,position:{x:s.x,z:s.z+.85}});
   },
   focusEquipment:()=>{
-   const found=[],submit=draw;
+   const found=[],submit=draw,line=fxCtx.lineTo,stroke=fxCtx.stroke;
+   let lastPoint,trail;
+   fxCtx.lineTo=function(x,y){lastPoint={x,y};return line.call(this,x,y);};
+   fxCtx.stroke=function(){if(this.strokeStyle==='#ffdd9d')trail=lastPoint;return stroke.call(this);};
    draw=(shape,...args)=>{if(shape.appearanceEquipment&&shape.id.includes(':sword:'))
-    found.push({id:shape.id,position:args.slice(0,3),angles:[args[7],args[10],args[11]]});
+    found.push({shape,id:shape.id,position:args.slice(0,3),angles:[args[7],args[10],args[11]]});
     return submit(shape,...args);
    };
    const s=viewerFocusSession()?.squad;
-   try{render();}finally{draw=submit;}
+   try{render();}finally{draw=submit;fxCtx.lineTo=line;fxCtx.stroke=stroke;}
    const meshes=[...appearanceEquipmentBatches.values()].reduce((sum,batch)=>sum+batch.count,0);
-   return {sword:found[0],meshes,cast:s?.skillCast?.which??null,
-    hit:s?.skillCast?.firstHit??false,glError:renderer.getContext().getError()};
+   const sword=found[0],matrix=new THREE.Matrix4();
+   if(sword){
+    const geometry=paintedUnitGeometry(sword.shape,sword.angles[0]),batch=appearanceEquipmentBatches.get(geometry);
+    if(batch)batch.getMatrixAt(0,matrix);
+    else{
+     const model=[...dynamicPools.values()].flat().find(obj=>obj.visible&&obj.geometry===geometry);
+     model.updateMatrix();matrix.copy(model.matrix);
+    }
+    delete sword.shape;
+   }
+   const tip=new THREE.Vector3(0,REFINED_SWORD_TIP,0).applyMatrix4(matrix);
+   const projected=project(tip.x+MAP_CENTER.x,tip.y,tip.z+(H-1)/2);
+   return {sword,meshes,matrix:matrix.elements,trailError:trail?Math.hypot(projected.x-trail.x,projected.y-trail.y):null,
+    cast:s?.skillCast?.which??null,hit:s?.skillCast?.firstHit??false,glError:renderer.getContext().getError()};
+  },
+  defaults:(role='solo')=>{
+   net.mode=role;net.slot=role==='guest'?1:0;
+   const weapons=[],submit=draw;
+   draw=(shape,x,y,z,sx,sy,sz,color,...transform)=>{
+    if(shape.appearanceEquipment)weapons.push({shape:shape.id,z,color:typeof color==='string'?color:color.key,
+     triangles:shape.geometry.attributes.position.count/3});
+    return submit(shape,x,y,z,sx,sy,sz,color,...transform);
+   };
+   try{
+    presentGameplayAppearance();startDraw(true,true);beginBannerFrame();
+    const foreign=otherAllyColor(net.slot===0?1:0);
+    const local=renderAppearance;
+    for(const [id,type,hero,ally,enemy,preset] of [
+     [91,'vanguard',true,null,false,local],[92,'vanguard',false,foreign,false,null],
+     [93,'lancer',false,null,true,null],[94,'lancer',false,foreign,false,null]
+    ])soldier(id-93,0,0,'#ca5668',0,hero,type,0,false,enemy,1,0,
+       id===91?'warband':id===94?'regiment':false,ally,0,0,preset,id,'hero');
+    finishDraw();finishBannerFrame();
+    return {weapons,playerTint:foreign,banners:[...bannerCloths.values()].map(b=>({
+     ...b.design,animated:b.wasDeformed})),batchCount:appearanceEquipmentBatches.size};
+   }finally{draw=submit;net.mode='solo';net.slot=0;}
   },
   clearance:()=>{
    const results=[];
@@ -300,10 +337,62 @@ test('Hero Focus poses the active gameplay refined sword through the shared batc
  assert.equal(attack.sword.id,before.sword.id);
  assert.notDeepEqual(attack.sword.angles,before.sword.angles);
  assert.ok(attack.meshes>0);assert.equal(attack.glError,0);
+ assert.ok(attack.trailError!==null&&attack.trailError<.02,'trail ends at the actual rendered blade tip');
+ const pooled=await page.evaluate(()=>{
+  __VEILWARDS_DEV__.setFigureSilhouetteInstancing(false);
+  return visualIntegration.focusEquipment();
+ });
+ assert.ok(pooled.matrix.every((value,index)=>Math.abs(value-attack.matrix[index])<1e-6));
  await page.locator('#focusExit').click();
  assert.equal(await page.locator('#focusTouch,#focusExit').evaluateAll(nodes=>nodes.every(node=>node.hidden)),true);
  await page.locator('#resetBtn').click();
  await page.locator('#startShowcase').click();
  assert.equal(await page.locator('#focusEnter,#focusExit,#focusTouch').evaluateAll(nodes=>nodes.every(node=>node.hidden)),true);
  assert.equal(await page.evaluate(()=>__VEILWARDS_DEV__.runtimeFailure().fatal),null);
+});
+
+
+test('production equipment survives fresh storage, legacy presets and restoring colors in Solo and peer views',async t=>{
+ const page=await pageFor(t,{viewport:{width:844,height:390}});
+ const play=async()=>{
+  await page.locator('#startSolo').click();
+  await page.locator('.draftChoice').filter({hasText:'Lone'}).click();
+  await page.evaluate(()=>{__VEILWARDS_DEV__.setShadows(false);stepFrame(50);});
+ };
+ const inventory=async()=>await page.evaluate(()=>visualIntegration.defaults());
+ const verify=result=>{
+  const [hero,peer,enemy,ally]=result.weapons;
+  assert.match(hero.shape,/:sword:/);assert.match(peer.shape,/:sword:/);
+  assert.ok(Math.abs(hero.z-.245)<1e-6);assert.ok(Math.abs(peer.z-.195*.515)<1e-6);
+  assert.equal(enemy.triangles,28);assert.equal(ally.triangles,28);
+  assert.equal(enemy.color,'#b64b5b');assert.notEqual(ally.color,'#e0d3c0');
+  assert.equal(result.banners.length,2);
+  assert.ok(result.banners.every(b=>b.animated));assert.ok(result.batchCount>=3);
+ };
+ await play();
+ assert.equal(await page.evaluate(()=>visualIntegration.applied()),null);
+ const fresh=await inventory();verify(fresh);
+ await page.locator('#resetBtn').click();
+ await page.locator('#startShowcase').click();
+ const old=await contents('example-preset.json');
+ old.preset.appearance.swordModel='original';old.preset.appearance.swordAttachment='vis04a';
+ old.preset.appearance.bannerMode='legacy';old.preset.appearance.warbandEnabled=false;
+ await upload(page,'presetFile',old);
+ await page.locator('#presetsTab').click();
+ await page.locator('#applyGameplayAppearance').click();
+ await page.locator('#exitShowcase').click();
+ await play();
+ const applied=await page.evaluate(()=>visualIntegration.applied());
+ assert.equal(applied.swordModel,'original');assert.equal(applied.swordAttachment,'vis04a');
+ verify(await inventory());
+ const guest=await page.evaluate(()=>visualIntegration.defaults('guest'));verify(guest);
+ assert.ok(guest.banners.some(b=>b.family==='regiment'&&b.colors[0]!=='#246a73'));
+ await page.locator('#resetBtn').click();
+ await page.locator('#startShowcase').click();
+ await page.locator('#presetsTab').click();
+ await page.locator('#clearGameplayAppearance').click();
+ await page.locator('#exitShowcase').click();
+ await play();
+ assert.equal(await page.evaluate(()=>visualIntegration.applied()),null);
+ assert.deepEqual(await inventory(),fresh);
 });

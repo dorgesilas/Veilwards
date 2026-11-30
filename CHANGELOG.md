@@ -2,6 +2,8 @@
 
 ## v4.48 RC — Hero Focus Integration
 
+- Made VIS-04C swords, lance segmentation, attachments and animated standards the default production assets. Presets still customize colors and banner styling.
+
 - Integrated keyboard and mouse and landscape touch Focus controls for an owned Lone Hero.
 - Added aim-based attacks, mobile target locks, planted basic attack commitments and skill previews and poses.
 - Integrated host-authoritative Focus input, guest prediction, interruption handling and negotiated snapshot state.

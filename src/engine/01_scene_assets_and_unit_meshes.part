@@ -365,14 +365,14 @@ function drawFigureSilhouetteInstance(shape,x,y,z,sx,sy,sz,linearColor,rot,pitch
  }
  writePaintedFigureInstance(batch,x,y,z,sx,sy,sz,linearColor,rot,pitch,roll);
 }
-function drawAppearanceEquipmentInstance(shape,x,y,z,sx,sy,sz,rot,pitch=0,roll=0){
+function drawAppearanceEquipmentInstance(shape,x,y,z,sx,sy,sz,linearColor,rot,pitch=0,roll=0){
  const geometry=paintedUnitGeometry(shape,rot);
  let batch=appearanceEquipmentBatches.get(geometry);
  if(!batch||batch.count===batch.instanceMatrix.count){
   batch=growPaintedFigureBatch(geometry,batch,'Appearance equipment instances');
   appearanceEquipmentBatches.set(geometry,batch);
  }
- writePaintedFigureInstance(batch,x,y,z,sx,sy,sz,batch.material.color,rot,pitch,roll);
+ writePaintedFigureInstance(batch,x,y,z,sx,sy,sz,linearColor,rot,pitch,roll);
 }
 function finishAppearanceEquipment(){
  for(const [geometry,batch] of appearanceEquipmentBatches){
@@ -600,7 +600,7 @@ function draw(shape,x,y,z,sx,sy,sz,color,rot=0,paintUnit=false,opacity=1,pitch=0
   return;
  }
  if(shape.appearanceEquipment&&paintUnit===true&&instanceFigureSilhouettes&&opacity>=.995&&sx>0&&sy>0&&sz>0){
-  drawAppearanceEquipmentInstance(shape,x,y,z,sx,sy,sz,rot,pitch,roll);
+  drawAppearanceEquipmentInstance(shape,x,y,z,sx,sy,sz,slot?.painted.color??paintedVertexMaterial(color).color,rot,pitch,roll);
   return;
  }
  const soldierPart=paintUnit&&figureSilhouetteShapes.has(shape);

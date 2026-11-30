@@ -478,8 +478,9 @@ function drawTerrain(shadowVariant,layout=terrainRenderLayout(isFlatBattlefield(
 // The v0.7 ceramic mesh profiles are restored, with a subtle 6% width increase to the body only.
 // Faces remain blank, hats remain open kettle hats, and class colors stay on robes/capes for readability.
 // Weapons are now class-specific in the actual game build rather than placeholders.
-function swordAttachment(appearance,hero){
- const adjusted=appearance?.swordModel==='refined'&&appearance.swordAttachment==='adjusted';
+function useRefinedSword(appearance,showcase){return !showcase||appearance?.swordModel==='refined';}
+function swordAttachment(appearance,hero,showcase=false){
+ const adjusted=!showcase||appearance?.swordModel==='refined'&&appearance.swordAttachment==='adjusted';
  return {x:hero?.075:.165,z:(hero?.195:.105)+(adjusted?refinedSwordForwardOffset(hero):0)};
 }
 function poseSwordPoint(x,y,z,pose){
@@ -489,7 +490,7 @@ function poseSwordPoint(x,y,z,pose){
   z:z+pose.gripZ+edge*Math.sin(pose.weaponYaw)};
 }
 function soldier(x,y,z,color,heading,hero,type,t,motion,enemy=false,scale=1,outlineBoost=.08,banner=false,allyTint=null,turnHop=0,walkPhase=0,appearance=null,squadId=null,archetype=null,flash=false,pose=null,plant=pose?.plant||0,strikeLean=0){
- const k=(hero?1.00:.515)*scale;
+ const k=(hero?1.00:.515)*scale,showcase=state.phase==='showcase';
  const bob=(motion?Math.sin(walkPhase)*.018:Math.sin(t*2+walkPhase)*.004)*(1-plant);
  const porcelain=enemy?'#df8c92':'#ddd4c7', robe=allyTint||color;
  const materials=!flash&&appearance&&!appearance.originalMaterials?activeColorPalettes[archetype]:null;
@@ -500,7 +501,7 @@ function soldier(x,y,z,color,heading,hero,type,t,motion,enemy=false,scale=1,outl
  const part=(m,px,py,pz,sx,sy,sz,c,group=null,shade='main',region=null,yaw=0,roll=0)=>{
   const localY=py*height*ct-pz*st,localZ=py*height*st+pz*ct;
   const wx=x+(px*co+localZ*si)*k,wy=y+localY*k+bob+turnHop,wz=z+(-px*si+localZ*co)*k;
-  const authored=allyTint?teamTint(c,allyTint,c===robe||m===ceramicBody||m===ceramicHeroCape):c;
+  const authored=allyTint&&!(m.appearanceEquipment&&type==='vanguard')?teamTint(c,allyTint,c===robe||m===ceramicBody||m===ceramicHeroCape):c;
   const palette=materials?(materials[group]??(group==='helmet'||group==='mitts'?materials.head:null)):null;
   const painted=group==='weapons'&&appearance&&!flash?resolveAppearanceWeapon(archetype,type,region,shade,authored):
    palette?.resolve(shade,authored)??authored;
@@ -536,15 +537,15 @@ function soldier(x,y,z,color,heading,hero,type,t,motion,enemy=false,scale=1,outl
  const weapon=(m,px,py,pz,sx,sy,sz,c,shade,region)=>part(m,px,py,pz,sx,sy,sz,c,'weapons',shade,region);
  // class-specific weapons in the actual game mesh
  if(type==='vanguard'){
-  const refined=appearance?.swordModel==='refined';
-  const {x:wx,z:wz}=swordAttachment(appearance,hero);
+  const refined=useRefinedSword(appearance,showcase);
+  const {x:wx,z:wz}=swordAttachment(appearance,hero,showcase);
   const yaw=pose?.weaponYaw||0,roll=pose?.weaponRoll||0;
   const swordPart=pose?(mesh,x,y,z,sx,sy,sz,tint,group,shade,region)=>{
    const point=poseSwordPoint(x,y,z,pose);
    part(mesh,point.x,point.y,point.z,sx,sy,sz,tint,group,shade,region,yaw,roll);
   }:part;
   const sword=(mesh,x,y,z,sx,sy,sz,tint,shade,region)=>swordPart(mesh,x,y,z,sx,sy,sz,tint,'weapons',shade,region);
-  if(refined)drawRefinedSword(swordPart,archetype,wx,wz);
+  if(refined)drawRefinedSword(swordPart,archetype,wx,wz,!!appearance,allyTint);
   else{
    sword(swordBlade,wx,.065,wz,hero?1.95:1.32,hero?1.25:1.00,hero?1.42:1.18,'#f4efe6','main','blade');
    sword(cube,wx,.565,wz,.33,.042,.078,'#e8dac5','light','guard');
@@ -554,9 +555,10 @@ function soldier(x,y,z,color,heading,hero,type,t,motion,enemy=false,scale=1,outl
   swordPart(ball,wx,.600,wz,.080,.063,.073,porcelain,'mitts','dark');
  }else if(type==='lancer'){
   const wx=hero?.145:.218,wz=hero?.13:.095;
-  const shaft=appearance&&!flash?getColoredLanceShaft():null;
-  if(shaft)part(shaft,wx,.690,wz,.038,hero?1.62:1.46,.038,'#ffffff');
-  else weapon(cube,wx,.690,wz,.038,hero?1.62:1.46,.038,enemy?'#b64b5b':'#e0d3c0');
+  const customShaft=appearance&&!flash?getColoredLanceShaft():null;
+  const shaft=customShaft??(showcase?cube:lanceShaft(false));
+  if(customShaft)part(shaft,wx,.690,wz,.038,hero?1.62:1.46,.038,'#ffffff');
+  else weapon(shaft,wx,.690,wz,.038,hero?1.62:1.46,.038,enemy?'#b64b5b':'#e0d3c0');
   weapon(spearTip,wx,hero?1.575:1.455,wz,hero?1.08:1,hero?1.08:1,hero?1.08:1,enemy?'#f1979b':'#f6efe2','light','tip');
   part(ball,wx,.515,wz,.066,.070,.066,porcelain,'mitts','dark');
   weapon(ball,wx,hero?1.535:1.416,wz,.061,.044,.061,trim,'dark','tip');
@@ -586,8 +588,7 @@ function soldier(x,y,z,color,heading,hero,type,t,motion,enemy=false,scale=1,outl
   part(ball,wx,.545,wz,.063,.067,.063,porcelain,'mitts','dark');
  }
  if(banner){
-  if(appearance)drawAppearanceBanner(part,banner===true?'regiment':banner,type,color,squadId,x,y+bob+turnHop,z,heading,k);
-  else drawRegimentBanner(part,color);
+  drawAppearanceBanner(part,banner===true?'regiment':banner,type,color,squadId,x,y+bob+turnHop,z,heading,k,appearance,allyTint,showcase);
  }
 }
 function drawRegimentBanner(part,color){
@@ -769,7 +770,7 @@ function drawSquad(s,t){
   Array.from({length:s.archetype==='regiment'?s.soldiers:s.soldiers},(_,i)=>i);
  for(let index=0;index<shown.length;index++){
   const i=shown[index],isArcher=backup&&i===backupSlot;
-  const banner=i===0&&(s.archetype==='regiment'?true:s.archetype==='hero'&&appearance?.warbandEnabled?'warband':false);
+  const banner=i===0&&(s.archetype==='regiment'?true:s.archetype==='hero'&&(!showcase||appearance?.warbandEnabled)?'warband':false);
   const off=formationMemberOffset(s,soldiers[i%soldiers.length],i,false),lunge=lungeWave(s.attackPulse||0,i*.04,.15,.34);
   soldier(x+off.x+vd.x*lunge,baseY-.85*tileCompressionAt(Math.round(s.x+off.x),Math.round(s.z+off.z),t),z+off.z+vd.z*lunge,s.flash>0?'#f2ebd6':isArcher?colors.archer:co,body,false,isArcher?'archer':s.archetype==='regiment'&&s.type==='knight'?'knight':s.type,t,moving,false,s.archetype==='regiment'&&i===0?1.09:1,isSquadSelected(s.id)&&owns(s.id)?.82:0,banner,allyTint,turnHopHeight(s,i,false),walk.phase+i*1.1,appearance,s.id,s.archetype,s.flash>0);
  }
@@ -1205,13 +1206,11 @@ function drawWhirlwindSwordTrail(scale){
   const age=cast.elapsed-timing.windup-(cast.secondHit?timing.bonusDelay:0);
   if(age<0||age>=trailDuration)continue;
   const pose=loneCastFigurePose(cast,cast.extraSpin);
-  const appearance=otherAllyColor(s.owner)?null:renderAppearance;
-  const attachment=swordAttachment(appearance,true);
-  const refined=appearance?.swordModel==='refined',grip=refined?SWORD_GRIP_ANCHOR:.065;
-  const point=poseSwordPoint(attachment.x,grip,attachment.z,pose);
+  const attachment=swordAttachment(null,true);
+  const point=poseSwordPoint(attachment.x,SWORD_GRIP_ANCHOR,attachment.z,pose);
   const yaw=cast.heading+pose.turn;
   const origin=localOff(point.x,point.y*pose.height*Math.sin(pose.pitch)+point.z*Math.cos(pose.pitch),yaw);
-  const intrinsicY=refined?REFINED_SWORD_TIP*pose.height:0;
+  const intrinsicY=REFINED_SWORD_TIP*pose.height;
   const rotatedTip=localOff(-intrinsicY*Math.sin(pose.weaponRoll),intrinsicY*Math.cos(pose.weaponRoll)*Math.sin(pose.pitch),yaw+pose.weaponYaw);
   const offset=formationMemberOffset(s,formationLayout(s).hero,5,true);
   const tipX=offset.x+(origin.x+rotatedTip.x)*1.22,tipZ=offset.z+(origin.z+rotatedTip.z)*1.22;
@@ -1362,7 +1361,7 @@ function render(capture=null){
  if(state.phase!=='showcase')presentGameplayAppearance();
  const sceneStarted=capture?performance.now():0;
  walkVisualFrame++;
- if(renderAppearance)beginBannerFrame();
+ beginBannerFrame();
  // Count total actual passes including shadows and the selected outline.
  renderer.info.autoReset=false;renderer.info.reset();
  const resizeStarted=capture?performance.now():0;
@@ -1374,10 +1373,8 @@ function render(capture=null){
  if(outlined)selectedOutlineColor=colors[outlined.type]||'#a9e7f1';
  const pieces=[...state.enemies.map(e=>({d:e.x+e.z,e,type:'enemy'})),...state.squads.map(s=>({d:s.x+s.z,e:s,type:'squad'}))];
  for(const p of pieces){p.type==='squad'?drawSquad(p.e,state.time):drawEnemy(p.e,state.time)}
- if(renderAppearance){
-  finishBannerFrame();
-  if(capture){capture.stat('animatedBannerCloths',bannerUploads);capture.stat('appearanceBannerCpuMs',bannerCpuMs);}
- }
+ finishBannerFrame();
+ if(capture){capture.stat('animatedBannerCloths',bannerUploads);capture.stat('appearanceBannerCpuMs',bannerCpuMs);}
  for(const cache of WALK_VISUAL_CACHES)for(const [id,v] of cache)if(v.frame!==walkVisualFrame)cache.delete(id);
  for(const e of state.effects){let [x,,z]=world(e.x,0,e.z),r=e.size*(1-e.life/e.max+.45);draw(cone,x,terrain(e.x,e.z)+.05,z,r,.09,r,e.c)}
  const sphereInstances=finishDraw();
