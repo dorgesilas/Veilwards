@@ -1,6 +1,6 @@
 # Veilwards
 
-The official release is **v4.46**. The **v4.47 release candidate** integrates the accepted REL-04-M production baseline and the owner-accepted VIS-04C appearance system. Enter **Visual Showcase** from the main menu to preview and edit appearances, manage presets, and apply a selected preset to gameplay. [Candidate guide](docs/vis-int-01.md) · [Official release](https://github.com/dorgesilas/Veilwards/tree/v4.46)
+**Veilwards v4.47 — Visual Foundations Integration** integrates the accepted REL-04-M production baseline and the owner-accepted VIS-04C appearance system. Enter **Visual Showcase** from the main menu to preview and edit appearances, manage presets, and apply a selected preset to gameplay. [Visual integration guide](docs/vis-int-01.md) · [Release index](docs/release-index.md) · [Current state and handoff](docs/current-state.md)
 
 ## Build and verify
 
@@ -16,6 +16,6 @@ Find the standalone Solo HTML and the itch.io Multiplayer ZIP in `dist/`. Each v
 
 The editable gameplay files are in `src/`. Start with the [source map](docs/architecture.md), [Performance Lab guide](docs/benchmarking.md) and [gameplay decisions](docs/contracts/README.md). The [fixture notes](tests/fixtures/README.md) identify the original engines used by the old-checkpoint and numerical comparison tests.
 
-For routine delivery, commit the change and report the relevant test results. Add browser, timing, persistence, or synchronization checks for affected systems. Physical Android, live WebRTC synchronization, and live multiplayer reconnect acceptance remain outstanding. The live reconnect flow covers same-tab, same-peer re-entry. The current checkpoint and host authority boundaries are in the source map.
+For routine delivery, commit the change and report the relevant test results. Add browser, timing, persistence, or synchronization checks for affected systems. Physical Android, live WebRTC synchronization, and live multiplayer reconnect acceptance are deferred for v4.47. See the [release limitations](docs/v4.47-release.md#deferred-obligations). The live reconnect flow covers same-tab, same-peer re-entry. The current checkpoint and host authority boundaries are in the source map.
 
 The [release and recovery guide](docs/release-and-recovery.md) covers current-version Recovery Kits, restoring the accepted candidate and the official release, and recovering the legacy workflow.

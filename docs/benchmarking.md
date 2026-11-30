@@ -1,6 +1,6 @@
 # Veilwards performance benchmarks
 
-Open the v4.47 candidate in a WebGL 2 browser with internet access. Enter **Training Ground** and use the camera dock's **Lab** button, or enter **Visual Showcase** and open **Performance Lab** from the Performance tab. For explicit developer captures during ordinary gameplay or in the lobby, open the game URL with `?benchmark=1` to open the panel or `?diagnostics=1` to mount the Lab button and telemetry. Use **Start** to warm up and capture, **Stop** to save a partial case, and **Export JSON** to download the result. [JSON schema](benchmark-report.schema.json) · [Candidate acceptance guide](vis-int-01.md)
+Open v4.47 in a WebGL 2 browser with internet access. Enter **Training Ground** and use the camera dock's **Lab** button, or enter **Visual Showcase** and open **Performance Lab** from the Performance tab. For explicit developer captures during ordinary gameplay or in the lobby, open the game URL with `?benchmark=1` to open the panel or `?diagnostics=1` to mount the Lab button and telemetry. Use **Start** to warm up and capture, **Stop** to save a partial case, and **Export JSON** to download the result. [JSON schema](benchmark-report.schema.json) · [Candidate acceptance guide](vis-int-01.md)
 
 ## Physical-device checklist
 

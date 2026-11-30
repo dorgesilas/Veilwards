@@ -1,6 +1,6 @@
 # Combat Foundations III · Damage Reduction
 
-The combined v4.47 candidate uses one defensive calculation on Solo and the multiplayer host for armies, enemies, and damageable objectives. The neutral defaults are zero DR, vulnerability, and Defense Ignore, with immunity off. Army formations and auras apply only to friendly armies.
+The combined v4.47 release uses one defensive calculation on Solo and the multiplayer host for armies, enemies, and damageable objectives. The neutral defaults are zero DR, vulnerability, and Defense Ignore, with immunity off. Army formations and auras apply only to friendly armies.
 
 ## Calculation
 
@@ -46,4 +46,4 @@ All rows use 100 raw damage unless noted.
 | Immune | Any | Any | 0 |
 | 95%, with 1 raw damage | 0% | 0% | 0.05 |
 
-See the `CF3 damage` cases in [regression.test.mjs](../../tests/regression.test.mjs). Physical Android, live WebRTC, and reconnect remain part of the combined v4.47 manual acceptance.
+See the `CF3 damage` cases in [regression.test.mjs](../../tests/regression.test.mjs). Physical Android, live WebRTC, and reconnect remain deferred for v4.47. See the [release limitations](../v4.47-release.md#deferred-obligations).

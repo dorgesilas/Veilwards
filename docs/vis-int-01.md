@@ -1,4 +1,4 @@
-# Veilwards v4.47 release candidate
+# Veilwards v4.47 visual integration
 
 ## Integration basis
 
@@ -9,7 +9,7 @@
 | Base source and repository trees | `37e442fd322d60d8ee0a77252639b9317a8ea2a7` / `c9ed3de32034046c77ce76550c6a2a825a485183` |
 | Independently approved reliability candidate | `93c545584882098414755d90acc65cce8eeb1d45`, with the same full tree |
 | Accepted visual source and delivery | `9d49d467de8c32d62d7832b2f50e39eb7cde6209` / `24b38d5581f04ed50100db7871ccb0c08526fc22` |
-| Official release | `v4.46`, tag object `d6b82c3e8a4f290f9c68ea5c7f981ddc73639347`, peeled commit `56bc127d1aeaab1f94ae30b52843a64c2a1663b1` |
+| Previous official release | `v4.46`, tag object `d6b82c3e8a4f290f9c68ea5c7f981ddc73639347`, peeled commit `56bc127d1aeaab1f94ae30b52843a64c2a1663b1` |
 
 The live `dev/optimization-foundations` ref and merged PR #13 matched the assignment pins. The development, visual experiment and Hero Focus branches retain their original histories. [REL-04 merge](https://github.com/dorgesilas/Veilwards/pull/13) · [VIS-04C evidence](https://github.com/dorgesilas/Veilwards/tree/24b38d5581f04ed50100db7871ccb0c08526fc22/showcase-04c-delivery)
 
@@ -27,7 +27,7 @@ The initial preflight compared the accepted production and experimental sources 
 | Performance Lab | The Training Ground mounts a Lab button. The Showcase mounts the Lab inside its Performance panel. Ordinary Solo, AI, Host and Guest modes have no Lab or editor controls and collect no development HUD telemetry. Deliberate `?diagnostics=1` gives developers the HUD and Lab button. `?benchmark=1` also opens the Lab. |
 | Multiplayer | A local preset changes the viewer's own figures. Other owners use the established viewer-relative team palette, and enemies keep production red and impact cues. Online clients retain the production environment. The preset is outside snapshots, signaling, authority and reconnect state. In Solo, including AI-assisted play, the local environment palette applies while the campaign map layout stays intact. |
 
-The current candidate starts ordinary gameplay in production colors. A saved local preset takes effect after the player explicitly applies it. The owner must confirm the initial palette and the multiplayer cosmetic precedence before official release.
+Ordinary gameplay starts in production colors. A saved local preset takes effect after the player explicitly applies it. The owner approved the initial palette and multiplayer cosmetic precedence in the [v4.47 acceptance record](v4.47-release.md).
 
 ## Changelog
 
@@ -44,12 +44,12 @@ The current candidate starts ordinary gameplay in production colors. A saved loc
 - A library is validated in full before merge. Existing names are preserved and conflicting imported names receive numeric suffixes. Invalid input leaves both working data and the library intact. Valid files from the historical exports are recorded in [the fixture notes](../tests/fixtures/visual-appearance/README.md).
 - The Showcase uses the previous library key where storage is shared. A different origin or a downloaded Solo HTML can have separate storage. Export from the source and import into the destination to transfer presets. If persistent storage is unavailable, the editor and active selection work for the open tab, and exported JSON remains portable.
 
-## Owner acceptance
+## Owner acceptance scenarios
 
-1. Open the delivered Solo HTML in a WebGL 2 browser, or unzip the Multiplayer distribution and serve its files over HTTP. Confirm both show v4.47 Release Candidate. Test on the intended host and download arrangements.
+1. Open the delivered Solo HTML in a WebGL 2 browser, or unzip the Multiplayer distribution and serve its files over HTTP. Confirm both show v4.47. Test on the intended host and download arrangements.
 2. Enter **Visual Showcase** from the main menu and check the 50, 100 and 200 figure lineups. Rotate and zoom at close and tactical ranges, switch terrain, move a friendly group and leave a stationary comparison group. Compare original and refined attachments, lance Tip paint, and moving and static banners with the VIS-04C references. At low pole height and high cloth length, inspect ground and nearby figure contact. The historical bounds allow contact in those combinations.
 3. Import an existing appearance or library. Save an edited design with a name, apply it, and check the appearance after loading Solo gameplay. Return to the editor and reset its working appearance. Reload and verify the applied design persists. Export a backup and import it in a fresh profile.
 4. Check that the Lab is accessible in Training Ground and the Visual Showcase. Return to live Solo, AI, Host and Guest play and confirm the Lab and editor are absent from the HUD. On real Android, check portrait and landscape tactics, selection, camera, Room and Menu controls.
 5. Compare the candidate and REL-04-M under matched physical device settings and sustained load. Use live WebRTC to check signaling, invite copying, fresh and stale authority, same-peer reconnect, and host and guest cosmetic readability. Have an independent reviewer inspect the exact candidate commit and evidence. Confirm or explicitly defer outstanding acceptance items and approve the initial gameplay palette and final promotion separately.
 
-The other release gates remain as specified in [release and recovery](release-and-recovery.md). The measured software results, commit and tree identifiers, checksums and promotion status are supplied with the candidate delivery.
+The [v4.47 acceptance record](v4.47-release.md) records the completed checks and owner deferrals. The [release and recovery guide](release-and-recovery.md) documents the build and recovery procedure.
