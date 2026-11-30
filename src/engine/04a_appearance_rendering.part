@@ -320,7 +320,7 @@ function getColoredLanceShaft(){
 
 // Figure-local units. Positive Y goes toward the pommel when the sword
 // points down. The grip interval encloses the mitt in either attachment.
-const SWORD_GRIP_ANCHOR=.625;
+const SWORD_GRIP_ANCHOR=.625,REFINED_SWORD_TIP=-.584;
 const SWORD_JOINS={guardBottom:-.109,guardTop:-.066,pommel:.099};
 const SWORD_REGIONS=['blade','guard','handle'];
 const SWORD_REGION_SHADES=['main','light','dark'];
@@ -372,7 +372,7 @@ function swordCap(ring,top){
 function buildSwordParts(){
  const {guardBottom,guardTop,pommel}=SWORD_JOINS;
  const root=diamondBladeRing(guardBottom,.066),shoulder=diamondBladeRing(-.159,.081),taper=diamondBladeRing(-.468,.056);
- const point=[0,-.584,0];
+ const point=[0,REFINED_SWORD_TIP,0];
  const blade=[...swordSides(shoulder,root),...swordSides(taper,shoulder)];
  for(let i=0;i<taper.length;i++)blade.push(swordTriangle(point,taper[(i+1)%taper.length],taper[i]));
 

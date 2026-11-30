@@ -81,6 +81,7 @@ const KIND_NAMES={vanguard:'Swords',lancer:'Spears',archer:'Bows',knight:'Knight
 const net={mode:'solo',room:'',slot:0,members:[],channel:null,actions:null,hostPeer:null,
  frameFatal:null,frameRecovery:null,localMutation:false,
  peers:new Map(),disconnectedRunPeers:new Map(),snapshotTransfers:new Map(),lastSend:0,session:0,waitingSince:0,waitingNotified:false,
+ focusPeers:new Map(),focusEpoch:null,focusSeq:0,lastFocusSerial:0,lastLoneCastSerial:0,
  lastReceive:0,recvCount:0,txBytes:0,rxBytes:0,remoteTargets:new Map(),
  guestConnectedAt:null,guestAuthorityStale:false,
  pendingMoves:new Map(),pendingTargets:new Map(),navigationVersion:1,manualTargetSupported:false,tacticalSupported:false,hostTacticalConfig:null,nextMoveSeq:0,moveAckMs:null,lastMoveAck:0,
@@ -136,6 +137,8 @@ function controlGroupMembers(number){
 }
 function isSquadSelected(id){return selectedSquadIds.has(id);}
 function replaceViewerSelection(ids,focus=null){
+ const locked=viewerFocusSession();
+ if(locked){ids=[locked.squad.id];focus=locked.squad.id;}
  initialSelectionPending=false;
  const valid=[...new Set(ids)].filter(id=>commandableSquad(state?.squads?.[id])).sort((a,b)=>a-b);
  selectedSquadIds.clear();for(const id of valid)selectedSquadIds.add(id);

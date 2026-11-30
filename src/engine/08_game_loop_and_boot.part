@@ -45,6 +45,7 @@ function onRendererContextLost(){
  verifyRestoredFrame=false;
  try{
   if(!net.frameFatal)document.addEventListener('visibilitychange',loss.onVisibilityChange);
+  resetViewerFocusInput();
   releaseLostRenderResources();
  }
  catch(error){stopFailedFrame('renderer-state-failure',1,error,'context-loss');}
@@ -232,7 +233,10 @@ function drawFrame(t){const frameDelta=Math.max(0,(t-lastTime)/1000),dt=Math.min
  const simBegin=developmentDiagnostics||capture?performance.now():0;
  framePhase=guest?'guest-update':'authority-update';
  if(state.phase==='showcase')updateVisualShowcase(dt);
- else if(guest)updateGuestPresentation(dt);else update(dt,frameDelta);
+ else{
+  updateViewerFocusInput();
+  if(guest)updateGuestPresentation(dt);else update(dt,frameDelta);
+ }
  const cameraBegin=capture?performance.now():0;
  framePhase='camera';
  let cameraReady=true;
@@ -307,7 +311,7 @@ function drawFrame(t){const frameDelta=Math.max(0,(t-lastTime)/1000),dt=Math.min
   // Guard against a missed hello/welcome exchange after a peer appears.
   if(net.candidates.size&&t-net.lastHello>1800){
    net.lastHello=t;
-   for(const peerId of net.candidates)p2pSend('hello',{protocol:PROTOCOL,name:net.myName},peerId);
+   for(const peerId of net.candidates)p2pSend('hello',{protocol:PROTOCOL,name:net.myName,focusVersion:HERO_FOCUS_VERSION},peerId);
   }
   // An empty room doesn't always trigger onJoinError. Show a useful next step.
   if(!net.waitingNotified&&t-net.waitingSince>15000){
@@ -388,6 +392,15 @@ const bootParams=new URLSearchParams(window.location.search);
 const developmentDiagnostics=bootParams.get('benchmark')==='1'||bootParams.get('diagnostics')==='1';
 $('startShowcase').onclick=localMutationHandler('local-showcase-start',startVisualShowcase);
 reset();lobbyButtons();resize();
+if(bootParams.get('focusTrace')==='1'){
+ startFocusAttackTrace();
+ const button=$('focusTraceExport');button.hidden=false;
+ button.onclick=()=>{
+  const url=URL.createObjectURL(new Blob([JSON.stringify(focusAttackTraceReport())],{type:'application/json'}));
+  const link=document.createElement('a');link.href=url;link.download='veilwards-focus-attack-log.json';link.click();
+  setTimeout(()=>URL.revokeObjectURL(url),0);
+ };
+}
 const inviteCode=bootParams.get('room');
 if(bootParams.get('benchmark')==='1')benchmarkOpen();
 if(BUILD_MODE==='online'&&inviteCode&&/^[A-F0-9]{6}$/i.test(inviteCode)){
@@ -397,7 +410,7 @@ if(BUILD_MODE==='online'&&inviteCode&&/^[A-F0-9]{6}$/i.test(inviteCode)){
 }
 if(BUILD_MODE==='solo'){
  $('startMultiplayer').hidden=true;$('lobbyBtn').hidden=true;$('lobby').hidden=true;
- const brand=document.querySelector('.brand small');if(brand)brand.textContent='SOLO · v4.47';
+ const brand=document.querySelector('.brand small');if(brand)brand.textContent='SOLO · v4.48 RC';
  // No menu marketing copy or dynamic replacement. Intermission copy remains untouched.
 }
 scheduleFrame();

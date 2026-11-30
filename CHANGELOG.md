@@ -1,5 +1,14 @@
 # Changelog
 
+## v4.48 RC — Hero Focus Integration
+
+- Integrated keyboard and mouse and landscape touch Focus controls for an owned Lone Hero.
+- Added aim-based attacks, mobile target locks, planted basic attack commitments and skill previews and poses.
+- Integrated host-authoritative Focus input, guest prediction, interruption handling and negotiated snapshot state.
+- Kept VIS-04C appearance presets and the existing production renderer and room lifecycle.
+
+[Control guide](docs/hero-focus-controls.md) · [Integration and acceptance](docs/hf-int-01.md)
+
 ## v4.47 — Visual Foundations Integration
 
 - Added Visual Showcase with 50-, 100- and 200-figure lineups, terrain and camera controls, and an appearance editor.

@@ -196,7 +196,7 @@ for(const coarse of [false,true]){
   assert.ok(before.instances.every(n=>n>0));
   assert.ok(rows.at(-1).lost.time>before.time);
   const contextListeners=baseline?1:2;
-  assert.deepEqual(before.events,{webglcontextlost:contextListeners,webglcontextrestored:contextListeners,visibilitychange:0});
+  assert.deepEqual(before.events,{webglcontextlost:contextListeners,webglcontextrestored:contextListeners,visibilitychange:baseline?0:1});
   const observed=Object.fromEntries(Object.entries(before.listeners).map(([name,n])=>[name,n+1]));
   for(const [index,{lost,restored}] of rows.entries()){
    assert.equal(lost.lost,true);
@@ -378,7 +378,8 @@ test('Repeated Training, Solo and Lab transitions preserve the resource plateau 
   assert.equal(result.running.running,true);
   assert.equal(result.lab.dimensions[2],1.6);
   assert.deepEqual(result.lab.events,{...result.rows.at(-1).solo.events,
-   webglcontextlost:result.rows.at(-1).solo.events.webglcontextlost+1,visibilitychange:1});
+   webglcontextlost:result.rows.at(-1).solo.events.webglcontextlost+1,
+   visibilitychange:result.rows.at(-1).solo.events.visibilitychange+1});
   assert.deepEqual(result.lost,{running:false,status:'render-failed'});
   assert.equal(result.restored.dimensions[2],1);
   assert.deepEqual(result.restored.events,result.rows.at(-1).solo.events);

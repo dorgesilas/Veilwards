@@ -31,6 +31,24 @@ const instrumented=html.replace(end,`
    return {rows,shaft:coloredLanceShaft?.id,sword:[...swordShapes.values()].map(shape=>shape.id),
     head:ceramicHead.id,helmet:ceramicHat.id,mitt:ball.id,body:ceramicBody.id,lanceTip:spearTip.id};
   },
+  focusTarget:()=>{
+   const s=state.squads.find(unit=>unit.owner===net.slot&&unit.archetype==='lone');
+   if(!s)throw Error('Focused Lone Hero not deployed');
+   s.cost=2;s.cooldown2=0;s.attack=5;
+   spawn({kind:'brute',trainingDummy:true,invulnerable:true,position:{x:s.x,z:s.z+.85}});
+  },
+  focusEquipment:()=>{
+   const found=[],submit=draw;
+   draw=(shape,...args)=>{if(shape.appearanceEquipment&&shape.id.includes(':sword:'))
+    found.push({id:shape.id,position:args.slice(0,3),angles:[args[7],args[10],args[11]]});
+    return submit(shape,...args);
+   };
+   const s=viewerFocusSession()?.squad;
+   try{render();}finally{draw=submit;}
+   const meshes=[...appearanceEquipmentBatches.values()].reduce((sum,batch)=>sum+batch.count,0);
+   return {sword:found[0],meshes,cast:s?.skillCast?.which??null,
+    hit:s?.skillCast?.firstHit??false,glError:renderer.getContext().getError()};
+  },
   clearance:()=>{
    const results=[];
    for(const time of [0,.12,.83,2.1,8.97]){
@@ -249,4 +267,43 @@ test('WebGL restoration rebuilds Showcase artwork and equipment without duplicat
  assert.equal(result.error,0);
  assert.equal(result.fatal,null);
  assert.deepEqual(result.after,result.before);
+});
+
+test('Hero Focus poses the active gameplay refined sword through the shared batch and stays out of Showcase',async t=>{
+ const page=await pageFor(t);
+ await page.locator('#startShowcase').click();
+ const raw=await contents('example-preset.json');
+ raw.preset.appearance.swordModel='refined';raw.preset.appearance.swordAttachment='adjusted';
+ await upload(page,'presetFile',raw);
+ await page.locator('#presetsTab').click();
+ await page.locator('#applyGameplayAppearance').click();
+ assert.equal(await page.locator('#focusEnter,#focusExit,#focusTouch,[id=focusTraceExport]').evaluateAll(nodes=>nodes.every(node=>node.hidden)),true);
+ await page.locator('#exitShowcase').click();
+ await page.locator('#startSolo').click();
+ await page.locator('.draftChoice').filter({hasText:'Lone'}).click();
+ await page.evaluate(()=>{__VEILWARDS_DEV__.setShadows(false);stepFrame(50);visualIntegration.focusTarget();});
+ await page.keyboard.press('f');
+ await page.locator('#focusExit').waitFor();
+ const before=await page.evaluate(()=>visualIntegration.focusEquipment());
+ assert.ok(before.sword&&before.meshes>0);
+ assert.equal(before.cast,null);
+ await page.keyboard.down('d');
+ await page.evaluate(()=>{stepFrame(50);stepFrame(50);});
+ await page.keyboard.up('d');
+ await page.keyboard.press('e');
+ const attack=await page.evaluate(()=>{
+  for(let i=0;i<9;i++)stepFrame(50);
+  return visualIntegration.focusEquipment();
+ });
+ assert.equal(attack.cast,1);
+ assert.equal(attack.hit,true);
+ assert.equal(attack.sword.id,before.sword.id);
+ assert.notDeepEqual(attack.sword.angles,before.sword.angles);
+ assert.ok(attack.meshes>0);assert.equal(attack.glError,0);
+ await page.locator('#focusExit').click();
+ assert.equal(await page.locator('#focusTouch,#focusExit').evaluateAll(nodes=>nodes.every(node=>node.hidden)),true);
+ await page.locator('#resetBtn').click();
+ await page.locator('#startShowcase').click();
+ assert.equal(await page.locator('#focusEnter,#focusExit,#focusTouch').evaluateAll(nodes=>nodes.every(node=>node.hidden)),true);
+ assert.equal(await page.evaluate(()=>__VEILWARDS_DEV__.runtimeFailure().fatal),null);
 });

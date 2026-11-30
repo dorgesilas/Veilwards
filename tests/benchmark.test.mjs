@@ -41,6 +41,7 @@ function harness(){
   updateShadowToggle(){renderer.shadowMap.enabled=context.shadowsEnabled;},battlefieldRecoveryPaused:()=>false,
   W:19,H:15,blocked:(x,z)=>x<0||x>=19||z<0||z>=15,
   clamp:(x,min,max)=>Math.min(Math.max(min,x),max),
+  updateViewerFocusInput(){},resetViewerFocusInput(){},admitFocusSnapshot:packet=>packet,
  });
  const run=source=>runInContext(source,context);
  run('function runLocalMutation'+mutationSource+'\nconst RENDER_RESOLUTIONS='+resolutionSource+'\n'+captureSource+'\n'+scenarioSource+'\n'+shadowMeshSource);

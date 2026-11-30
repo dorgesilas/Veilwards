@@ -2,6 +2,8 @@
 
 **Veilwards v4.47 — Visual Foundations Integration** integrates the accepted REL-04-M production baseline and the owner-accepted VIS-04C appearance system. Enter **Visual Showcase** from the main menu to preview and edit appearances, manage presets, and apply a selected preset to gameplay. [Visual integration guide](docs/vis-int-01.md) · [Release index](docs/release-index.md) · [Current state and handoff](docs/current-state.md)
 
+On this candidate branch, **v4.48 RC** integrates the accepted Hero Focus controls and animations. [Control guide](docs/hero-focus-controls.md) · [Integration and acceptance](docs/hf-int-01.md)
+
 ## Build and verify
 
 Use Python 3.10+ and Node 18+ with current patch releases. The build and automated tests use their standard libraries.

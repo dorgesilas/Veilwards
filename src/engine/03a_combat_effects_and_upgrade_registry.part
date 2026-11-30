@@ -735,7 +735,7 @@ function armyRescueExecutionFree(h){return !h.skillCast&&!(h.ordinaryBusyRemaini
 function canAssistArmy(h,t){return canRequestArmyAssist(h,t)&&armyRescueExecutionFree(h);}
 function commandArmyAssist(id,targetId,owner){
  const h=state.squads[id],t=state.squads[targetId];
- if(net.mode==='guest'||battlefieldRecoveryPaused()||state.phase!=='combat'||state.ended||!h||h.owner!==owner||!canRequestArmyAssist(h,t))return false;
+ if(net.mode==='guest'||battlefieldRecoveryPaused()||state.phase!=='combat'||state.ended||!h||h.owner!==owner||focusSessionFor(h)||!canRequestArmyAssist(h,t))return false;
  if(h.assistTargetId===t.id||h.pendingAssistTargetId===t.id)return false;
  overrideArmyAssist(h);clearRescueCancellation(t,h.id);
  clearTacticalOrder(h);h.route=[];
@@ -771,6 +771,7 @@ function overrideArmyAssist(h){
 function automaticRescueOrderBlock(h){
  if(!h.alive||h.retired||!(h.hp>0))return 'inactive';
  if(h.assistTargetId!==undefined||h.pendingAssistTargetId!==undefined)return 'assigned-assistance';
+ if(focusSessionFor(h))return 'hero-focus';
  if(h.tacticalOrder)return 'tactical-order';
  if(h.route?.length)return 'movement-route';
  if(h.skillCast)return 'skill-cast';
@@ -985,6 +986,7 @@ function advanceOrdinaryCountdown(u,dt,validStep=true){
  u[key]=remaining<=64*Number.EPSILON*Math.max(2,old,dt)?0:remaining;
  u.ordinaryOvershoot=0;
  u.ordinaryBusyRemaining=Math.max(0,(u.ordinaryBusyRemaining||0)-dt);
+ if(focusAttackTrace&&u.ordinaryBusyRemaining===0&&focusAttackCommitment.has(u))traceBasicCompletion(u);
  u.activeSkillBusyRemaining=Math.max(0,(u.activeSkillBusyRemaining||0)-dt);
  if(old>0&&u[key]===0){
   if(validStep&&dt<=ORDINARY_ACTION_CONFIG.maximumOvershoot&&u.alive&&armyLifecycle(u)==='active'&&
@@ -1006,7 +1008,11 @@ function scheduleOrdinaryAction(u,action){
 }
 function updateQueuedActiveSkill(u){
  if(u.pendingAssistTargetId!==undefined||u.skillRequested===undefined||u.skillCast||u.activeSkillBusyRemaining>0||u.ordinaryBusyRemaining>0)return;
- const which=u.skillRequested;delete u.skillRequested;skill(u.id,which);
+ const request=u.skillRequested;delete u.skillRequested;
+ if(typeof request==='number')skill(u.id,request);
+ else if(request.focusGeneration===undefined||focusSessionFor(u)?.generation===request.focusGeneration){
+  skill(u.id,request.which,request.heading,request.focusGeneration);
+ }
 }
 function setTrainingAttackSpeed(u,bonus){
  if(!state.training||net.mode!=='solo'||net.slot!==0||u?.owner!==0||!state.squads.includes(u)||
