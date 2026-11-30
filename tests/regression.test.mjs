@@ -38,7 +38,8 @@ function makeHarness(){
   fxCtx,draws,keys,sent,
   window:{matchMedia:()=>({matches:false}),addEventListener(event,callback){if(event==='keydown')keys.push(callback);else globalHandlers.set(event,callback)}},
   canvas:{clientWidth:800,clientHeight:500,getBoundingClientRect:()=>({left:0,top:0}),addEventListener(event,callback){pointerHandlers.set(event,callback)},setPointerCapture(){}},
-  document:{activeElement:{tagName:'DIV'},addEventListener(event,callback){globalHandlers.set(event,callback)}},
+  document:{activeElement:{tagName:'DIV'},addEventListener(event,callback){globalHandlers.set(event,callback)},
+   removeEventListener(event,callback){if(globalHandlers.get(event)===callback)globalHandlers.delete(event)}},
   $:id=>{
    if(!elements.has(id))elements.set(id,{hidden:true,click(){},setAttribute(){},classList:{toggle(){}},style:{},
     setPointerCapture(){},getBoundingClientRect:()=>({left:440,right:550,top:230,bottom:270})});
@@ -7827,4 +7828,17 @@ test('HF-NET-01 measures ordinary guest walking with matched clocks and snapshot
  }
  console.log('HF-NET-01',JSON.stringify(measurements));
  assert.ok(measurements.every(r=>r.maxError<1.25));
+});
+
+test('Focus visibility handling is installed only while the local viewer owns a session',()=>{
+ const h=pcFocusHarness(),{a}=h;
+ assert.equal(h.globalHandlers.has('visibilitychange'),false);
+ assert.equal(a.enterViewerFocus(),true);
+ assert.equal(h.globalHandlers.has('visibilitychange'),true);
+ h.ctx.document.hidden=true;
+ a.viewerFocusSession().attackHeld=true;
+ h.globalHandlers.get('visibilitychange')();
+ assert.equal(a.viewerFocusSession().attackHeld,false);
+ a.stopViewerFocus();
+ assert.equal(h.globalHandlers.has('visibilitychange'),false);
 });

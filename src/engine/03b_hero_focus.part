@@ -82,9 +82,13 @@ function resetViewerFocusInput(send=true){
  focusView.stick=null;focusView.skillDrag=null;
  if(session)clearHeroFocusInput(session);
 }
+function onFocusViewerVisibilityChange(){
+ if(document.hidden)resetViewerFocusInput();
+}
 function stopViewerFocus(send=true,restore=true,reason='explicit-exit'){
  const session=focusView.session;
  if(!session)return;
+ document.removeEventListener('visibilitychange',onFocusViewerVisibilityChange);
  resetViewerFocusInput(send);focusView.session=null;
  if(session.epoch){
   recordFocusAttackTrace('viewer-exit',session.squad,session,reason);
@@ -113,6 +117,7 @@ function enterViewerFocus(profile='pc'){
  }
  replaceViewerSelection([s.id],s.id);
  focusView.session=session;
+ document.addEventListener('visibilitychange',onFocusViewerVisibilityChange);
  if(session.epoch)recordFocusAttackTrace('viewer-entry-request',s,session,'awaiting-host');
  if(profile==='pc')focusView.pointer=focusView.lastMouse;
  return true;

@@ -761,7 +761,6 @@ $('resetBtn').onclick=$('playAgain').onclick=()=>{
 };
 window.addEventListener('keyup',e=>focusView.keys.delete(e.key.toLowerCase()));
 window.addEventListener('blur',()=>{focusView.lastMouse=null;resetViewerFocusInput();});
-document.addEventListener('visibilitychange',()=>{if(document.hidden)resetViewerFocusInput();});
 window.addEventListener('keydown',e=>{
  if(net.frameFatal)return;
  if(state.phase==='showcase'){showcaseKeyCommand(e);return;}

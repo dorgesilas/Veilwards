@@ -1007,8 +1007,7 @@ function update(dt,uncappedDelta=dt){
   remaining=recoveryCountdown(remaining,step);
  }
 }
-function updateOrdinarySquadAction(s,dt,focus,focusTarget){
- const marked=manualOrderTarget(s);
+function updateOrdinarySquadAction(s,dt,marked,focus,focusTarget){
  const attackReason=!focus?'rts-auto':focus.inputSuspended?null:focus.profile==='touch'?
   (focusTarget&&!focus.skillAiming?(focus.touchMoving&&focus.attackHeld?'touch-held':focus.attackTap?'touch-tap':
    focus.attackArmed&&!focus.touchMoving?'touch-armed-lock':null):null):
@@ -1073,17 +1072,20 @@ function updateCombatInterval(dt,uncappedDelta=dt,frameRespawns){if(net.mode==='
   if(!focus){
    updateManualTargetOrder(s);
    if(!s.skillCast)stepSquadMovement(s,dt);
+  }
+  stepStanceTransition(s,dt);
+  const marked=manualOrderTarget(s);
+  if(!focus){
    const tacticalFacing=tacticalCombatTarget(s);
    const opponent=tacticalFacing&&dist(s,tacticalFacing)<=Math.max(1.3,s.range+.3)?tacticalFacing:closestLivingEnemy(s,Math.max(1.3,s.range+.3));
    faceSquadDuringCombat(s,dt,opponent);
   }
-  stepStanceTransition(s,dt);
   if(s.skillCast){s.bodyHeading=s.skillCast.heading;s.aimHeading=s.skillCast.heading;}
   if(s.archetype==='hero'&&s.type==='lancer'&&upgradeLevel(s.owner,'kael-coordinated-attack')>0&&s.coordinationDue===undefined)s.coordinationDue=state.time+5;
   if(s.archetype==='regiment')phase2UpdateBackupArcher(s,dt);
   if(!state.training)healFromCrystal(s,dt);
   updateArmyRegeneration(s);
-  updateOrdinarySquadAction(s,dt,focus,focusTarget);
+  updateOrdinarySquadAction(s,dt,marked,focus,focusTarget);
   // Resolve eligible attacks at the start position, then move only when free.
   if(focus&&!s.skillCast&&!s.ordinaryBusyRemaining){
    stepFocusMovement(s,dt,focus);
