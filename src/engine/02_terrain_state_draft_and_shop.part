@@ -10,8 +10,9 @@ const heights=Array.from({length:H},(_,j)=>Array.from({length:W},(_,i)=>{if(obst
 // Training Ground overrides ONLY the presentation/navigation terrain. The normal map
 // remains unchanged and instantly returns when a regular run begins.
 function isTrainingGround(){return !!state?.training;}
-const terrain=(x,z)=>isTrainingGround()?0:heights[Math.max(0,Math.min(H-1,Math.round(z)))][Math.max(0,Math.min(W-1,Math.round(x)))];
-const blocked=(x,z)=>x<0||z<0||x>=W||z>=H||(!isTrainingGround()&&obstacles.has(`${x},${z}`));
+function isFlatBattlefield(){return isTrainingGround()||state?.phase==='showcase'&&state.flatTerrain;}
+const terrain=(x,z)=>isFlatBattlefield()?0:heights[Math.max(0,Math.min(H-1,Math.round(z)))][Math.max(0,Math.min(W-1,Math.round(x)))];
+const blocked=(x,z)=>x<0||z<0||x>=W||z>=H||(!isFlatBattlefield()&&obstacles.has(`${x},${z}`));
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const form={
@@ -248,7 +249,7 @@ function players(){return state.players||[0]}
 function roll(arr,rng=Math.random){return arr[Math.floor(rng()*arr.length)]}
 function randomDraft(rng){return{hero:roll(OFFENSIVE,rng),regiment:roll(REGIMENTS,rng)}}
 function makeState(){return{expeditionRecovery:newExpeditionRecovery(),training:false,trainingEnemyAttacks:false,trainingDummyInvincible:true,trainingFastActives:false,pendingSecondaryArrows:[],run:null,phase:'menu',time:0,wave:0,beacon:220,maxBeacon:220,paused:false,speed:1,ended:false,win:false,squads:[],enemies:[],nextId:0,queue:[],defeated:0,effects:[],strikes:[],terrainImpacts:[],skillAreas:[],players:[0],drafts:{},ready:{},wallet:{},upgradeLevels:{},upgradeOffers:{},rewardDone:{},rewardStage:0,offers:{},shopUsed:{},shopRolls:{},shopConsolationClaimed:{},shopVersion:0,roundDoneAt:0,wavePlan:null,aiOwners:[],aiNextThink:0,controlNextThink:0}}
-function reset(){if(typeof stopCombatRecording==='function')stopCombatRecording('battlefield-replaced');clearViewerControls();clearWalkingVisuals();disarmTacticalCommand();resetCameraView();localMoveTargets.clear();net.pendingTargets.clear();state=makeState();selected=-1;uiStamp='';cardsStamp='';lastTime=performance.now();$('endOverlay').hidden=true;dirty=true;makeCards();syncHUD();renderFlow();net.frameRecovery=null;}
+function reset(){if(state?.phase==='showcase')closeVisualShowcase();if(typeof stopCombatRecording==='function')stopCombatRecording('battlefield-replaced');clearViewerControls();clearWalkingVisuals();disarmTacticalCommand();resetCameraView();localMoveTargets.clear();net.pendingTargets.clear();state=makeState();selected=-1;uiStamp='';cardsStamp='';lastTime=performance.now();$('endOverlay').hidden=true;dirty=true;makeCards();syncHUD();renderFlow();net.frameRecovery=null;}
 function notify(str,sec=2){toastEl.textContent=str;toastEl.classList.add('show');toastTimeout=performance.now()+sec*1000}
 function spawnPoint(owner,idx){const starts=[{x:CRYSTAL_TILE.x-2,z:CRYSTAL_TILE.z},{x:CRYSTAL_TILE.x+1,z:CRYSTAL_TILE.z-1},{x:CRYSTAL_TILE.x-2,z:CRYSTAL_TILE.z+1},{x:CRYSTAL_TILE.x-1,z:CRYSTAL_TILE.z}];const p=starts[owner]||starts[0];const near=[[0,0],[1,0],[0,1],[-1,0],[0,-1],[1,1],[-1,-1]];for(let j=idx;j<near.length;j++){const x=p.x+near[j][0],z=p.z+near[j][1];if(!blocked(x,z)&&!state.squads.some(s=>!s.retired&&Math.hypot(s.x-x,s.z-z)<.55))return{x,z}}return p}
 function recruit(owner,archetype,type,options=null){const cost=archetype==='lone'?2:1;if(freeSlots(owner)<cost)return false;

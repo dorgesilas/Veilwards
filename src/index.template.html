@@ -1,6 +1,6 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no"><title>Veilwards — Optimization Foundations [OPT-04D]</title><meta name="theme-color" content="#0d1723"><style>{{INLINE_CSS}}</style></head><body>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no"><title>Veilwards v4.47 Release Candidate</title><meta name="theme-color" content="#0d1723"><style>{{INLINE_CSS}}</style></head><body>
 <div id="expeditionRecoveryHUD" role="status" aria-live="polite" hidden></div><div class="outer"><main class="stage" id="stage"><canvas id="scene" aria-label="3D tactical battlefield"></canvas><canvas id="fxLayer" aria-hidden="true"></canvas>
-<div class="topHud"><div class="brand"><b>◇ VEILWARDS</b><small>DEV CANDIDATE · OPT-04D</small></div><div class="boss"><div class="bosshead"><b>BEACON</b><span id="beaconText">220 / 220</span></div><div class="hpbar"><div id="beaconFill" class="hpfill"></div></div></div><section id="combatRecorderHud" class="combatRecorderHud" aria-label="Combat Diagnostic Recorder" hidden><div class="recorderHudButtons"><button type="button" id="combatRecorderStart" aria-label="Start Record" title="Start a new recording; an unexported session must be explicitly cleared first."><span aria-hidden="true">▶</span> <span class="recorderFull">START RECORD</span><span class="recorderShort">Start</span></button><button type="button" id="combatRecorderStop" aria-label="Stop Record" title="Stop recording without pausing gameplay." disabled><span aria-hidden="true">■</span> <span class="recorderFull">STOP RECORD</span><span class="recorderShort">Stop</span></button><button type="button" id="combatRecorderClear" aria-label="Clear Record" title="Discard this recording only; the battlefield is unchanged." disabled><span aria-hidden="true">×</span> <span class="recorderFull">CLEAR RECORD</span><span class="recorderShort">Clear</span></button><button type="button" id="combatRecorderExport" aria-label="Export Record" title="Download the stopped recording as a local JSON report." disabled><span aria-hidden="true">↓</span> <span class="recorderFull">EXPORT RECORD</span><span class="recorderShort">Export</span></button></div><output id="combatRecorderStatus" role="status" aria-live="polite">Idle · 0 events</output></section><div class="wavebox"><div class="stat"><small>Wave</small><b id="waveText">0 / 3</b><small id="scaleText" class="scaleText">1P · 100%</small></div><div class="stat"><small>Enemies</small><b id="enemyText">0 left</b></div></div></div>
+<div class="topHud"><div class="brand"><b>◇ VEILWARDS</b><small>v4.47 · RELEASE CANDIDATE</small></div><div class="boss"><div class="bosshead"><b>BEACON</b><span id="beaconText">220 / 220</span></div><div class="hpbar"><div id="beaconFill" class="hpfill"></div></div></div><section id="combatRecorderHud" class="combatRecorderHud" aria-label="Combat Diagnostic Recorder" hidden><div class="recorderHudButtons"><button type="button" id="combatRecorderStart" aria-label="Start Record" title="Start a new recording; an unexported session must be explicitly cleared first."><span aria-hidden="true">▶</span> <span class="recorderFull">START RECORD</span><span class="recorderShort">Start</span></button><button type="button" id="combatRecorderStop" aria-label="Stop Record" title="Stop recording without pausing gameplay." disabled><span aria-hidden="true">■</span> <span class="recorderFull">STOP RECORD</span><span class="recorderShort">Stop</span></button><button type="button" id="combatRecorderClear" aria-label="Clear Record" title="Discard this recording only; the battlefield is unchanged." disabled><span aria-hidden="true">×</span> <span class="recorderFull">CLEAR RECORD</span><span class="recorderShort">Clear</span></button><button type="button" id="combatRecorderExport" aria-label="Export Record" title="Download the stopped recording as a local JSON report." disabled><span aria-hidden="true">↓</span> <span class="recorderFull">EXPORT RECORD</span><span class="recorderShort">Export</span></button></div><output id="combatRecorderStatus" role="status" aria-live="polite">Idle · 0 events</output></section><div class="wavebox"><div class="stat"><small>Wave</small><b id="waveText">0 / 3</b><small id="scaleText" class="scaleText">1P · 100%</small></div><div class="stat"><small>Enemies</small><b id="enemyText">0 left</b></div></div></div>
 <div class="controls"><button class="controlBtn" id="shadowBtn" aria-pressed="true" title="Toggle hard cast shadows">◩ Shadows ON</button><button class="controlBtn" type="button" id="receiverPolicyBtn" aria-label="Sphere fast rendering" aria-pressed="true" title="Toggle fast or original sphere receiver shading">◧ Sphere fast</button><button class="controlBtn" id="pauseBtn">Ⅱ Pause</button><button type="button" class="controlBtn" id="graphicsSettings0">Graphics</button><button class="controlBtn" id="speedBtn">1× Speed</button><button class="controlBtn" id="resetBtn">↻ Menu</button><button class="controlBtn" id="lobbyBtn">Room</button><button class="controlBtn" type="button" id="upgradeBagToggle" hidden>◇ Upgrades</button><div class="netPerfStack"><div id="netAuthorityBattle" class="netPerf netAuthority" role="status" hidden></div><div id="netPerf" class="netPerf" hidden></div></div></div>
 <div class="tacticalDock" id="tacticalDock" role="group" aria-label="Tactical command mode" hidden>
  <button type="button" id="tactical-attackMove" aria-keyshortcuts="Z" class="tacticalMode" data-mode="attackMove" aria-label="Attack-Move" aria-pressed="false" title="Arm Attack-Move for the next battlefield order"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 3l3 0 0 3-10 10-3-3zM6 12l6 6M3 21l5-5"/></svg><span class="tacticalShortcut" aria-hidden="true">Z</span><span id="tactical-count-attackMove" class="tacticalCount">0</span></button>
@@ -58,14 +58,14 @@
  <small id="trainingHint">Place units and dummies, then test upgrades. Q/E are manual Lone Hero skills. The Training Ground has no stage rewards.</small>
  </div>
  </div>
- <div class="cameraDock" aria-label="Battlefield camera controls"><button id="cameraIn" type="button" title="Zoom in">+</button><button id="cameraOut" type="button" title="Zoom out">−</button><button id="cameraRotate" type="button" title="Rotate camera 45 degrees">⟳</button><button id="cameraHome" type="button" title="Reset camera">⌂</button><button id="cameraFollow" type="button" title="Follow selected unit (F)" aria-label="Toggle follow selected unit" aria-pressed="false">◎</button><button type="button" id="battlePerformanceLab" aria-label="Open Performance Lab">Lab</button></div><div class="skillDock" id="skillDock" hidden></div><div class="notice" id="notice"><strong id="stageTitle">OUTPOST 07</strong> · Tap to command, drag to pan, pinch to zoom. Select a squad, then tap ground to move. The Crystal heals allies within 2 tiles; Mira can join after wave 1.</div><div class="toast" id="toast"></div><div class="bar" id="bar"></div><div class="formationPopup" id="formationPopup" hidden></div><div class="footer">DRAG PAN · WHEEL/PINCH ZOOM · ALT+DRAG OR TWO-FINGER TWIST ROTATE · HOME RESET · F FOLLOW · DOUBLE-TAP CARD / DOUBLE-PRESS GROUP CENTER · SHIFT+F FOURTH LONE SKILL · 1–8 GROUP · CTRL+1–8 SET (CTRL+SHIFT+1–8 ALTERNATIVE) · SHIFT+1–8 ADD · CTRL+A ALL · SHIFT+CLICK TOGGLE · REGIMENT Q/E = ALPHA/BRAVO · Z/X/C TACTICAL · SHIFT+Z/X/C FORMATION · HERO Q/E/R + SHIFT+F SKILLS · H HOLD · SPACE PAUSE</div>
-<div class="lobby" id="lobby" hidden><button class="close" id="lobbyClose">✕</button><h3>WebRTC co-op · Player-hosted</h3><p>Create a room to host the battle in your browser. Share the link or six-character code with up to three friends. No dedicated game server; the host must keep this tab open.</p><div class="row"><input id="playerName" maxlength="16" value="Commander" placeholder="Name"><input id="roomCode" maxlength="6" placeholder="CODE"><button id="hostRoom">Create</button><button id="joinRoom">Join</button><button id="retryRoom" type="button" hidden>↻ Retry Join</button><button id="leaveRoom" hidden>Leave</button><button type="button" id="shareRoom" hidden>Share invite link</button></div><button type="button" class="controlBtn" id="graphicsSettings2">Graphics</button><div class="small netAuthority" id="netAuthorityLobby" role="status" hidden></div><div class="small" id="netStatus">Browser-to-browser WebRTC. No server install. Some restrictive networks may block direct connections.</div><div class="small" id="netInvite" role="status" hidden></div><div class="small" id="netPlayers"></div><div class="small" id="connectionHelp">Joining can take a few seconds. If it fails, retry once. If the same two devices repeatedly cannot connect, try a different Wi-Fi or mobile-data network. A TURN relay may be needed for reliable P2P across restrictive networks.</div><div class="small" style="color:#e3c997">If an itch.io invitation opens as a standalone game, that is normal. You can also share the itch.io game page and enter the room code manually.</div><button id="beginOnline" class="beginOnline" hidden>Start opening draft</button><button type="button" id="lobbyPerformanceLab" class="returnMenu">Performance Lab</button><button id="backFromLobby" class="returnMenu">Back to main menu</button></div>
+ <div class="cameraDock" aria-label="Battlefield camera controls"><button id="cameraIn" type="button" title="Zoom in">+</button><button id="cameraOut" type="button" title="Zoom out">−</button><button id="cameraRotate" type="button" title="Rotate camera 45 degrees">⟳</button><button id="cameraHome" type="button" title="Reset camera">⌂</button><button id="cameraFollow" type="button" title="Follow selected unit (F)" aria-label="Toggle follow selected unit" aria-pressed="false">◎</button></div><div class="skillDock" id="skillDock" hidden></div><div class="notice" id="notice"><strong id="stageTitle">OUTPOST 07</strong> · Tap to command, drag to pan, pinch to zoom. Select a squad, then tap ground to move. The Crystal heals allies within 2 tiles; Mira can join after wave 1.</div><div class="toast" id="toast"></div><div class="bar" id="bar"></div><div class="formationPopup" id="formationPopup" hidden></div><div class="footer">DRAG PAN · WHEEL/PINCH ZOOM · ALT+DRAG OR TWO-FINGER TWIST ROTATE · HOME RESET · F FOLLOW · DOUBLE-TAP CARD / DOUBLE-PRESS GROUP CENTER · SHIFT+F FOURTH LONE SKILL · 1–8 GROUP · CTRL+1–8 SET (CTRL+SHIFT+1–8 ALTERNATIVE) · SHIFT+1–8 ADD · CTRL+A ALL · SHIFT+CLICK TOGGLE · REGIMENT Q/E = ALPHA/BRAVO · Z/X/C TACTICAL · SHIFT+Z/X/C FORMATION · HERO Q/E/R + SHIFT+F SKILLS · H HOLD · SPACE PAUSE</div>
+<div class="lobby" id="lobby" hidden><button class="close" id="lobbyClose">✕</button><h3>WebRTC co-op · Player-hosted</h3><p>Create a room to host the battle in your browser. Share the link or six-character code with up to three friends. No dedicated game server; the host must keep this tab open.</p><div class="row"><input id="playerName" maxlength="16" value="Commander" placeholder="Name"><input id="roomCode" maxlength="6" placeholder="CODE"><button id="hostRoom">Create</button><button id="joinRoom">Join</button><button id="retryRoom" type="button" hidden>↻ Retry Join</button><button id="leaveRoom" hidden>Leave</button><button type="button" id="shareRoom" hidden>Share invite link</button></div><button type="button" class="controlBtn" id="graphicsSettings2">Graphics</button><div class="small netAuthority" id="netAuthorityLobby" role="status" hidden></div><div class="small" id="netStatus">Browser-to-browser WebRTC. No server install. Some restrictive networks may block direct connections.</div><div class="small" id="netInvite" role="status" hidden></div><div class="small" id="netPlayers"></div><div class="small" id="connectionHelp">Joining can take a few seconds. If it fails, retry once. If the same two devices repeatedly cannot connect, try a different Wi-Fi or mobile-data network. A TURN relay may be needed for reliable P2P across restrictive networks.</div><div class="small" style="color:#e3c997">If an itch.io invitation opens as a standalone game, that is normal. You can also share the itch.io game page and enter the room code manually.</div><button id="beginOnline" class="beginOnline" hidden>Start opening draft</button><button id="backFromLobby" class="returnMenu">Back to main menu</button></div>
 <div class="flowScreen" id="mainMenu">
  <div class="flowPanel introPanel menuMinimal">
  <h1 class="menuGameTitle">VEILWARDS</h1>
  <p class="menuGameSubtitle">RTS - Roguelite</p>
  <div class="aiSettings"><label for="soloAiCount">AI Players</label><select id="soloAiCount" aria-label="AI teammates in solo mode"><option value="0" selected>No AI — original solo</option><option value="1">1 AI teammate</option><option value="2">2 AI teammates</option><option value="3">3 AI teammates</option></select></div>
- <div class="bigChoices"><button type="button" id="startTraining">⚒ Training Ground</button><button type="button" id="startSolo" class="primary">▶ Single player</button><button type="button" id="startMultiplayer">◈ Multiplayer</button><button type="button" class="controlBtn" id="graphicsSettings1">Graphics</button><button type="button" id="menuPerformanceLab">Performance Lab</button></div>
+ <div class="bigChoices"><button type="button" id="startShowcase">Visual Showcase</button><button type="button" id="startTraining">⚒ Training Ground</button><button type="button" id="startSolo" class="primary">▶ Single player</button><button type="button" id="startMultiplayer">◈ Multiplayer</button><button type="button" class="controlBtn" id="graphicsSettings1">Graphics</button></div>
 </div></div>
 <div class="upgradeLedger" id="upgradeLedger" hidden><div class="ledgerHeading"><b>Acquired upgrades</b><button id="upgradeBagClose" type="button">✕</button></div><div id="upgradeLedgerRows"></div></div>
 <div class="flowScreen rewardScreen" id="rewardScreen" hidden><div class="flowPanel rewardPanel"><h2>Wave complete</h2><div class="flowMeta" id="rewardStageLabel">Wave 3/3 — Select bonus</div><div class="flowSupplies" id="rewardWallet">Supplies: 0</div><div class="rewardCards" id="rewardCards"></div><div id="rewardProgress" class="rewardProgress"></div><button class="primary rewardConfirm" type="button" id="rewardConfirm" disabled>Confirm</button></div></div>
@@ -102,4 +102,220 @@
 <script type="module" src="game3d.mjs"></script><script>
 window.addEventListener('error',e=>{if(/game3d|three|module|WebGL/i.test(String(e.message||''))){
 let n=document.getElementById('netStatus');if(n)n.textContent='The 3D renderer failed to load. Check WebGL 2 and Internet access for the Three.js library.';}});
-</script></body></html>
+</script><template id="visualShowcaseTemplate">
+  <aside id="visualShowcasePanel" class="visualShowcasePanel" aria-label="Showcase controls">
+   <header class="showcaseBrand">
+    <h1>Visual Showcase</h1>
+    <button type="button" id="exitShowcase">Main menu</button>
+   </header>
+   <fieldset id="showcaseControls">
+    <nav class="showcase-tabs" role="tablist" aria-label="Showcase settings">
+     <button type="button" role="tab" id="lineupTab" aria-controls="lineupPanel" aria-selected="true">Lineup</button>
+     <button type="button" role="tab" id="worldTab" aria-controls="worldPanel" aria-selected="false" tabindex="-1">World</button>
+     <button type="button" role="tab" id="colorTab" aria-controls="colorPanel" aria-selected="false" tabindex="-1">Color Suite</button>
+     <button type="button" role="tab" id="weaponsTab" aria-controls="weaponsPanel" aria-selected="false" tabindex="-1">Weapons</button>
+     <button type="button" role="tab" id="presetsTab" aria-controls="presetsPanel" aria-selected="false" tabindex="-1">Presets</button>
+     <button type="button" role="tab" id="bannersTab" aria-controls="bannersPanel" aria-selected="false" tabindex="-1">Banners</button>
+     <button type="button" role="tab" id="performanceTab" aria-controls="performancePanel" aria-selected="false" tabindex="-1">Performance</button>
+    </nav>
+    <section id="lineupPanel" class="showcase-panel" role="tabpanel" aria-labelledby="lineupTab">
+     <label class="field">Figures
+      <select id="population">
+       <option value="50">50 figures</option>
+       <option value="100">100 figures</option>
+       <option value="200">200 figures</option>
+      </select>
+     </label>
+     <dl class="counts" aria-live="polite">
+      <div><dt>Hero + Army</dt><dd id="heroCount">25</dd></div>
+      <div><dt>Lone Hero</dt><dd id="loneCount">5</dd></div>
+      <div><dt>Regiment</dt><dd id="regimentCount">20</dd></div>
+      <div><dt>Regiment standards</dt><dd id="bannerCount">4</dd></div>
+      <div><dt>Warband standards</dt><dd id="warbandCount">5</dd></div>
+     </dl>
+     <label class="field" id="regimentPairField">Regiments
+      <select id="regimentPair">
+       <option value="0">Vanguard / Lancer</option>
+       <option value="1">Vanguard / Archer</option>
+       <option value="2">Vanguard / Knight</option>
+       <option value="3">Lancer / Archer</option>
+       <option value="4">Lancer / Knight</option>
+       <option value="5">Archer / Knight</option>
+      </select>
+     </label>
+     <label class="field">Selected unit <select id="unitPicker"></select></label>
+     <button class="full" type="button" id="rebuild">Rebuild lineup</button>
+    </section>
+    <section id="worldPanel" class="showcase-panel" role="tabpanel" aria-labelledby="worldTab" hidden>
+     <label class="field">Terrain layout <select id="terrainLayout">
+      <option value="open">Open ground</option><option value="battlefield">Battlefield</option>
+     </select></label>
+     <label class="field">Environment <select id="environment">
+      <option value="original">Original</option><option value="dark">Dark muted</option><option value="bright">Bright</option>
+     </select></label>
+     <label class="field">Terrain tint <select id="terrainTint">
+      <option value="none">None</option><option value="slate">Slate</option><option value="moss">Moss</option><option value="sand">Sand</option>
+     </select></label>
+    </section>
+    <section id="colorPanel" class="showcase-panel" role="tabpanel" aria-labelledby="colorTab" hidden>
+     <label class="target-field">Editing target
+      <select id="colorTarget">
+       <option value="regiment">Regiments</option>
+       <option value="hero">Warbands</option>
+       <option value="lone">Lone Heroes</option>
+       <option value="everyone">Everyone</option>
+       <option value="except-lone">Everyone except Lone Heroes</option>
+      </select>
+     </label>
+     <label class="check"><input type="checkbox" id="originalMaterials"> Preview original materials</label>
+     <div id="materialEditors"></div>
+     <label class="field">Cloth finish <select id="cloth">
+      <option value="original">Painted ceramic</option><option value="matte">Lit matte</option>
+     </select></label>
+     <button type="button" class="full" id="resetTargetColors">Reset target materials</button>
+    </section>
+    <section id="weaponsPanel" class="showcase-panel" role="tabpanel" aria-labelledby="weaponsTab" hidden>
+     <label class="target-field">Weapon colors
+      <select id="weaponMode">
+       <option value="global">Global palettes</option>
+       <option value="original">Original weapon colors</option>
+       <option value="legacy" disabled>Imported VIS-03 colors</option>
+      </select>
+     </label>
+     <label class="field">Weapon family <select id="weaponFamily"></select></label>
+     <div id="swordModelField" hidden>
+      <label class="field">Sword model <select id="swordModel">
+        <option value="original">Original</option>
+        <option value="refined" selected>Refined</option>
+      </select></label>
+      <label class="field" id="swordAttachmentField" hidden>Sword attachment <select id="swordAttachment" autocomplete="off">
+        <option value="adjusted" selected>Adjusted (VIS-04B)</option>
+        <option value="vis04a">VIS-04A</option>
+      </select></label>
+     </div>
+     <fieldset id="weaponEditors" aria-label="Global weapon regions"></fieldset>
+    </section>
+    <section id="presetsPanel" class="showcase-panel" role="tabpanel" aria-labelledby="presetsTab" hidden>
+     <label class="target-field">Saved presets
+      <select id="presetList" size="5" aria-label="Saved presets"></select>
+     </label>
+     <label class="target-field">Preset name <input id="presetName" maxlength="80" autocomplete="off"></label>
+     <div class="library-actions">
+      <button type="button" id="savePreset">Save as new</button>
+      <button type="button" id="loadPreset">Load</button>
+      <button type="button" id="updatePreset">Update</button>
+      <button type="button" id="renamePreset">Rename</button>
+      <button type="button" id="duplicatePreset">Duplicate</button>
+      <button type="button" id="deletePreset">Delete</button>
+      <button type="button" id="exportPreset">Export preset</button>
+      <button type="button" id="importPreset">Import preset</button>
+      <button type="button" id="exportLibrary">Export library</button>
+      <button type="button" id="importLibrary">Import library</button>
+     </div>
+     <div class="appearance-actions">
+      <button type="button" id="applyGameplayAppearance">Apply selected preset to gameplay</button>
+      <button type="button" id="clearGameplayAppearance">Use production colors in gameplay</button>
+     </div>
+     <output id="activeGameplayAppearance" aria-live="polite"></output>
+     <input type="file" id="presetFile" accept="application/json,.json" hidden>
+     <input type="file" id="libraryFile" accept="application/json,.json" hidden>
+     <p id="storageNotice" class="appearance-notice" hidden>Browser storage is unavailable. Export JSON to keep your presets.</p>
+    </section>
+    <section id="bannersPanel" class="showcase-panel" role="tabpanel" aria-labelledby="bannersTab" hidden>
+    <details id="regimentSection" open>
+     <summary>Regiment banners</summary>
+     <label class="field">Identity <select id="bannerMode">
+      <option value="class">Class identity</option><option value="global">Global experiment</option><option value="legacy">VIS-01 original</option>
+     </select></label>
+     <div id="globalBannerControls" hidden>
+      <label class="field">Pattern <select id="bannerPattern">
+       <option value="original">Original edge</option><option value="plain">Plain</option><option value="stripe">Center stripe</option><option value="cross">Cross</option>
+      </select></label>
+      <label class="field">Shape <select id="bannerShape">
+       <option value="original">Rectangle</option><option value="swallowtail">Swallowtail</option><option value="pennant">Pennant</option>
+      </select></label>
+      <label class="field">Size <select id="bannerSize">
+       <option value="original">Unscaled</option><option value="small">Small</option><option value="large">Large</option>
+      </select></label>
+      <label class="field">Colors <select id="bannerColor">
+       <option value="original">Class colors</option><option value="ink">Ink / cream</option><option value="rust">Rust / gold</option><option value="linen">Linen / teal</option>
+      </select></label>
+     </div>
+     <fieldset id="regimentDimensions">
+      <label class="field">Width <input id="regimentWidth" type="range" min=".25" max="2.8" step=".01" value="1.12"><output id="regimentWidthValue" for="regimentWidth"></output></label>
+      <label class="field">Height <input id="regimentHeight" type="range" min=".18" max="1.20" step=".01" value=".40"><output id="regimentHeightValue" for="regimentHeight"></output></label>
+      <label class="field">Pole height <input id="regimentPole" type="range" min="1.55" max="3.65" step=".01" value="2.36"><output id="regimentPoleValue" for="regimentPole"></output></label>
+      <button id="originalProportions" type="button" class="full">Use VIS-01 proportions</button>
+     </fieldset>
+    </details>
+    <details id="warbandSection">
+     <summary>Warband banners</summary>
+     <label class="check"><input id="warbandEnabled" type="checkbox" checked> Enable Warband banners</label>
+     <fieldset id="warbandDimensions">
+      <label class="field">Width <input id="warbandWidth" type="range" min=".22" max="1.2" step=".01" value=".49"><output id="warbandWidthValue" for="warbandWidth"></output></label>
+      <label class="field">Hang length <input id="warbandHeight" type="range" min=".45" max="2.0" step=".01" value="1.13"><output id="warbandHeightValue" for="warbandHeight"></output></label>
+      <label class="field">Pole height <input id="warbandPole" type="range" min="1.75" max="4.2" step=".01" value="2.93"><output id="warbandPoleValue" for="warbandPole"></output></label>
+     </fieldset>
+    </details>
+    <details id="animationSection">
+     <summary>Banner animation</summary>
+     <label class="check"><input id="bannerAnimated" type="checkbox" checked> Animate cloth</label>
+     <fieldset id="animationDimensions">
+      <label class="field">Speed <input id="bannerSpeed" type="range" min=".20" max="2.60" step=".01" value="1"><output id="bannerSpeedValue" for="bannerSpeed"></output></label>
+      <label class="field">Wave amplitude <input id="bannerAmplitude" type="range" min="0" max=".40" step=".01" value=".15"><output id="bannerAmplitudeValue" for="bannerAmplitude"></output></label>
+     </fieldset>
+    </details>
+    </section>
+    <section id="performancePanel" class="showcase-panel" role="tabpanel" aria-labelledby="performanceTab" hidden>
+     <label class="field">Comparison <select id="appearancePreset">
+      <option value="animated">New animated</option><option value="static">New static</option><option value="vis01">VIS-01 original</option>
+     </select></label>
+     <button type="button" class="lab full" id="showcasePerformanceLab">Open Performance Lab</button>
+    </section>
+    <div class="appearance-actions">
+     <button type="button" id="resetAppearance">Reset appearance</button>
+     <button type="button" id="exportAppearance">Export</button>
+     <button type="button" id="importAppearance">Import</button>
+     <input type="file" id="appearanceFile" accept="application/json,.json" hidden>
+    </div>
+    <output id="appearanceNotice" class="appearance-notice" aria-live="polite" hidden></output>
+   </fieldset>
+  </aside>
+</template>
+ <template id="materialEditorTemplate">
+  <details class="material-editor" name="material-editor">
+   <summary></summary>
+   <label class="field">Preset <select data-field="preset"></select></label>
+   <div class="color-controls">
+    <label>Picker <input type="color" data-field="picker"></label>
+    <label>HEX <input type="text" data-field="hex" maxlength="7" spellcheck="false" autocomplete="off"></label>
+   </div>
+   <label class="field">Hue <input type="range" data-field="hue" min="0" max="360"><output data-value="hue"></output></label>
+   <label class="field">Saturation <input type="range" data-field="saturation" min="0" max="100"><output data-value="saturation"></output></label>
+   <label class="field">Lightness <input type="range" data-field="lightness" min="0" max="100"><output data-value="lightness"></output></label>
+   <label class="field">Darker offset <input type="range" data-field="darker" min="0" max="50"><output data-value="darker"></output></label>
+   <label class="field">Lighter offset <input type="range" data-field="lighter" min="0" max="50"><output data-value="lighter"></output></label>
+   <label class="field" data-exposed>Exposed head <input type="range" data-field="exposed" min="-50" max="50"><output data-value="exposed"></output></label>
+   <div class="shade-previews" aria-label="Generated shades">
+    <div><span>Darker</span><output data-shade="dark"></output></div>
+    <div><span>Master</span><output data-shade="main"></output></div>
+    <div><span>Lighter</span><output data-shade="light"></output></div>
+    <div data-exposed><span>Exposed</span><output data-shade="exposed"></output></div>
+   </div>
+   <button type="button" class="full" data-field="reset">Reset material</button>
+  </details>
+ </template>
+ <template id="weaponRegionTemplate">
+  <fieldset class="weapon-region">
+   <legend></legend>
+   <div class="color-controls">
+    <label>Picker <input type="color" data-field="picker"></label>
+    <label>HEX <input type="text" data-field="hex" maxlength="7" spellcheck="false" autocomplete="off"></label>
+   </div>
+   <label class="field">Hue <input type="range" data-field="hue" min="0" max="360"><output data-value="hue"></output></label>
+   <label class="field">Saturation <input type="range" data-field="saturation" min="0" max="100"><output data-value="saturation"></output></label>
+   <label class="field">Lightness <input type="range" data-field="lightness" min="0" max="100"><output data-value="lightness"></output></label>
+   <button type="button" data-field="reset">Restore region</button>
+  </fieldset>
+ </template>
+</body></html>

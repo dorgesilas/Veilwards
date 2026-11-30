@@ -392,7 +392,7 @@ function createOrdinaryTerrainBatches(tiles){
   }
  };
 }
-function drawTerrain(shadowVariant,layout=terrainRenderLayout(isTrainingGround())){
+function drawTerrain(shadowVariant,layout=terrainRenderLayout(isFlatBattlefield())){
  const batched=activeTerrainMode()==='batched';
  if(terrainBatchLayout!==layout){
   terrainBatches?.dispose();
@@ -421,7 +421,7 @@ function drawTerrain(shadowVariant,layout=terrainRenderLayout(isTrainingGround()
  ordinaryTerrainFrame.capacity=terrainBatches?.count??0;
  ordinaryTerrainFrame.receiverInstances=receivers?ordinaryTerrainFrame.instances:0;
  ordinaryTerrainFrame.matrixWrites=(building?terrainBatches.count:0)+updated;
- if(isTrainingGround()){if(crystalGlow)crystalGlow.visible=false;return;}
+ if(isTrainingGround()||state.phase==='showcase'){if(crystalGlow)crystalGlow.visible=false;return;}
  if(crystalGlow)crystalGlow.visible=true;
  const [bx,,bz]=world(CRYSTAL_TILE.x,0,CRYSTAL_TILE.z);let y=terrain(CRYSTAL_TILE.x,CRYSTAL_TILE.z);
  // v3.4: switch the objective to a hovering Sims / FF-style crystal.
@@ -457,16 +457,21 @@ function drawTerrain(shadowVariant,layout=terrainRenderLayout(isTrainingGround()
 // The v0.7 ceramic mesh profiles are restored, with a subtle 6% width increase to the body only.
 // Faces remain blank, hats remain open kettle hats, and class colors stay on robes/capes for readability.
 // Weapons are now class-specific in the actual game build rather than placeholders.
-function soldier(x,y,z,color,heading,hero,type,t,motion,enemy=false,scale=1,outlineBoost=.08,banner=false,allyTint=null,turnHop=0,walkPhase=0){
+function soldier(x,y,z,color,heading,hero,type,t,motion,enemy=false,scale=1,outlineBoost=.08,banner=false,allyTint=null,turnHop=0,walkPhase=0,appearance=null,squadId=null,archetype=null,flash=false){
  const k=(hero?1.00:.515)*scale;
  const bob=motion?Math.sin(walkPhase)*.018:Math.sin(t*2+walkPhase)*.004;
- const porcelain=enemy?'#df8c92':'#ddd4c7', robe=allyTint?allyTint:color;
+ const porcelain=enemy?'#df8c92':'#ddd4c7', robe=allyTint||color;
+ const materials=!flash&&appearance&&!appearance.originalMaterials?activeColorPalettes[archetype]:null;
  const mantle=enemy?'#d55b70':blendHex('#eadfce',robe,.88), trim=enemy?'#a43e51':blendHex('#70828a',robe,.87);
  const angle=heading,co=Math.cos(angle),si=Math.sin(angle);
- const part=(m,px,py,pz,sx,sy,sz,c)=>{
+ const part=(m,px,py,pz,sx,sy,sz,c,group=null,shade='main',region=null)=>{
   const wx=x+(px*co+pz*si)*k, wy=y+py*k+bob+turnHop, wz=z+(-px*si+pz*co)*k;
-  const painted=allyTint?teamTint(c,allyTint,c===robe||m===ceramicBody||m===ceramicHeroCape):c;
-  draw(m,wx,wy,wz,sx*k,sy*k,sz*k,painted,angle,true);
+  const authored=allyTint?teamTint(c,allyTint,c===robe||m===ceramicBody||m===ceramicHeroCape):c;
+  const palette=materials?(materials[group]??(group==='helmet'||group==='mitts'?materials.head:null)):null;
+  const painted=group==='weapons'&&appearance&&!flash?resolveAppearanceWeapon(archetype,type,region,shade,authored):
+   palette?.resolve(shade,authored)??authored;
+  const matte=group==='uniform'&&appearance?.cloth==='matte'&&!appearance.originalMaterials&&!flash;
+  draw(m,wx,wy,wz,sx*k,sy*k,sz*k,painted,angle,matte?'matte':true);
   if(outlineBoost>0 && (m===ceramicBody||m===ceramicHeroCape||m===ceramicHead||m===ceramicHat||m===ceramicShoulder)){
    addSelectedOutlinePart(m,wx,wy,wz,sx*k,sy*k,sz*k,angle);
   }
@@ -477,68 +482,79 @@ function soldier(x,y,z,color,heading,hero,type,t,motion,enemy=false,scale=1,outl
  const shoulderW=1.04, shoulderH=1.00;
  const headW=1.02, headH=1.00;
  const hatW=1.02, hatH=1.00;
- part(ceramicBody,0,0,0,bodyW,bodyH,bodyW,robe);
- part(ceramicSkirtBand,0,0,0,bodyW,bodyH,bodyW,trim);
- if(hero)part(ceramicHeroCape,0,0,0,1.04,1.00,1.04,blendHex('#e8dccc',color,.72));
- part(ceramicShoulder,0,0,0,shoulderW,shoulderH,shoulderW,mantle);
+ part(ceramicBody,0,0,0,bodyW,bodyH,bodyW,robe,'uniform');
+ part(ceramicSkirtBand,0,0,0,bodyW,bodyH,bodyW,trim,'uniform','dark');
+ if(hero)part(ceramicHeroCape,0,0,0,1.04,1.00,1.04,blendHex('#e8dccc',color,.72),'uniform');
+ part(ceramicShoulder,0,0,0,shoulderW,shoulderH,shoulderW,mantle,'uniform','light');
  // Readable uniform front even at normal RTS zoom; ceramic head/helmet remain pale.
- part(cube,0,.32,.169,.105,.28,.028,enemy?'#e9798b':blendHex('#e6dbc8',color,.82));
+ part(cube,0,.32,.169,.105,.28,.028,enemy?'#e9798b':blendHex('#e6dbc8',color,.82),'uniform','light');
  for(const side of [-1,1]){
-  part(ball,side*.132,.575,.025,.074,.112,.075,robe);
-  part(ball,side*.157,.512,.065,.059,.063,.063,porcelain);
+  part(ball,side*.132,.575,.025,.074,.112,.075,robe,'uniform');
+  part(ball,side*.157,.512,.065,.059,.063,.063,porcelain,'mitts',side===-1?'dark':'main');
  }
- part(ceramicHead,0,0,.015,headW,headH,headW,porcelain);
- part(ceramicHat,0,0,0,hatW,hatH,hatW,enemy?'#d77987':'#e2d8c9');
+ part(ceramicHead,0,0,.015,headW,headH,headW,porcelain,'head','exposed');
+ part(ceramicHat,0,0,0,hatW,hatH,hatW,enemy?'#d77987':'#e2d8c9','helmet');
  const gripY=hero?.645:.515;
- part(ball,0,gripY,.118,.040,.042,.031,trim);
+ part(ball,0,gripY,.118,.040,.042,.031,trim,'mitts','light');
+ const weapon=(m,px,py,pz,sx,sy,sz,c,shade,region)=>part(m,px,py,pz,sx,sy,sz,c,'weapons',shade,region);
  // class-specific weapons in the actual game mesh
  if(type==='vanguard'){
-  const wx=hero?.075:.165,wz=hero?.195:.105;
-  part(swordBlade,wx,.065,wz,hero?1.95:1.32,hero?1.25:1.00,hero?1.42:1.18,'#f4efe6');
-  part(cube,wx,.565,wz,.33,.042,.078,'#e8dac5');
-  part(cube,wx,.655,wz,.072,.17,.07,'#cdbba4');
-  part(ball,wx,.742,wz,.050,.054,.050,'#eadccc');
-  part(ball,wx,.600,wz,.080,.063,.073,porcelain);
+  const wx=hero?.075:.165;
+  const refined=appearance?.swordModel==='refined';
+  const wz=(hero?.195:.105)+(refined&&appearance.swordAttachment==='adjusted'?refinedSwordForwardOffset(hero):0);
+  if(refined)drawRefinedSword(part,archetype,wx,wz);
+  else{
+   weapon(swordBlade,wx,.065,wz,hero?1.95:1.32,hero?1.25:1.00,hero?1.42:1.18,'#f4efe6','main','blade');
+   weapon(cube,wx,.565,wz,.33,.042,.078,'#e8dac5','light','guard');
+   weapon(cube,wx,.655,wz,.072,.17,.07,'#cdbba4','dark','handle');
+   weapon(ball,wx,.742,wz,.050,.054,.050,'#eadccc','light','guard');
+  }
+  part(ball,wx,.600,wz,.080,.063,.073,porcelain,'mitts','dark');
  }else if(type==='lancer'){
   const wx=hero?.145:.218,wz=hero?.13:.095;
-  part(cube,wx,.690,wz,.038,hero?1.62:1.46,.038,enemy?'#b64b5b':'#e0d3c0');
-  part(spearTip,wx,hero?1.575:1.455,wz,hero?1.08:1,hero?1.08:1,hero?1.08:1,enemy?'#f1979b':'#f6efe2');
-  part(ball,wx,.515,wz,.066,.070,.066,porcelain);
-  part(ball,wx,hero?1.535:1.416,wz,.061,.044,.061,trim);
+  const shaft=appearance&&!flash?getColoredLanceShaft():null;
+  if(shaft)part(shaft,wx,.690,wz,.038,hero?1.62:1.46,.038,'#ffffff');
+  else weapon(cube,wx,.690,wz,.038,hero?1.62:1.46,.038,enemy?'#b64b5b':'#e0d3c0');
+  weapon(spearTip,wx,hero?1.575:1.455,wz,hero?1.08:1,hero?1.08:1,hero?1.08:1,enemy?'#f1979b':'#f6efe2','light','tip');
+  part(ball,wx,.515,wz,.066,.070,.066,porcelain,'mitts','dark');
+  weapon(ball,wx,hero?1.535:1.416,wz,.061,.044,.061,trim,'dark','tip');
  }else if(type==='archer'){
   const wx=hero?.16:.19,wz=hero?.11:.09;
   // Single sculpted C-shaped bow limb, with a straight string and a nocked arrow.
-  part(curvedBow,wx,.02,wz,1,1,1,'#f1e5d3');
-  part(cube,wx-.04,1.00,wz,.008,.945,.009,'#f8f0e4');
-  part(cube,wx-.115,.99,wz,.22,.014,.014,'#dac4a8');
-  part(cone,wx-.244,.99,wz,.035,.072,.035,'#f6f0e5');
+  weapon(curvedBow,wx,.02,wz,1,1,1,'#f1e5d3','main','body');
+  weapon(cube,wx-.04,1.00,wz,.008,.945,.009,'#f8f0e4','light','string');
+  weapon(cube,wx-.115,.99,wz,.22,.014,.014,'#dac4a8','dark');
+  weapon(cone,wx-.244,.99,wz,.035,.072,.035,'#f6f0e5','light');
   if(hero){
    // simple quiver silhouette on the back for extra readability
-   part(cube,-.10,.90,-.045,.075,.24,.075,'#d9c7b1');
-   for(const s of [-.022,0,.022]) part(cone,-.10+s,1.05,-.045,.028,.07,.028,'#efe6d8');
+   weapon(cube,-.10,.90,-.045,.075,.24,.075,'#d9c7b1','dark');
+   for(const s of [-.022,0,.022]) weapon(cone,-.10+s,1.05,-.045,.028,.07,.028,'#efe6d8','light');
   }
  }else if(type==='knight'){
-  part(cube,-.20,.60,.15,.25,.32,.10,'#c7e5dd');
-  part(cube,-.20,.60,.22,.16,.23,.06,'#628c91');
-  part(cube,.15,.69,.09,.05,.90,.05,'#d4d4c4');
+  weapon(cube,-.20,.60,.15,.25,.32,.10,'#c7e5dd','main','outer');
+  weapon(cube,-.20,.60,.22,.16,.23,.06,'#628c91','dark','inner');
+  weapon(cube,.15,.69,.09,.05,.90,.05,'#d4d4c4','light');
  }else if(type==='healer'){
   const wx=hero?.145:.18,wz=hero?.115:.10;
-  part(cube,wx,.725,wz,.040,hero?1.50:1.34,.040,'#e0d3c0');
-  part(ball,wx,hero?1.53:1.39,wz,.075,.085,.075,'#f4ece0');
-  part(ball,wx,hero?1.53:1.39,wz,.032,.034,.032,trim);
-  for(const dx of [-.07,0,.07]) part(ball,wx+dx,hero?1.53:1.39,wz,.022,.026,.022,'#f4ece0');
-  part(ceramicRidge,wx,hero?1.45:1.31,wz,1.10,1.00,1.10,'#e5d8c5');
-  part(ball,wx,.545,wz,.063,.067,.063,porcelain);
+  weapon(cube,wx,.725,wz,.040,hero?1.50:1.34,.040,'#e0d3c0','main','handle');
+  weapon(ball,wx,hero?1.53:1.39,wz,.075,.085,.075,'#f4ece0','main','orb');
+  weapon(ball,wx,hero?1.53:1.39,wz,.032,.034,.032,trim,'dark','orb');
+  for(const dx of [-.07,0,.07]) weapon(ball,wx+dx,hero?1.53:1.39,wz,.022,.026,.022,'#f4ece0','light','fitting');
+  weapon(ceramicRidge,wx,hero?1.45:1.31,wz,1.10,1.00,1.10,'#e5d8c5','light','fitting');
+  part(ball,wx,.545,wz,.063,.067,.063,porcelain,'mitts','dark');
  }
  if(banner){
-  // A harmless visual marker: no aura, stat, or special gameplay attached.
-  // The center soldier survives in the five-unit formation until the detachment is routed.
-  const pennant=blendHex('#f7e4a6',color,.65);
-  part(cube,-.11,1.20,-.025,.032,1.53,.032,'#ead8b2');
-  part(cube,.075,1.52,-.025,.38,.39,.027,pennant);
-  part(cube,.257,1.55,-.010,.042,.35,.036,blendHex('#fff4d5',color,.30));
-  part(ball,-.11,1.98,-.025,.058,.060,.058,'#fff0cf');
+  if(appearance)drawAppearanceBanner(part,banner===true?'regiment':banner,type,color,squadId,x,y+bob+turnHop,z,heading,k);
+  else drawRegimentBanner(part,color);
  }
+}
+function drawRegimentBanner(part,color){
+ // The center soldier carries the detachment's purely visual marker.
+ const pennant=blendHex('#f7e4a6',color,.65);
+ part(cube,-.11,1.20,-.025,.032,1.53,.032,'#ead8b2');
+ part(cube,.075,1.52,-.025,.38,.39,.027,pennant);
+ part(cube,.257,1.55,-.010,.042,.35,.036,blendHex('#fff4d5',color,.30));
+ part(ball,-.11,1.98,-.025,.058,.060,.058,'#fff0cf');
 }
 function localOff(lx,lz,heading){return{x:lx*Math.cos(heading)+lz*Math.sin(heading),z:-lx*Math.sin(heading)+lz*Math.cos(heading)}}
 function formationLayout(s,formation=s.formation){
@@ -669,22 +685,26 @@ function drawSquad(s,t){
  const [x,,z]=world(s.x,0,s.z),vd=s.strikeDir||{x:0,z:0};if(!s.alive){draw(cube,x,baseY+.04,z,.48,.07,.48,'#4b5558');return}
  // Selected unit ground feedback is now a thin projected CIRCLE in the FX layer.
  const body=s.bodyHeading??s.heading,walk=walkingVisual(s),moving=walk.moving;
- const backup=phase2RegimentHasBackup(s)&&s.soldiers>0;
+ const showcase=state.phase==='showcase';
+ const appearance=typeof renderAppearance!=='undefined'&&!allyTint?renderAppearance:null;
+ const backup=!showcase&&phase2RegimentHasBackup(s)&&s.soldiers>0;
  const backupSlot=s.regimentHalf===0?1:2; // rear-left Q, rear-right E
  const meleeSlots=backup?(s.regimentHalf===0?[0,2,3,4]:[0,1,3,4]):[0,1,2,3,4];
  const shown=backup?[...meleeSlots.slice(0,Math.max(0,s.soldiers-1)),backupSlot]:
   Array.from({length:s.archetype==='regiment'?s.soldiers:s.soldiers},(_,i)=>i);
  for(let index=0;index<shown.length;index++){
   const i=shown[index],isArcher=backup&&i===backupSlot;
+  const banner=i===0&&(s.archetype==='regiment'?true:s.archetype==='hero'&&appearance?.warbandEnabled?'warband':false);
   const off=formationMemberOffset(s,soldiers[i%soldiers.length],i,false),lunge=lungeWave(s.attackPulse||0,i*.04,.15,.34);
-  soldier(x+off.x+vd.x*lunge,baseY-.85*tileCompressionAt(Math.round(s.x+off.x),Math.round(s.z+off.z),t),z+off.z+vd.z*lunge,s.flash>0?'#f2ebd6':isArcher?colors.archer:co,body,false,isArcher?'archer':s.archetype==='regiment'&&s.type==='knight'?'knight':s.type,t,moving,false,s.archetype==='regiment'&&i===0?1.09:1,isSquadSelected(s.id)&&owns(s.id)?.82:0,s.archetype==='regiment'&&i===0,allyTint,turnHopHeight(s,i,false),walk.phase+i*1.1);
+  soldier(x+off.x+vd.x*lunge,baseY-.85*tileCompressionAt(Math.round(s.x+off.x),Math.round(s.z+off.z),t),z+off.z+vd.z*lunge,s.flash>0?'#f2ebd6':isArcher?colors.archer:co,body,false,isArcher?'archer':s.archetype==='regiment'&&s.type==='knight'?'knight':s.type,t,moving,false,s.archetype==='regiment'&&i===0?1.09:1,isSquadSelected(s.id)&&owns(s.id)?.82:0,banner,allyTint,turnHopHeight(s,i,false),walk.phase+i*1.1,appearance,s.id,s.archetype,s.flash>0);
  }
  if(s.archetype!=='regiment'){
   const off=formationMemberOffset(s,hero,5,true),lunge=lungeWave(s.attackPulse||0,.12,.11,.34);
-  soldier(x+off.x+vd.x*lunge,baseY-.85*tileCompressionAt(Math.round(s.x+off.x),Math.round(s.z+off.z),t),z+off.z+vd.z*lunge,s.flash>0?'#ffffff':co,body,true,s.type,t,moving,false,s.archetype==='lone'?1.22:1,isSquadSelected(s.id)&&owns(s.id)?.82:0,false,allyTint,turnHopHeight(s,4,true),walk.phase+5.5);
+  soldier(x+off.x+vd.x*lunge,baseY-.85*tileCompressionAt(Math.round(s.x+off.x),Math.round(s.z+off.z),t),z+off.z+vd.z*lunge,s.flash>0?'#ffffff':co,body,true,s.type,t,moving,false,s.archetype==='lone'?1.22:1,isSquadSelected(s.id)&&owns(s.id)?.82:0,false,allyTint,turnHopHeight(s,4,true),walk.phase+5.5,appearance,s.id,s.archetype,s.flash>0);
  }
  // Regiment detachments no longer receive an always-on glowing ground disk.
  // The selected owner gets a low-opacity circular ring in renderVectorFX().
+ if(showcase)return;
  const health=clamp(s.hp/s.maxHp,0,1);draw(cube,x,baseY+1.36,z,.64,.045,.09,'#2e454e');if(health>.001)draw(cube,x-.32+.32*health,baseY+1.37,z,.64*health,.055,.10,health>.35?'#8ce5b9':'#ec9f88');
 }
 function drawEnemy(e,t){
@@ -798,7 +818,7 @@ function drawManualTargetOrder(){
  fxCtx.closePath();fxCtx.stroke();fxCtx.restore();
 }
 function drawSelectedUnitCircle(){
- if(state.phase!=='combat')return;
+ if(state.phase!=='combat'&&state.phase!=='showcase')return;
  for(const s of selectedCommandableSquads()){
  const centerY=terrain(s.x,s.z)-tileCompressionAt(Math.round(s.x),Math.round(s.z))+.075;
  const radius=.43,segments=36,color=s.type==='knight'?'#91b9b3':(colors[s.type]||'#b8e1d8');
@@ -1158,12 +1178,18 @@ function submitBattlefieldScene(){
  if(net.frameRecovery)framePresentationPassed('main-scene');
 }
 function submitCanvasEffects(){
- framePhase='canvas-effects';renderVectorFX();
+ framePhase='canvas-effects';
+ if(state.phase==='showcase'){
+  fxCtx.clearRect(0,0,canvas.clientWidth,canvas.clientHeight);
+  drawSelectedUnitCircle();
+ }else renderVectorFX();
  if(net.frameRecovery)framePresentationPassed('canvas-effects');
 }
 function render(capture=null){
+ if(state.phase!=='showcase')presentGameplayAppearance();
  const sceneStarted=capture?performance.now():0;
  walkVisualFrame++;
+ if(renderAppearance)beginBannerFrame();
  // Count total actual passes including shadows and the selected outline.
  renderer.info.autoReset=false;renderer.info.reset();
  const resizeStarted=capture?performance.now():0;
@@ -1175,6 +1201,10 @@ function render(capture=null){
  if(outlined)selectedOutlineColor=colors[outlined.type]||'#a9e7f1';
  const pieces=[...state.enemies.map(e=>({d:e.x+e.z,e,type:'enemy'})),...state.squads.map(s=>({d:s.x+s.z,e:s,type:'squad'}))];
  for(const p of pieces){p.type==='squad'?drawSquad(p.e,state.time):drawEnemy(p.e,state.time)}
+ if(renderAppearance){
+  finishBannerFrame();
+  if(capture){capture.stat('animatedBannerCloths',bannerUploads);capture.stat('appearanceBannerCpuMs',bannerCpuMs);}
+ }
  for(const cache of WALK_VISUAL_CACHES)for(const [id,v] of cache)if(v.frame!==walkVisualFrame)cache.delete(id);
  for(const e of state.effects){let [x,,z]=world(e.x,0,e.z),r=e.size*(1-e.life/e.max+.45);draw(cone,x,terrain(e.x,e.z)+.05,z,r,.09,r,e.c)}
  const sphereInstances=finishDraw();

@@ -12,19 +12,23 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 
 ROOT = Path(__file__).resolve().parent
-BUILD_ID = "opt-02c"
+BUILD_ID = "v4.47"
 ENGINE_ORDER = (
     "01_scene_assets_and_unit_meshes.part",
     "02_terrain_state_draft_and_shop.part",
     "03_pathfinding_ai_and_combat.part",
     "03a_combat_effects_and_upgrade_registry.part",
     "04_world_camera_and_rendering.part",
+    "04a_appearance_rendering.part",
+    "04b_appearance_definitions.part",
     "05_ui_input_and_screen_flow.part",
     "06_multiplayer_transport_and_sync.part",
     "07_run_controller_and_encounters.part",
     "07b_training_ground.part",
     "07c_benchmark_capture.part",
     "07d_benchmark_scenarios.part",
+    "07e_visual_showcase.part",
+    "07f_showcase_editors.part",
     "08_game_loop_and_boot.part",
 )
 ZIP_TIMESTAMP = (2026, 11, 12, 0, 0, 0)
@@ -41,7 +45,10 @@ def source_revision(root):
         return {"commit": commit, "dirty": bool(status)}
     except (OSError, subprocess.CalledProcessError):
         commit = os.environ.get("VEILWARDS_SOURCE_COMMIT", "")
-        return {"commit": commit if re.fullmatch(r"[0-9a-f]{40}", commit) else None, "dirty": None}
+        if re.fullmatch(r"[0-9a-f]{40}", commit):
+            # package_release.py passes the identity of its clean Git archive.
+            return {"commit": commit, "dirty": False}
+        return {"commit": None, "dirty": None}
 
 
 def render(source):

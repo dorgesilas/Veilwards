@@ -1,0 +1,652 @@
+const COLOR_ARCHETYPES=['regiment','hero','lone'];
+const COLOR_TARGETS={
+ regiment:['regiment'],hero:['hero'],lone:['lone'],
+ everyone:COLOR_ARCHETYPES,'except-lone':['regiment','hero']
+};
+const MATERIAL_GROUPS={
+ uniform:{label:'Uniform',reference:'#a3a090',presets:{
+  'Light neutral':'#dfd8cc','Muted neutral':'#818278',Ivory:'#e7e0cf','Warm beige':'#bca58d',
+  'Stone grey':'#a3a099','Muted olive':'#777d60',Slate:'#647382',Charcoal:'#4e5053'
+ }},
+ head:{label:'Head, helmet and mitts',reference:'#ddd4c7',presets:{
+  Porcelain:'#ddd4c7','Warm stone':'#b69e8a','Cool stone':'#a6aab2'
+ }},
+ helmet:{label:'Helmet override',reference:'#e2d8c9',presets:{Porcelain:'#e2d8c9','Warm stone':'#b69e8a','Cool stone':'#a6aab2'}},
+ mitts:{label:'Mitts override',reference:'#ddd4c7',presets:{Porcelain:'#ddd4c7','Warm stone':'#b69e8a','Cool stone':'#a6aab2'}}
+};
+const MATERIAL_SHADES={main:null,dark:'darker',light:'lighter',exposed:'exposed'};
+const SHADE_DEFAULTS={darker:14,lighter:12,exposed:0};
+const COLOR_CHANNELS=['hue','saturation','lightness'];
+const HEX_COLOR=/^#[0-9a-f]{6}$/i;
+const MIXED_COLOR=Symbol('mixed');
+const colorScratch=new THREE.Color(),hslScratch={h:0,s:0,l:0};
+
+function colorHsl(hex){
+ colorScratch.set(hex).getHSL(hslScratch,THREE.SRGBColorSpace);
+ const precision=value=>Number(value.toFixed(6));
+ return {hue:precision(hslScratch.h*360),saturation:precision(hslScratch.s*100),lightness:precision(hslScratch.l*100)};
+}
+
+function setHslColor(color,hsl,offset=0){
+ return color.setHSL(hsl.hue/360,hsl.saturation/100,
+  clamp(hsl.lightness+offset,0,100)/100,THREE.SRGBColorSpace);
+}
+
+function hslHex(hsl,offset=0){
+ return '#'+setHslColor(colorScratch,hsl,offset).getHexString(THREE.SRGBColorSpace);
+}
+
+function colorGroupDefault(){
+ return {hsl:null,darker:null,lighter:null,exposed:null};
+}
+
+function defaultColorSuite(){
+ return Object.fromEntries(COLOR_ARCHETYPES.map(archetype=>[archetype,
+  Object.fromEntries(Object.keys(MATERIAL_GROUPS).map(group=>[group,colorGroupDefault()]))]));
+}
+
+let colorSuite=defaultColorSuite();
+
+
+function shadeOffset(config,shade){
+ const key=MATERIAL_SHADES[shade];
+ if(!key)return 0;
+ const points=config[key]??(config.hsl?SHADE_DEFAULTS[key]:0);
+ return key==='darker'?-points:points;
+}
+
+function groupShades(group){return group==='head'?['dark','main','light','exposed']:['dark','main','light'];}
+
+function colorSlot(key,cloth){
+ return {key,
+  painted:new THREE.MeshBasicMaterial({side:THREE.DoubleSide,vertexColors:true,toneMapped:false}),
+  matte:cloth?new THREE.MeshLambertMaterial({side:THREE.DoubleSide}):null
+ };
+}
+
+function paintColorSlot(slot,hsl,offset){
+ setHslColor(slot.painted.color,hsl,offset);
+ slot.matte?.color.copy(slot.painted.color);
+}
+
+function makeColorPalette(archetype,group){
+ const id='showcase-color-'+archetype+'-'+group+'-';
+ const shades=groupShades(group),masterSlots={},originalSlots={};
+ for(const shade of shades){
+  masterSlots[shade]=null;
+  originalSlots[shade]=new Map();
+ }
+ let config=colorGroupDefault();
+ return {
+  resolve(shade,authored){
+   if(config.hsl){
+    if(!masterSlots[shade]){
+     masterSlots[shade]=colorSlot(id+shade,group==='uniform');
+     paintColorSlot(masterSlots[shade],config.hsl,shadeOffset(config,shade));
+    }
+    return masterSlots[shade];
+   }
+   const offset=shadeOffset(config,shade);
+   if(!offset)return authored;
+   // Authored colors come from the fixed figure and team palettes. The key
+   // never contains a picker value, so live edits reuse these materials too.
+   const slots=originalSlots[shade];
+   let entry=slots.get(authored);
+   if(!entry){
+    entry={slot:colorSlot(id+shade+'-original-'+authored,group==='uniform'),hsl:colorHsl(authored)};
+    paintColorSlot(entry.slot,entry.hsl,offset);
+    slots.set(authored,entry);
+   }
+   return entry.slot;
+  },
+  update(next){
+   config=next;
+   for(const shade of shades){
+    const offset=shadeOffset(config,shade);
+    if(config.hsl&&masterSlots[shade])paintColorSlot(masterSlots[shade],config.hsl,offset);
+    for(const {slot,hsl} of originalSlots[shade].values())paintColorSlot(slot,hsl,offset);
+   }
+  },
+  clear(){
+   for(const shade of shades){
+    disposeAppearanceSlot(masterSlots[shade]);masterSlots[shade]=null;
+    for(const {slot} of originalSlots[shade].values())disposeAppearanceSlot(slot);
+    originalSlots[shade].clear();
+   }
+  }
+ };
+}
+
+const colorPalettes=Object.fromEntries(COLOR_ARCHETYPES.map(archetype=>[archetype,
+ Object.fromEntries(Object.keys(MATERIAL_GROUPS).map(group=>[group,makeColorPalette(archetype,group)]))]));
+const activeColorPalettes=Object.fromEntries(COLOR_ARCHETYPES.map(archetype=>[archetype,{}]));
+
+function refreshColorGroup(archetype,group){
+ const config=colorSuite[archetype][group],palette=colorPalettes[archetype][group];
+ palette.update(config);
+ activeColorPalettes[archetype][group]=config.hsl||groupShades(group).some(shade=>shadeOffset(config,shade))?palette:null;
+}
+
+function disposeAppearanceSlot(slot){
+ slot?.painted.dispose();
+ slot?.matte?.dispose();
+}
+function setRenderColorSuite(suite){
+ colorSuite=suite;
+ for(const archetype of COLOR_ARCHETYPES){
+  for(const group of Object.keys(MATERIAL_GROUPS))refreshColorGroup(archetype,group);
+ }
+}
+
+function exportColorSuite(suite=colorSuite){
+ return Object.fromEntries(COLOR_ARCHETYPES.map(archetype=>[archetype,
+  Object.fromEntries(Object.entries(suite[archetype]).map(([group,config])=>[
+   group,exportTritone(config)
+  ]))]));
+}
+
+function exportTritone(config){
+ return {master:config.hsl?hslHex(config.hsl):null,...config,hsl:config.hsl?{...config.hsl}:null};
+}
+
+function parseColorSuite(data){
+ const suite=defaultColorSuite();
+ for(const archetype of COLOR_ARCHETYPES){
+  for(const group of Object.keys(MATERIAL_GROUPS)){
+   const entry=data?.[archetype]?.[group];
+   if(entry===undefined&&(group==='helmet'||group==='mitts'))continue;
+   suite[archetype][group]=parseTritone(entry,group==='head');
+  }
+ }
+ return suite;
+}
+
+function parseTritone(entry,exposed=false){
+ if(!entry||typeof entry!=='object')throw Error('The material settings are incomplete.');
+ const config=colorGroupDefault();
+ if(entry.master!==null){
+  if(typeof entry.master!=='string'||!HEX_COLOR.test(entry.master))throw Error('Use six-digit HEX master colors.');
+  const hsl=entry.hsl;
+  if(!hsl||!COLOR_CHANNELS.every((key,index)=>Number.isFinite(hsl[key])&&hsl[key]>=0&&hsl[key]<=(index===0?360:100))){
+   throw Error('A master color has invalid HSL values.');
+  }
+  config.hsl=Object.fromEntries(COLOR_CHANNELS.map(key=>[key,hsl[key]]));
+  if(hslHex(config.hsl)!==entry.master.toLowerCase())throw Error('A master color does not match its HSL values.');
+ }else if(entry.hsl!==null)throw Error('Original materials must have a null master and HSL value.');
+ for(const key of exposed?['darker','lighter','exposed']:['darker','lighter']){
+  const value=entry[key];
+  if(value!==null&&(!Number.isInteger(value)||value<(key==='exposed'?-50:0)||value>50)){
+   throw Error('A material shade offset is out of range.');
+  }
+  config[key]=value;
+ }
+ return config;
+}
+
+
+const WEAPON_FAMILIES={
+ lance:{label:'Lance',regions:{handle:['Handle','#e0d3c0'],preTip:['Pre-tip','#e0d3c0'],tip:['Tip and spearhead','#f6efe2']}},
+ sword:{label:'Sword',regions:{handle:['Handle and grip','#cdbba4'],guard:['Crossguard and pommel','#e8dac5'],blade:['Blade','#f4efe6']}},
+ bow:{label:'Bow',regions:{body:['Bow body','#f1e5d3'],string:['String','#f8f0e4']}},
+ staff:{label:'Staff',regions:{handle:['Handle and shaft','#e0d3c0'],fitting:['Orb fitting and ornaments','#e5d8c5'],orb:['Orb','#f4ece0']}},
+ shield:{label:'Shield',regions:{outer:['Outer shield','#c7e5dd'],inner:['Inner shield','#628c91']}}
+};
+const WEAPON_BY_CLASS={lancer:'lance',vanguard:'sword',archer:'bow',healer:'staff',knight:'shield'};
+const WEAPON_MODES=['original','global','legacy'];
+
+function mapWeaponRegions(mapRegion){
+ return Object.fromEntries(Object.entries(WEAPON_FAMILIES).map(([family,{regions}])=>[
+  family,Object.fromEntries(Object.entries(regions).map(([key,definition])=>[key,mapRegion(family,key,definition)]))
+ ]));
+}
+
+function defaultWeaponPalette(){return {mode:'global',colors:mapWeaponRegions(()=>null),legacy:null};}
+
+let weaponPalette=defaultWeaponPalette();
+
+function exportWeaponPalette(palette=weaponPalette){
+ const {mode,colors,legacy}=palette;
+ return {mode,colors:mapWeaponRegions((family,key)=>{
+  const hsl=colors[family][key];
+  return hsl?{hex:hslHex(hsl),hsl:{...hsl}}:null;
+ }),legacy:legacy?Object.fromEntries(COLOR_ARCHETYPES.map(key=>[key,exportTritone(legacy[key])])):null};
+}
+
+function parseWeaponPalette(data){
+ if(!data||!WEAPON_MODES.includes(data.mode))throw Error('The weapon palette mode is invalid.');
+ const legacy=data.legacy===null?null:Object.fromEntries(COLOR_ARCHETYPES.map(key=>[key,parseTritone(data.legacy?.[key])]));
+ if(data.mode==='legacy'&&!legacy)throw Error('The VIS-03 weapon palette is missing.');
+ const colors=mapWeaponRegions((family,key)=>{
+  const value=data.colors?.[family]?.[key];
+  if(value===null)return null;
+  const hsl=value?.hsl;
+  if(typeof value?.hex!=='string'||!HEX_COLOR.test(value.hex)||
+     !hsl||!COLOR_CHANNELS.every((channel,index)=>Number.isFinite(hsl[channel])&&hsl[channel]>=0&&hsl[channel]<=(index===0?360:100))){
+   throw Error('A weapon region has an invalid color.');
+  }
+  const channels=Object.fromEntries(COLOR_CHANNELS.map(channel=>[channel,hsl[channel]]));
+  if(hslHex(channels)!==value.hex.toLowerCase())throw Error('A weapon HEX color does not match its HSL values.');
+  return channels;
+ });
+ return {mode:data.mode,colors,legacy};
+}
+
+function migrateVis03Weapons(materials){
+ return {...defaultWeaponPalette(),mode:'legacy',legacy:Object.fromEntries(
+  COLOR_ARCHETYPES.map(key=>[key,parseTritone(materials?.[key]?.weapons)]))};
+}
+
+const weaponSlots=mapWeaponRegions(()=>null);
+const legacyWeaponSlots={};
+const lanceShaftViews=[];
+let coloredLanceShaft=null;
+const LANCE_REGIONS=['handle','preTip','tip'];
+const LANCE_BOUNDARIES=[-.5,.15,.40,.5];
+
+function weaponRegionView(geometry,regions){
+ const attribute=geometry.getAttribute('color').setUsage(THREE.DynamicDrawUsage);
+ return {attribute,shading:Float32Array.from(regions,(_,i)=>attribute.array[i*3]),regions};
+}
+
+function paintWeaponRegions(view,colors){
+ const {attribute,shading,regions}=view;
+ const values=attribute.array;
+ for(let vertex=0;vertex<regions.length;vertex++){
+  const color=colors[regions[vertex]],f=shading[vertex],i=vertex*3;
+  values[i]=color.r*f;values[i+1]=color.g*f;values[i+2]=color.b*f;
+ }
+ attribute.needsUpdate=true;
+}
+
+function paintLanceGeometry(view){
+ const authored=paintedVertexMaterial('#e0d3c0').color;
+ const colors=LANCE_REGIONS.map(key=>weaponPalette.colors.lance[key]?weaponSlots.lance[key].painted.color:authored);
+ paintWeaponRegions(view,colors);
+}
+
+function makeColoredLanceShaft(){
+ // The original top and bottom faces are retained. Each side is split at
+ // 65% and 90% of the local height. There are no internal end caps.
+ const triangles=[],regionForVertex=[];
+ for(let region=0;region<LANCE_REGIONS.length;region++){
+  const sides=cube.tris.slice(4).map(triangle=>triangle.map(([[x,y,z],normal])=>[
+   [x,LANCE_BOUNDARIES[region+(y>0?1:0)],z],normal
+  ]));
+  if(region===0)sides.push(...cube.tris.slice(2,4));
+  if(region===2)sides.push(...cube.tris.slice(0,2));
+  triangles.push(...sides);
+  regionForVertex.push(...Array(sides.length*3).fill(region));
+ }
+ const shape=mesh(triangles),regions=Uint8Array.from(regionForVertex);
+ shape.appearanceEquipment=true;
+ shape.onPaintedGeometry=geometry=>{
+  const view=weaponRegionView(geometry,regions);
+  lanceShaftViews.push(view);
+  paintLanceGeometry(view);
+ };
+ return shape;
+}
+
+function resolveAppearanceWeapon(archetype,type,region,shade,authored){
+ if(activeWeaponMode==='legacy')return legacyWeaponSlots[archetype]?.resolve(shade,authored)??authored;
+ const family=WEAPON_BY_CLASS[type];
+ return activeWeaponMode==='global'&&region&&weaponPalette.colors[family]?.[region]?weaponSlots[family][region]:authored;
+}
+
+let activeWeaponMode='original';
+function setRenderWeaponPalette(next,original){
+ weaponPalette=next;
+ activeWeaponMode=original?'original':next.mode;
+ for(const [family,{regions}] of Object.entries(WEAPON_FAMILIES)){
+  for(const key of Object.keys(regions)){
+   const hsl=next.colors[family][key];
+   if(!hsl)continue;
+   const slot=weaponSlots[family][key]??=colorSlot('showcase-weapon-'+family+'-'+key,false);
+   paintColorSlot(slot,hsl,0);
+  }
+ }
+ for(const key of COLOR_ARCHETYPES){
+  if(next.legacy&&!legacyWeaponSlots[key])legacyWeaponSlots[key]=makeColorPalette(key,'legacy-weapons');
+  legacyWeaponSlots[key]?.update(next.legacy?.[key]??colorGroupDefault());
+ }
+ for(const view of lanceShaftViews)paintLanceGeometry(view);
+ refinedSwordMode=activeWeaponMode;
+ updateSwordFacings();
+}
+function getColoredLanceShaft(){
+ if(activeWeaponMode!=='global'||!LANCE_REGIONS.some(region=>weaponPalette.colors.lance[region]))return null;
+ return coloredLanceShaft??=makeColoredLanceShaft();
+}
+
+// Figure-local units. Positive Y goes toward the pommel when the sword
+// points down. The grip interval encloses the mitt in either attachment.
+const SWORD_GRIP_ANCHOR=.625;
+const SWORD_JOINS={guardBottom:-.109,guardTop:-.066,pommel:.099};
+const SWORD_REGIONS=['blade','guard','handle'];
+const SWORD_REGION_SHADES=['main','light','dark'];
+const swordShapes=new Map();
+const swordFacingViews=[];
+let refinedSwordMode='original';
+
+function swordTriangle(a,b,c){
+ const ux=b[0]-a[0],uy=b[1]-a[1],uz=b[2]-a[2];
+ const vx=c[0]-a[0],vy=c[1]-a[1],vz=c[2]-a[2];
+ const nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;
+ const length=Math.hypot(nx,ny,nz);
+ const normal=[nx/length,ny/length,nz/length];
+ return [[a,normal],[b,normal],[c,normal]];
+}
+
+function swordRing(y,halfX,halfZ,chamferX,chamferZ){
+ return [
+  [-halfX+chamferX,y,-halfZ],[-halfX,y,-halfZ+chamferZ],
+  [-halfX,y,halfZ-chamferZ],[-halfX+chamferX,y,halfZ],
+  [halfX-chamferX,y,halfZ],[halfX,y,halfZ-chamferZ],
+  [halfX,y,-halfZ+chamferZ],[halfX-chamferX,y,-halfZ]
+ ];
+}
+
+function diamondBladeRing(y,halfWidth){
+ const ridge=halfWidth*.34;
+ return [[-halfWidth,y,0],[0,y,ridge],[halfWidth,y,0],[0,y,-ridge]];
+}
+
+function swordSides(lower,upper){
+ const triangles=[];
+ for(let i=0;i<lower.length;i++){
+  const next=(i+1)%lower.length;
+  triangles.push(swordTriangle(lower[i],lower[next],upper[next]));
+  triangles.push(swordTriangle(lower[i],upper[next],upper[i]));
+ }
+ return triangles;
+}
+
+function swordCap(ring,top){
+ const triangles=[];
+ for(let i=1;i<ring.length-1;i++){
+  triangles.push(top?swordTriangle(ring[0],ring[i],ring[i+1]):swordTriangle(ring[0],ring[i+1],ring[i]));
+ }
+ return triangles;
+}
+
+function buildSwordParts(){
+ const {guardBottom,guardTop,pommel}=SWORD_JOINS;
+ const root=diamondBladeRing(guardBottom,.066),shoulder=diamondBladeRing(-.159,.081),taper=diamondBladeRing(-.468,.056);
+ const point=[0,-.584,0];
+ const blade=[...swordSides(shoulder,root),...swordSides(taper,shoulder)];
+ for(let i=0;i<taper.length;i++)blade.push(swordTriangle(point,taper[(i+1)%taper.length],taper[i]));
+
+ const guardLow=swordRing(guardBottom,.181,.052,.039,.017);
+ const guardHigh=swordRing(guardTop,.168,.047,.034,.015);
+ const gripLow=swordRing(guardTop,.044,.042,.014,.014);
+ const gripHigh=swordRing(pommel,.037,.035,.012,.011);
+ const pommelLow=swordRing(pommel,.054,.046,.018,.014);
+ const pommelHigh=swordRing(.154,.039,.032,.014,.011);
+ return [
+  {name:'blade',region:0,triangles:blade},
+  {name:'crossguard',region:1,triangles:[...swordSides(guardLow,guardHigh),...swordCap(guardLow,false),...swordCap(guardHigh,true)]},
+  {name:'grip',region:2,triangles:swordSides(gripLow,gripHigh)},
+  {name:'pommel',region:1,triangles:[...swordSides(pommelLow,pommelHigh),...swordCap(pommelLow,false),...swordCap(pommelHigh,true)]}
+ ];
+}
+
+let refinedSwordParts=null,refinedSwordMesh=null,refinedSwordRegions=null;
+
+function swordRegionColors(archetype){
+ return SWORD_REGIONS.map((region,index)=>{
+  const authored=WEAPON_FAMILIES.sword.regions[region][1];
+  const color=refinedSwordMode==='original'?authored:
+   resolveAppearanceWeapon(archetype,'vanguard',region,SWORD_REGION_SHADES[index],authored);
+  return typeof color==='string'?paintedVertexMaterial(color).color:color.painted.color;
+ });
+}
+
+function updateSwordFacings(){
+ for(const view of swordFacingViews)paintWeaponRegions(view,swordRegionColors(view.archetype));
+}
+
+function getRefinedSword(archetype){
+ const key=refinedSwordMode==='legacy'?archetype:'shared';
+ let shape=swordShapes.get(key);
+ if(shape)return shape;
+ if(!refinedSwordMesh){
+  refinedSwordParts=buildSwordParts();
+  refinedSwordMesh=mesh(refinedSwordParts.flatMap(part=>part.triangles));
+  refinedSwordRegions=Uint8Array.from(refinedSwordParts.flatMap(({region,triangles})=>Array(triangles.length*3).fill(region)));
+ }
+ shape={...refinedSwordMesh,id:refinedSwordMesh.id+':sword:'+key,appearanceEquipment:true};
+ shape.onPaintedGeometry=geometry=>{
+  const view={...weaponRegionView(geometry,refinedSwordRegions),archetype};
+  swordFacingViews.push(view);
+  paintWeaponRegions(view,swordRegionColors(archetype));
+ };
+ swordShapes.set(key,shape);
+ return shape;
+}
+
+function drawRefinedSword(part,archetype,x,z){
+ part(getRefinedSword(archetype),x,SWORD_GRIP_ANCHOR,z,1,1,1,'#ffffff');
+}
+
+// The soldier's more lateral grip starts further back. Move both grips along
+// +local Z before figure scaling, so the sword and mitt share the same offset.
+function refinedSwordForwardOffset(hero){
+ return hero?.050:.090;
+}
+
+
+// The class artwork is procedural and cached. All subdivisions run along
+// the direction of the wave, leaving the attachment edge rigid.
+const BANNER_TECHNIQUE='segmented-textured-plane';
+const BANNER_SEGMENTS=8;
+// Seat the top hem between the pole's front face and the crossbar's front edge.
+const BANNER_POLE_DEPTH=.035;
+const WARBAND_CROSSBAR_DEPTH=.046;
+const WARBAND_HEM_OFFSET=.021;
+const CLASS_STANDARDS={
+ vanguard:{colors:['#ad4139','#ffe5ba'],pattern:'chevron',horizontal:'swallowtail',vertical:'fork'},
+ lancer:{colors:['#246a73','#d2f5eb'],pattern:'stripe',horizontal:'pennant',vertical:'point'},
+ archer:{colors:['#e5a536','#34242e'],pattern:'bars',horizontal:'step',vertical:'step'},
+ knight:{colors:['#324664','#e2e8ea'],pattern:'cross',horizontal:'rectangle',vertical:'rectangle'},
+ healer:{colors:['#733970','#fae5ee'],pattern:'diamond',horizontal:'rectangle',vertical:'fork'}
+};
+const BANNER_GLOBAL_COLORS={ink:['#334d60','#fff0d0'],rust:['#aa533e','#ffe0a1'],linen:['#e6dac0','#2a7b75']};
+const BANNER_GLOBAL_SCALES={original:1,small:.72,large:1.34};
+const BANNER_EDGES={
+ rectangle:[[0,0],[1,0],[1,1],[0,1]],
+ swallowtail:[[0,0],[1,0],[.79,.5],[1,1],[0,1]],
+ pennant:[[0,0],[.70,.12],[1,.5],[.70,.88],[0,1]],
+ step:[[0,0],[.78,0],[.78,.17],[1,.17],[1,.83],[.78,.83],[.78,1],[0,1]],
+ fork:[[0,0],[1,0],[1,1],[.5,.80],[0,1]],
+ point:[[0,0],[1,0],[1,.76],[.5,1],[0,.76]],
+ hangingStep:[[0,0],[1,0],[1,.81],[.80,.81],[.80,1],[.20,1],[.20,.81],[0,.81]]
+};
+const bannerMaterials=new Map();
+const bannerCloths=new Map();
+let bannerFrame=0,bannerTime=0,bannerUploads=0,bannerDesigns=null,bannerCpuMs=0;
+
+function bannerPolygon(context,points){
+ context.beginPath();
+ for(const [i,[x,y]] of points.entries()){
+  if(i===0)context.moveTo(x,y);
+  else context.lineTo(x,y);
+ }
+ context.closePath();
+}
+
+function drawBannerMotif(context,pattern){
+ switch(pattern){
+  case 'plain': break;
+  case 'original':context.fillRect(.90,0,.09,1);break;
+  case 'stripe':context.fillRect(.14,.34,.70,.32);break;
+  case 'cross':
+   context.fillRect(.33,.12,.20,.75);
+   context.fillRect(.13,.40,.60,.20);
+   break;
+  case 'chevron':
+   bannerPolygon(context,[[.18,.15],[.43,.15],[.67,.50],[.43,.85],[.18,.85],[.42,.50]]);
+   context.fill();
+   break;
+  case 'bars':
+   context.fillRect(.18,.20,.20,.60);
+   context.fillRect(.49,.20,.20,.60);
+   break;
+  case 'diamond':
+   bannerPolygon(context,[[.50,.13],[.86,.44],[.50,.75],[.14,.44]]);
+   context.fill();
+   break;
+ }
+}
+
+function getBannerMaterial(design){
+ const key=[design.shape,design.pattern,...design.colors].join('|');
+ let material=bannerMaterials.get(key);
+ if(material)return material;
+ const artwork=document.createElement('canvas');
+ artwork.width=artwork.height=128;
+ const context=artwork.getContext('2d');
+ context.scale(artwork.width,artwork.height);
+ bannerPolygon(context,BANNER_EDGES[design.shape]);
+ context.clip();
+ context.fillStyle=design.colors[0];
+ context.fillRect(0,0,1,1);
+ context.fillStyle=design.colors[1];
+ drawBannerMotif(context,design.pattern);
+ const map=new THREE.CanvasTexture(artwork);
+ map.colorSpace=THREE.SRGBColorSpace;
+ material=new THREE.MeshBasicMaterial({map,side:THREE.DoubleSide,alphaTest:.48,toneMapped:false});
+ bannerMaterials.set(key,material);
+ return material;
+}
+
+function makeBannerCloth(vertical,material){
+ const numVertices=2*(BANNER_SEGMENTS+1),positions=new Float32Array(numVertices*3);
+ const uv=new Float32Array(numVertices*2),indices=[];
+ for(let i=0;i<=BANNER_SEGMENTS;i++){
+  const distance=i/BANNER_SEGMENTS;
+  for(let side=0;side<2;side++){
+   const vertex=i*2+side;
+   const u=vertical?side:distance,v=vertical?distance:side;
+   positions[vertex*3]=u;
+   positions[vertex*3+1]=-v;
+   uv[vertex*2]=u;uv[vertex*2+1]=1-v;
+  }
+  if(i<BANNER_SEGMENTS){
+   const a=i*2;
+   indices.push(a,a+1,a+2,a+1,a+3,a+2);
+  }
+ }
+ const geometry=new THREE.BufferGeometry();
+ geometry.setAttribute('position',new THREE.BufferAttribute(positions,3).setUsage(THREE.DynamicDrawUsage));
+ geometry.setAttribute('uv',new THREE.BufferAttribute(uv,2));
+ geometry.setIndex(indices);
+ const cloth=new THREE.Mesh(geometry,material);
+ cloth.name=vertical?'Warband banner cloth':'Regiment banner cloth';
+ cloth.frustumCulled=false;
+ scene.add(cloth);
+ return {cloth,vertical,positions,wasDeformed:false,frame:-1};
+}
+
+function prepareBannerDesigns(settings){
+ const designs={regiment:{},warband:{}};
+ for(const family of Object.keys(designs)){
+  const vertical=family==='warband';
+  for(const [type,identity] of Object.entries(CLASS_STANDARDS)){
+   const global=settings.bannerMode==='global';
+   const scale=global&&!vertical?BANNER_GLOBAL_SCALES[settings.bannerSize]:1;
+   const typeColor=type==='knight'?'#91b9b3':colors[type];
+   const colorsForStyle=global?BANNER_GLOBAL_COLORS[settings.bannerColor]??
+    [blendHex('#f7e4a6',typeColor,.65),blendHex('#fff4d5',typeColor,.30)]:identity.colors;
+   const globalShape={original:'rectangle',swallowtail:vertical?'fork':'swallowtail',pennant:vertical?'point':'pennant'};
+   const shape=global?globalShape[settings.bannerShape]:vertical&&identity.vertical==='step'?'hangingStep':identity[vertical?'vertical':'horizontal'];
+   const design={
+    family,type,shape,pattern:global?settings.bannerPattern:identity.pattern,colors:colorsForStyle,
+    width:settings[family+'Width']*scale,height:settings[family+'Height']*scale,pole:settings[family+'Pole']
+   };
+   designs[family][type]=design;
+  }
+ }
+ bannerDesigns=designs;
+}
+
+function beginBannerFrame(){
+ bannerFrame++;
+ bannerUploads=0;bannerCpuMs=0;
+ bannerTime=performance.now()/1000;
+}
+
+function finishBannerFrame(){
+ for(const [id,entry] of bannerCloths){
+  if(entry.frame===bannerFrame)continue;
+  scene.remove(entry.cloth);entry.cloth.geometry.dispose();bannerCloths.delete(id);
+ }
+ const used=new Set([...bannerCloths.values()].map(({cloth})=>cloth.material));
+ for(const [key,material] of bannerMaterials){
+  if(used.has(material))continue;
+  material.map.dispose();material.dispose();bannerMaterials.delete(key);
+ }
+}
+
+function clearBannerCloths(){
+ for(const {cloth} of bannerCloths.values()){
+  scene.remove(cloth);
+  cloth.geometry.dispose();
+ }
+ bannerCloths.clear();
+ for(const material of bannerMaterials.values()){
+  material.map.dispose();
+  material.dispose();
+ }
+ bannerMaterials.clear();
+}
+
+function deformBanner(entry,id,amplitude,speed){
+ if(!amplitude&&!entry.wasDeformed)return;
+ // Shared clock with a stable golden-angle offset. Zero displacement on
+ // the pole edge (horizontal) or the crossbar edge (vertical).
+ const phase=bannerTime*speed*5.1+id*2.399963;
+ const {positions,cloth}=entry;
+ for(let i=0;i<=BANNER_SEGMENTS;i++){
+  const distance=i/BANNER_SEGMENTS,angle=distance*8.3-phase;
+  const wave=.79*Math.sin(angle)+.21*Math.sin(angle*1.63);
+  // Hanging cloth flutters away from the pole. Regiment waves stay symmetric.
+  const displacement=amplitude*distance*(entry.vertical?(1+wave)*.5:wave);
+  positions[i*6+2]=positions[i*6+5]=displacement;
+ }
+ cloth.geometry.attributes.position.needsUpdate=true;
+ entry.wasDeformed=!!amplitude;
+ if(amplitude)bannerUploads++;
+}
+
+function drawAppearanceBanner(part,family,type,classColor,id,x,y,z,heading,scale){
+ if(family==='regiment'&&renderAppearance.bannerMode==='legacy'){
+  drawRegimentBanner(part,classColor);
+  return;
+ }
+ const vertical=family==='warband',design=bannerDesigns[family][type];
+ const {width,height,pole}=design,base=.435,top=pole-(vertical?.11:.10);
+ const poleX=vertical?-.16:-.11,depth=-.025;
+ const left=vertical?poleX-width/2:poleX;
+ part(cube,poleX,(base+pole)/2,depth,.035,pole-base,BANNER_POLE_DEPTH,'#ead8b2');
+ if(vertical)part(cube,poleX,top+.01,depth,width+.12,.035,WARBAND_CROSSBAR_DEPTH,'#ead8b2');
+ part(ball,poleX,pole+.014,depth,.058,.060,.058,'#fff0cf');
+
+ let entry=bannerCloths.get(id);
+ if(entry&&entry.vertical!==vertical){
+  scene.remove(entry.cloth);entry.cloth.geometry.dispose();entry=null;
+ }
+ if(!entry){
+  entry=makeBannerCloth(vertical,getBannerMaterial(design));
+  bannerCloths.set(id,entry);
+ }else if(entry.design!==design)entry.cloth.material=getBannerMaterial(design);
+ entry.design=design;
+ entry.frame=bannerFrame;
+ const {cloth}=entry,co=Math.cos(heading),si=Math.sin(heading);
+ const clothDepth=vertical?depth+WARBAND_HEM_OFFSET:depth;
+ cloth.position.set(x+(left*co+clothDepth*si)*scale,y+top*scale,z+(-left*si+clothDepth*co)*scale);
+ cloth.rotation.y=heading;
+ cloth.scale.set(width*scale,height*scale,scale);
+ const started=benchmarkCapture?performance.now():0;
+ deformBanner(entry,id,renderAppearance.bannerAnimated?renderAppearance.bannerAmplitude:0,renderAppearance.bannerSpeed);
+ if(benchmarkCapture)bannerCpuMs+=performance.now()-started;
+}

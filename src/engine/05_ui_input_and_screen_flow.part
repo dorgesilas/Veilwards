@@ -165,7 +165,7 @@ function syncHUD(){
  const started=performance.now();
  try{return syncBattlefieldHUD();}finally{capture.add('hud',performance.now()-started);}
 }
-function syncBattlefieldHUD(){if(!state)return;syncExpeditionRecoveryHUD();if(state.training){
+function syncBattlefieldHUD(){if(!state||state.phase==='showcase')return;syncExpeditionRecoveryHUD();if(state.training){
  $('stageTitle').textContent='TRAINING GROUND';$('beaconText').textContent='FREE PLAY';$('beaconFill').style.width='100%';$('waveText').textContent='∞';$('enemyText').textContent=`${state.enemies.length} dummies`;$('scaleText').textContent=`${ownDeployments().length} squads`;$('pauseBtn').textContent=state.paused?'▶ Resume':'Ⅱ Pause';$('speedBtn').textContent=`${state.speed}× Speed`;$('endOverlay').hidden=true;ensureCards();updateCards();renderFlow();return;}$('beaconText').textContent=`${Math.ceil(state.beacon)} / ${state.maxBeacon}`;$('stageTitle').textContent=currentEncounter()?.name?.toUpperCase()||'OUTPOST 07';$('beaconFill').style.width=`${clamp(state.beacon/state.maxBeacon*100,0,100)}%`;
  $('waveText').textContent=state.run?`${state.run.encounterIndex+1}:${state.wave}/${encounterWaveLimit()}`:`${state.wave}/${MAX_WAVES}`;$('enemyText').textContent=`${state.enemies.length+state.queue.length} left`;
  const challenge=state.wavePlan||waveDifficulty(Math.max(1,state.wave),players().length);
@@ -421,6 +421,7 @@ function applyArmedBattlefieldOrder(a){
 }
 function commandAt(p,forced=false,pressedId=null,pressedEnemy=null,toggle=false){
  if(net.frameFatal)return false;
+ if(state.phase==='showcase')return showcaseCommandAt(p,forced,pressedId);
  if(state.phase!=='combat'){disarmTacticalCommand();return false;}
  if(state.training&&trainingPlacementArmed&&!forced){disarmTacticalCommand();const tile=pickTile(p);if(tile)trainingSpawnAt(tile.x,tile.z);else notify('Tap a tile within the training field.',1.5);return;}
  // Tapping a moving figure should select the unit beneath the original press,
@@ -535,7 +536,7 @@ canvas.addEventListener('contextmenu',localMutationHandler('local-battlefield-po
 $('cameraIn').onclick=()=>zoomCameraAt(.83,{x:canvas.clientWidth/2,y:canvas.clientHeight/2});
 $('cameraOut').onclick=()=>zoomCameraAt(1.2,{x:canvas.clientWidth/2,y:canvas.clientHeight/2});
 $('cameraRotate').onclick=()=>turnCamera(Math.PI/4);
-$('cameraHome').onclick=()=>{resetCameraView();resize()};
+$('cameraHome').onclick=()=>{if(state.phase==='showcase')showcaseHome();else{resetCameraView();resize()}};
 $('cameraFollow').onclick=()=>toggleCameraFollow();
 // User-controlled A/B test: return instantly to the exact Clean Slate appearance.
 function updateShadowToggle(){
@@ -576,6 +577,7 @@ $('resetBtn').onclick=$('playAgain').onclick=()=>{
 };
 window.addEventListener('keydown',e=>{
  if(net.frameFatal)return;
+ if(state.phase==='showcase'){showcaseKeyCommand(e);return;}
  if(e.key.toLowerCase()==='escape'&&state?.phase==='shop'&&pendingShopPurchase){e.preventDefault();cancelShopPurchase();return}
  const active=document.activeElement,choiceInput=active?.tagName==='INPUT'&&['checkbox','radio','button'].includes(active.type);
  if((['INPUT','TEXTAREA','SELECT'].includes(active?.tagName)&&!choiceInput)||active?.isContentEditable||e.isComposing||!$('lobby').hidden||state.phase!=='combat'||state.ended)return;
@@ -817,7 +819,7 @@ function renderAcquiredUpgrades(me){
 $('rewardConfirm').onclick=()=>{if(selectedRewardId&&state.phase==='reward'&&state.upgradeOffers?.[net.slot]?.some(o=>o.id===selectedRewardId))playerAction({type:'reward',id:selectedRewardId});};
 $('upgradeBagToggle').onclick=()=>{$('upgradeLedger').hidden=!$('upgradeLedger').hidden;if(!$('upgradeLedger').hidden)renderAcquiredUpgrades(net.slot);};
 $('upgradeBagClose').onclick=()=>{$('upgradeLedger').hidden=true;};
-function renderFlow(){if(!state)return;updateTacticalDock();
+function renderFlow(){if(!state)return;syncPerformanceLabAccess();if(state.phase==='showcase')return;updateTacticalDock();
  if(typeof renderCombatRecorderControls==='function')renderCombatRecorderControls();
  const me=net.slot;
  const mark=JSON.stringify([state.training,state.phase,state.run?.encounterIndex,state.run?.status,state.run?.completed.length,net.mode,net.slot,state.shopVersion,players().map(p=>[p,state.ready[p]]),state.ready[me],state.wallet[me],state.drafts[me],state.offers[me],state.shopUsed?.[me],state.shopRolls?.[me],state.shopConsolationClaimed?.[me],pendingShopPurchase,shopManagementOpen,state.upgradeOffers?.[me],state.rewardDone,state.rewardStage,state.upgradeLevels?.[me],ownSquads().map(s=>[s.id,s.name,s.cost,s.level,s.hp,s.retired]),net.members.map(m=>m.slot)]);

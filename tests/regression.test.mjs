@@ -830,7 +830,7 @@ const renderer=read('04_world_camera_and_rendering.part');
  assert.match(renderer,/selected&&s\.alive&&!s\.retired&&owns\(s\.id\)/,'restrict outline owner to a living selected squad');
  assert.match(renderer,/addSelectedOutlinePart\(m,wx,wy,wz,sx\*k,sy\*k,sz\*k,angle\)/);
  assert.match(renderer,/function submitBattlefieldScene\(\)\{[\s\S]*?renderer\.render\(scene,camera\)/);
- assert.match(renderer,/function submitCanvasEffects\(\)\{\s*framePhase='canvas-effects';renderVectorFX\(\)/);
+ assert.match(renderer,/function submitCanvasEffects\(\)\{\s*framePhase='canvas-effects';[\s\S]*?else renderVectorFX\(\)/);
  assert.match(renderer,/submitBattlefieldScene\(\);renderSelectedOutline\(\);submitCanvasEffects\(\)/,
   'screen-space border must be composited after the normal 3D scene and before effects');
  const enemies=renderer.slice(renderer.indexOf('function drawEnemy(e,t){'),renderer.indexOf('let hudLast='));
@@ -1645,7 +1645,7 @@ test('training markup, click interception and flat-only drawing are present in b
  assert.match(src,/state\.training&&trainingPlacementArmed&&!forced/,'placing precedes normal click selection and move orders');
  const view=read('04_world_camera_and_rendering.part');
  assert.match(view,/high=!training&&isRaised\(x,z\)/,'flat terrain is rendered without towers');
- assert.match(view,/if\(isTrainingGround\(\)\)\{if\(crystalGlow\)crystalGlow.visible=false;return;/,'crystal fully hidden in training');
+ assert.match(view,/if\(isTrainingGround\(\)\|\|state.phase==='showcase'\)\{if\(crystalGlow\)crystalGlow.visible=false;return;/,'crystal fully hidden in training');
  assert.match(view,/if\(isTrainingGround\(\)\)return \(e\.trainingPatrol\|\|state\.trainingEnemyAttacks\)\?/,'passive training dummies show no fake intent, but patrollers show their actual route');
  const js=readFileSync(join(root,'dist/game3d.mjs'),'utf8');
  assert.match(js,/function startTrainingGround\(\)/);

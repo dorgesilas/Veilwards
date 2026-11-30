@@ -1,0 +1,415 @@
+const colorEditors={};
+function selectedColorTargets(){return COLOR_TARGETS[$('colorTarget').value];}
+
+function editColorGroup(group,edit){
+ for(const archetype of selectedColorTargets()){
+  editorColorSuite[archetype][group]=edit(editorColorSuite[archetype][group]);
+
+ }
+ $('originalMaterials').checked=false;
+ applyShowcaseAppearance();
+ renderColorEditors();
+ scheduleWorkingAppearance();
+}
+
+function resetColorTargets(){
+ for(const archetype of selectedColorTargets()){
+  for(const group of Object.keys(MATERIAL_GROUPS)){
+   editorColorSuite[archetype][group]=colorGroupDefault();
+
+  }
+ }
+ $('originalMaterials').checked=false;
+ applyShowcaseAppearance();
+ renderColorEditors();
+ scheduleWorkingAppearance();
+}
+
+function commonColorValue(configs,read){
+ const first=read(configs[0]);
+ return configs.every(config=>read(config)===first)?first:MIXED_COLOR;
+}
+
+function materialField(editor,name){return editor.querySelector('[data-field="'+name+'"]');}
+
+function renderColorEditors(){
+ for(const [group,editor] of Object.entries(colorEditors)){
+  const configs=selectedColorTargets().map(archetype=>editorColorSuite[archetype][group]);
+  const reference=colorHsl(MATERIAL_GROUPS[group].reference);
+  const master=commonColorValue(configs,config=>config.hsl?hslHex(config.hsl):null);
+  const hex=materialField(editor,'hex'),picker=materialField(editor,'picker');
+  hex.value=typeof master==='string'?master:'';
+  hex.placeholder=master===MIXED_COLOR?'Mixed':'Original';
+  hex.setAttribute('aria-invalid','false');
+  picker.value=typeof master==='string'?master:MATERIAL_GROUPS[group].reference;
+  for(const key of [...COLOR_CHANNELS,'darker','lighter',...(group==='head'?['exposed']:[])]){
+   const channel=COLOR_CHANNELS.includes(key);
+   const value=commonColorValue(configs,config=>channel?config.hsl?.[key]??null:
+    config[key]??(config.hsl?SHADE_DEFAULTS[key]:0));
+   const input=materialField(editor,key),output=editor.querySelector('[data-value="'+key+'"]');
+   input.value=value===MIXED_COLOR||value===null?(channel?reference[key]:key==='exposed'?0:SHADE_DEFAULTS[key]):value;
+   output.dataset.state=value===MIXED_COLOR?'mixed':'value';
+   const suffix=key==='hue'?'°':channel?'%':' pt';
+   output.value=value===MIXED_COLOR?'Mixed':value===null?'Original':
+    (key==='exposed'&&value>0?'+':'')+Math.round(value)+suffix;
+   input.setAttribute('aria-valuetext',output.value);
+  }
+  for(const shade of groupShades(group)){
+   const value=commonColorValue(configs,config=>config.hsl?hslHex(config.hsl,shadeOffset(config,shade)):null);
+   const output=editor.querySelector('[data-shade="'+shade+'"]');
+   output.dataset.state=value===MIXED_COLOR?'mixed':value?'color':'original';
+   output.value=value===MIXED_COLOR?'Mixed':value?'':'Original';
+   output.style.setProperty('--shade-color',typeof value==='string'?value:'');
+   output.setAttribute('aria-label',typeof value==='string'?value:output.value);
+   output.title=typeof value==='string'?value:output.value;
+  }
+ }
+}
+
+function bindMaterialEditor(group,definition){
+ const editor=$('materialEditorTemplate').content.firstElementChild.cloneNode(true);
+ editor.id=group+'Material';
+ editor.open=group==='uniform';
+ editor.querySelector('summary').textContent=definition.label;
+ if(group!=='head')for(const node of editor.querySelectorAll('[data-exposed]'))node.remove();
+ const field=name=>materialField(editor,name);
+ for(const control of editor.querySelectorAll('[data-field]'))control.id=group+'-'+control.dataset.field;
+ const preset=field('preset');
+ preset.append(new Option('Choose a preset',''));
+ for(const [name,hex] of Object.entries(definition.presets))preset.append(new Option(name,hex));
+ const useHex=hex=>{
+  const hsl=colorHsl(hex);
+  editColorGroup(group,config=>({...config,hsl}));
+ };
+ preset.onchange=()=>{if(preset.value)useHex(preset.value);preset.selectedIndex=0;};
+ field('picker').oninput=()=>useHex(field('picker').value);
+ const hex=field('hex');
+ hex.oninput=()=>{
+  const value='#'+hex.value.trim().replace(/^#/,'');
+  hex.setAttribute('aria-invalid',String(!HEX_COLOR.test(value)));
+  if(HEX_COLOR.test(value))useHex(value);
+ };
+ hex.onblur=renderColorEditors;
+ for(const channel of COLOR_CHANNELS){
+  const input=field(channel);
+  input.oninput=()=>{
+   const value=input.valueAsNumber;
+   editColorGroup(group,config=>({...config,hsl:{...(config.hsl??colorHsl(definition.reference)),[channel]:value}}));
+  };
+ }
+ for(const key of group==='head'?['darker','lighter','exposed']:['darker','lighter']){
+  const input=field(key);
+  input.oninput=()=>{
+   const value=input.valueAsNumber;
+   editColorGroup(group,config=>({...config,[key]:value}));
+  };
+ }
+ field('reset').onclick=()=>editColorGroup(group,colorGroupDefault);
+ colorEditors[group]=editor;
+ $('materialEditors').append(editor);
+}
+
+function bindColorSuite(){
+ for(const [group,definition] of Object.entries(MATERIAL_GROUPS))bindMaterialEditor(group,definition);
+ $('colorTarget').onchange=renderColorEditors;
+ $('originalMaterials').onchange=applyShowcaseAppearance;
+ $('resetTargetColors').onclick=resetColorTargets;
+ renderColorEditors();
+}
+
+function renderWeaponEditors(){
+ $('weaponMode').querySelector('[value="legacy"]').disabled=!editorWeaponPalette.legacy;
+ $('weaponMode').value=editorWeaponPalette.mode;
+ $('weaponEditors').disabled=editorWeaponPalette.mode!=='global';
+ const family=$('weaponFamily').value;
+ $('swordModelField').hidden=family!=='sword';
+ for(const panel of $('weaponEditors').children){
+  panel.hidden=panel.dataset.family!==family;
+  if(panel.hidden)continue;
+  for(const editor of panel.children){
+   const key=editor.dataset.region;
+   const hsl=editorWeaponPalette.colors[family][key];
+   const reference=WEAPON_FAMILIES[family].regions[key][1];
+   const hex=hsl?hslHex(hsl):reference;
+   materialField(editor,'picker').value=hex;
+   const hexField=materialField(editor,'hex');
+   hexField.value=hsl?hex:'';
+   hexField.placeholder='Authored';
+   hexField.setAttribute('aria-invalid','false');
+   const channels=hsl??colorHsl(reference);
+   for(const channel of COLOR_CHANNELS){
+    const input=materialField(editor,channel),value=Math.round(channels[channel]);
+    input.value=value;
+    editor.querySelector('[data-value="'+channel+'"]').value=value+(channel==='hue'?'°':'%');
+   }
+  }
+ }
+}
+
+function editWeaponColor(family,key,hsl){
+ if(editorWeaponPalette.mode!=='global')return;
+ editorWeaponPalette.colors[family][key]=hsl;
+ if(hsl)paintColorSlot(weaponSlots[family][key],hsl,0);
+ if(family==='lance')for(const view of lanceShaftViews)paintLanceGeometry(view);
+ $('originalMaterials').checked=false;
+ applyShowcaseAppearance();
+ if(family==='sword')updateSwordFacings();
+ renderWeaponEditors();
+}
+
+function bindWeaponRegion(family,key,label,reference){
+ const editor=$('weaponRegionTemplate').content.firstElementChild.cloneNode(true);
+ editor.dataset.region=key;
+ editor.id='weapon-'+family+'-'+key;
+ editor.querySelector('legend').textContent=label;
+ const picker=materialField(editor,'picker'),hex=materialField(editor,'hex');
+ picker.oninput=()=>editWeaponColor(family,key,colorHsl(picker.value));
+ hex.oninput=()=>{
+  const value='#'+hex.value.trim().replace(/^#/,'');
+  hex.setAttribute('aria-invalid',String(!HEX_COLOR.test(value)));
+  if(HEX_COLOR.test(value))editWeaponColor(family,key,colorHsl(value));
+ };
+ hex.onblur=renderWeaponEditors;
+ for(const channel of COLOR_CHANNELS){
+  const field=materialField(editor,channel);
+  field.oninput=()=>editWeaponColor(family,key,{
+   ...(editorWeaponPalette.colors[family][key]??colorHsl(reference)),[channel]:field.valueAsNumber
+  });
+ }
+ materialField(editor,'reset').onclick=()=>{
+  editWeaponColor(family,key,null);
+  scheduleWorkingAppearance();
+ };
+ return editor;
+}
+
+function bindWeaponPalettes(){
+ for(const [family,{label,regions}] of Object.entries(WEAPON_FAMILIES)){
+  $('weaponFamily').append(new Option(label,family));
+  const panel=document.createElement('div');
+  panel.dataset.family=family;
+  for(const [key,[name,reference]] of Object.entries(regions))panel.append(bindWeaponRegion(family,key,name,reference));
+  $('weaponEditors').append(panel);
+ }
+ $('weaponMode').onchange=()=>{
+  editorWeaponPalette.mode=$('weaponMode').value;
+  $('originalMaterials').checked=false;
+  applyShowcaseAppearance();
+  renderWeaponEditors();
+ };
+ $('weaponFamily').onchange=renderWeaponEditors;
+ $('swordAttachment').onchange=applyShowcaseAppearance;
+ renderWeaponEditors();
+}
+
+let appearancePresets=[],workingAppearance=null,workingTimer=null,storageWritable=true,appearanceLibraryLoaded=false;
+
+function downloadAppearanceJson(payload,filename){
+ const url=URL.createObjectURL(new Blob([JSON.stringify(payload,null,2)+'\n'],{type:'application/json'}));
+ const anchor=document.createElement('a');
+ anchor.href=url;anchor.download=filename;
+ anchor.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+
+function bindAppearanceUpload(id,accept){
+ let generation=0;
+ const {signal}=showcaseLifetime;
+ $(id).onchange=async event=>{
+  const input=event.target,file=input.files[0];
+  input.value='';
+  if(!file)return;
+  const request=++generation;
+  try{
+   const json=JSON.parse(await file.text());
+   if(signal.aborted||request!==generation)return;
+   if(benchmarkRun)throw Error('Finish the Performance Lab capture first.');
+   accept(json,file);
+  }catch(error){
+   if(!signal.aborted&&request===generation)reportAppearance(error instanceof SyntaxError?'The file is not valid JSON.':error.message,true);
+  }
+ };
+}
+
+function presetName(value){
+ if(typeof value!=='string'||!value.trim()||value.trim().length>80)throw Error('Enter a preset name of 1 to 80 characters.');
+ return value.trim();
+}
+
+function parseNamedPreset(value){
+ return {name:presetName(value?.name),appearance:parseShowcaseAppearance(value.appearance).appearance};
+}
+
+function parseAppearanceLibrary(data){
+ if(data?.schema!==LIBRARY_SCHEMA||data.schemaVersion!==APPEARANCE_VERSION||!Array.isArray(data.presets)){
+  throw Error('Choose a supported Veilwards preset library file.');
+ }
+ return data.presets.map(parseNamedPreset);
+}
+
+function libraryEnvelope(){
+ return {schema:LIBRARY_SCHEMA,schemaVersion:APPEARANCE_VERSION,presets:appearancePresets};
+}
+
+function persistAppearanceLibrary(){
+ if(!storageWritable){$('storageNotice').hidden=false;return;}
+ try{
+  localStorage.setItem(LIBRARY_STORAGE_KEY,JSON.stringify({...libraryEnvelope(),workingAppearance}));
+ }catch{
+  $('storageNotice').hidden=false;
+ }
+}
+
+function flushWorkingAppearance(){
+ if(workingTimer===null)return;
+ clearTimeout(workingTimer);
+ workingTimer=null;
+ if(benchmarkRun)return;
+ workingAppearance=captureShowcaseAppearance();
+ persistAppearanceLibrary();
+}
+
+function scheduleWorkingAppearance(){
+ if(benchmarkRun)return;
+ clearTimeout(workingTimer);
+ workingTimer=setTimeout(flushWorkingAppearance,450);
+}
+
+function uniquePresetName(name,used){
+ if(!used.has(name.toLowerCase()))return name;
+ for(let index=2;;index++){
+  const suffix=' ('+index+')',candidate=name.slice(0,80-suffix.length)+suffix;
+  if(!used.has(candidate.toLowerCase()))return candidate;
+ }
+}
+
+function mergeAppearancePresets(imported){
+ const used=new Set(appearancePresets.map(entry=>entry.name.toLowerCase()));
+ for(const entry of imported){
+  const name=uniquePresetName(entry.name,used);
+  used.add(name.toLowerCase());
+  appearancePresets.push({...entry,name});
+ }
+ refreshPresetList(appearancePresets.length-1);
+ persistAppearanceLibrary();
+}
+
+function refreshPresetList(index=$('presetList').selectedIndex){
+ $('presetList').replaceChildren(...appearancePresets.map((entry,i)=>new Option(entry.name,String(i))));
+ $('presetList').selectedIndex=appearancePresets.length?Math.max(0,Math.min(index,appearancePresets.length-1)):-1;
+ showSelectedPreset();
+}
+
+function showSelectedPreset(){
+ const selected=appearancePresets[$('presetList').selectedIndex];
+ $('presetName').value=selected?.name??'';
+ for(const id of ['loadPreset','updatePreset','renamePreset','duplicatePreset','deletePreset','exportPreset','applyGameplayAppearance']){
+  $(id).disabled=!selected;
+ }
+}
+
+function restoreAppearanceLibrary(){
+ let payload;
+ try{
+  payload=JSON.parse(localStorage.getItem(LIBRARY_STORAGE_KEY)??'null');
+  if(payload&&!appearanceLibraryLoaded)appearancePresets=parseAppearanceLibrary(payload);
+  appearanceLibraryLoaded=true;
+ }catch{
+  storageWritable=false;
+  $('storageNotice').hidden=false;
+ }
+ if(workingAppearance||payload?.workingAppearance){
+  try{
+   const parsed=parseShowcaseAppearance(workingAppearance??payload.workingAppearance);
+   restoreShowcaseAppearance(parsed);
+   workingAppearance=parsed.appearance;
+  }catch{
+   reportAppearance('The last working appearance could not be restored.',true);
+  }
+ }
+ refreshPresetList();
+}
+
+function bindAppearanceLibrary(){
+ const selectedIndex=()=>$('presetList').selectedIndex;
+ const selected=()=>appearancePresets[selectedIndex()];
+ const usedNames=exclude=>new Set(appearancePresets.filter((_,i)=>i!==exclude).map(entry=>entry.name.toLowerCase()));
+ const checkedName=exclude=>{
+  const name=presetName($('presetName').value);
+  if(usedNames(exclude).has(name.toLowerCase()))throw Error('A preset already uses that name.');
+  return name;
+ };
+ const action=(id,handler)=>{
+  $(id).onclick=()=>{
+   try{handler();}
+   catch(error){reportAppearance(error.message,true);}
+  };
+ };
+ $('presetList').onchange=showSelectedPreset;
+ action('savePreset',()=>{
+  const name=checkedName(-1);
+  appearancePresets.push({name,appearance:captureShowcaseAppearance()});
+  refreshPresetList(appearancePresets.length-1);
+  persistAppearanceLibrary();
+  reportAppearance('Preset saved.');
+ });
+ action('loadPreset',()=>{
+  restoreShowcaseAppearance(parseShowcaseAppearance(selected().appearance));
+  scheduleWorkingAppearance();
+  reportAppearance('Preset loaded.');
+ });
+ action('updatePreset',()=>{
+  selected().appearance=captureShowcaseAppearance();
+  persistAppearanceLibrary();
+  reportAppearance('Preset updated.');
+ });
+ action('renamePreset',()=>{
+  const index=selectedIndex(),name=checkedName(index);
+  selected().name=name;
+  refreshPresetList(index);
+  persistAppearanceLibrary();
+  reportAppearance('Preset renamed.');
+ });
+ action('duplicatePreset',()=>{
+  mergeAppearancePresets([selected()]);
+  reportAppearance('Preset duplicated.');
+ });
+ action('deletePreset',()=>{
+  const index=selectedIndex(),entry=selected();
+  if(!window.confirm('Delete "'+entry.name+'"?'))return;
+  appearancePresets.splice(index,1);
+  refreshPresetList(index);
+  persistAppearanceLibrary();
+  reportAppearance('Preset deleted.');
+ });
+ action('exportPreset',()=>downloadAppearanceJson({
+  schema:PRESET_SCHEMA,schemaVersion:APPEARANCE_VERSION,preset:selected()
+ },'veilwards-appearance-preset.json'));
+ action('exportLibrary',()=>downloadAppearanceJson(libraryEnvelope(),'veilwards-appearance-library.json'));
+ $('importPreset').onclick=()=>$('presetFile').click();
+ $('importLibrary').onclick=()=>$('libraryFile').click();
+ bindAppearanceUpload('presetFile',(data,file)=>{
+  if(data?.schema===PRESET_SCHEMA){
+   if(data.schemaVersion!==APPEARANCE_VERSION)throw Error('This preset version is unsupported.');
+   mergeAppearancePresets([parseNamedPreset(data.preset)]);
+  }else{
+   const name=file.name.replace(/\.json$/i,'').trim().slice(0,80)||'Imported appearance';
+   mergeAppearancePresets([parseNamedPreset({name,appearance:data})]);
+  }
+  reportAppearance('Preset imported.');
+ });
+ bindAppearanceUpload('libraryFile',data=>{
+  // Parse the whole file before adding any entries.
+  const imported=parseAppearanceLibrary(data);
+  if(imported.length)mergeAppearancePresets(imported);
+  reportAppearance(imported.length+' presets imported.');
+ });
+ for(const type of ['input','change'])$('showcaseControls').addEventListener(type,event=>{
+  if(!event.target.closest('#presetsPanel')&&event.target.type!=='file')scheduleWorkingAppearance();
+ });
+ action('applyGameplayAppearance',()=>{
+  const preset=selected();
+  showGameplayAppearance({name:preset.name,...parseShowcaseAppearance(preset.appearance)});
+ });
+ action('clearGameplayAppearance',()=>showGameplayAppearance(null));
+ window.addEventListener('pagehide',flushWorkingAppearance,{signal:showcaseLifetime.signal});
+}

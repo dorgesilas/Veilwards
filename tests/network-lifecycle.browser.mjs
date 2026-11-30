@@ -3,7 +3,7 @@ import {readFile} from 'node:fs/promises';
 import {dirname,join} from 'node:path';
 import {createRequire} from 'node:module';
 import {after,before,test} from 'node:test';
-import {chromium,fixtureBoot,launchOptions} from './silhouette-fixture.mjs';
+import {buildName,chromium,fixtureBoot,launchOptions} from './silhouette-fixture.mjs';
 
 const previous=process.env.REL04_PREVIOUS_DIST;
 const rel04b=process.env.REL04C_PREVIOUS_DIST;
@@ -13,7 +13,8 @@ const portraitScreenshots=process.env.REL04D_SCREENSHOTS;
 const rel04d=process.env.REL04E_PREVIOUS_DIST;
 const crossScreenshots=process.env.REL04E_SCREENSHOTS;
 const rejected=process.env.REL04B_PREVIOUS_DIST;
-const root=rel04d??rel04c??rel04b??rejected??previous??new URL('../dist/',import.meta.url).pathname;
+const historical=rel04d??rel04c??rel04b??rejected??previous;
+const root=historical??new URL('../dist/',import.meta.url).pathname;
 const [index,engine]=await Promise.all(['index.html','game3d.mjs'].map(name=>readFile(join(root,name),'utf8')));
 const boot=fixtureBoot(engine),end=boot+'\n})();';
 assert.ok(engine.includes(end));
@@ -115,13 +116,13 @@ function scenario(name,run){
 function corrective(name,run){
  if(!previous&&!rel04b)browserCase(name,run);
 }
-function browserCase(name,run,options={viewport:{width:480,height:320}},solo=false){
+function browserCase(name,run,options={viewport:{width:480,height:320}},solo=false,diagnostics=true){
  if(rel04d&&!name.startsWith('REL04-V07'))return;
  if(rel04c&&!name.startsWith('REL04-V06')&&!name.endsWith('844×390'))return;
  test(name,async t=>{
   const page=await browser.newPage(options);
   t.after(()=>page.close());
-  const html=solo?await readFile(join(root,'Veilwards_opt-02c_Solo.html'),'utf8'):index;
+  const html=solo?await readFile(join(root,historical?'Veilwards_opt-02c_Solo.html':buildName),'utf8'):index;
   if(solo)assert.ok(html.includes(end));
   const errors=[];
   page.on('pageerror',e=>errors.push(e.message));
@@ -129,14 +130,16 @@ function browserCase(name,run,options={viewport:{width:480,height:320}},solo=fal
    const name=new URL(route.request().url()).pathname.split('/').at(-1);
    await route.fulfill({contentType:'text/javascript',headers:{'Access-Control-Allow-Origin':'*'},body:await readFile(join(three,name))});
   });
-  await page.route('http://veilwards.test/',route=>route.fulfill({contentType:'text/html',body:solo?html.replace(end,probe+end):html}));
+  const url='http://veilwards.test/';
+  if(diagnostics&&!historical)await page.addInitScript(()=>{history.replaceState(null,'',location.pathname+'?diagnostics=1');});
+  await page.route(url,route=>route.fulfill({contentType:'text/html',body:solo?html.replace(end,probe+end):html}));
   await page.route('http://veilwards.test/game3d.mjs',route=>route.fulfill({contentType:'text/javascript',body:engine.replace(end,probe+end)}));
   await page.addInitScript(()=>{
    let clock=0;const frames=[];performance.now=()=>clock;
    requestAnimationFrame=callback=>frames.push(callback);
    window.step=(ms=20)=>{if(frames.length!==1)throw Error('Unexpected frame depth');clock+=ms;frames.shift()(clock);};
   });
-  await page.goto('http://veilwards.test/');
+  await page.goto(url);
   await page.waitForFunction(()=>!!window.rel04);
   await run(page,t);
   assert.deepEqual(errors,[]);
@@ -928,3 +931,24 @@ if(!previous&&!rejected&&!rel04b&&!rel04c&&!rel04d)browserCase('REL04-V07 truste
  assert.deepEqual(selectionTouches,Array(2).fill({trusted:true,pointer:'touch'}));
  t.diagnostic(JSON.stringify({actions,passThrough,battlefield,checkbox:id,selectionTouches,empty}));
 },phone(),true);
+
+if(!historical)for(const mode of ['solo','ai','host','guest']){
+ browserCase('VIS-INT-01 ordinary '+mode+' combat never mounts testing controls',async page=>{
+  if(mode==='solo'||mode==='ai')await startNormalSolo(page,mode==='solo'?0:1);
+  else if(mode==='host'){
+   await page.evaluate(async()=>{await rel04.host('ABC123');rel04.admit(rel04.rooms[0],'guest');rel04.combatPacket();});
+  }else{
+   await page.evaluate(async()=>{
+    const {packet}=rel04.combatPacket();await rel04.joinGuest('ABC123');
+    const room=rel04.rooms[0];rel04.welcome(room);rel04.emit(room,'state',structuredClone(packet));
+   });
+  }
+  for(const [width,height] of [[320,568],[844,390],[1280,720]]){
+   await page.setViewportSize({width,height});
+   await page.evaluate(()=>step(1000));
+   assert.equal(await page.locator('#battlePerformanceLab,#benchmarkPanel,#visualShowcasePanel').count(),0);
+   assert.equal(await page.locator('#netPerf').isVisible(),false);
+   assert.equal(await page.locator('#cameraOut').isVisible(),true);
+  }
+ },phone(),mode==='solo',false);
+}
