@@ -755,10 +755,11 @@ function loneCastFigurePose(cast,extraSpin=false){
   weaponRoll:.94*coil*recover+.64*reach,spinReach:reach
  };
 }
+const DOWNED_MARKER_SIZE=.48,DOWNED_MARKER_HEIGHT=.04;
 function drawSquad(s,t){
  if(s.retired)return;const baseY=terrain(s.x,s.z),groundY=baseY-tileCompressionAt(Math.round(s.x),Math.round(s.z),t),co=s.type==='knight'?'#91b9b3':colors[s.type],allyTint=otherAllyColor(s.owner);
  const layout=formationLayout(s),soldiers=layout.soldiers,hero=layout.hero;
- const [x,,z]=world(s.x,0,s.z),vd=s.strikeDir||{x:0,z:0};if(!s.alive){draw(cube,x,baseY+.04,z,.48,.07,.48,'#4b5558');return}
+ const [x,,z]=world(s.x,0,s.z),vd=s.strikeDir||{x:0,z:0};if(!s.alive){draw(cube,x,baseY+DOWNED_MARKER_HEIGHT,z,DOWNED_MARKER_SIZE,.07,DOWNED_MARKER_SIZE,'#4b5558');return}
  // Selected unit ground feedback is now a thin projected CIRCLE in the FX layer.
  const body=s.bodyHeading??s.heading,walk=walkingVisual(s),moving=walk.moving;
  const showcase=state.phase==='showcase';

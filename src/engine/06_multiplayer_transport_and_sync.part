@@ -510,6 +510,9 @@ function configureActions(room){
    applyPlayerAction(owner,{type:'continue'});
   }else if(['assist','skip-dbno'].includes(a.type)&&Number.isInteger(msg.squadId)&&state.squads[msg.squadId]?.owner===owner){
    if(a.type==='assist')commandArmyAssist(msg.squadId,a.targetId,owner);else skipArmyDBNO(msg.squadId,owner);
+  }else if(a.type==='assist'&&rescueTrace){
+   rescueTraceEvent('manual-assist',{owner,helperId:Number.isSafeInteger(msg.squadId)?msg.squadId:null,
+    targetId:Number.isSafeInteger(a.targetId)?a.targetId:null,result:'ownership'});
   }else if(['move','hold','attack','tactical','formation','skill'].includes(a.type)&&Number.isInteger(msg.squadId)&&state.squads[msg.squadId]?.owner===owner){
    const s=state.squads[msg.squadId];
    const focus=focusSessionFor(s);

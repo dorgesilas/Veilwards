@@ -7847,3 +7847,196 @@ test('Focus visibility handling is installed only while the local viewer owns a 
  a.stopViewerFocus();
  assert.equal(h.globalHandlers.has('visibilitychange'),false);
 });
+
+test('RES-01 arriving at a downed ally on a Neutral move starts assistance',()=>{
+ const h=rescueOverrideTraining(13);
+ h.hit();assert.equal(h.a.action(1,{type:'move',x:10,z:7}),true);
+ h.settle();h.step(1);
+ assert.equal(h.kael.x,10);assert.equal(h.kael.assistTargetId,h.bran.id);
+});
+test('RES-01 a newly available rescue takes priority over a fresh autonomous attack on arrival',()=>{
+ const h=rescueOverrideTraining(9);
+ h.hit();h.bran.dbnoRemaining=.15;
+ assert.equal(h.a.action(1,{type:'move',x:10,z:7}),true);
+ // Sample the last movement frame, after traversing the rest of the route.
+ h.kael.x=9.99;h.kael.attack=0;
+ h.a.getState().enemies=[phase2Enemy(500,10,8)];
+ h.step(1);
+ assert.equal(h.kael.route.length,0);
+ h.step(4);
+ assert.equal(h.kael.assistTargetId,h.bran.id);
+ assert.equal(h.bran.lifecycle,'dbno');assert.ok(h.bran.resurrectionProgress>0);
+});
+test('RES-01 an ordinary attack committed en route completes before rescue',()=>{
+ const h=rescueOverrideTraining(9);
+ h.a.getState().enemies=[phase2Enemy(500,9,8)];
+ h.kael.attack=0;
+ assert.equal(h.a.action(1,{type:'move',x:10,z:7}),true);h.step(1);
+ assert.ok(h.kael.ordinaryBusyRemaining>0);
+ h.hit();h.kael.x=9.99;h.step(1);
+ assert.equal(h.kael.route.length,0);assert.equal(h.kael.assistTargetId,undefined);
+ while(h.kael.ordinaryBusyRemaining>.05){h.step(1);assert.equal(h.kael.assistTargetId,undefined);}
+ h.step(1);assert.equal(h.kael.assistTargetId,h.bran.id);
+});
+test('RES-01 a committed Warband skill completes before rescue',()=>{
+ const h=rescueOverrideTraining();h.a.getState().enemies=[phase2Enemy(500,10,8)];
+ h.a.skill(h.kael.id);assert.ok(h.kael.activeSkillBusyRemaining>0);
+ h.hit();h.step(1);assert.equal(h.kael.assistTargetId,undefined);
+ while(h.kael.activeSkillBusyRemaining>.05){h.step(1);assert.equal(h.kael.assistTargetId,undefined);}
+ h.step(1);assert.equal(h.kael.assistTargetId,h.bran.id);
+});
+for(const mode of ['attackMove','defend'])test(`RES-01 ${mode} retains its player assignment on arrival`,()=>{
+ const h=rescueOverrideTraining(13);
+ h.hit();assert.equal(h.a.action(1,{type:'tactical',mode,x:10,z:7}),true);h.settle();h.step(2);
+ assert.equal(h.kael.tacticalOrder.arrived,true);assert.equal(h.kael.assistTargetId,undefined);
+ assert.equal(h.a.action(1,{type:'hold'}),true);h.step(1);
+ assert.equal(h.kael.assistTargetId,h.bran.id);
+});
+test('RES-01 a completed Neutral manual attack releases the helper after commitment',()=>{
+ const h=rescueOverrideTraining();
+ h.a.getState().enemies=[phase2Enemy(500,10,8,1)];h.kael.attack=0;
+ assert.equal(h.a.action(1,{type:'attack',targetId:500,x:10,z:8}),true);
+ h.hit();h.step(1);assert.ok(h.kael.ordinaryBusyRemaining>0);
+ assert.equal(h.kael.assistTargetId,undefined);h.step(9);
+ assert.equal(h.kael.tacticalOrder,undefined);assert.equal(h.kael.assistTargetId,h.bran.id);
+});
+test('RES-01 a queued player skill takes priority when an ordinary lock ends',()=>{
+ const h=rescueOverrideTraining();
+ h.a.getState().enemies=[phase2Enemy(500,10,8)];h.kael.attack=0;
+ h.step(1);assert.ok(h.kael.ordinaryBusyRemaining>0);
+ h.a.action(1,{type:'skill',which:0});assert.equal(h.kael.skillRequested,0);
+ h.hit();h.step(8);
+ assert.equal(h.kael.skillRequested,undefined);assert.ok(h.kael.activeSkillBusyRemaining>0);
+ assert.equal(h.kael.assistTargetId,undefined);
+ h.step(8);assert.equal(h.kael.assistTargetId,h.bran.id);
+});
+test('RES-01 Hero Focus exit makes a nearby idle army available',()=>{
+ const h=pcFocusHarness(),target=h.a.getUnit(1);
+ Object.assign(target,{x:8,z:7});
+ assert.equal(h.a.enterViewerFocus(),true);
+ runInContext('enterArmyDBNO(state.squads[1])',h.ctx);h.step();
+ assert.equal(h.hero.assistTargetId,undefined);
+ h.a.stopViewerFocus();h.step();
+ assert.equal(h.hero.assistTargetId,target.id);
+});
+test('RES-01 a Lone Hero finishes its cast before assisting without renewing a basic attack',()=>{
+ const h=pcFocusHarness(),target=h.a.getUnit(1);
+ Object.assign(target,{x:9,z:6});h.state.enemies=[h.enemy(501,8,7)];
+ h.a.skill(0,0);assert.ok(h.hero.skillCast);
+ runInContext('enterArmyDBNO(state.squads[1])',h.ctx);
+ for(let i=0;i<40&&h.hero.skillCast;i++){h.step();assert.equal(h.hero.assistTargetId,undefined);}
+ assert.equal(h.hero.skillCast,undefined);assert.equal(h.hero.mainActionCount,0);
+ h.step();assert.equal(h.hero.assistTargetId,target.id);
+});
+function rescueClick(h,target,pointerType='mouse'){
+ const p=h.ctx.project(target.x,h.api.terrain(target.x,target.z)+.04,target.z);
+ return {button:0,pointerId:31,pointerType,clientX:p.x,clientY:p.y,cancelable:true,preventDefault(){}};
+}
+test('RES-01 downed marker selects all in-range helpers and preserves out-of-range orders',()=>{
+ const h=rescueOverrideTraining(),wren=h.place('archer',8,9),far=h.place('archer',14);
+ h.hit();h.a.replaceViewerSelection([1,wren.id,far.id]);
+ const ev=rescueClick(h,h.bran);
+ h.pointerHandlers.get('pointerdown')(ev);h.pointerHandlers.get('pointerup')(ev);
+ for(const u of [h.kael,wren])assert.equal(u.assistTargetId,h.bran.id);
+ assert.equal(far.assistTargetId,undefined);assert.equal(far.route.length,0);
+ h.step(1);assert.equal(h.bran.rescueHelperCount,2);
+});
+test('RES-01 out-of-range or stale downed presses and camera drag never issue a ground order',()=>{
+ for(const scenario of ['range','stale','drag']){
+  const h=rescueOverrideTraining(scenario==='range'?13:10);
+  h.hit();h.a.select(1);
+  const ev=rescueClick(h,h.bran,'touch');
+  h.pointerHandlers.get('pointerdown')(ev);
+  if(scenario==='stale')assert.equal(h.a.action(0,{type:'skip-dbno'}),true);
+  if(scenario==='drag')h.pointerHandlers.get('pointermove')({...ev,clientX:ev.clientX+40});
+  h.pointerHandlers.get('pointerup')(ev);
+  assert.equal(h.kael.assistTargetId,undefined,scenario);assert.equal(h.kael.route.length,0,scenario);
+ }
+});
+test('RES-01 forced ground input over a downed marker still moves',()=>{
+ const h=rescueOverrideTraining();h.hit();h.a.select(1);
+ h.pointerHandlers.get('contextmenu')(rescueClick(h,h.bran));
+ assert.equal(h.kael.assistTargetId,undefined);assert.ok(h.kael.route.length>0);
+});
+test('RES-01 Guest battlefield Assist reaches Host and only Host commits eligible owned helpers',()=>{
+ const h=groupNetwork(),target=h.ha.getUnit(2),first=h.ha.getUnit(0),second=h.ha.getUnit(1);
+ assert.equal(h.ha.recruit(0,'hero','healer',{position:{x:1,z:1}}),true);
+ const foreign=h.ha.getUnit(3);
+ Object.assign(target,{x:0,z:1});second.ordinaryBusyRemaining=.2;
+ runInContext('enterArmyDBNO(state.squads[2])',h.host.ctx);h.echo();
+ h.command({squadId:foreign.id,action:{type:'assist',targetId:2}});
+ assert.equal(foreign.assistTargetId,undefined);
+ Object.assign(foreign,{x:18,z:14});
+ const ev=rescueClick(h.guest,h.guest.api.getUnit(2),'touch');
+ h.guest.pointerHandlers.get('pointerdown')(ev);h.guest.pointerHandlers.get('pointerup')(ev);
+ assert.deepEqual(h.guest.sent.filter(x=>x.name==='cmd').map(x=>plain(x.payload)),
+  [{squadId:0,action:{type:'assist',targetId:2}},{squadId:1,action:{type:'assist',targetId:2}}]);
+ for(const id of [0,1])assert.equal(h.guest.api.getUnit(id).assistTargetId,undefined);
+ h.send();assert.equal(first.assistTargetId,2);assert.equal(second.pendingAssistTargetId,2);
+ h.ha.update(.05);h.echo();assert.equal(h.guest.api.getUnit(2).rescueHelperCount,1);
+ for(let i=0;i<4;i++)h.ha.update(.05);
+ h.echo();assert.equal(h.guest.api.getUnit(2).rescueHelperCount,2);
+});
+test('RES-01 repeated episodes with two targets and two helpers clear cancellation and assignments',()=>{
+ const h=rescueOverrideTraining(),wren=h.place('archer',10,8),other=h.place('vanguard',10,9);
+ for(let i=0;i<5;i++){
+  h.hit();h.hit(other);h.step(1);
+  assert.equal(h.kael.assistTargetId,h.bran.id);assert.equal(wren.assistTargetId,other.id);
+  assert.equal(h.a.action(h.kael.id,{type:'hold'}),true);
+  assert.deepEqual(plain(h.bran.rescueCanceledHelperIds),[h.kael.id]);
+  assert.equal(h.a.action(h.kael.id,{type:'assist',targetId:other.id}),true);
+  assert.equal(h.a.action(h.kael.id,{type:'assist',targetId:h.bran.id}),true);
+  assert.equal(h.bran.rescueCanceledHelperIds,undefined);
+  h.step(170);
+  for(const t of [h.bran,other]){
+   assert.equal(t.lifecycle,'active');assert.equal(t.rescueHelperCount,0);assert.equal(t.rescueCanceledHelperIds,undefined);
+  }
+  for(const u of [h.kael,wren]){assert.equal(u.assistTargetId,undefined);assert.equal(u.pendingAssistTargetId,undefined);}
+  h.el('trainingHeal').onclick();
+ }
+ h.hit();h.step(1);
+ assert.equal(h.a.action(h.kael.id,{type:'hold'}),true);
+ assert.equal(h.a.action(wren.id,{type:'hold'}),true);
+ h.step(610);
+ assert.equal(h.bran.lifecycle,'active');assert.equal(h.bran.rescueCanceledHelperIds,undefined);
+ h.el('trainingHeal').onclick();Object.assign(h.bran,{x:8,z:7});h.hit();h.step(1);assert.equal(h.kael.assistTargetId,h.bran.id);
+});
+test('RES-01 existing rescue persists through a wave and a real next encounter',()=>{
+ const h=rescueOverrideTraining(),s=h.a.getState();
+ h.hit();s.training=false;s.run=h.a.createRun([0]);s.wave=1;s.queue=[{at:1000}];h.step(2);
+ assert.equal(h.kael.assistTargetId,h.bran.id);
+ const progress=h.bran.resurrectionProgress;
+ h.a.beginWave();s.queue=[{at:1000}];h.step(1);assert.ok(h.bran.resurrectionProgress>progress);
+ s.phase='shop';s.wave=3;assert.equal(h.a.finishRunEncounter(),true);assert.equal(h.a.beginNextRunEncounter(),true);
+ const target=h.a.getUnit(0),helper=h.a.getUnit(1);s.queue=[];h.step(1);
+ assert.equal(target.lifecycle,'dbno');assert.equal(helper.assistTargetId,target.id);
+ assert.ok(target.resurrectionProgress>progress);
+});
+test('RES-01 Solo with a companion can assist after a committed basic and re-enter recovery',()=>{
+ const h=makeHarness(),a=h.api;a.reset([0,1]);a.recruit(0,'hero','vanguard');a.recruit(1,'hero','lancer');
+ const s=a.getState(),[target,helper]=a.squads();
+ Object.assign(s,{aiOwners:[1],aiNextThink:0,queue:[{at:1000}]});
+ Object.assign(target,{x:8,z:7});Object.assign(helper,{x:10,z:7,ordinaryBusyRemaining:.22});
+ for(let i=0;i<3;i++){
+  if(i===1)helper.route=[{x:11,z:7}];
+  runInContext('enterArmyDBNO(state.squads[0])',h.ctx);
+  a.update(.05);if(i===0)assert.equal(helper.assistTargetId,undefined);
+  for(let j=0;j<175;j++)a.update(.05);
+  assert.equal(target.lifecycle,'active');assert.equal(helper.assistTargetId,undefined);
+  Object.assign(helper,{x:10,z:7,route:[]});
+ }
+});
+test('RES-01 opt-in trace logs changing blockers and bounds the retained evidence',()=>{
+ const h=rescueOverrideTraining();runInContext('startRescueTrace()',h.ctx);
+ h.hit();h.kael.ordinaryBusyRemaining=.19;h.step(8);
+ h.a.action(1,{type:'hold'});h.step(10);
+ assert.equal(h.a.action(1,{type:'assist',targetId:0}),true);h.step(1);
+ const report=()=>plain(runInContext('rescueTraceReport()',h.ctx)),first=report();
+ assert.ok(first.events.some(e=>e.type==='auto-evaluation'&&e.reason==='ordinary-execution'));
+ assert.ok(first.events.some(e=>e.type==='auto-evaluation'&&e.reason==='canceled-this-dbno'));
+ assert.ok(first.events.some(e=>e.type==='manual-assist'&&e.result==='active'));
+ assert.ok(first.events.filter(e=>e.type==='auto-evaluation').length<=6);
+ runInContext("for(let i=0;i<600;i++)rescueTraceEvent('fixture',{i});",h.ctx);
+ const capped=report();assert.equal(capped.events.length,512);assert.ok(capped.dropped>=88);
+ assert.equal(capped.events.at(-1).i,599);
+});

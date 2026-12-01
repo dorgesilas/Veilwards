@@ -700,8 +700,51 @@ function combatRecorderReport(){
 
 // CF2 Batch 2C — authoritative army lifecycle. alive remains the legacy active flag.
 function armyLifecycle(u){return u?.lifecycle|| (u?.alive?'active':'inactive');}
+// Opt-in field diagnostics. Keep the most recent transitions, including across
+// waves and encounters, so a long expedition can be captured after a failure.
+const RESCUE_TRACE_LIMIT=512;
+let rescueTrace=null;
+function startRescueTrace(){
+ rescueTrace={startedAt:new Date().toISOString(),startedMs:performance.now(),events:[],count:0,pairs:new WeakMap(),battlefield:null,context:null};
+}
+function rescueTraceEvent(type,detail){
+ const trace=rescueTrace;
+ const index=trace.count++;
+ trace.events[index%RESCUE_TRACE_LIMIT]={type,...detail,ms:Math.round(performance.now()-trace.startedMs),
+  role:net.mode,phase:state.phase,wave:state.wave,encounter:state.run?.encounterIndex??null,gameTime:state.time};
+}
+function recordRescueTraceContext(){
+ const trace=rescueTrace;
+ const context=[net.mode,net.slot,state.phase,state.wave,state.run?.encounterIndex,!!state.paused,
+  state.expeditionRecovery?.phase,!!net.guestAuthorityStale].join('|');
+ if(trace.battlefield===state&&trace.context===context)return;
+ trace.battlefield=state;trace.context=context;
+ rescueTraceEvent('battlefield',{slot:net.slot,training:!!state.training,paused:!!state.paused,
+  recoveryPhase:state.expeditionRecovery?.phase??null,authorityStale:!!net.guestAuthorityStale});
+}
+function rescueTraceArmy(s){
+ return {id:s.id,owner:s.owner,x:s.x,z:s.z,lifecycle:armyLifecycle(s),hp:s.hp,retired:!!s.retired,
+  dbnoRemaining:s.dbnoRemaining??null,respawnRemaining:s.respawnRemaining??null,resurrectionProgress:s.resurrectionProgress??null,
+  canceledHelperIds:[...(s.rescueCanceledHelperIds||[])],helperIds:[...(s.rescueHelperIds||[])],helperCount:s.rescueHelperCount??0,
+  assistTargetId:s.assistTargetId??null,pendingAssistTargetId:s.pendingAssistTargetId??null,tacticalOrder:s.tacticalOrder?.kind??null,
+  routeLength:s.route?.length||0,skillCast:!!s.skillCast,queuedSkill:s.skillRequested!==undefined,
+  ordinaryBusyRemaining:s.ordinaryBusyRemaining||0,activeSkillBusyRemaining:s.activeSkillBusyRemaining||0};
+}
+function rescueTraceReport(){
+ recordRescueTraceContext();
+ const {startedAt,events,count}=rescueTrace;
+ const retained=Math.min(count,RESCUE_TRACE_LIMIT),dropped=count-retained;
+ return {schema:'veilwards-rescue-trace/1.0',build:BENCHMARK_BUILD,startedAt,dropped,
+  events:Array.from({length:retained},(_,i)=>events[(i+dropped)%RESCUE_TRACE_LIMIT]),
+  finalState:{role:net.mode,slot:net.slot,phase:state.phase,wave:state.wave,encounter:state.run?.encounterIndex??null,
+   gameTime:state.time,recoveryPhase:state.expeditionRecovery?.phase??null,armies:state.squads.map(rescueTraceArmy)}};
+}
 function lifecycleEvent(type,u,reason,extra={}){
  if(combatRecorderActive())combatRecorderAppend(type,{army:combatRecorderUnit(u,'ally'),owner:u.owner,reason,helperCount:u.rescueHelperCount||0,...extra});
+ if(rescueTrace){
+  if(type==='dbno-entry')rescueTrace.pairs.delete(u);
+  rescueTraceEvent(type,{armyId:u.id,owner:u.owner,reason,x:u.x,z:u.z,...extra});
+ }
 }
 function releaseRescueAssignments(target){
  for(const h of state.squads){if(h.pendingAssistTargetId===target.id)delete h.pendingAssistTargetId;}
@@ -728,15 +771,23 @@ function skipArmyDBNO(id,owner){
  const u=state.squads[id];if(net.mode==='guest'||battlefieldRecoveryPaused()||state.phase!=='combat'||state.ended||!u||u.owner!==owner||u.retired||armyLifecycle(u)!=='dbno')return false;
  lifecycleEvent('dbno-skip',u,'owner-command');return beginArmyRespawn(u,'voluntary-skip');
 }
-function canRequestArmyAssist(h,t){
- return !!h?.alive&&!h.retired&&h.hp>0&&h!==t&&armyLifecycle(t)==='dbno'&&!t.retired&&dist(h,t)<=3;
+function armyAssistRequestBlock(h,t){
+ if(!h?.alive||h.retired||!(h.hp>0))return 'inactive';
+ if(h===t||armyLifecycle(t)!=='dbno'||t.retired)return 'target-not-dbno';
+ return dist(h,t)<=3?null:'out-of-range';
 }
+function canRequestArmyAssist(h,t){return armyAssistRequestBlock(h,t)===null;}
 function armyRescueExecutionFree(h){return !h.skillCast&&!(h.ordinaryBusyRemaining>0)&&!(h.activeSkillBusyRemaining>0);}
 function canAssistArmy(h,t){return canRequestArmyAssist(h,t)&&armyRescueExecutionFree(h);}
 function commandArmyAssist(id,targetId,owner){
  const h=state.squads[id],t=state.squads[targetId];
- if(net.mode==='guest'||battlefieldRecoveryPaused()||state.phase!=='combat'||state.ended||!h||h.owner!==owner||focusSessionFor(h)||!canRequestArmyAssist(h,t))return false;
- if(h.assistTargetId===t.id||h.pendingAssistTargetId===t.id)return false;
+ const block=net.mode==='guest'?'non-authority':battlefieldRecoveryPaused()?'last-stand':
+  state.phase!=='combat'||state.ended?'outside-combat':!h||h.owner!==owner?'ownership':
+  focusSessionFor(h)?'hero-focus':armyAssistRequestBlock(h,t)||
+  (h.assistTargetId===t.id||h.pendingAssistTargetId===t.id?'already-assigned':null);
+ if(rescueTrace)rescueTraceEvent('manual-assist',{helperId:h?.id??null,targetId:t?.id??null,owner,
+  result:block||(armyRescueExecutionFree(h)?'active':'pending')});
+ if(block)return false;
  overrideArmyAssist(h);clearRescueCancellation(t,h.id);
  clearTacticalOrder(h);h.route=[];
  if(armyRescueExecutionFree(h)){delete h.pendingAssistTargetId;h.assistTargetId=t.id;}else{delete h.assistTargetId;h.pendingAssistTargetId=t.id;}return true;
@@ -765,6 +816,7 @@ function overrideArmyAssist(h){
   if(armyLifecycle(target)!=='dbno'||target.retired)continue;
   const canceled=target.rescueCanceledHelperIds||[];
   if(!canceled.includes(h.id))target.rescueCanceledHelperIds=[...canceled,h.id];
+  if(rescueTrace)rescueTraceEvent('assist-canceled',{targetId:target.id,helperId:h.id});
   if(target.rescueHelperIds?.includes(h.id))setArmyRescueHelpers(target,target.rescueHelperIds.filter(id=>id!==h.id));
  }
 }
@@ -773,15 +825,24 @@ function automaticRescueOrderBlock(h){
  if(h.assistTargetId!==undefined||h.pendingAssistTargetId!==undefined)return 'assigned-assistance';
  if(focusSessionFor(h))return 'hero-focus';
  if(h.tacticalOrder)return 'tactical-order';
- if(h.route?.length)return 'movement-route';
  if(h.skillCast)return 'skill-cast';
+ if((h.route?.length||h.skillRequested!==undefined)&&!(net.mode==='solo'&&state.aiOwners?.includes(h.owner))){
+  return h.route?.length?'movement-route':'queued-skill';
+ }
  return null;
+}
+function automaticRescueCandidate(h,t,eligible){
+ return !t.rescueCanceledHelperIds?.includes(h.id)&&eligible(h,t);
+}
+function automaticRescueReason(h,t,eligible,distance=dist(h,t)){
+ return automaticRescueOrderBlock(h)||(distance>3?'out-of-range':
+  t.rescueCanceledHelperIds?.includes(h.id)?'canceled-this-dbno':eligible(h,t)?null:'execution-locked');
 }
 function recordAutomaticRescueEvaluation(target,armies,eligible,executionDelays,elapsed){
  if(!combatRecording.pendingRescueEvaluations.delete(target))return;
  const candidates=armies.filter(h=>h!==target).map(h=>{
   const distance=dist(h,target),canceled=!!target.rescueCanceledHelperIds?.includes(h.id);
-  const reason=automaticRescueOrderBlock(h)||(distance>3?'out-of-range':canceled?'canceled-this-dbno':eligible(h,target)?null:'execution-locked');
+  const reason=automaticRescueReason(h,target,eligible,distance);
   return {helperId:h.id,x:h.x,z:h.z,distance,eligible:reason===null,reason,canceled,
    routeLength:h.route?.length||0,moveVelocity:h.moveVelocity||0,tacticalOrder:h.tacticalOrder?.kind??null,
    tacticalMode:h.tacticalMode??null,assistTargetId:h.assistTargetId??null,pendingAssistTargetId:h.pendingAssistTargetId??null,
@@ -789,6 +850,24 @@ function recordAutomaticRescueEvaluation(target,armies,eligible,executionDelays,
    executionDelayRemaining:executionDelays?recoveryCountdown(executionDelays.get(h.id)||0,elapsed):Math.max(h.ordinaryBusyRemaining||0,h.activeSkillBusyRemaining||0)};
  });
  lifecycleEvent('automatic-rescue-evaluation',target,'first-evaluation',{position:{x:target.x,z:target.z},candidates});
+}
+function recordRescueTraceEvaluation(target,armies,eligible,executionDelays,elapsed,clock){
+ let pairs=rescueTrace.pairs.get(target);
+ if(!pairs){pairs=new Map();rescueTrace.pairs.set(target,pairs);}
+ for(const h of armies){
+  if(h===target||h.retired)continue;
+  const distance=dist(h,target),wasNear=pairs.has(h.id);
+  if(distance>3&&!wasNear)continue;
+  const executionDelayRemaining=recoveryCountdown(executionDelays.get(h.id)||0,elapsed);
+  let reason=distance>3?'out-of-range':automaticRescueReason(h,target,eligible,distance);
+  if(reason==='execution-locked')reason=h.activeSkillBusyRemaining>0?'active-skill-execution':
+   h.ordinaryBusyRemaining>0?'ordinary-execution':'execution-unlock-boundary';
+  const key=[reason,h.tacticalOrder?.kind,h.tacticalOrder?.arrived,h.assistTargetId,h.pendingAssistTargetId].join('|');
+  if(wasNear&&pairs.get(h.id)===key)continue;
+  if(distance<=3)pairs.set(h.id,key);else pairs.delete(h.id);
+  rescueTraceEvent('auto-evaluation',{targetId:target.id,dbnoRemaining:target.dbnoRemaining,helper:rescueTraceArmy(h),
+   evaluatedAt:clock(),distance,reason:reason||'eligible',executionDelayRemaining});
+ }
 }
 function completeArmyRecovery(u,resurrect,recoveredAt=state.time){
  if(net.mode==='guest'||battlefieldRecoveryPaused()||state.ended||u.retired||!['dbno','respawning'].includes(armyLifecycle(u)))return false;
@@ -825,21 +904,25 @@ function updateArmyLifecycles(dt,executionDelays,frameStart,partyClock=false,fra
   const targets=armies.filter(u=>!u.retired&&armyLifecycle(u)==='dbno');
   for(const h of armies){
    if(h.pendingAssistTargetId!==undefined){const pending=state.squads[h.pendingAssistTargetId];
-    if(!canRequestArmyAssist(h,pending))delete h.pendingAssistTargetId;
+    if(!canRequestArmyAssist(h,pending)){
+     if(rescueTrace)rescueTraceEvent('pending-assist-cleared',{helperId:h.id,targetId:h.pendingAssistTargetId,reason:armyAssistRequestBlock(h,pending)});
+     delete h.pendingAssistTargetId;
+    }
     else if(eligible(h,pending)){h.assistTargetId=pending.id;delete h.pendingAssistTargetId;}
    }
    const old=h.assistTargetId,t=state.squads[old];
    if(old!==undefined&&!eligible(h,t))delete h.assistTargetId;
   }
-   if(targets.length&&combatRecorderActive())for(const t of targets)recordAutomaticRescueEvaluation(t,armies,eligible,executionDelays,elapsed);
+  if(targets.length&&combatRecorderActive())for(const t of targets)recordAutomaticRescueEvaluation(t,armies,eligible,executionDelays,elapsed);
+  if(rescueTrace&&executionDelays)for(const t of targets)recordRescueTraceEvaluation(t,armies,eligible,executionDelays,elapsed,clock);
   for(const h of armies)if(!automaticRescueOrderBlock(h)){
-   const nearby=targets.filter(t=>!t.rescueCanceledHelperIds?.includes(h.id)&&eligible(h,t)).sort((a,b)=>dist(h,a)-dist(h,b)||a.id-b.id)[0];
+   const nearby=targets.filter(t=>automaticRescueCandidate(h,t,eligible)).sort((a,b)=>dist(h,a)-dist(h,b)||a.id-b.id)[0];
    if(nearby)h.assistTargetId=nearby.id;
   }
   for(const t of targets){
    const helpers=armies.filter(h=>h.assistTargetId===t.id&&eligible(h,t));
    setArmyRescueHelpers(t,helpers.map(h=>h.id));
-   for(const h of helpers)h.route=[];
+   for(const h of helpers){h.route=[];h.moveVelocity=0;}
    if(helpers.length&&t.resurrectionProgress>=1-8*Number.EPSILON)completed.push(t);
   }
   if(completed.length)continue;

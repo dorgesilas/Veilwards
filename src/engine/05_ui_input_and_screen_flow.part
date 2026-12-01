@@ -297,7 +297,7 @@ function squadOnOccupiedTile(tile,p){
  }
  return winner;
 }
-function findSquad(p){
+function findSquad(p,bodyOnly=false){
  if(state.phase!=='combat')return null;
  const touch=window.matchMedia('(pointer:coarse)').matches;
  let winner=null,score=Infinity;
@@ -309,7 +309,7 @@ function findSquad(p){
   const rank=hit+(s.owner===net.slot?0:.035)+(s.id===selected?.012:0);
   if(hit<Infinity&&rank<score){score=rank;winner=s;}
  }
- if(winner)return winner;
+ if(winner||bodyOnly)return winner;
  // Only when no precise body hit exists, test a small tile-center circle.
  // This avoids the "tap feet -> move" mistake without making weapons or
  // entire formations into oversized selection hitboxes.
@@ -356,19 +356,55 @@ function defensivePlacementPreview(){
  const anchor=cameraGesture?.pressedEnemy?.destination||hover;
  return anchor&&!blocked(anchor.x,anchor.z)?{anchor:{x:anchor.x,z:anchor.z},radius:defensiveConfig().defensivePursuitRadius}:null;
 }
-function findEnemy(p){
+function enemyBodyPickScore(p,e,touch){
+ const scale=e.kind==='brute'?1.28:e.kind==='swift'?.90:1;
+ const area=bodyPickEllipse(e.x,terrain(e.x,e.z),e.z,scale,false,touch);
+ return Math.hypot((p.x-area.center.x)/area.rx,(p.y-area.center.y)/area.ry);
+}
+function findEnemy(p,bodyOnly=false){
  if(state.phase!=='combat')return null;
  const touch=window.matchMedia('(pointer:coarse)').matches;
  let winner=null,score=Infinity;
  for(const e of state.enemies){
   if(e.hp<=0)continue;
-  const scale=e.kind==='brute'?1.28:e.kind==='swift'?.90:1;
-  const area=bodyPickEllipse(e.x,terrain(e.x,e.z),e.z,scale,false,touch);
-  const body=Math.hypot((p.x-area.center.x)/area.rx,(p.y-area.center.y)/area.ry);
-  const hit=Math.min(body,squadGroundPickScore(p,e,touch));
+  const body=enemyBodyPickScore(p,e,touch);
+  const hit=bodyOnly?body:Math.min(body,squadGroundPickScore(p,e,touch));
   if(hit<=1&&hit<score){winner=e;score=hit;}
  }
  return winner;
+}
+function findDownedSquad(p,touch){
+ if(state.phase!=='combat'||!selectedCommandableSquads().length)return null;
+ const padding=touch?4:1;
+ let winner=null,score=Infinity;
+ for(const s of state.squads){
+  if(s.retired||armyLifecycle(s)!=='dbno')continue;
+  const y=terrain(s.x,s.z)+DOWNED_MARKER_HEIGHT,center=project(s.x,y,s.z);
+  const r=DOWNED_MARKER_SIZE/2;
+  let rx=0,ry=0;
+  for(const dx of [-r,r])for(const dz of [-r,r]){
+   const corner=project(s.x+dx,y,s.z+dz);
+   rx=Math.max(rx,Math.abs(corner.x-center.x));ry=Math.max(ry,Math.abs(corner.y-center.y));
+  }
+  const hit=Math.max(Math.abs(p.x-center.x)/(rx+padding),Math.abs(p.y-center.y)/(ry+padding));
+  if(hit<=1&&(hit<score||hit===score&&s.id<winner.id)){
+   winner=s;score=hit;
+  }
+ }
+ return winner?{unit:winner,score}:null;
+}
+function battlefieldPick(p,tile){
+ const touch=window.matchMedia('(pointer:coarse)').matches,downed=findDownedSquad(p,touch);
+ if(downed){
+  // Compare only visible hits where the marker overlaps another unit. An
+  // occupied-tile fallback should not claim the center of a visible marker.
+  const unit=findSquad(p,true),enemy=unit?null:findEnemy(p,true);
+  const score=unit?squadHitScore(p,unit,touch):enemy?enemyBodyPickScore(p,enemy,touch):Infinity;
+  if(downed.score<score)return {unit:null,enemy:null,downed:downed.unit};
+  return {unit,enemy,downed:null};
+ }
+ const unit=findSquad(p)||squadOnOccupiedTile(tile,p);
+ return {unit,enemy:unit?null:findEnemy(p),downed:null};
 }
 // One bounded, nearest-first tile search per click. No per-frame allocation or
 // pursuit solver is introduced; all paths still use the existing eight-way pf.
@@ -420,7 +456,7 @@ function applyArmedBattlefieldOrder(a){
  if(issued<squads.length)notify(`Orders issued: ${issued}/${squads.length}. Some squads or destinations were unavailable.`,1.8);
  return issued>0;
 }
-function commandAt(p,forced=false,pressedId=null,pressedEnemy=null,toggle=false){
+function commandAt(p,forced=false,pressedId=null,pressedEnemy=null,toggle=false,pressedDowned=null){
  if(net.frameFatal)return false;
  if(state.phase==='showcase')return showcaseCommandAt(p,forced,pressedId);
  if(viewerFocusSession())return false;
@@ -431,12 +467,25 @@ function commandAt(p,forced=false,pressedId=null,pressedEnemy=null,toggle=false)
  // order (bypassing selection/targeting) using the one-shot armed mode.
  const pressed=pressedId===null?null:state.squads[pressedId];
  const tile=pickTile(p);
- const clicked=!forced&&pressed?.alive&&!pressed.retired?pressed:
-  (!forced?(findSquad(p)||squadOnOccupiedTile(tile,p)):null);
+ const picked=!forced&&pressedDowned===null&&!(pressed?.alive&&!pressed.retired)?battlefieldPick(p,tile):null;
+ const downedId=pressedDowned??(pressedEnemy===null?picked?.downed?.id:null);
+ if(!forced&&downedId!=null){
+  const target=state.squads[downedId];
+  if(armyLifecycle(target)==='dbno'&&!target.retired){
+   const helpers=selectedCommandableSquads().filter(h=>canRequestArmyAssist(h,target));
+   for(const h of helpers)action(h.id,{type:'assist',targetId:target.id});
+   if(!helpers.length){
+    if(rescueTrace)rescueTraceEvent('battlefield-assist',{targetId:target.id,result:'no-in-range-selection',selected:[...selectedSquadIds]});
+    notify('No selected army is in range to assist.',1.5);
+   }
+  }
+  return;
+ }
+ const clicked=!forced&&pressed?.alive&&!pressed.retired?pressed:picked?.unit;
  if(clicked){setSelected(clicked.id,toggle);return}
  // Press-lock enemies too. A dead/removed pressed enemy consumes the tap.
  if(!forced){
-  const enemy=pressedEnemy!==null?state.enemies.find(e=>e.id===pressedEnemy.id&&e.hp>0):findEnemy(p);
+  const enemy=pressedEnemy!==null?state.enemies.find(e=>e.id===pressedEnemy.id&&e.hp>0):picked?.enemy;
   if(pressedEnemy!==null||enemy){
    if(enemy){const destination=pressedEnemy?.destination||{x:Math.round(enemy.x),z:Math.round(enemy.z)};
     issueArmedBattlefieldOrder(tacticalBattlefieldAction(destination,enemy));}
@@ -522,8 +571,9 @@ canvas.addEventListener('pointerdown',e=>{
  hover=pickTile(p); // Preview only; pointerup confirms the destination.
  activeCanvasPointers.set(e.pointerId,p);
  if(activeCanvasPointers.size===1){
-  const unit=findSquad(p)||squadOnOccupiedTile(pickTile(p),p),enemy=unit?null:findEnemy(p);
+  const {unit,enemy,downed}=battlefieldPick(p,hover);
   cameraGesture={pid:e.pointerId,start:p,last:p,pressedId:unit?.id??null,
+   pressedDowned:downed?.id??null,
    pressedEnemy:enemy?{id:enemy.id,destination:{x:Math.round(enemy.x),z:Math.round(enemy.z)}}:null,dragged:false,
    orbit:!!e.altKey||e.button===1,multi:false,pair:null,toggle:!!e.shiftKey};
  }else if(cameraGesture){
@@ -584,7 +634,7 @@ function finishCanvasPointer(e,cancelled=false){
  activeCanvasPointers.delete(e.pointerId);
  if(!cancelled&&g&&!g.dragged&&!g.multi&&g.pid===e.pointerId&&
     Math.hypot(p.x-g.start.x,p.y-g.start.y)<(e.pointerType==='touch'?20:10)){
-  commandAt(p,false,g.pressedId,g.pressedEnemy,g.toggle);
+  commandAt(p,false,g.pressedId,g.pressedEnemy,g.toggle,g.pressedDowned);
  }
  if(cancelled||g?.dragged||g?.multi){disarmTacticalCommand();updateTacticalDock();}
  if(!activeCanvasPointers.size)cameraGesture=null;

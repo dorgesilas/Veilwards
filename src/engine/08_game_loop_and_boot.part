@@ -237,6 +237,7 @@ function drawFrame(t){const frameDelta=Math.max(0,(t-lastTime)/1000),dt=Math.min
   updateViewerFocusInput();
   if(guest)updateGuestPresentation(dt);else update(dt,frameDelta);
  }
+ if(rescueTrace)recordRescueTraceContext();
  const cameraBegin=capture?performance.now():0;
  framePhase='camera';
  let cameraReady=true;
@@ -398,6 +399,15 @@ if(bootParams.get('focusTrace')==='1'){
  button.onclick=()=>{
   const url=URL.createObjectURL(new Blob([JSON.stringify(focusAttackTraceReport())],{type:'application/json'}));
   const link=document.createElement('a');link.href=url;link.download='veilwards-focus-attack-log.json';link.click();
+  setTimeout(()=>URL.revokeObjectURL(url),0);
+ };
+}
+if(bootParams.get('rescueTrace')==='1'||window.location.hash==='#res-01'){
+ startRescueTrace();recordRescueTraceContext();
+ const button=$('rescueTraceExport');button.hidden=false;
+ button.onclick=()=>{
+  const url=URL.createObjectURL(new Blob([JSON.stringify(rescueTraceReport())],{type:'application/json'}));
+  const link=document.createElement('a');link.href=url;link.download='veilwards-rescue-log.json';link.click();
   setTimeout(()=>URL.revokeObjectURL(url),0);
  };
 }

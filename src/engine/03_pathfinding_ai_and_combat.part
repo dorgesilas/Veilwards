@@ -164,6 +164,8 @@ function aiTacticalThink(){
  state.aiNextThink=state.time+1.05;
  for(const s of state.squads){
   if(!state.aiOwners.includes(s.owner)||!s.alive||s.retired)continue;
+  if(s.assistTargetId!==undefined||s.pendingAssistTargetId!==undefined||
+     state.squads.some(t=>automaticRescueCandidate(s,t,canRequestArmyAssist)))continue;
   const target=closestLivingEnemy(s);
   if(target){
    const d=dist(s,target),preferred=Math.max(1.0,s.range*.78);
@@ -867,7 +869,14 @@ function action(sid,a){
 function applyLocalSquadAction(sid,a){
  const focus=viewerFocusSession();
  if(focus)return sid===focus.squad.id&&a.type==='skill'?requestFocusSkill(focus,a.which):false;
- if(['assist','skip-dbno'].includes(a.type)){if(net.mode==='guest'){sendGuestCommand(sid,a);return true;}return a.type==='assist'?commandArmyAssist(sid,a.targetId,net.slot):skipArmyDBNO(sid,net.slot);}
+ if(['assist','skip-dbno'].includes(a.type)){
+  if(net.mode==='guest'){
+   const sent=sendGuestCommand(sid,a);
+   if(rescueTrace&&a.type==='assist')rescueTraceEvent('guest-assist',{helperId:sid,targetId:a.targetId,result:sent?'sent':'send-failed'});
+   return true;
+  }
+  return a.type==='assist'?commandArmyAssist(sid,a.targetId,net.slot):skipArmyDBNO(sid,net.slot);
+ }
  if(!owns(sid)||state.phase!=='combat'||state.ended)return false;
  const s=state.squads[sid];
  if(['move','hold','attack','tactical'].includes(a.type)&&(!s.alive||s.retired))return false;
@@ -1065,6 +1074,7 @@ function updateCombatInterval(dt,uncappedDelta=dt,frameRespawns){if(net.mode==='
  phase2UpdateBattlefieldControl();
  for(const s of state.squads){if(!s.alive||s.retired){clearTacticalOrder(s);continue;}s.motion+=dt*((s.moveVelocity||0)>.09?6.2:2.5);s.flash=Math.max(0,s.flash-dt);s.attackPulse=Math.max(0,(s.attackPulse||0)-dt);
   if(s.assistTargetId!==undefined){deferOrdinaryAction(s,'assisting');updateArmyRegeneration(s);continue;}
+  const hadOrder=!!(s.route?.length||s.tacticalOrder||s.skillCast||s.skillRequested!==undefined);
   if(s.archetype==='lone')phase2UpdateLoneCast(s,dt);
   updateQueuedActiveSkill(s);
   const focus=focusSessionFor(s);
@@ -1081,11 +1091,15 @@ function updateCombatInterval(dt,uncappedDelta=dt,frameRespawns){if(net.mode==='
    faceSquadDuringCombat(s,dt,opponent);
   }
   if(s.skillCast){s.bodyHeading=s.skillCast.heading;s.aimHeading=s.skillCast.heading;}
+  // Recovery evaluated before this action loop. If an order or cast finished
+  // inside the loop, give that next evaluation priority over a fresh attack.
+  const rescueHandoff=hadOrder&&!automaticRescueOrderBlock(s)&&armyRescueExecutionFree(s)&&
+   state.squads.some(t=>automaticRescueCandidate(s,t,canRequestArmyAssist));
   if(s.archetype==='hero'&&s.type==='lancer'&&upgradeLevel(s.owner,'kael-coordinated-attack')>0&&s.coordinationDue===undefined)s.coordinationDue=state.time+5;
-  if(s.archetype==='regiment')phase2UpdateBackupArcher(s,dt);
+  if(s.archetype==='regiment'&&!rescueHandoff)phase2UpdateBackupArcher(s,dt);
   if(!state.training)healFromCrystal(s,dt);
   updateArmyRegeneration(s);
-  updateOrdinarySquadAction(s,dt,marked,focus,focusTarget);
+  if(!rescueHandoff)updateOrdinarySquadAction(s,dt,marked,focus,focusTarget);
   // Resolve eligible attacks at the start position, then move only when free.
   if(focus&&!s.skillCast&&!s.ordinaryBusyRemaining){
    stepFocusMovement(s,dt,focus);
