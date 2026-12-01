@@ -51,7 +51,7 @@ The viewport matrix records CSS and framebuffer dimensions, input profile, DPR a
 
 ## Browser verification and dispositions
 
-The recovered broad run completed **142 browser cases**, with 109 passes and 33 failed assertions at that checkpoint. The latest applicable result for each original case is **139 passed and 3 failed** after reconciliation. The RC1 responsive run recorded **10 passes and 0 failures**, including the mode capture run. The recovered viewport capture and the new matched performance run are recorded separately.
+The recovered broad run completed **142 browser cases**, with 109 passes and 33 failed assertions at that checkpoint. The latest applicable result for each original case is **139 passed and 3 failed** after reconciliation. The RC1 responsive run recorded **11 passes and 0 failures**, including the fresh viewport matrix and mode captures. The matched performance run passed separately.
 
 | Disposition | Evidence |
 | --- | --- |
@@ -67,7 +67,7 @@ Remaining original cases in the reconciled ledger:
 - Real WebGL restoration preserves the selected instanced scene across repeated losses, coarse DPR
 - mixed classes and owners preserve silhouettes, motion, color, outlines and lifecycle
 
-Recovered material includes the original TAP logs, the final viewport matrix, the 48 native-size mixed-roster and recovery PNGs, and v4.48 restoration evidence. The recovered matrix used v4.48 and responsive source `a33c8a5897180b57777452cf5432c93c34ea63a6`. The later runtime changes corrected capture cancellation and menu stacking and applied the RC1 label. A fresh spot check at 844 × 390 on the final runtime reproduced the recovered mobile measurements. New evidence includes the pinned builds and Recovery Kit, the RC1 targeted browser runs and matched mode captures, the official v4.48 silhouette reproduction, and the matched performance run. [Browser dispositions and TAP](Veilwards_v4.49-rc1_Verification.zip)
+Recovered material includes the original TAP logs, the prior viewport matrix and v4.48 restoration evidence. The recovered matrix used v4.48 and responsive source a33c8a5897180b57777452cf5432c93c34ea63a6. The new matched matrix and mode captures use v4.48 and the final RC1 runtime tree. The 844 × 390 mobile measurements matched the recovered capture. New evidence also includes the pinned builds and Recovery Kit, the RC1 targeted browser run, the official v4.48 silhouette reproduction, and the matched performance run. [Browser dispositions and TAP](Veilwards_v4.49-rc1_Verification.zip)
 
 The RES-01 opt-in modes are `#res-01` and `?rescueTrace=1`. Open **Settings** and select **Export rescue log**. Collect both Host and Guest files for multiplayer observations. The intermittent owner-reported resurrection failure remains open. [RES-01 procedure](https://github.com/dorgesilas/Veilwards/blob/dev/rui-01/docs/res-01.md)
 
