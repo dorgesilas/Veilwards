@@ -709,7 +709,8 @@ test('compare reference desktop and RC2 touch geometry with RC3', {skip:!c02Evid
    await page.evaluate(()=>rui.mixed());
    if(version==='rc2')await c02Screenshot(page,'rc2-mobile-'+width+'x'+height);
    await hit(page,'.loneCard .cardSelect');
-   await hit(page,'#focusEnter');
+   if(version==='rc2')await page.locator('#focusEnter').tap();
+   else await hit(page,'#focusEnter');
    const stick=await bounds(page.locator('#focusStick')),actions=await bounds(page.locator('#focusActions'));
    const exit=await bounds(page.locator('#focusExit'));
    assert.ok(stick.right<actions.left);
