@@ -608,7 +608,7 @@
 .hudLayout .bar .warbandCard,.stage.training-active .hudLayout .bar .warbandCard{flex:0 0 var(--warband-width)!important}
 .hudLayout .bar .regimentCard,.stage.training-active .hudLayout .bar .regimentCard{flex:0 0 var(--regiment-width)!important}
 .hudLayout .bar .loneCard,.stage.training-active .hudLayout .bar .loneCard{
- flex:0 0 auto!important;min-width:0!important;width:max-content
+ flex:0 0 auto!important;min-width:180px!important;width:max-content
 }
 .hudLayout .bar .emptyCard,.stage.training-active .hudLayout .bar .emptyCard{
  flex:0 0 auto!important;align-self:end;display:block;padding:4px 6px;color:var(--dim);
@@ -622,8 +622,8 @@
 .cardSelect:hover:not(:disabled),.cardSelect:focus-visible{background:#365266}
 .cardSelect .slot{position:static;padding:0 3px;font-size:9px;white-space:nowrap;line-height:1.2}
 .cardSelect .name{flex:1;font-size:11px}
-.cardSelect .health{margin:0;gap:3px;font-size:9px;white-space:nowrap}
-.cardSelect .health .hpbar{width:15px;height:4px}
+.cardSelect .health{position:relative;margin:0;font-size:9px;white-space:nowrap}
+.cardSelect .health .hpbar{position:absolute;inset:auto 0 -4px;width:auto;height:3px}
 .cardSelect .hpfill{display:block}
 .cardHeader .selectionCheckLabel{flex:0 0 24px;min-height:24px}
 .cardHeader .selectionCheckText,.regHalfRow .selectionCheckText{display:none}
@@ -654,7 +654,7 @@
 .regHalfHP{width:100%;height:4px}
 .regHalfStat{min-width:0;text-align:left;font-size:10px}
 .hudLayout .loneAbilityGrid,.stage.training-active .hudLayout .loneAbilityGrid{
- grid-template-columns:repeat(var(--slots,2),var(--skill-width));gap:3px
+ grid-template-columns:repeat(var(--slots,2),minmax(var(--skill-width),1fr));gap:3px
 }
 .hudLayout .loneSkill,.stage.training-active .hudLayout .loneSkill{
  min-height:var(--card-action);padding:2px 3px;gap:2px;border-radius:7px
@@ -669,7 +669,7 @@
 .formationPopup .popupBtn{width:72px;height:48px;gap:2px}
 .popupBtn[aria-pressed=true]{border-color:var(--gold);color:var(--gold)}
 @container (max-width:1120px) or (max-height:560px){
- .hudLayout{--card-action:44px;--card-header:27px;--warband-width:136px;--regiment-width:156px;--skill-width:54px}
+ .hudLayout{--card-action:44px;--card-header:27px;--warband-width:142px;--regiment-width:156px;--skill-width:54px}
  .hudLayout .topHud .stat{padding-block:2px;min-height:0}
  .hudLayout .topHud .scaleText{line-height:1}
 }

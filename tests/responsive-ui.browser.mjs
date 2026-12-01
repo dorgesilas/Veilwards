@@ -263,6 +263,19 @@ test('fullscreen covers dialogs, restores iframe bounds and handles permission f
  await rejected.locator('#fullscreenNotice').waitFor();
  assert.equal(await rejected.locator('#mainMenu [data-fullscreen]').getAttribute('aria-pressed'),'false');
 });
+test('touch controls respect emulated cutouts while the canvas fills behind them',async t=>{
+ const page=await browser.newPage(touch(844,390));t.after(()=>page.close());
+ await open(page,{online:true});
+ const cdp=await page.context().newCDPSession(page);
+ await cdp.send('Emulation.setSafeAreaInsetsOverride',{insets:{top:14,left:30,right:26,bottom:12}});
+ await page.evaluate(()=>rui.mixed());
+ const camera=await page.locator('#cameraIn').boundingBox(),roster=await page.locator('#bar').boundingBox();
+ const top=await page.locator('#lobbyBtn').boundingBox(),right=await page.locator('#tactical-attackMove').boundingBox();
+ assert.ok(camera.x>=30&&top.y>=14&&right.x+right.width<=818&&roster.y+roster.height<=378);
+ const view=await page.evaluate(()=>rui.size());
+ assert.equal(view.rect.width,844);assert.equal(view.fx.height,390);
+ await hit(page,'#cameraIn',{inset:true});
+});
 test('Showcase collapse and Training placement keep the projected canvas point reachable',async t=>{
  const page=await browser.newPage(touch(844,390));t.after(()=>page.close());await open(page);
  await page.locator('#startShowcase').tap();assert.ok((await page.evaluate(()=>rui.size())).rect.width<844);
@@ -338,6 +351,7 @@ test('capture matched viewport matrix', {skip:!baseline||!evidence},async()=>{
     const label=version+'-'+(online?'online':'solo')+'-'+width+'x'+height;
     await page.screenshot({path:join(path,label+'.png'),scale:'css'});
     rows.push({version,online,width,height,input,projection,metrics});
+    await writeFile(join(evidence,'viewport-matrix.json'),JSON.stringify(rows,null,2)+'\n');
     if(version==='after'&&width>height){
      assert.deepEqual([projection.rect.width,projection.rect.height],[width,height]);
      assert.equal(projection.rect.width,projection.fx.width);

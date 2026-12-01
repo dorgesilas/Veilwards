@@ -35,7 +35,7 @@ function makeCards(){
    card.className='card emptyCard';card.innerHTML=`<span aria-hidden="true">${i+1} · Empty</span>`;
    root.append(card);continue;
   }
-  card.id='card-'+s.id;
+  card.id='card-'+s.id;card.dataset.archetype=s.archetype;
   card.className='card '+(s.archetype==='lone'?'loneCard':s.archetype==='regiment'?'regimentCard':'warbandCard');
   card.style.setProperty('--slots',s.cost);
   const hp=`<span class="health"><span class="hpbar"><span class="hpfill"></span></span><b class="healthValue">${Math.ceil(s.hp)}/${s.maxHp}</b></span>`;
@@ -81,7 +81,7 @@ function selectCard(s,toggle){
  }else lastUnitActivation={source,id:focus.id,at:now};
  selectRegiment(s,toggle);
 }
-function rosterCardsStamp(){return JSON.stringify([rosterOrder,ownSquads().map(s=>[s.id,s.name,s.cost,s.retired,s.groupId])]);}
+function rosterCardsStamp(){return JSON.stringify([rosterOrder,ownSquads().map(s=>[s.id,s.name,s.archetype,s.type,s.cost,s.retired,s.groupId])]);}
 function ensureCards(){const mark=rosterCardsStamp();if(mark!==cardsStamp)makeCards()}
 function refreshSelectionUI(){dirty=true;updateCards();updateTacticalDock();if(state?.training&&typeof trainingDamageFocusSelected==='function')trainingDamageFocusSelected();}
 function setSelected(id,toggle=false){
@@ -170,7 +170,7 @@ function syncBattlefieldHUD(){if(!state||state.phase==='showcase')return;syncExp
 function updateCards(){if(!state)return;renderArmyRecoveryControls();
  reconcileViewerControls();updateSelectionTools();syncHeroFocusHUD();
  for(const s of ownDeployments()){
-  const card=$('card-'+s.id);if(!card)continue;
+  const card=$('card-'+s.id);if(card?.dataset.archetype!==s.archetype)continue;
   const family=s.archetype==='regiment'?[s,partnerOf(s)].filter(Boolean):[s];
   card.classList.toggle('active',family.some(t=>isSquadSelected(t.id)));
   card.classList.toggle('focused',family.some(t=>t.id===selected));

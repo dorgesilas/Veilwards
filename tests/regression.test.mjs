@@ -1672,7 +1672,7 @@ test('training Lone Hero skill buttons scale in one row with 2–4 abilities',()
  const css=readFileSync(join(root,'src','styles.css'),'utf8');
  const uiSource=read('05_ui_input_and_screen_flow.part');
  assert.match(uiSource,/loneSkills\.slice\(0,s\.cost\)/);
- assert.match(css,/grid-template-columns:repeat\(var\(--slots,2\),var\(--skill-width\)\)/);
+ assert.match(css,/grid-template-columns:repeat\(var\(--slots,2\),minmax\(var\(--skill-width\),1fr\)\)/);
 });
 
 test('skill AoE indicator draws the actual Euclidean damage radius, not the 13-tile ripple',()=>{
