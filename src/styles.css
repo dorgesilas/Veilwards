@@ -106,7 +106,6 @@
 .trainingActions{display:flex;gap:5px;flex-wrap:wrap}.trainingActions button{flex:1;font-size:10px}
 .trainingPanel small{line-height:1.4;color:#a5bdc9}
 .stage.training-active .bar{overflow-x:auto;overflow-y:hidden;justify-content:flex-start;scrollbar-width:thin;gap:6px}
-.stage.training-active .bar .card{flex:0 0 172px!important;min-width:172px!important}
 /* Lone heroes have 2–4 ability buttons. Training cards must scale with
    skill count instead of squeezing four buttons into a 260px strip. */
 .stage.training-active .bar .loneCard{flex:0 0 var(--training-lone-width,480px)!important;min-width:var(--training-lone-width,480px)!important}
@@ -115,9 +114,8 @@
 .stage.training-active .loneSkill strong{font-size:11px}
 .stage.training-active .abilityTop{font-size:11px}
 .stage.training-active .abilityTags em{font-size:8px}
-.stage.training-active .bar .regimentCard{flex-basis:195px!important;min-width:195px!important}
 @media(pointer:coarse){.trainingPanel{right:6px;top:94px;width:min(210px,53vw);font-size:11px}.trainingPanel button{padding:9px}}
-@media(orientation:portrait) and (pointer:coarse){.trainingPanel{top:12%;width:min(200px,50vw);max-height:34dvh}.stage.training-active .bar{overflow-x:auto;overflow-y:hidden;display:flex;max-height:140px;bottom:0}.stage.training-active .bar .card{flex:0 0 155px!important}.stage.training-active .bar .loneCard{flex:0 0 var(--training-lone-width-mobile,400px)!important;min-width:var(--training-lone-width-mobile,400px)!important}}
+@media(orientation:portrait) and (pointer:coarse){.trainingPanel{top:12%;width:min(200px,50vw);max-height:34dvh}.stage.training-active .bar{overflow-x:auto;overflow-y:hidden;display:flex;max-height:140px;bottom:0}.stage.training-active .bar .loneCard{flex:0 0 var(--training-lone-width-mobile,400px)!important;min-width:var(--training-lone-width-mobile,400px)!important}}
 
 /* Keep skill controls usable while the training spawner is open. */
 .stage.training-active .skillDock{top:auto;bottom:125px;right:8px}
@@ -447,10 +445,10 @@
 
 #focusTouch[hidden],#focusTouch [hidden]{display:none}
 .hero-focus-touch .bar,.hero-focus-touch .footer,.hero-focus-touch .notice{display:none}
-#focusStick,#focusActions{position:absolute;z-index:12;bottom:calc(15px + env(safe-area-inset-bottom));user-select:none}
-#focusStick{left:calc(18px + env(safe-area-inset-left));width:clamp(85px,24dvh,134px);aspect-ratio:1;display:grid;place-items:center;border:2px solid #92bfbba0;border-radius:50%;background:#102739a8;touch-action:none}
+#focusStick,#focusActions{position:absolute;z-index:12;bottom:calc(15px + var(--focus-rise) + env(safe-area-inset-bottom));user-select:none}
+#focusStick{left:calc(18px + var(--focus-inset) + env(safe-area-inset-left));width:var(--focus-stick-size);aspect-ratio:1;display:grid;place-items:center;border:2px solid #92bfbba0;border-radius:50%;background:#102739a8;touch-action:none}
 #focusThumb{width:42%;aspect-ratio:1;border-radius:50%;border:2px solid #a4e5d7;background:#3a7b83;pointer-events:none}
-#focusActions{right:calc(18px + env(safe-area-inset-right));display:grid;grid-template-columns:repeat(3,clamp(45px,13dvh,63px));gap:5px;align-items:end}
+#focusActions{right:calc(18px + var(--focus-inset) + env(safe-area-inset-right));display:grid;grid-template-columns:repeat(3,var(--focus-action-size));gap:5px;align-items:end}
 #focusActions button{display:grid;align-content:center;justify-items:center;min-height:45px;aspect-ratio:1;padding:2px;border:1px solid #8dccc6;border-radius:50%;background:#173144ed;color:#effff9;font-size:clamp(8px,2.45dvh,13px);font-weight:800;touch-action:none;cursor:pointer}
 #focusActions button:disabled{opacity:.56}
 #focusActions small{font-size:9px;color:#ade4d2}
@@ -601,7 +599,7 @@
 }
 
 /* Unit cards share an information header and one row of commands. */
-.hudLayout{--roster-gap:4px;--card-action:50px;--card-header:32px;--warband-width:158px;--regiment-width:166px;--skill-width:67px}
+.hudLayout{--roster-gap:4px;--card-action:50px;--card-header:32px;--slot-width:166px;--skill-width:67px}
 .hudLayout .bar,.stage.training-active .hudLayout .bar{
  display:flex;align-items:stretch;justify-content:flex-start;gap:var(--roster-gap);
  height:auto;max-height:none;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;
@@ -612,8 +610,7 @@
  gap:2px;align-content:start;min-width:0;height:auto;min-height:0;max-width:100%;
  padding:3px 4px;border-radius:8px;box-shadow:none
 }
-.hudLayout .bar .warbandCard,.stage.training-active .hudLayout .bar .warbandCard{flex:0 0 var(--warband-width)!important}
-.hudLayout .bar .regimentCard,.stage.training-active .hudLayout .bar .regimentCard{flex:0 0 var(--regiment-width)!important}
+.hudLayout .bar .card:is(.warbandCard,.regimentCard){flex:0 0 var(--slot-width)!important}
 .hudLayout .bar .loneCard,.stage.training-active .hudLayout .bar .loneCard{
  flex:0 0 auto!important;min-width:180px!important;width:max-content
 }
@@ -676,7 +673,7 @@
 .formationPopup .popupBtn{width:72px;height:48px;gap:2px}
 .popupBtn[aria-pressed=true]{border-color:var(--gold);color:var(--gold)}
 @container (max-width:1120px) or (max-height:560px){
- .hudLayout{--card-action:44px;--card-header:27px;--warband-width:142px;--regiment-width:156px;--skill-width:54px}
+ .hudLayout{--card-action:44px;--card-header:27px;--slot-width:156px;--skill-width:54px}
  .hudLayout .topHud .stat{padding-block:2px;min-height:0}
  .hudLayout .topHud .scaleText{line-height:1}
 }
@@ -775,4 +772,68 @@
   left:max(8px,env(safe-area-inset-left));bottom:auto;
   height:calc(var(--showcase-viewport-height) - max(8px,env(safe-area-inset-top)) - 58px)
  }
+}
+
+#focusTouch{
+ --focus-stick-size:clamp(85px,24dvh,134px);
+ --focus-action-size:clamp(45px,13dvh,63px);
+ --focus-inset:clamp(0px,calc((100% - var(--focus-stick-size) - 3 * var(--focus-action-size) - 64px
+  - env(safe-area-inset-left) - env(safe-area-inset-right)) / 2),20px);
+ --focus-rise:clamp(0px,calc((100dvh - 260px) / 5),20px);
+}
+.desktopPortrait,.desktopCardRole,.desktopFormation,.desktopSkillName,.hudLayout .skillDock{display:none}
+.warbandActions .face{background:var(--portrait-bg)}
+@container (min-width:1200px) and (min-height:640px){
+ .hudLayout{--slot-width:250px;--roster-width:1080px;--card-action:60px;--card-header:31px;--roster-gap:7px}
+ .hudLayout .controls>.controlBtn,.hudSettings summary{font-size:13px}
+ .hudLayout .cameraDock{grid-template-columns:repeat(2,44px)}
+ .hudLayout .cameraDock button,.hudLayout .tacticalMode{width:44px;height:44px}
+ .hudLayout .bar>.card:not(.emptyCard),.stage.training-active .hudLayout .bar>.card:not(.emptyCard){
+  min-height:112px;padding:8px;border-radius:12px;box-shadow:0 4px 22px #0005
+ }
+ .hudLayout .bar>.card.active{box-shadow:inset 0 0 0 1px #ffcd7c78,0 0 13px #c49a4b3d}
+ .hudLayout .bar .warbandCard,.stage.training-active .hudLayout .bar .warbandCard{
+  grid-template-columns:50px minmax(0,1fr);
+  grid-template-rows:26px 14px 27px 17px;column-gap:8px
+ }
+ .desktopPortrait{
+  display:grid;place-items:center;width:50px;height:52px;border:1px solid #8c9eab;
+  border-radius:9px;background:var(--portrait-bg);color:#f5e4c8
+ }
+ .desktopPortrait svg{width:30px;height:33px}
+ .desktopCardRole{display:block;font-size:10px;color:var(--dim);align-self:center}
+ .warbandCard .desktopPortrait{grid-area:1 / 1 / 4 / 2}
+ .warbandCard .cardHeader{grid-area:1 / 2;display:contents}
+ .warbandCard .cardSelect{grid-area:1 / 2}
+ .warbandCard .selectionCheckLabel{grid-area:4 / 2;justify-self:end;min-height:17px}
+ .warbandCard .cardSelect .health{
+  position:absolute;bottom:8px;left:66px;right:32px;display:flex;gap:5px
+ }
+ .warbandCard .cardSelect .health .hpbar{position:static;height:6px}
+ .warbandCard .desktopCardRole{grid-area:2 / 2}
+ .warbandCard .desktopFormation{display:flex;grid-area:3 / 2}
+ .desktopFormation button{min-height:25px;font-size:11px}
+ .warbandActions{display:contents}
+ .warbandActions .face,.warbandActions .currentForm{display:none}
+ .warbandActions .soldierCount{grid-area:4 / 1;justify-self:center}
+ .hudLayout .bar .loneCard,.stage.training-active .hudLayout .bar .loneCard{
+  grid-template-columns:50px 138px max-content;grid-template-rows:35px 1fr;column-gap:8px
+ }
+ .loneCard .desktopPortrait{grid-area:1 / 1 / 3 / 2;align-self:center}
+ .loneCard .cardHeader{grid-area:1 / 2;align-self:start}
+ .loneCard .cardSelect{flex-wrap:wrap;padding-block:2px}
+ .loneCard .cardSelect .name{flex:auto}
+ .loneCard .cardSelect .health{flex-basis:100%}
+ .loneCard .desktopCardRole{grid-area:2 / 2;align-self:center}
+ .loneCard .loneAbilityGrid{grid-area:1 / 3 / 3 / 4}
+ .hudLayout .loneAbilityGrid,.stage.training-active .hudLayout .loneAbilityGrid{
+  grid-template-columns:repeat(var(--slots,2),116px);gap:6px
+ }
+ .hudLayout .loneSkill,.stage.training-active .hudLayout .loneSkill{min-height:86px;padding:6px;gap:5px}
+ .compactSkillName{display:none}
+ .desktopSkillName{display:block}
+ .desktopSkillName.abilityTags{display:flex}
+ .hudLayout .skillDock:not([hidden]){display:flex;max-width:140px}
+ .regimentCard .regHalf{padding-inline:6px}
+ .regHalfHeader strong,.regHalfStat,.cardSelect .name{font-size:12px}
 }

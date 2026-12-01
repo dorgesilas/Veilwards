@@ -1228,7 +1228,7 @@ test('icon double activation is separate from number presses and existing skill 
  assert.equal(h.ctx.activateUnitSelection(0,'card:0',clock),true);
  assert.equal(h.ctx.cameraOperations.filter(op=>op[0]==='center').length,1);
  const uiSource=read('05_ui_input_and_screen_flow.part');
- assert.match(uiSource,/card\.querySelector\('\.cardSelect'\)\.onclick.*selectCard/);
+ assert.match(uiSource,/querySelectorAll\('\.cardSelect,\.desktopPortrait'\)\)\{\s*button\.onclick=.*selectCard/);
  assert.match(uiSource,/ability\.onclick=.*action\(s\.id,\{type:'skill',which:0\}/,
   'the portrait has a separate ability action');
  assert.match(uiSource,/card\.querySelectorAll\('\.regHalf'\).*activateUnitSelection\(id,'card:'\+id,performance\.now\(\),!!e\.shiftKey\)/);
