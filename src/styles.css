@@ -600,3 +600,84 @@
  .hudPanels .trainingPanel,.stage.training-active .hudPanels .trainingPanel{width:min(210px,44cqw)}
  .hudPanels:has(.trainingPanel:not([hidden])) .armyRecovery{max-width:33cqw}
 }
+
+/* Unit cards share an information header and one row of commands. */
+.hudLayout{--roster-gap:4px;--card-action:50px;--card-header:32px;--warband-width:158px;--regiment-width:166px;--skill-width:67px}
+.hudLayout .bar,.stage.training-active .hudLayout .bar{
+ display:flex;align-items:stretch;justify-content:flex-start;gap:var(--roster-gap);
+ height:auto;max-height:none;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;
+ scrollbar-width:thin;touch-action:pan-x;padding:1px 1px 2px
+}
+.hudLayout .bar .card,.stage.training-active .hudLayout .bar .card{
+ display:grid;grid-template-rows:var(--card-header) var(--card-action);
+ gap:2px;align-content:start;min-width:0;height:auto;min-height:0;max-width:100%;
+ padding:3px 4px;border-radius:8px;box-shadow:none
+}
+.hudLayout .bar .warbandCard,.stage.training-active .hudLayout .bar .warbandCard{flex:0 0 var(--warband-width)!important}
+.hudLayout .bar .regimentCard,.stage.training-active .hudLayout .bar .regimentCard{flex:0 0 var(--regiment-width)!important}
+.hudLayout .bar .loneCard,.stage.training-active .hudLayout .bar .loneCard{
+ flex:0 0 auto!important;min-width:0!important;width:max-content
+}
+.hudLayout .bar .emptyCard,.stage.training-active .hudLayout .bar .emptyCard{
+ flex:0 0 auto!important;align-self:end;display:block;padding:4px 6px;color:var(--dim);
+ background:#15253778;border-color:#6b879144;font-size:10px
+}
+.cardHeader{display:flex;gap:2px;align-items:center;min-width:0}
+.cardSelect{
+ display:flex;align-items:center;text-align:left;gap:4px;flex:1;min-width:0;height:100%;
+ padding:1px 2px;border:0;border-radius:4px;background:transparent;color:var(--ink);cursor:pointer
+}
+.cardSelect:hover:not(:disabled),.cardSelect:focus-visible{background:#365266}
+.cardSelect .slot{position:static;padding:0 3px;font-size:9px;white-space:nowrap;line-height:1.2}
+.cardSelect .name{flex:1;font-size:11px}
+.cardSelect .health{margin:0;gap:3px;font-size:9px;white-space:nowrap}
+.cardSelect .health .hpbar{width:15px;height:4px}
+.cardSelect .hpfill{display:block}
+.cardHeader .selectionCheckLabel{flex:0 0 24px;min-height:24px}
+.cardHeader .selectionCheckText,.regHalfRow .selectionCheckText{display:none}
+.warbandActions{display:flex;align-items:center;justify-content:center;gap:5px;min-width:0}
+.warbandActions .face,.warbandActions .currentForm{
+ display:grid;place-content:center;justify-items:center;width:var(--card-action);height:var(--card-action);
+ min-width:0;min-height:0;padding:1px;border-radius:50%;touch-action:none
+}
+.warbandActions .face{touch-action:manipulation}
+.warbandActions .face svg{width:27px;height:30px}
+.warbandActions .face:disabled{opacity:.68}
+.warbandActions .cooldown{font-size:16px;pointer-events:none}
+.warbandActions .coordReady{position:absolute;bottom:0;right:6px;pointer-events:none}
+.warbandActions .soldierCount{gap:2px;font-size:9px}
+.warbandActions .formationGlyph{font-size:15px;line-height:1}
+.warbandActions .formationName{font-size:8px;line-height:1.1}
+.warbandActions .currentForm[aria-expanded=true]{border-color:var(--gold);background:#3d5262}
+.regimentHalves{grid-template:1fr / repeat(2,minmax(0,1fr));gap:3px}
+.regHalfRow{position:relative;min-width:0}
+.regHalfRow .selectionCheckLabel{
+ position:absolute;right:0;top:0;width:24px;height:24px;min-height:24px;z-index:1
+}
+.regimentCard .regHalf{
+ display:grid;grid-template-rows:auto 4px auto;align-content:center;min-width:0;min-height:0;
+ height:var(--card-action);gap:3px;padding:2px 3px
+}
+.regHalfHeader strong{font-size:10px}
+.regHalfHP{width:100%;height:4px}
+.regHalfStat{min-width:0;text-align:left;font-size:10px}
+.hudLayout .loneAbilityGrid,.stage.training-active .hudLayout .loneAbilityGrid{
+ grid-template-columns:repeat(var(--slots,2),var(--skill-width));gap:3px
+}
+.hudLayout .loneSkill,.stage.training-active .hudLayout .loneSkill{
+ min-height:var(--card-action);padding:2px 3px;gap:2px;border-radius:7px
+}
+.hudLayout .loneSkill strong,.stage.training-active .hudLayout .loneSkill strong{font-size:9px}
+.loneSkill .abilityTop{line-height:1}
+.loneSkill .abilityTop b{font-size:9px;padding:1px 3px}
+.loneSkill .abilityIcon{font-size:11px}
+.loneSkill .loneSkillCD{font-size:14px}
+.formationDismiss{position:absolute;inset:0;z-index:19;touch-action:none}
+.formationPopup{width:max-content;max-width:calc(100% - 16px);gap:4px;padding:5px}
+.formationPopup .popupBtn{width:72px;height:48px;gap:2px}
+.popupBtn[aria-pressed=true]{border-color:var(--gold);color:var(--gold)}
+@container (max-width:1120px) or (max-height:560px){
+ .hudLayout{--card-action:44px;--card-header:27px;--warband-width:136px;--regiment-width:146px;--skill-width:54px}
+ .hudLayout .topHud .stat{padding-block:2px;min-height:0}
+ .hudLayout .topHud .scaleText{line-height:1}
+}

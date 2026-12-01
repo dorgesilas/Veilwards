@@ -35,14 +35,14 @@ function makeHarness(){
  };
  const browser={
   performance:{now:()=>1000},console,BENCHMARK_BUILD:{commit:'test'},
-  fxCtx,draws,keys,sent,
+  fxCtx,draws,keys,sent,playableView:{w:800,h:500,left:0,top:0},viewportNeedsMeasure:false,
   window:{matchMedia:()=>({matches:false}),addEventListener(event,callback){if(event==='keydown')keys.push(callback);else globalHandlers.set(event,callback)}},
-  canvas:{clientWidth:800,clientHeight:500,getBoundingClientRect:()=>({left:0,top:0}),addEventListener(event,callback){pointerHandlers.set(event,callback)},setPointerCapture(){}},
+  canvas:{clientWidth:800,clientHeight:500,getBoundingClientRect:()=>({left:0,top:0,width:800,height:500}),addEventListener(event,callback){pointerHandlers.set(event,callback)},setPointerCapture(){}},
   document:{activeElement:{tagName:'DIV'},addEventListener(event,callback){globalHandlers.set(event,callback)},
    removeEventListener(event,callback){if(globalHandlers.get(event)===callback)globalHandlers.delete(event)}},
   $:id=>{
    if(!elements.has(id))elements.set(id,{hidden:true,click(){},setAttribute(){},classList:{toggle(){}},style:{},
-    setPointerCapture(){},getBoundingClientRect:()=>({left:440,right:550,top:230,bottom:270})});
+    setPointerCapture(){},addEventListener(){},getBoundingClientRect:()=>({left:440,right:550,top:230,bottom:270})});
    return elements.get(id);
   },
   colors:{vanguard:'#f3a78a',lancer:'#99b9bf',archer:'#a2d6ac',healer:'#ffeacc'},
@@ -1228,9 +1228,9 @@ test('icon double activation is separate from number presses and existing skill 
  assert.equal(h.ctx.activateUnitSelection(0,'card:0',clock),true);
  assert.equal(h.ctx.cameraOperations.filter(op=>op[0]==='center').length,1);
  const uiSource=read('05_ui_input_and_screen_flow.part');
- assert.match(uiSource,/card\.querySelector\('\.face'\)\.onclick=e=>\{e\.stopPropagation\(\);activateUnitSelection\(s\.id,'card:'\+s\.id,performance\.now\(\),!!e\.shiftKey\)\}/);
- assert.doesNotMatch(uiSource,/card\.querySelector\('\.face'\)\.onclick=e=>\{e\.stopPropagation\(\);setSelected\(s\.id\);action\(s\.id,\{type:'skill'/,
-  'portrait tap cannot fire hero skill while attempting to center');
+ assert.match(uiSource,/card\.querySelector\('\.cardSelect'\)\.onclick.*selectCard/);
+ assert.match(uiSource,/ability\.onclick=.*action\(s\.id,\{type:'skill',which:0\}/,
+  'the portrait has a separate ability action');
  assert.match(uiSource,/card\.querySelectorAll\('\.regHalf'\).*activateUnitSelection\(id,'card:'\+id,performance\.now\(\),!!e\.shiftKey\)/);
 });
 

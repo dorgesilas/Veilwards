@@ -150,7 +150,8 @@ function measurePlayableView(rect=canvas.getBoundingClientRect()){
  viewportNeedsMeasure=false;
 }
 function resize(rect){
- if(rect||viewportNeedsMeasure)measurePlayableView(rect);
+ if(rect||viewportNeedsMeasure||canvas.clientWidth!==playableView.w||canvas.clientHeight!==playableView.h)
+  measurePlayableView(rect);
  const {w,h}=playableView;
  syncWebGLResolution(w,h);
  const dpr=autoRenderPixelRatio(),px=Math.round(w*dpr),py=Math.round(h*dpr);

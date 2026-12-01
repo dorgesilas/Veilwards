@@ -1,13 +1,11 @@
 const formShort={shield:'▣',balanced:'◇',spear:'➤'};
 const fkeys={z:'shield',x:'balanced',c:'spear'};
-function abilityDescriptions(s){
- if(s.archetype==='lone')return [
-  {name:'Wide Slash',tags:['3 Wide','Melee'],icon:'⚔'},
-  {name:'Whirlwind',tags:['360°','Melee'],icon:'⟲'},
-  {name:'Champion Whirl',tags:['AoE','Melee'],icon:'⟲'},
-  {name:'Legendfall',tags:['AoE','Ultimate'],icon:'✷'}].slice(0,s.cost);
- return [{name:s.ability,tags:[s.type==='healer'?'Heal':s.type==='vanguard'?'AoE':s.type==='archer'?'Ranged':'Reach'],icon:'✦'}]
-}
+const loneSkills=[
+ {name:'Wide Slash',label:'Slash',icon:'⚔',key:'Q'},
+ {name:'Whirlwind',label:'Whirlwind',icon:'⟲',key:'E'},
+ {name:'Champion Whirl',label:'Champion',icon:'⟲',key:'R'},
+ {name:'Legendfall',label:'Legendfall',icon:'✷',key:'Shift+F'}
+];
 // Double-activate the SAME owned deployment icon/card or keyboard slot.
 // Mouse and touch both produce click events, including Android taps. Track
 // each source independently so a card tap + number press cannot fake a double.
@@ -28,55 +26,60 @@ function selectionCheckbox(s){
  return `<label class="selectionCheckLabel" title="Add/remove ${s.name} from selection"><input type="checkbox" class="selectionCheck" data-select-id="${s.id}" aria-label="Select ${s.name}${s.archetype==='regiment'?(s.regimentHalf===0?' Alpha':' Bravo'):''}"><span class="selectionCheckText">Select</span></label>`;
 }
 function makeCards(){
+ if(hold)finishHold(null,false);
  reconcileViewerControls();
- const root=$('bar');root.replaceChildren();const slots=slotAssignments();const count=slots.length;
- for(let i=0;i<count;i++){
-  const s=slots[i];
+ const root=$('bar');root.replaceChildren();const slots=slotAssignments();
+ for(const [i,s] of slots.entries()){
   const card=document.createElement('div');
-  if(!s){card.className='card emptyCard';card.innerHTML=`<span class="slot">${i+1}</span><div class="cardContent"><div class="rightPart"><div class="name">Empty slot</div><div class="sub">Recruit after a wave</div></div></div>`;card.style.opacity='.55';root.appendChild(card);continue}
-  card.id='card-'+s.id;card.tabIndex=0;
-  card.className='card'+(s.archetype==='lone'?' loneCard':s.archetype==='regiment'?' regimentCard':'');
+  if(!s){
+   card.className='card emptyCard';card.innerHTML=`<span aria-hidden="true">${i+1} · Empty</span>`;
+   root.append(card);continue;
+  }
+  card.id='card-'+s.id;
+  card.className='card '+(s.archetype==='lone'?'loneCard':s.archetype==='regiment'?'regimentCard':'warbandCard');
   card.style.setProperty('--slots',s.cost);
-  // Use computed px widths: CSS calc multiplication support differs on Android.
-  if(s.archetype==='lone'){card.style.setProperty('--training-lone-width',`${176+s.cost*126}px`);card.style.setProperty('--training-lone-width-mobile',`${160+s.cost*118}px`)}
-  card.style.flexGrow=String(s.cost);
-  card.setAttribute('aria-label',`${s.name}, uses ${s.cost} deployment capacity. Click to select, Shift-click to toggle. Double tap to center camera`);
-  card.title='Double-click or double-tap to center camera on this unit';
-  const portrait=`<div class="faceCol"><button type="button" class="face" title="Select ${s.name}" aria-label="Select ${s.name}">${ceramicPortrait}${s.archetype==='hero'?'<span class="cooldown" hidden></span>':''}${s.archetype==='hero'&&s.type==='lancer'?'<span class="coordReady" hidden title="Coordinated Attack ready">✦</span>':''}</button><span class="soldierCount"><span>♟</span><b class="soldierVal">${s.soldiers||'—'}</b></span></div>`;
-  const hp=`<div class="health"><div class="hpbar"><div class="hpfill"></div></div><b class="healthValue">${Math.ceil(s.hp)}/${s.maxHp}</b></div>`;
+  const hp=`<span class="health"><span class="hpbar"><span class="hpfill"></span></span><b class="healthValue">${Math.ceil(s.hp)}/${s.maxHp}</b></span>`;
   const cap=deploymentCapacityRange(s),span=cap.start===cap.end?String(cap.start):`${cap.start}–${cap.end}`;
-  const slotBadge=`<span class="slot"><b>${fieldSlotLabel(s)}</b><small>CAP ${span}</small></span>`;
+  const label=`Select ${s.name} · capacity ${span} · double-activate to center`;
+  const heading=`<div class="cardHeader"><button type="button" class="cardSelect" title="${label}" aria-label="${label}"><span class="slot"><b>${fieldSlotLabel(s)}</b></span><span class="name">${s.name}</span>${s.archetype==='regiment'?'':hp}</button>${s.archetype==='regiment'?'':selectionCheckbox(s)}</div>`;
   if(s.archetype==='lone'){
-   const abilities=abilityDescriptions(s).map((a,j)=>`<button type="button" class="loneSkill" data-skill="${j}" aria-label="${a.name}, ability ${['Q','E','R','Shift+F'][j]}"><span class="abilityTop"><b>${['Q','E','R','Shift+F'][j]}</b><span class="abilityIcon">${a.icon}</span></span><strong>${a.name}</strong><span class="abilityTags">${a.tags.map(tag=>`<em>${tag}</em>`).join('')}</span><span class="loneSkillCD" hidden>0s</span></button>`).join('');
-   card.innerHTML=`${slotBadge}<div class="loneLayout">${portrait}<div class="loneDetails"><div class="name">${s.name}</div><div class="sub">Solo fighter · ${s.cost} skills</div>${selectionCheckbox(s)}${hp}</div><div class="loneAbilityGrid">${abilities}</div></div>`;
-   card.querySelector('.face').onclick=e=>{e.stopPropagation();activateUnitSelection(s.id,'card:'+s.id,performance.now(),!!e.shiftKey)};
-   card.querySelectorAll('.loneSkill').forEach(b=>b.onclick=e=>{e.stopPropagation();focusSquad(s.id);action(s.id,{type:'skill',which:Number(b.dataset.skill)})});
+   const abilities=loneSkills.slice(0,s.cost).map((a,j)=>`<button type="button" class="loneSkill" data-skill="${j}" title="${a.name} (${a.key})" aria-label="${a.name}, ${a.key}"><span class="abilityTop"><b>${a.key}</b><span class="abilityIcon">${a.icon}</span></span><strong>${a.label}</strong><span class="loneSkillCD" hidden></span></button>`).join('');
+   card.innerHTML=heading+`<div class="loneAbilityGrid">${abilities}</div>`;
+   card.querySelectorAll('.loneSkill').forEach(b=>b.onclick=()=>{focusSquad(s.id);action(s.id,{type:'skill',which:Number(b.dataset.skill)})});
   }else if(s.archetype==='regiment'){
-   const partner=partnerOf(s);
-   card.innerHTML=`${slotBadge}<div class="regimentTop"><b>${s.name}</b><small>Q Alpha · E Bravo</small></div><div class="regimentHalves">
-    ${[s,partner].filter(Boolean).map((half,j)=>`<div class="regHalfRow">${selectionCheckbox(half)}<button type="button" class="regHalf" data-half-id="${half.id}" aria-label="Select ${j===0?'Alpha':'Bravo'} detachment"><span class="regHalfHeader"><span class="regHalfGlyph">⚑</span><strong>${j===0?'Alpha':'Bravo'}</strong><small>5 troops</small></span><span class="regHalfHP"><span></span></span><small class="regHalfStat">${half.soldiers}/5 · ${Math.ceil(half.hp)} HP</small></button></div>`).join('')}
+   card.innerHTML=heading+`<div class="regimentHalves">
+    ${[s,partnerOf(s)].filter(Boolean).map((half,j)=>`<div class="regHalfRow">${selectionCheckbox(half)}<button type="button" class="regHalf" data-half-id="${half.id}" aria-label="Select ${j===0?'Alpha':'Bravo'} detachment"><span class="regHalfHeader"><strong>${j===0?'Alpha':'Bravo'}</strong></span><span class="regHalfHP"><span></span></span><small class="regHalfStat">${Math.ceil(half.hp)}/${half.maxHp}</small></button></div>`).join('')}
     </div>`;
    card.querySelectorAll('.regHalf').forEach(btn=>btn.onclick=e=>{e.stopPropagation();const id=Number(btn.dataset.halfId);activateUnitSelection(id,'card:'+id,performance.now(),!!e.shiftKey)});
   }else{
-   card.innerHTML=`${slotBadge}<div class="cardContent">${portrait}<div class="rightPart"><div class="name">${s.name}</div><div class="sub">${s.role}</div><div class="formation"><button type="button" class="currentForm" aria-label="Change formation">◇ Balanced</button><div class="formButtons">${Object.entries(fkeys).map(([key,val])=>`<button type="button" class="fbtn" data-key="${val}" title="${form[val].name}">${formShort[val]} ⇧${key.toUpperCase()}</button>`).join('')}</div>${selectionCheckbox(s)}</div>${hp}</div></div>`;
-   // Portrait is selection-only, including on the first tap of a double tap.
-   // Hero skill remains on Q and the skill dock; no accidental spell casts.
-   card.querySelector('.face').onclick=e=>{e.stopPropagation();activateUnitSelection(s.id,'card:'+s.id,performance.now(),!!e.shiftKey)};
-   card.querySelectorAll('.fbtn').forEach(b=>b.addEventListener('click',e=>{e.stopPropagation();focusSquad(s.id);action(s.id,{type:'formation',key:b.dataset.key})}));
+   card.innerHTML=heading+`<div class="warbandActions"><button type="button" class="face" aria-label="${s.ability} (Q)" title="${s.ability} (Q)">${ceramicPortrait}<span class="cooldown" hidden></span>${s.type==='lancer'?'<span class="coordReady" hidden title="Coordinated Attack ready">✦</span>':''}</button><button type="button" class="currentForm" aria-label="Change formation" aria-controls="formationPopup" aria-expanded="false" aria-keyshortcuts="Enter Space ArrowDown"><span class="formationGlyph"></span><span class="formationName"></span></button><span class="soldierCount" title="Soldiers"><span aria-hidden="true">♟</span><b class="soldierVal">${s.soldiers||'—'}</b></span></div>`;
+   const ability=card.querySelector('.face');
+   ability.onclick=()=>{focusSquad(s.id);action(s.id,{type:'skill',which:0});};
+   ability.style.background=`linear-gradient(160deg, ${blendHex('#435867',colors[s.type]||'#80a8ad',.50)}, #203249)`;
    setupHold(card.querySelector('.currentForm'),s.id);
   }
+  card.querySelector('.cardSelect').onclick=e=>{e.stopPropagation();selectCard(s,!!e.shiftKey);};
   card.querySelectorAll('.selectionCheck').forEach(input=>{
    input.onclick=e=>e.stopPropagation();
    input.onchange=()=>{const id=Number(input.dataset.selectId);if(input.checked!==isSquadSelected(id))setSelected(id,true);};
   });
   card.addEventListener('click',e=>{if(e.target.closest('button,input,label'))return;
-   if(s.archetype==='regiment')selectRegiment(s,!!e.shiftKey);
-   else activateUnitSelection(s.id,'card:'+s.id,performance.now(),!!e.shiftKey);
+   selectCard(s,!!e.shiftKey);
   });
-  const face=card.querySelector('.face');if(face)face.style.background=`linear-gradient(160deg, ${blendHex('#435867',colors[s.type]||'#80a8ad',.50)}, #203249)`;
   root.appendChild(card);
  }
  cardsStamp=rosterCardsStamp();updateCards();
+}
+function selectCard(s,toggle){
+ if(s.archetype!=='regiment')return activateUnitSelection(s.id,'card:'+s.id,performance.now(),toggle);
+ const focus=[s,partnerOf(s)].find(commandableSquad);
+ if(!focus)return;
+ const source='regiment:'+s.id,now=performance.now();
+ if(!toggle&&lastUnitActivation.source===source&&now-lastUnitActivation.at<=DOUBLE_SELECT_MS){
+  centerCameraOnSquad(focus.id);
+  lastUnitActivation={source:'',id:-1,at:-Infinity};
+ }else lastUnitActivation={source,id:focus.id,at:now};
+ selectRegiment(s,toggle);
 }
 function rosterCardsStamp(){return JSON.stringify([rosterOrder,ownSquads().map(s=>[s.id,s.name,s.cost,s.retired,s.groupId])]);}
 function ensureCards(){const mark=rosterCardsStamp();if(mark!==cardsStamp)makeCards()}
@@ -96,7 +99,8 @@ function focusSquad(id){
 }
 function selectRegiment(s,toggle=false){
  const ids=[s,partnerOf(s)].filter(commandableSquad).map(u=>u.id);
- if(!toggle)replaceViewerSelection(ids,s.id);
+ disarmTacticalCommand();
+ if(!toggle)replaceViewerSelection(ids,ids.includes(s.id)?s.id:ids[0]);
  else{
   const next=new Set(selectedSquadIds),remove=ids.every(id=>next.has(id));
   for(const id of ids)if(remove)next.delete(id);else next.add(id);
@@ -173,12 +177,17 @@ function updateCards(){if(!state)return;renderArmyRecoveryControls();
   const badge=card.querySelector('.slot b');if(badge)badge.textContent=[...new Set(family.map(t=>fieldSlotLabel(t)))].join('/');
   card.querySelectorAll('.selectionCheck').forEach(input=>{const id=Number(input.dataset.selectId);input.checked=isSquadSelected(id);input.disabled=!commandableSquad(state.squads[id])||state.phase!=='combat';});
   card.classList.toggle('dead',family.every(t=>!t.alive));
+  card.querySelector('.cardSelect').disabled=state.phase!=='combat'||!family.some(commandableSquad);
   card.style.borderTopColor=colors[s.type]||'#90b1bc';
   if(s.archetype==='regiment'){
    for(const t of family){const btn=card.querySelector(`[data-half-id="${t.id}"]`);if(!btn)continue;
     btn.classList.toggle('selected',isSquadSelected(t.id));btn.classList.toggle('focused',selected===t.id);btn.classList.toggle('routed',!t.alive);
     btn.disabled=!t.alive||state.phase!=='combat';
-    btn.querySelector('.regHalfStat').textContent=`${t.soldiers}/${t.soldiersMax} · ${Math.ceil(t.hp)} HP`;
+    const hp=`${Math.ceil(t.hp)}/${t.maxHp}`;
+    btn.querySelector('.regHalfStat').textContent=hp;
+    const troops=`${t.soldiers}/${t.soldiersMax} troops`;
+    btn.title=`${hp} HP · ${troops}`;
+    btn.setAttribute('aria-label',`Select ${t.regimentHalf===0?'Alpha':'Bravo'}, ${btn.title}`);
     btn.querySelector('.regHalfHP>span').style.width=`${100*clamp(t.hp/t.maxHp,0,1)}%`;
    }continue;
   }
@@ -188,9 +197,8 @@ function updateCards(){if(!state)return;renderArmyRecoveryControls();
   if(s.archetype==='lone'){
    card.querySelectorAll('.loneSkill').forEach(b=>{const i=Number(b.dataset.skill),key=i===0?'cooldown':`cooldown${i+1}`,cd=s[key]||0;
     const layer=b.querySelector('.loneSkillCD');layer.hidden=cd<.05;layer.textContent=Math.ceil(cd)+'s';
-    b.disabled=!s.alive||state.phase!=='combat'||cd>.05;
+    b.disabled=!canUseRosterSkill(s,cd);
    });
-   const face=card.querySelector('.face');if(face)face.disabled=!s.alive||state.phase!=='combat';
    continue;
   }
   const cd=s.cooldown||0,overlay=card.querySelector('.cooldown');if(overlay){overlay.hidden=cd<.05;overlay.textContent=Math.ceil(cd)}
@@ -198,43 +206,138 @@ function updateCards(){if(!state)return;renderArmyRecoveryControls();
   if(ready){const due=(state.coordinationDueById||{})[s.id]??s.coordinationDue;
    ready.hidden=!(s.alive&&upgradeLevel(s.owner,'kael-coordinated-attack')>0&&due!==undefined&&state.time>=due);
   }
-  const face=card.querySelector('.face');if(face)face.disabled=!s.alive||state.phase!=='combat';
-  const f=card.querySelector('.currentForm');if(f){f.textContent=`${formShort[s.formation]} ${form[s.formation].name}`;f.disabled=!s.alive||state.phase!=='combat';}
-  card.querySelectorAll('.fbtn').forEach(b=>{b.classList.toggle('on',b.dataset.key===s.formation);b.disabled=!s.alive||state.phase!=='combat'});
+  const face=card.querySelector('.face');face.disabled=!canUseRosterSkill(s,cd);
+  face.title=cd>.05?`${s.ability} · ${Math.ceil(cd)}s`:`${s.ability} (Q)`;
+  const f=card.querySelector('.currentForm');
+  f.querySelector('.formationGlyph').textContent=formShort[s.formation];
+  f.querySelector('.formationName').textContent=form[s.formation].name;
+  f.setAttribute('aria-label',`Formation: ${form[s.formation].name}. Press to cycle or hold to choose.`);
+  f.title='Cycle formation · hold or press Down to choose · Shift+Z/X/C';
+  f.disabled=!formationEligible(s);
  }
+ if(hold&&!formationPressValid(hold))finishHold(null,false);
+}
+function canUseRosterSkill(s,cd){
+ return commandableSquad(s)&&state.phase==='combat'&&!state.ended&&!battlefieldRecoveryPaused()&&
+  !viewerFocusSession()&&!net.frameFatal&&cd<=.05;
 }
 let hold=null;
+const formationDismiss=$('formationDismiss');
+const FORMATION_HOLD_MS=350,FORMATION_SLOP=16;
+const nextFormation={shield:'balanced',balanced:'spear',spear:'shield'};
+function formationEligible(s){
+ return commandableSquad(s)&&s.archetype==='hero'&&state.phase==='combat'&&!state.ended&&
+  !battlefieldRecoveryPaused()&&!viewerFocusSession()&&!net.frameFatal;
+}
+function formationPressValid(press){
+ return press.trigger.isConnected&&state.squads[press.id]===press.unit&&formationEligible(press.unit);
+}
+function commitFormation(id,key){
+ if(formationEligible(state.squads[id])){focusSquad(id);action(id,{type:'formation',key});}
+}
 function setupHold(trigger,id){
  const ownsPointer=e=>hold?.trigger===trigger&&hold.pointer===e.pointerId;
+ const start=(pointer=null,startX=0,startY=0)=>({id,unit:state.squads[id],trigger,pointer,startX,startY,open:false});
  trigger.addEventListener('pointerdown',e=>{
-  if(net.frameFatal||!trigger.isConnected||!owns(id)||state.squads[id]?.archetype!=='hero'||state.phase!=='combat')return;
-  e.stopPropagation();e.preventDefault();if(hold)finishHold(null);
-  const pending=hold={id,trigger,startX:e.clientX,startY:e.clientY,pointer:e.pointerId,open:false,choice:null};
-  pending.timer=setTimeout(()=>{if(hold===pending&&!net.frameFatal)openPopup()},350);
-  try{trigger.setPointerCapture(e.pointerId)}catch{}
+  if(e.button!==0||!formationEligible(state.squads[id])||hold)return;
+  e.stopPropagation();e.preventDefault();trigger.focus({preventScroll:true});
+  const pending=hold=start(e.pointerId,e.clientX,e.clientY);
+  pending.timer=setTimeout(()=>{if(hold===pending)openPopup();},FORMATION_HOLD_MS);
+  try{trigger.setPointerCapture(e.pointerId);}catch{}
  });
  trigger.addEventListener('pointermove',e=>{
   if(!ownsPointer(e))return;
   if(hold.open)highlightPopup(e.clientX,e.clientY);
-  else if(Math.hypot(e.clientX-hold.startX,e.clientY-hold.startY)>22)clearTimeout(hold.timer);
+  else if(Math.hypot(e.clientX-hold.startX,e.clientY-hold.startY)>FORMATION_SLOP)finishHold(null,false);
  });
  trigger.addEventListener('pointerup',e=>{
-  if(net.frameFatal||!ownsPointer(e))return;
+  if(!ownsPointer(e))return;
   e.stopPropagation();
-  if(hold.open){highlightPopup(e.clientX,e.clientY);finishHold(hold.choice);return;}
-  finishHold(null);
-  const next={shield:'balanced',balanced:'spear',spear:'shield'}[state.squads[id].formation];
-  focusSquad(id);action(id,{type:'formation',key:next});
+  if(!formationPressValid(hold)){finishHold(null,false);return;}
+  if(hold.open){
+   const choice=highlightPopup(e.clientX,e.clientY);
+   if(choice){finishHold(choice);return;}
+   // Releasing capture after a hold leaves the picker open for an explicit choice.
+   hold.pointer=null;
+   popup.querySelector('[aria-pressed="true"]')?.focus({preventScroll:true});
+   return;
+  }
+  const inRange=Math.hypot(e.clientX-hold.startX,e.clientY-hold.startY)<=FORMATION_SLOP;
+  if(!inRange||!pointInButton(trigger,e.clientX,e.clientY)){finishHold(null,false);return;}
+  finishHold(nextFormation[state.squads[id].formation],false);
  });
- trigger.addEventListener('pointercancel',e=>{if(ownsPointer(e))finishHold(null);});
+ for(const type of ['pointercancel','lostpointercapture'])
+  trigger.addEventListener(type,e=>{if(ownsPointer(e))finishHold(null,false);});
+ trigger.addEventListener('click',e=>{
+  e.stopPropagation();
+  // Pointer sequences have already committed or terminated. Native keyboard and AT clicks have no pointer.
+  if(!e.detail&&!e.pointerType&&!hold)commitFormation(id,nextFormation[state.squads[id]?.formation]);
+ });
+ trigger.addEventListener('keydown',e=>{
+  if(e.key!=='ArrowDown')return;
+  e.preventDefault();e.stopPropagation();
+  if(!hold&&formationEligible(state.squads[id])){hold=start();openPopup();}
+ });
  trigger.addEventListener('contextmenu',e=>{
-  e.preventDefault();
-  if(!net.frameFatal&&trigger.isConnected&&!hold){hold={id,trigger,open:true,choice:null};openPopup();}
+  e.preventDefault();e.stopPropagation();
+  if(e.pointerType==='mouse'&&e.button===2&&!hold&&formationEligible(state.squads[id])){
+   hold=start();openPopup();
+  }
  });
 }
-function openPopup(){if(net.frameFatal||!hold)return;const opened=hold;hold.open=true;popup.hidden=false;popup.innerHTML=Object.keys(form).map(k=>`<button class="popupBtn" data-val="${k}" type="button"><span>${formShort[k]}</span>${form[k].name}</button>`).join('');const rect=hold.trigger.getBoundingClientRect(),sr=stage.getBoundingClientRect();let top=rect.top-sr.top-76,left=rect.left-sr.left+rect.width/2-123;popup.style.top=Math.max(12,top)+'px';popup.style.left=clamp(left,5,sr.width-255)+'px';popup.querySelectorAll('button').forEach(b=>b.onclick=()=>{if(hold===opened)finishHold(b.dataset.val);});notify('Slide to a formation, then release.',1.3)}
-function highlightPopup(x,y){if(!hold?.open)return;hold.choice=null;popup.querySelectorAll('.popupBtn').forEach(b=>{let r=b.getBoundingClientRect(),yes=x>=r.left&&x<=r.right&&y>=r.top&&y<=r.bottom;b.classList.toggle('highlight',yes);if(yes)hold.choice=b.dataset.val})}
-function finishHold(option){if(!hold)return;clearTimeout(hold.timer);let id=hold.id;hold=null;popup.hidden=true;popup.innerHTML='';if(option&&!net.frameFatal){focusSquad(id);action(id,{type:'formation',key:option})}}
+function pointInButton(button,x,y){
+ const r=button.getBoundingClientRect();
+ return x>=r.left&&x<r.right&&y>=r.top&&y<r.bottom;
+}
+function openPopup(){
+ if(!hold)return;
+ if(!formationPressValid(hold)){finishHold(null,false);return;}
+ const opened=hold;opened.open=true;clearTimeout(opened.timer);opened.timer=null;
+ popup.innerHTML=Object.entries(form).map(([key,value])=>`<button class="popupBtn" data-val="${key}" type="button" aria-pressed="${opened.unit.formation===key}"><span>${formShort[key]}</span>${value.name}</button>`).join('');
+ popup.hidden=false;formationDismiss.hidden=false;opened.trigger.setAttribute('aria-expanded','true');
+ const rect=opened.trigger.getBoundingClientRect(),bounds=stage.getBoundingClientRect();
+ const {width,height}=popup.getBoundingClientRect();
+ popup.style.top=Math.max(8,rect.top-bounds.top-height-6)+'px';
+ popup.style.left=clamp(rect.left-bounds.left+(rect.width-width)/2,8,Math.max(8,bounds.width-width-8))+'px';
+ popup.querySelectorAll('button').forEach(b=>b.onclick=()=>{if(hold===opened)finishHold(b.dataset.val);});
+ if(opened.pointer===null)popup.querySelector('[aria-pressed="true"]')?.focus({preventScroll:true});
+}
+function highlightPopup(x,y){
+ let choice=null;
+ for(const button of popup.querySelectorAll('.popupBtn')){
+  const hit=pointInButton(button,x,y);
+  button.classList.toggle('highlight',hit);
+  if(hit)choice=button.dataset.val;
+ }
+ return choice;
+}
+function finishHold(option,restoreFocus=true){
+ if(!hold)return;
+ const press=hold;hold=null;
+ clearTimeout(press.timer);popup.hidden=true;formationDismiss.hidden=true;popup.replaceChildren();
+ press.trigger.setAttribute('aria-expanded','false');
+ if(press.pointer!==null){try{press.trigger.releasePointerCapture(press.pointer);}catch{}}
+ if(restoreFocus&&press.open&&press.trigger.isConnected)press.trigger.focus({preventScroll:true});
+ if(option&&formationPressValid(press))commitFormation(press.id,option);
+}
+document.addEventListener('pointerdown',e=>{
+ if(!hold||hold.pointer===null||hold.pointer===e.pointerId)return;
+ e.preventDefault();e.stopPropagation();finishHold(null,false);
+},true);
+document.addEventListener('keydown',e=>{
+ if(!hold?.open)return;
+ if(e.key==='Escape'){
+  e.preventDefault();e.stopPropagation();finishHold(null);return;
+ }
+ if(e.key!=='Tab'){e.stopPropagation();return;}
+ if(e.key==='Tab'){
+  const buttons=[...popup.querySelectorAll('button')],index=buttons.indexOf(document.activeElement);
+  e.preventDefault();buttons[(index+(e.shiftKey?buttons.length-1:1))%buttons.length]?.focus();
+ }
+},true);
+formationDismiss.onclick=()=>finishHold(null);
+formationDismiss.oncontextmenu=e=>{e.preventDefault();finishHold(null);};
+formationDismiss.addEventListener('wheel',e=>e.preventDefault(),{passive:false});
 function canvasPos(e){
  const rect=canvas.getBoundingClientRect();
  if(viewportNeedsMeasure||Math.round(rect.width)!==playableView.w||Math.round(rect.height)!==playableView.h||
@@ -499,11 +602,10 @@ let cameraGesture=null;
 function cancelViewportGestures(){
  resetViewerFocusInput();
  hover=null;
- const pointers=[...activeCanvasPointers.keys()],formation=hold;
+ const pointers=[...activeCanvasPointers.keys()];
  activeCanvasPointers.clear();cameraGesture=null;pointerDown=null;
- if(formation)finishHold(null);
+ if(hold)finishHold(null,false);
  for(const id of pointers){try{canvas.releasePointerCapture(id);}catch{}}
- if(formation?.pointer!==undefined){try{formation.trigger.releasePointerCapture(formation.pointer);}catch{}}
 }
 function cancelSessionInput(){
  cancelViewportGestures();
@@ -643,7 +745,7 @@ function finishCanvasPointer(e,cancelled=false){
 }
 canvas.addEventListener('pointerup',localMutationHandler('local-battlefield-pointer',finishCanvasPointer));
 canvas.addEventListener('pointercancel',e=>finishCanvasPointer(e,true));
-canvas.addEventListener('lostpointercapture',e=>{if(focusView.attackPointer===e.pointerId)finishCanvasPointer(e,true);});
+canvas.addEventListener('lostpointercapture',e=>finishCanvasPointer(e,true));
 // MouseEvent is delivered for each button release. PointerEvent is only
 // delivered when the final button in a mouse chord is released.
 window.addEventListener('mouseup',e=>{if(e.button===0)releaseFocusMouse('release');},true);
@@ -810,14 +912,14 @@ $('resetBtn').onclick=$('playAgain').onclick=()=>{
  return runLocalMutation('local-return-to-menu',net.mode==='guest'||net.mode==='host'?leaveLocal:reset);
 };
 window.addEventListener('keyup',e=>focusView.keys.delete(e.key.toLowerCase()));
-window.addEventListener('blur',()=>{focusView.lastMouse=null;resetViewerFocusInput();});
+window.addEventListener('blur',()=>{focusView.lastMouse=null;cancelViewportGestures();});
 window.addEventListener('keydown',e=>{
  if(net.frameFatal)return;
  if(state.phase==='showcase'){showcaseKeyCommand(e);return;}
  if(e.key.toLowerCase()==='escape'&&state?.phase==='shop'&&pendingShopPurchase){e.preventDefault();cancelShopPurchase();return}
  const active=document.activeElement,choiceInput=active?.tagName==='INPUT'&&['checkbox','radio','button'].includes(active.type);
- if((['INPUT','TEXTAREA','SELECT'].includes(active?.tagName)&&!choiceInput)||active?.isContentEditable||e.isComposing||hudDialog||!$('lobby').hidden||state.phase!=='combat'||state.ended)return;
- if(e.key===' '&&(choiceInput||active?.id==='receiverPolicyBtn'))return;
+ if((['INPUT','TEXTAREA','SELECT'].includes(active?.tagName)&&!choiceInput)||active?.isContentEditable||e.isComposing||!$('upgradeLedger').hidden||!$('lobby').hidden||state.phase!=='combat'||state.ended)return;
+ if(e.key===' '&&(choiceInput||['BUTTON','SUMMARY'].includes(active?.tagName)))return;
  // Physical digits survive Shift punctuation. Ctrl+Shift+digit is a Set
  // alternative; native Ctrl+digit may be reserved by the browser tab strip.
  const digit=/^Digit[0-9]$/.test(e.code||'')?Number(e.code.slice(-1)):Number(e.key);
@@ -887,13 +989,6 @@ window.addEventListener('keydown',e=>{
  else if(k==='h')issueArmedBattlefieldOrder({type:'hold'});
  else if(k===' '||k==='escape')$('pauseBtn').click()
 });
-function updateSkillDock(){const dock=$('skillDock'),s=state.squads[selected];dock.hidden=state.phase!=='combat'||!s||!owns(s.id)||!s.alive||s.archetype!=='hero';
- if(dock.hidden)return;
- const labels=s.archetype==='lone'?['Wide Slash','Whirlwind','Champion Whirl','Legendfall'].slice(0,s.cost):[s.ability];
- const hash=s.id+'|'+labels.join('|');if(dock.dataset.hash!==hash){dock.dataset.hash=hash;dock.innerHTML='';labels.forEach((name,i)=>{const btn=document.createElement('button');btn.type='button';btn.dataset.skill=i;btn.innerHTML=`<b>${['Q','E','R','Shift+F'][i]}</b> ${name}`;btn.onclick=()=>{focusSquad(s.id);action(s.id,{type:'skill',which:i})};dock.appendChild(btn)})}
- dock.querySelectorAll('button').forEach((b,i)=>{const k=i===0?'cooldown':'cooldown'+(i+1);const cd=s[k]||0;b.disabled=cd>.05;b.title=cd>.05?Math.ceil(cd)+'s left':'Ready';b.style.opacity=cd>.05?'.52':'1'});
-}
-
 // The card's numeric values describe the owner's CURRENT roster, not a
 // permanent promise: living soldier counts and formations can change in combat.
 const REWARD_INFO={
@@ -1073,8 +1168,8 @@ function renderFlow(){if(!state)return;syncPerformanceLabAccess();if(state.phase
  if(typeof renderCombatRecorderControls==='function')renderCombatRecorderControls();
  const me=net.slot;
  const mark=JSON.stringify([state.training,state.phase,state.run?.encounterIndex,state.run?.status,state.run?.completed.length,net.mode,net.slot,state.shopVersion,players().map(p=>[p,state.ready[p]]),state.ready[me],state.wallet[me],state.drafts[me],state.offers[me],state.shopUsed?.[me],state.shopRolls?.[me],state.shopConsolationClaimed?.[me],pendingShopPurchase,shopManagementOpen,state.upgradeOffers?.[me],state.rewardDone,state.rewardStage,state.upgradeLevels?.[me],ownSquads().map(s=>[s.id,s.name,s.cost,s.level,s.hp,s.retired]),net.members.map(m=>m.slot)]);
- if(mark===uiStamp){updateSkillDock();return}uiStamp=mark;
- const phase=state.phase;const start=$('mainMenu'),draft=$('draftScreen'),shop=$('shopScreen'),intermission=$('intermissionScreen');
+ if(mark===uiStamp)returnuiStamp=mark;
+ const phase=state.phase;if(phase!=='combat'&&hold)finishHold(null,false);const start=$('mainMenu'),draft=$('draftScreen'),shop=$('shopScreen'),intermission=$('intermissionScreen');
  if(phase!=='shop')pendingShopPurchase=null;
  $('rewardScreen').hidden=phase!=='reward';if(phase==='reward')renderRewardScreen(me);else selectedRewardId=null;
  const bag=$('upgradeBagToggle');bag.hidden=state.training||!['combat','shop'].includes(phase);
@@ -1153,7 +1248,6 @@ function renderFlow(){if(!state)return;syncPerformanceLabAccess();if(state.phase
  hostStart.disabled=!players().every(p=>state.ready[p])||players().some(p=>state.upgradeOffers?.[p]?.length);
  hostStart.textContent=state.wave>=encounterWaveLimit()?'Host: Start next stage':'Host: Start next wave';
  }
- updateSkillDock();
 }
 $('shopReroll').onclick=()=>{if(state.phase==='shop'&&!pendingShopPurchase)playerAction({type:'purchase',purchase:{kind:'reroll',roll:state.shopRolls?.[net.slot]}})};
 $('shopManageToggle').onclick=()=>{shopManagementOpen=!shopManagementOpen;uiStamp='';renderFlow()};
