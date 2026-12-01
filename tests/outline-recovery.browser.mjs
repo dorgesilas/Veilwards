@@ -254,6 +254,14 @@ test('checkerboard tiles submit one opaque draw and retain their double-sided sh
  }finally{await page.close();}
 });
 
+async function openCombatSettings(page,touch=false){
+ const settings=page.locator('#hudSettings');
+ if(await settings.count()&&!await settings.evaluate(el=>el.open)){
+  const summary=settings.locator(':scope > summary');
+  if(touch)await summary.tap();else await summary.click();
+ }
+}
+
 test('ordinary Solo defaults to fast and supports keyboard rollback, camera rotation and independent shadows',async t=>{
  const page=await browser.newPage({viewport:{width:960,height:540},ignoreHTTPSErrors:true});
  try{
@@ -267,6 +275,7 @@ test('ordinary Solo defaults to fast and supports keyboard rollback, camera rota
    stepFrame();
    return JSON.stringify(dev.read());
   });
+  await openCombatSettings(page);
   const toggle=page.getByRole('button',{name:'Sphere fast rendering',pressed:true});
   assert.match(await toggle.innerText(),/Sphere fast/);
   const fast=await renderedMeshes(page);
@@ -282,6 +291,7 @@ test('ordinary Solo defaults to fast and supports keyboard rollback, camera rota
   await page.locator('#cameraRotate').click();
   await page.evaluate(()=>stepFrame());
   const rotatedFull=await renderedMeshes(page);
+  await openCombatSettings(page);
   await page.locator('#shadowBtn').click();
   await page.evaluate(()=>stepFrame());
   const off=await renderedMeshes(page);
@@ -315,6 +325,7 @@ test('touch controls stay reachable and recycled Training meshes use the current
   },scenario);
   await seed();
   const fast=await renderedMeshes(page);
+  await openCombatSettings(page,true);
   const toggle=page.locator('#receiverPolicyBtn');
   assert.ok((await toggle.boundingBox()).height>=40);
   await toggle.tap();
@@ -328,6 +339,7 @@ test('touch controls stay reachable and recycled Training meshes use the current
   assertFastAndFull(fast,await renderedMeshes(page));
 
   await page.setViewportSize({width:568,height:320});
+  await openCombatSettings(page,true);
   await toggle.tap();
   await page.locator('#shadowBtn').tap();
   await page.evaluate(()=>stepFrame());
@@ -616,6 +628,7 @@ test('multiplayer host and guest apply their own rendering policy across real ga
   const sentGuest=()=>guest.evaluate(()=>window.testMessages.length);
   const sentHost=()=>host.evaluate(()=>window.testMessages.length);
   const [hostCount,guestCount]=await Promise.all([sentHost(),sentGuest()]);
+  await openCombatSettings(host);
   await host.locator('#receiverPolicyBtn').click();
   assert.equal(await sentHost(),hostCount);
   assert.deepEqual(await renderedMeshes(guest),guestFast);
@@ -625,9 +638,11 @@ test('multiplayer host and guest apply their own rendering policy across real ga
   assert.deepEqual((await renderedMeshes(guest)).sphereReceivers,[]);
 
   const guestBefore=await sentGuest();
+  await openCombatSettings(guest);
   await guest.locator('#receiverPolicyBtn').click();
   assert.equal(await sentGuest(),guestBefore);
   const countAfterHost=await sentHost();
+  await openCombatSettings(host);
   await host.locator('#receiverPolicyBtn').click();
   assert.equal(await sentHost(),countAfterHost);
   await sync();
@@ -804,6 +819,7 @@ test('Hero Focus opt-in trace downloads authoritative attack-origin JSON',async(
    focusControlsFrame();
   });
   await page.keyboard.press('f');
+  await openCombatSettings(page);
   const [download]=await Promise.all([
    page.waitForEvent('download'),page.locator('#focusTraceExport').click()
   ]);
