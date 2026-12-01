@@ -681,3 +681,64 @@
  .hudLayout .topHud .stat{padding-block:2px;min-height:0}
  .hudLayout .topHud .scaleText{line-height:1}
 }
+
+/* Panels are constrained to the live stage, including embedded and short windows. */
+.hudHelp{font-size:11px;line-height:1.4;color:#cbdde3}
+.hudHelp .notice,.hudHelp .footer{
+ position:static;display:block;min-width:0;max-width:none;width:auto;margin-top:4px;font-size:10px;
+ white-space:normal
+}
+.hudHelp .notice[hidden]{display:none}
+.hudHelp summary{min-height:32px}
+#fullscreenNotice{
+ position:absolute;z-index:90;top:max(8px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);
+ padding:8px 12px;border:1px solid var(--rim);border-radius:8px;background:var(--glass);
+ color:var(--gold);font-size:13px;pointer-events:none
+}
+.hudLayout [data-fullscreen][hidden],#fullscreenNotice[hidden]{display:none}
+.hudLayout .fullscreenInSettings{display:none}
+@container (max-width:1120px) or (max-height:560px){
+ .hudLayout .controls>.fullscreenQuick{display:none}
+ .hudLayout .fullscreenInSettings:not([hidden]){display:block}
+}
+.warbandActions .currentForm{touch-action:pan-x}
+.hudPanels #trainingCollapse{min-width:40px;min-height:40px}
+.stage.training-active{--training-tools-width:min(235px,36cqw)}
+.stage.training-active .hudPanels .trainingPanel{width:var(--training-tools-width)}
+.stage.training-active .hudPanels .trainingPanel:has(#trainingControls[hidden]){width:max-content}
+@media (orientation:landscape){
+ .stage.training-active:has(#trainingControls:not([hidden])) :is(#scene,#fxLayer){
+  width:calc(100% - min(235px,36%) - var(--training-edge,66px))
+ }
+}
+@container (max-width:580px){
+ .stage.training-active .hudPanels .trainingPanel{width:min(210px,44cqw)}
+}
+.stage.training-active.hero-focus-touch .hudPanels .trainingPanel{max-height:min(100%,34cqh)}
+.stage.showcase-active{--showcase-editor-width:clamp(222px,27vw,325px)}
+.showcaseBrand{flex-wrap:wrap;justify-content:space-between}
+.showcaseBrand h1{flex:1 0 100%}
+.stage.showcase-collapsed{--showcase-editor-width:0px;--showcase-viewport-height:100%}
+.stage.showcase-collapsed :is(#scene,#fxLayer){inset:0;width:100%;height:100%}
+.stage.showcase-collapsed .visualShowcasePanel{
+ inset:max(8px,env(safe-area-inset-top)) max(8px,env(safe-area-inset-right)) auto auto;
+ width:max-content;max-width:calc(100% - 16px);padding:4px;border:1px solid var(--rim);border-radius:8px
+}
+.stage.showcase-collapsed .showcaseBrand h1{display:none}
+.stage.showcase-collapsed .showcaseBrand{margin:0;gap:4px}
+.shopFooter,.rewardConfirm{
+ position:sticky;bottom:0;z-index:1;
+ background:#132638
+}
+.modalBG .modal{max-height:100%;overflow:auto}
+.stage.showcase-active .hudLayout{display:block}
+.stage.showcase-active .hudLayout>:not(.hudCamera),.stage.showcase-active .hudCamera #focusEnter{display:none}
+.stage.showcase-active .hudCamera{
+ position:absolute;inset:auto max(10px,env(safe-area-inset-right)) max(10px,env(safe-area-inset-bottom)) auto
+}
+.stage.showcase-active .hudCamera .cameraDock{grid-template-columns:repeat(4,var(--hud-target))}
+@media (orientation:portrait){
+ .stage.showcase-active:not(.showcase-collapsed) .hudCamera{
+  bottom:auto;top:calc(var(--showcase-viewport-height) - 52px)
+ }
+}

@@ -691,7 +691,7 @@ function leaveLocal(){
 function leaveGuestRoom(message){
  leaveLocal();$('lobby').hidden=false;$('mainMenu').hidden=true;netLabel(message);
 }
-$('lobbyBtn').onclick=()=>{$('lobby').hidden=!$('lobby').hidden;uiStamp='';if(!$('lobby').hidden)$('mainMenu').hidden=true;else renderFlow()};
+$('lobbyBtn').onclick=()=>{$('lobby').hidden=!$('lobby').hidden;uiStamp='';if(!$('lobby').hidden){hudDialogOpener=$('lobbyBtn');$('mainMenu').hidden=true;}else renderFlow()};
 $('lobbyClose').onclick=()=>{$('lobby').hidden=true;uiStamp='';renderFlow()};
 $('backFromLobby').onclick=localMutationHandler('local-return-to-menu',()=>{if(net.mode!=='solo')leaveLocal();else{$('lobby').hidden=true;reset();}});
 $('hostRoom').onclick=()=>room('host');$('joinRoom').onclick=()=>room('guest');

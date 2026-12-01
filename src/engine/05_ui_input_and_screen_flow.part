@@ -1162,7 +1162,11 @@ function renderAcquiredUpgrades(me){
  }
 }
 $('rewardConfirm').onclick=()=>{if(selectedRewardId&&state.phase==='reward'&&state.upgradeOffers?.[net.slot]?.some(o=>o.id===selectedRewardId))playerAction({type:'reward',id:selectedRewardId});};
-$('upgradeBagToggle').onclick=()=>{$('upgradeLedger').hidden=!$('upgradeLedger').hidden;if(!$('upgradeLedger').hidden)renderAcquiredUpgrades(net.slot);};
+for(const id of ['upgradeBagToggle','shopUpgradeBag']){
+ $(id).onclick=()=>{
+  hudDialogOpener=$(id);$('upgradeLedger').hidden=false;renderAcquiredUpgrades(net.slot);
+ };
+}
 $('upgradeBagClose').onclick=()=>{$('upgradeLedger').hidden=true;};
 function renderFlow(){if(!state)return;syncPerformanceLabAccess();if(state.phase==='showcase')return;updateTacticalDock();
  if(typeof renderCombatRecorderControls==='function')renderCombatRecorderControls();
@@ -1263,7 +1267,7 @@ $('shopReady').onclick=()=>playerAction({type:'purchase',purchase:{kind:state.re
 $('shopStart').onclick=()=>playerAction({type:'purchase',purchase:{kind:'start'}});
 $('intermissionReady').onclick=()=>playerAction({type:'continue'});
 $('startSolo').onclick=localMutationHandler('local-solo-start',()=>{if(net.mode!=='solo')leaveLocal();startSoloWithAI();});
-$('startMultiplayer').onclick=()=>{if(BUILD_MODE==='solo')return; $('mainMenu').hidden=true;$('lobby').hidden=false;uiStamp='';lobbyButtons()};
+$('startMultiplayer').onclick=()=>{if(BUILD_MODE==='solo')return; hudDialogOpener=$('startMultiplayer');$('mainMenu').hidden=true;$('lobby').hidden=false;uiStamp='';lobbyButtons()};
 
 function renderArmyRecoveryControls(){
  const panel=$('armyRecovery'),rows=$('recoveryRows');
@@ -1322,13 +1326,14 @@ function syncHUDDialog(){
  const next=[upgradePanel,roomPanel].find(panel=>!panel.hidden)||null;
  const flowOpen=screenPanels.some(panel=>!panel.hidden);
  const hudInert=!!next||flowOpen;
+ for(const id of ['focusTouch','focusExit'])$(id).inert=hudInert;
  $('hudLayout').inert=hudInert;
  canvas.inert=hudInert;
  for(const panel of screenPanels)panel.inert=!!next;
  hudBackdrop.hidden=!next;
  if(next===hudDialog)return;
  if(next){
-  if(!hudDialog)hudDialogOpener=document.activeElement;
+  if(!hudDialog&&!hudDialogOpener)hudDialogOpener=document.activeElement;
   cancelViewportGestures();hudSettings.open=false;
   next.querySelector('.close,#upgradeBagClose').focus();
  }else{
@@ -1376,6 +1381,7 @@ for(const type of ['keydown','keyup'])graphicsDialog.addEventListener(type,event
 
 // Fullscreen belongs to the common root so dialogs and mode panels stay available.
 const gameRoot=$('gameRoot');
+let fullscreenNoticeTimer;
 function syncFullscreenControls(){
  const active=document.fullscreenElement===gameRoot;
  for(const button of gameRoot.querySelectorAll('[data-fullscreen]')){
@@ -1390,7 +1396,10 @@ gameRoot.addEventListener('click',async event=>{
   if(document.fullscreenElement===gameRoot)await document.exitFullscreen();
   else await gameRoot.requestFullscreen();
  }catch{
-  notify('Fullscreen is unavailable in this window.',2);
+  const notice=$('fullscreenNotice');
+  notice.textContent='Fullscreen is unavailable in this window.';notice.hidden=false;
+  clearTimeout(fullscreenNoticeTimer);
+  fullscreenNoticeTimer=setTimeout(()=>{notice.hidden=true;},3000);
  }finally{syncFullscreenControls();}
 });
 document.addEventListener('fullscreenchange',()=>{

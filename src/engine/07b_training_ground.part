@@ -212,7 +212,12 @@ $('trainingUnit').onchange=()=>{if(state?.training)updateTrainingControls()};
 $('trainingPlace').onclick=()=>{if(!state.training)return;trainingPlacementArmed=!trainingPlacementArmed;updateTrainingControls()};
 $('trainingCollapse').onclick=()=>{
  const c=$('trainingControls');c.hidden=!c.hidden;
- $('trainingCollapse').textContent=c.hidden?'+':'−';
+ const button=$('trainingCollapse');
+ button.textContent=c.hidden?'+':'−';
+ button.title=c.hidden?'Expand Training tools':'Minimize Training tools';
+ button.setAttribute('aria-expanded',String(!c.hidden));
+ if(c.hidden)$('trainingPanel').scrollTop=0;
+ invalidatePlayableView();
 };
 $('trainingEnemyAttacks').onchange=()=>{if(!state.training)return;
  state.trainingEnemyAttacks=$('trainingEnemyAttacks').checked;
