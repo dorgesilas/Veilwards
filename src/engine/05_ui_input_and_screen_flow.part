@@ -314,7 +314,7 @@ function highlightPopup(x,y){
 function finishHold(option,restoreFocus=true){
  if(!hold)return;
  const press=hold;hold=null;
- clearTimeout(press.timer);popup.hidden=true;formationDismiss.hidden=true;popup.replaceChildren();
+ clearTimeout(press.timer);dismissalPointer=null;popup.hidden=true;formationDismiss.hidden=true;popup.replaceChildren();
  press.trigger.setAttribute('aria-expanded','false');
  if(press.pointer!==null){try{press.trigger.releasePointerCapture(press.pointer);}catch{}}
  if(restoreFocus&&press.open&&press.trigger.isConnected)press.trigger.focus({preventScroll:true});
@@ -335,7 +335,14 @@ document.addEventListener('keydown',e=>{
   e.preventDefault();buttons[(index+(e.shiftKey?buttons.length-1:1))%buttons.length]?.focus();
  }
 },true);
-formationDismiss.onclick=()=>finishHold(null);
+let dismissalPointer=null;
+formationDismiss.onpointerdown=e=>{dismissalPointer=e.pointerId;};
+formationDismiss.onpointercancel=()=>{dismissalPointer=null;};
+formationDismiss.onclick=e=>{
+ // A captured hold can generate a click after the scrim appeared.
+ if(dismissalPointer!==null&&(e.pointerId===undefined||e.pointerId===dismissalPointer))finishHold(null);
+ dismissalPointer=null;
+};
 formationDismiss.oncontextmenu=e=>{e.preventDefault();finishHold(null);};
 formationDismiss.addEventListener('wheel',e=>e.preventDefault(),{passive:false});
 function canvasPos(e){

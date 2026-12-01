@@ -1,0 +1,375 @@
+import assert from 'node:assert/strict';
+import {mkdir,readFile,writeFile} from 'node:fs/promises';
+import {createRequire} from 'node:module';
+import {dirname,join} from 'node:path';
+import {after,before,test} from 'node:test';
+import {buildName,chromium,fixtureBoot,launchOptions} from './silhouette-fixture.mjs';
+
+const three=process.env.THREE_BUILD_DIR||dirname(createRequire(import.meta.url).resolve('three'));
+const origin='http://localhost:4177';
+const dist=new URL('../dist/',import.meta.url).pathname;
+const baseline=process.env.RUI_BASELINE_DIST,evidence=process.env.RUI_EVIDENCE_DIR;
+const probe=`
+ const commands=[], recipients=[], originalAction=action;
+ action=(id,order)=>{commands.push({id,...order});return originalAction(id,order);};
+ document.addEventListener('pointerdown',e=>{
+  if(e.isTrusted){const control=e.target.closest('button,summary,canvas');recipients.push(control?.id||control?.className||e.target.id);}
+ },true);
+ const drawRui=()=>{syncHUD();render();};
+ function mixedRui(owners=[0]){
+  startDraft(owners,benchmarkDraftRandom());
+  for(const owner of owners)draftPick(owner,'hero');
+  state.paused=true;
+  for(const owner of owners){
+   recruit(owner,'regiment','vanguard',{position:{x:10,z:7}});
+   recruit(owner,'lone','vanguard',{position:{x:9,z:8}});
+  }
+  setSelected(state.squads.find(u=>u.owner===net.slot).id);drawRui();
+ }
+ window.rui={
+  normal(ai=0){$('soloAiCount').value=ai;startSoloWithAI(benchmarkDraftRandom());draftPick(0,'hero');state.paused=true;drawRui();},
+  mixed:mixedRui,
+  recovery(){
+   const units=state.squads.filter(u=>u.owner===net.slot);
+   enterArmyDBNO(units[0]);setSelected(units[1].id);drawRui();
+  },
+  commands:()=>commands.splice(0),recipients:()=>recipients.splice(0),
+  read:()=>({role:net.mode,room:net.room,phase:state.phase,armed:armedTacticalMode,
+   ids:state.squads.filter(u=>u.owner===net.slot).map(u=>u.id)}),
+  lifecycle:id=>armyLifecycle(state.squads[id]),formation:id=>state.squads[id].formation,
+  host:()=>room('host'),guest:code=>{$('roomCode').value=code;return room('guest');},publish:sendSnapshot,
+  size(){
+   drawRui();const rect=canvas.getBoundingClientRect(),p=project(8,terrain(8,6),6);
+   return {rect:rect.toJSON(),fx:fxLayer.getBoundingClientRect().toJSON(),tile:pickTile(p),
+    point:{x:p.x+rect.left,y:p.y+rect.top},aspect:(camera.right-camera.left)/(camera.top-camera.bottom),
+    span:camera.top-camera.bottom,buffer:[canvas.width,canvas.height],ratio:renderer.getPixelRatio()};
+  },
+  training(){
+   startTrainingGround();
+   for(const [i,kind] of ['hero:vanguard','regiment:vanguard','lone:vanguard','champion:vanguard','legend:vanguard'].entries()){
+    $('trainingUnit').value=kind;trainingPlacementArmed=true;trainingSpawnAt(6+i,8);
+   }
+   drawRui();
+  },
+  workload(kind){
+   if(kind==='expedition'){mixedRui();for(const x of [4,6,10,13])spawn({kind:'grunt',side:0,position:{x,z:5}});}
+   else benchmarkPrepareTraining(BENCHMARK_SCENARIOS['training-'+kind+'-active']);
+   state.paused=true;drawRui();
+  },
+  cost(mode,count){
+   renderResolutionPreference=mode;const gl=renderer.getContext(),pixel=new Uint8Array(4);
+   for(let i=0;i<3;i++)render();
+   const ms=[];
+   for(let i=0;i<count;i++){
+    const start=performance.now();render();const submitted=performance.now();
+    gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixel);
+    ms.push([submitted-start,performance.now()-start]);
+   }
+   return {ms,css:[canvas.clientWidth,canvas.clientHeight],buffer:[canvas.width,canvas.height],
+    fx:[fxLayer.width,fxLayer.height],mask:[selectedOutlineMaskTarget.width,selectedOutlineMaskTarget.height],
+    calls:renderer.info.render.calls,triangles:renderer.info.render.triangles,glError:gl.getError()};
+  }
+ };
+`;
+const transport=`
+export const selfId=crypto.randomUUID();
+export function joinRoom(config,code){
+ const channel=new BroadcastChannel(config.appId+code),actions=new Map(),peers=new Set();
+ const room={makeAction(type){
+  const handler={send(data,{target}={}){channel.postMessage({type,data,target,id:selfId});}};
+  actions.set(type,handler);return handler;
+ },leave(){channel.postMessage({type:'leave',id:selfId});channel.close();}};
+ channel.onmessage=({data:m})=>{
+  if(m.target&&m.target!==selfId)return;
+  if(m.type==='leave'){peers.delete(m.id);room.onPeerLeave?.(m.id);return;}
+  if(m.type==='join')channel.postMessage({type:'present',id:selfId,target:m.id});
+  if(!peers.has(m.id)){peers.add(m.id);room.onPeerJoin?.(m.id);}
+  actions.get(m.type)?.onMessage?.(m.data,{peerId:m.id});
+ };
+ setTimeout(()=>channel.postMessage({type:'join',id:selfId}),0);
+ return room;
+}
+`;
+function instrument(source){
+ const end=fixtureBoot(source)+'\n})();';
+ assert.ok(source.includes(end));
+ return source.replace(end,probe+end);
+}
+let browser;
+before(async()=>{browser=await chromium.launch(launchOptions);});
+after(()=>browser?.close());
+const touch=(width,height)=>({viewport:{width,height},deviceScaleFactor:2.75,hasTouch:true,isMobile:true});
+async function open(page,{directory=dist,online=false,embed=false,deny=false,trace=false}={}){
+ const [index,engine,solo]=await Promise.all(['index.html','game3d.mjs',buildName].map(name=>readFile(join(directory,name),'utf8')));
+ await page.addInitScript(()=>{requestAnimationFrame=()=>{};});
+ await page.route(origin+'/**',async r=>{
+  const path=new URL(r.request().url()).pathname;
+  const reply=(contentType,body)=>r.fulfill({contentType,body});
+  if(path==='/')return reply('text/html',online?index:instrument(solo));
+  if(path==='/game3d.mjs')return reply('text/javascript',instrument(engine));
+  if(path==='/p2p_transport.mjs')return reply('text/javascript',transport);
+  if(path==='/embed'){
+   const policy=deny?"allow=\"fullscreen 'none'\"":'allowfullscreen';
+   return reply('text/html','<body style="margin:0"><iframe name="game" src="/" '+policy+' style="border:0;width:960px;height:540px"></iframe>');
+  }
+  return r.abort();
+ });
+ await page.route('https://cdn.jsdelivr.net/npm/three@0.180.0/build/**',async r=>r.fulfill({
+  contentType:'text/javascript',headers:{'Access-Control-Allow-Origin':'*'},
+  body:await readFile(join(three,new URL(r.request().url()).pathname.split('/').at(-1)))
+ }));
+ await page.goto(origin+(embed?'/embed':'/')+(trace?'?rescueTrace=1':''));
+ const frame=embed?page.frame({name:'game'}):page;
+ await frame.waitForFunction(()=>!!window.rui,null,{polling:50,timeout:20000});
+ return frame;
+}
+async function hit(page,selector,{tap=true,inset=false}={}){
+ const locator=typeof selector==='string'?page.locator(selector):selector;
+ const box=await locator.boundingBox();assert.ok(box,await locator.count());
+ const x=box.x+(inset?4:box.width/2),y=box.y+(inset?4:box.height/2);
+ assert.ok(await locator.evaluate((el,[x,y])=>el.contains(document.elementFromPoint(x,y)),[x,y]),
+  await locator.evaluate(el=>el.id||el.className));
+ if(tap)await page.touchscreen.tap(x,y);else await page.mouse.click(x,y);
+ return {x,y};
+}
+test('844×390 touch: camera and recovery receive distinct taps, and Skip changes only its target',async t=>{
+ const page=await browser.newPage(touch(844,390));t.after(()=>page.close());
+ await open(page,{trace:true});await page.evaluate(()=>{rui.mixed();rui.recovery();});
+ await page.touchscreen.tap(98.83,243.69);
+ assert.equal(await page.evaluate(()=>rui.lifecycle(0)),'dbno');
+ await page.evaluate(()=>window.__VEILWARDS_DEV__.select(1));
+ await hit(page,'#cameraFollow',{inset:true});
+ assert.equal(await page.evaluate(()=>window.__VEILWARDS_DEV__.cameraFollow().active),true);
+ assert.equal(await page.evaluate(()=>rui.lifecycle(0)),'dbno');
+ await hit(page,'#recoverySummary');await hit(page,page.getByRole('button',{name:/Skip DBNO/}));
+ assert.equal(await page.evaluate(()=>rui.lifecycle(0)),'respawning');
+ await page.locator('#hudSettings > summary').tap();
+ assert.equal(await page.locator('#rescueTraceExport').isVisible(),true);
+ const log=await page.evaluate(()=>({recipients:rui.recipients(),commands:rui.commands()}));
+ assert.ok(log.recipients.includes('cameraFollow'));
+ assert.deepEqual(log.commands.filter(a=>a.type==='skip-dbno'),[{id:0,type:'skip-dbno'}]);
+ t.diagnostic(JSON.stringify(log));
+});
+test('740×360 Guest Room stays separate from tactics and a formation tap reaches the Host',async t=>{
+ const context=await browser.newContext(touch(740,360));t.after(()=>context.close());
+ const host=await context.newPage(),guest=await context.newPage();
+ await host.setViewportSize({width:1180,height:820});
+ await Promise.all([open(host,{online:true}),open(guest,{online:true})]);
+ await host.evaluate(()=>rui.host());
+ await guest.evaluate(code=>rui.guest(code),await host.evaluate(()=>rui.read().room));
+ await guest.waitForFunction(()=>rui.read().role==='guest',null,{polling:50});
+ await host.evaluate(()=>{rui.mixed([0,1]);rui.publish();});
+ await guest.waitForFunction(()=>rui.read().phase==='combat',null,{polling:50});
+ await guest.evaluate(()=>document.getElementById('lobby').hidden=true);
+ await guest.touchscreen.tap(648.78,80);
+ assert.equal(await guest.evaluate(()=>rui.read().armed),'neutral');
+ if(await guest.locator('#lobby').isVisible())await guest.locator('#lobbyClose').tap();
+ await hit(guest,'#lobbyBtn',{inset:true});await guest.locator('#lobby').waitFor();
+ assert.equal(await guest.evaluate(()=>rui.read().armed),'neutral');
+ assert.equal(await guest.locator('#scene').evaluate(el=>el.inert),true);
+ await guest.locator('#lobbyClose').tap();
+ assert.equal(await guest.locator('#lobbyBtn').evaluate(el=>el===document.activeElement),true);
+ const id=await guest.evaluate(()=>rui.read().ids[0]);
+ await hit(guest,'#card-'+id+' .currentForm');
+ await host.waitForFunction(id=>rui.formation(id)==='spear',id,{polling:50});
+ const log=await guest.evaluate(()=>({recipients:rui.recipients(),commands:rui.commands()}));
+ assert.ok(log.recipients.includes('lobbyBtn'));
+ assert.deepEqual(log.commands.filter(a=>a.type==='formation'),[{id,type:'formation',key:'spear'}]);
+ assert.equal(await guest.locator('#pauseBtn').isDisabled(),true);
+ t.diagnostic(JSON.stringify(log));
+});
+test('formation touch, mouse and keyboard commit once, and drag, cancellation and rotation commit zero times',async t=>{
+ const page=await browser.newPage(touch(844,390));t.after(()=>page.close());
+ await open(page);await page.evaluate(()=>rui.mixed());
+ const trigger=page.locator('.currentForm').first(),choice=page.locator('#formationPopup [data-val="shield"]');
+ const {x,y}=await hit(page,trigger);
+ assert.equal(await page.evaluate(()=>rui.formation(0)),'spear');
+ await page.mouse.move(x,y);await page.mouse.down();await page.mouse.move(x+29,y,{steps:4});await page.mouse.up();
+ assert.equal(await page.evaluate(()=>rui.formation(0)),'spear');
+ await page.mouse.move(x,y);await page.mouse.down();await choice.waitFor();await page.mouse.up();
+ assert.equal(await choice.isVisible(),true);
+ await hit(page,choice);assert.equal(await page.evaluate(()=>rui.formation(0)),'shield');
+ await trigger.press('Space');assert.equal(await page.evaluate(()=>rui.formation(0)),'balanced');
+ await trigger.press('ArrowDown');await choice.waitFor();await page.keyboard.press('Escape');
+ assert.equal(await choice.isVisible(),false);
+ assert.equal(await trigger.evaluate(el=>el===document.activeElement),true);
+ await trigger.press('ArrowDown');await choice.waitFor();await page.touchscreen.tap(540,225);
+ assert.equal(await choice.isVisible(),false);
+ const cdp=await page.context().newCDPSession(page),finger={x,y,id:11};
+ await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[finger]});
+ await cdp.send('Input.dispatchTouchEvent',{type:'touchCancel',touchPoints:[]});
+ await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[finger]});
+ await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[finger,{x:x+80,y,id:12}]});
+ await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+ await page.mouse.move(x,y);await page.mouse.down();
+ await trigger.evaluate(el=>{if(el.hasPointerCapture(1))el.releasePointerCapture(1);});
+ await page.mouse.move(x+1,y);await page.mouse.up();
+ await page.mouse.move(x,y);await page.mouse.down();
+ await page.setViewportSize({width:390,height:844});await page.evaluate(()=>rui.size());await page.mouse.up();
+ await page.setViewportSize({width:844,height:390});
+ const actions=await page.evaluate(()=>rui.commands());
+ assert.deepEqual(actions,[{id:0,type:'formation',key:'spear'},{id:0,type:'formation',key:'shield'},
+  {id:0,type:'formation',key:'balanced'}]);
+ t.diagnostic(JSON.stringify(actions));
+});
+test('cards separate ability and selection, preserve Focus and support each Training skill tier',async t=>{
+ const page=await browser.newPage(touch(844,390));t.after(()=>page.close());
+ await open(page);await page.evaluate(()=>rui.mixed());
+ await hit(page,'#card-0 .cardSelect');assert.deepEqual(await page.evaluate(()=>rui.commands()),[]);
+ await hit(page,'#card-0 .face');assert.deepEqual(await page.evaluate(()=>rui.commands()),[{id:0,type:'skill',which:0}]);
+ const halves=page.locator('.regHalf'),[alpha,bravo]=await Promise.all([halves.nth(0).boundingBox(),halves.nth(1).boundingBox()]);
+ assert.equal(alpha.y,bravo.y);assert.ok(alpha.x+alpha.width<=bravo.x);
+ await hit(page,halves.nth(1));assert.deepEqual((await page.evaluate(()=>window.__VEILWARDS_DEV__.selection())).ids,[2]);
+ await hit(page,'.loneCard .cardSelect');await hit(page,'#focusEnter');
+ await page.locator('#focusActions').waitFor();
+ await page.setViewportSize({width:390,height:844});await page.evaluate(()=>rui.size());
+ await page.setViewportSize({width:844,height:390});await hit(page,'#focusExit');
+ await hit(page,'#cameraFollow');assert.equal(await page.evaluate(()=>window.__VEILWARDS_DEV__.cameraFollow().active),true);
+ await page.evaluate(()=>rui.training());
+ for(const [index,skills] of [2,3,4].entries()){
+  const row=page.locator('.loneCard').nth(index).locator('.loneSkill');
+  assert.equal(await row.count(),skills);
+  assert.equal(new Set(await row.evaluateAll(buttons=>buttons.map(b=>b.getBoundingClientRect().top))).size,1);
+ }
+ await hit(page,'#trainingCollapse');
+ assert.equal(await page.locator('#trainingControls').isVisible(),false);
+ assert.equal(await page.locator('#combatRecorderStart').isVisible(),true);
+ assert.equal((await page.evaluate(()=>rui.size())).rect.width,844);
+});
+test('fullscreen covers dialogs, restores iframe bounds and handles permission failure',async t=>{
+ const page=await browser.newPage({viewport:{width:1260,height:750}});t.after(()=>page.close());
+ const frame=await open(page,{online:true,embed:true}),button=frame.locator('#mainMenu [data-fullscreen]');
+ assert.equal((await frame.evaluate(()=>rui.size())).rect.width,960);
+ await button.click();await frame.waitForFunction(()=>document.fullscreenElement?.id==='gameRoot',null,{polling:50});
+ assert.equal(await button.getAttribute('aria-pressed'),'true');
+ const full=await frame.evaluate(()=>rui.size());
+ assert.equal(full.rect.width,full.fx.width);assert.equal(full.rect.height,full.fx.height);
+ assert.ok(Math.abs(full.aspect-full.rect.width/full.rect.height)<.005);
+ await frame.locator('#graphicsSettings1').click();
+ assert.equal(await frame.locator('#graphicsDialog').evaluate(el=>document.fullscreenElement.contains(el)),true);
+ await frame.locator('#graphicsDialog button').click();
+ await button.click();await frame.waitForFunction(()=>!document.fullscreenElement,null,{polling:50});
+ assert.equal((await frame.evaluate(()=>rui.size())).rect.width,960);
+ await button.click();await frame.waitForFunction(()=>!!document.fullscreenElement,null,{polling:50});
+ await frame.evaluate(()=>document.exitFullscreen());await frame.waitForFunction(()=>!document.fullscreenElement,null,{polling:50});
+ await frame.waitForFunction(()=>document.querySelector('#mainMenu [data-fullscreen]').getAttribute('aria-pressed')==='false',null,{polling:50});
+ const denied=await browser.newPage({viewport:{width:1260,height:750}});t.after(()=>denied.close());
+ const child=await open(denied,{embed:true,deny:true});
+ assert.equal(await child.locator('#mainMenu [data-fullscreen]').isVisible(),false);
+ assert.equal((await child.evaluate(()=>rui.size())).rect.width,960);
+ const rejected=await browser.newPage({viewport:{width:800,height:560}});t.after(()=>rejected.close());
+ await rejected.addInitScript(()=>{Element.prototype.requestFullscreen=()=>Promise.reject(Error('denied by test'));});
+ await open(rejected);await rejected.locator('#mainMenu [data-fullscreen]').click();
+ await rejected.locator('#fullscreenNotice').waitFor();
+ assert.equal(await rejected.locator('#mainMenu [data-fullscreen]').getAttribute('aria-pressed'),'false');
+});
+test('Showcase collapse and Training placement keep the projected canvas point reachable',async t=>{
+ const page=await browser.newPage(touch(844,390));t.after(()=>page.close());await open(page);
+ await page.locator('#startShowcase').tap();assert.ok((await page.evaluate(()=>rui.size())).rect.width<844);
+ await page.locator('#toggleShowcaseEditor').tap();assert.equal((await page.evaluate(()=>rui.size())).rect.width,844);
+ await hit(page,'#cameraHome');await page.locator('#showcasePresetActions').tap();
+ for(const id of ['applyGameplayAppearance','exportPreset','importPreset'])assert.equal(await page.locator('#'+id).isVisible(),true);
+ await page.locator('#exitShowcase').tap();await page.locator('#startTraining').tap();
+ assert.equal(await page.locator('#visualShowcasePanel').count(),0);
+ const panel=await page.locator('#trainingPanel').boundingBox(),view=await page.evaluate(()=>rui.size());
+ assert.ok(view.rect.right<=panel.x);
+ await page.locator('#trainingPlace').tap();
+ const p=(await page.evaluate(()=>rui.size())).point;
+ assert.equal(await page.evaluate(({x,y})=>document.elementFromPoint(x,y)?.id,p),'scene');
+ await page.touchscreen.tap(p.x,p.y);
+ assert.equal(await page.evaluate(()=>window.__VEILWARDS_DEV__.training().squadCount),1);
+});
+
+function hudGeometry(){
+ const canvas=document.querySelector('#scene').getBoundingClientRect();
+ const viewport={left:0,top:0,right:innerWidth,bottom:innerHeight};
+ const intersect=(a,b)=>({left:Math.max(a.left,b.left),top:Math.max(a.top,b.top),
+  right:Math.min(a.right,b.right),bottom:Math.min(a.bottom,b.bottom)});
+ const area=(rect)=>Math.max(0,rect.right-rect.left)*Math.max(0,rect.bottom-rect.top);
+ const elements=[...document.querySelectorAll([
+  '.brand','.boss','.stat','.controls>.controlBtn','#hudSettings>summary','.cameraDock button','.tacticalMode',
+  '.selectionTools button','.selectionTools select','.selectionSummary','.bar .card','.skillDock button',
+  '.notice','.footer','#focusEnter','#armyRecovery','#netPerf','#netAuthorityBattle'
+ ].join(','))].filter(e=>e.checkVisibility());
+ const rects=elements.map(e=>{
+  const clip=e.closest('.bar')?.getBoundingClientRect()||viewport;
+  return intersect(intersect(e.getBoundingClientRect(),clip),viewport);
+ }).filter(area);
+ function union(rects){
+  const xs=[...new Set(rects.flatMap(r=>[r.left,r.right]))].sort((a,b)=>a-b);
+  let total=0;
+  for(let i=1;i<xs.length;i++){
+   const [left,right]=xs.slice(i-1,i+1);
+   const active=rects.filter(r=>r.left<=left&&r.right>=right).sort((a,b)=>a.top-b.top);
+   let last=0;
+   for(const r of active){total+=(right-left)*Math.max(0,r.bottom-Math.max(last,r.top));last=Math.max(last,r.bottom);}
+  }
+  return Math.round(total);
+ }
+ const targets=[...document.querySelectorAll('#lobbyBtn,#cameraFollow,#tactical-attackMove,.cardSelect,.currentForm,.fbtn,.face,.regHalf,.loneSkill')]
+  .filter(e=>e.checkVisibility()).map(e=>{
+   const rect=e.getBoundingClientRect();
+   const owns=(x,y)=>e.contains(document.elementFromPoint(x,y));
+   return {name:e.id||e.className,width:rect.width,height:rect.height,
+    center:owns(rect.x+rect.width/2,rect.y+rect.height/2),inset:owns(rect.x+4,rect.y+4)};
+  });
+ return {roster:document.querySelector('#bar').getBoundingClientRect().height,
+  hud:union(rects),clear:Math.round(area(canvas)-union(rects.map(r=>intersect(r,canvas)).filter(area))),
+  canvas:[canvas.width,canvas.height],targets,dpr:devicePixelRatio,phase:window.rui.read().phase};
+}
+const matrix=[
+ [1920,1080,'mouse'],[1366,768,'mouse'],[2560,1440,'mouse'],[3440,1440,'mouse'],
+ [740,360,'touch'],[844,390,'touch'],[960,540,'touch'],[1024,480,'touch'],[1180,820,'touch'],
+ [1024,768,'hybrid'],[390,844,'touch']
+];
+test('capture matched viewport matrix', {skip:!baseline||!evidence},async()=>{
+ const path=join(evidence,'screenshots');await mkdir(path,{recursive:true});
+ const rows=[];
+ for(const [width,height,input] of matrix)for(const online of [false,true]){
+  const options=input==='touch'?touch(width,height):
+   {viewport:{width,height},hasTouch:input==='hybrid',deviceScaleFactor:input==='hybrid'?2:1};
+  for(const [version,directory] of [['before',baseline],['after',dist]]){
+   const page=await browser.newPage(options);
+   try{
+    await open(page,{directory,online});
+    await page.evaluate(()=>rui.mixed());
+    const projection=await page.evaluate(()=>rui.size());
+    const metrics=await page.evaluate(hudGeometry);
+    const label=version+'-'+(online?'online':'solo')+'-'+width+'x'+height;
+    await page.screenshot({path:join(path,label+'.png'),scale:'css'});
+    rows.push({version,online,width,height,input,projection,metrics});
+    if(version==='after'&&width>height){
+     assert.deepEqual([projection.rect.width,projection.rect.height],[width,height]);
+     assert.equal(projection.rect.width,projection.fx.width);
+     assert.equal(projection.rect.height,projection.fx.height);
+     assert.ok(Math.abs(projection.aspect-width/height)<.005);
+    }
+    if(width===844&&height===390){
+     await page.evaluate(()=>rui.recovery());
+     if(version==='after')await page.locator('#recoverySummary').tap();
+     await page.screenshot({path:join(path,label+'-dbno.png'),scale:'css'});
+    }
+   }finally{await page.close();}
+  }
+ }
+ await writeFile(join(evidence,'viewport-matrix.json'),JSON.stringify(rows,null,2)+'\n');
+});
+test('measure matched ultrawide render costs', {skip:!baseline||!evidence||!process.env.RUI_PERF},async()=>{
+ await mkdir(evidence,{recursive:true});
+ const rows=[];
+ for(const [version,directory] of [['before',baseline],['after',dist]]){
+  const page=await browser.newPage({viewport:{width:3440,height:1440},deviceScaleFactor:1.6});
+  try{
+   await open(page,{directory});
+   for(const kind of ['expedition','50','200']){
+    await page.evaluate(kind=>rui.workload(kind),kind);
+    for(const mode of ['performance','auto']){
+     const result=await page.evaluate(mode=>rui.cost(mode,8),mode);
+     assert.equal(result.glError,0);
+     rows.push({version,kind,mode,...result});
+    }
+   }
+  }finally{await page.close();}
+  await writeFile(join(evidence,'ultrawide-render-costs.json'),JSON.stringify(rows,null,2)+'\n');
+ }
+});
