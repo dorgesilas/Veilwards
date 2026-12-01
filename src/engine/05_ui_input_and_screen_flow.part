@@ -1172,7 +1172,8 @@ function renderFlow(){if(!state)return;syncPerformanceLabAccess();if(state.phase
  if(typeof renderCombatRecorderControls==='function')renderCombatRecorderControls();
  const me=net.slot;
  const mark=JSON.stringify([state.training,state.phase,state.run?.encounterIndex,state.run?.status,state.run?.completed.length,net.mode,net.slot,state.shopVersion,players().map(p=>[p,state.ready[p]]),state.ready[me],state.wallet[me],state.drafts[me],state.offers[me],state.shopUsed?.[me],state.shopRolls?.[me],state.shopConsolationClaimed?.[me],pendingShopPurchase,shopManagementOpen,state.upgradeOffers?.[me],state.rewardDone,state.rewardStage,state.upgradeLevels?.[me],ownSquads().map(s=>[s.id,s.name,s.cost,s.level,s.hp,s.retired]),net.members.map(m=>m.slot)]);
- if(mark===uiStamp)returnuiStamp=mark;
+ if(mark===uiStamp)return;
+ uiStamp=mark;
  const phase=state.phase;if(phase!=='combat'&&hold)finishHold(null,false);const start=$('mainMenu'),draft=$('draftScreen'),shop=$('shopScreen'),intermission=$('intermissionScreen');
  if(phase!=='shop')pendingShopPurchase=null;
  $('rewardScreen').hidden=phase!=='reward';if(phase==='reward')renderRewardScreen(me);else selectedRewardId=null;

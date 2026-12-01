@@ -1431,6 +1431,7 @@ test('host transmits impact timeline while guests use local presentation time, n
 // implementation; no hand-written reimplementation of Training Ground rules.
 function makeTrainingHarness(){
  const h=makeHarness(),elements=new Map();
+ h.ctx.invalidatePlayableView=()=>{};
  h.ctx.$=id=>{if(!elements.has(id))elements.set(id,{hidden:true,value:'',checked:false,style:{},classList:{add(){},remove(){},toggle(){}},click(){},setAttribute(){}});return elements.get(id)};
  const source=read('07b_training_ground.part');
  runInContext(source+'\nglobalThis.trainingAPI={startTrainingGround,trainingSpawnAt,trainingStepPatrolEnemy,updateTrainingControls,changeTrainingUpgrade,resetTrainingCombatTest,clearTrainingEventLog,renderTrainingEventLog};',h.ctx);
@@ -1667,13 +1668,11 @@ test('training markup, click interception and flat-only drawing are present in b
 
 
 // v4.20: ability readability, real ability footprints and slower terrain wave.
-test('training Lone Hero skill buttons scale with 2–4 abilities instead of fixed 260px',()=>{
+test('training Lone Hero skill buttons scale in one row with 2–4 abilities',()=>{
  const css=readFileSync(join(root,'src','styles.css'),'utf8');
- assert.match(css,/training-active \.bar \.loneCard\{flex:0 0 var\(--training-lone-width,480px\)/);
  const uiSource=read('05_ui_input_and_screen_flow.part');
- assert.match(uiSource,/176\+s\.cost\*126/,'width computed from actual skill count');
- assert.match(css,/training-active \.loneAbilityGrid\{grid-template-columns:repeat\(var\(--slots,2\),minmax\(112px,1fr\)\)/);
- assert.doesNotMatch(css,/training-active \.bar \.loneCard\{flex-basis:260px/);
+ assert.match(uiSource,/loneSkills\.slice\(0,s\.cost\)/);
+ assert.match(css,/grid-template-columns:repeat\(var\(--slots,2\),var\(--skill-width\)\)/);
 });
 
 test('skill AoE indicator draws the actual Euclidean damage radius, not the 13-tile ripple',()=>{
@@ -1932,11 +1931,11 @@ test('run checkpoints preserve explicit roster order by stable identity',()=>{
 
 test('compact roster cards label persistent groups separately from cost and preserve style sizing',()=>{
  const source=read('05_ui_input_and_screen_flow.part');
- assert.match(source,/const count=slots\.length/);
+ assert.match(source,/slots\.entries\(\)/);
  assert.match(source,/activateControlGroup\(number\)/);
  assert.match(source,/assignControlGroup\(number,/);
- assert.match(source,/const slotBadge=/);
- assert.match(source,/CAP \$\{span\}/);
+ assert.match(source,/\$\{fieldSlotLabel\(s\)\}/);
+ assert.match(source,/capacity \$\{span\}/);
  assert.doesNotMatch(source,/\.reserved\?/);
 });
 
@@ -3787,7 +3786,7 @@ function tacticalDOM(h){
  const elements=new Map();
  h.ctx.$=id=>{
   if(!elements.has(id)){
-   const classes=new Set(),attrs={};elements.set(id,{hidden:false,disabled:false,textContent:'',attrs,classes,
+   const classes=new Set(),attrs={};elements.set(id,{hidden:id==='upgradeLedger',disabled:false,textContent:'',attrs,classes,
     setAttribute(k,v){attrs[k]=v},classList:{toggle(k,on){if(on)classes.add(k);else classes.delete(k)}}});
   }
   return elements.get(id);
@@ -4647,7 +4646,7 @@ function organizationControls(){
  const h=groupControls();
  for(let n=1;n<=h.a.maxControlGroups();n++){const el=h.dom.el('controlGroup-'+n),small={textContent:''};el.querySelector=()=>small;}
  h.dom.el('controlGroupAction').value='select';h.dom.el('controlGroupNumber').value='1';
- const start=ui.indexOf("$('selectAllSquads').onclick=selectAllSquads;"),end=ui.indexOf("if(typeof ResizeObserver",start);
+ const start=ui.indexOf("$('selectAllSquads').onclick=selectAllSquads;"),end=ui.indexOf("function syncHUD(",start);
  runInContext(ui.slice(start,end),h.ctx);
  h.ctx.updateCards=()=>h.a.updateSelectionTools();
  return {...h,bar:()=>{h.a.updateSelectionTools();return Array.from({length:h.a.maxControlGroups()},(_,i)=>i+1).filter(n=>!h.dom.el('controlGroup-'+n).hidden)},
@@ -5419,7 +5418,7 @@ test('Recorder HUD: input containment stops propagation without canceling native
 test('Recorder HUD: toolbar markup is outside the menu and exposes the exact required button order once',()=>{
  const html=readFileSync(join(root,'src/index.template.html'),'utf8');const start=html.indexOf('<section id="combatRecorderHud"'),end=html.indexOf('</section>',start);assert.ok(start>0&&end>start);
  const toolbar=html.slice(start,end);assert.deepEqual(Array.from(toolbar.matchAll(/id="combatRecorder(Start|Stop|Clear|Export)"/g),m=>m[1]),['Start','Stop','Clear','Export']);
- assert.ok(end<html.indexOf('id="trainingPanel"'));for(const id of ['Start','Stop','Clear','Export'])assert.equal(html.split('id="combatRecorder'+id+'"').length-1,1);
+ assert.ok(end<html.indexOf('id="trainingControls"'));for(const id of ['Start','Stop','Clear','Export'])assert.equal(html.split('id="combatRecorder'+id+'"').length-1,1);
  assert.ok(html.includes('START RECORD')&&html.includes('STOP RECORD')&&html.includes('CLEAR RECORD')&&html.includes('EXPORT RECORD'));
 });
 test('Recorder HUD: relocation retains ordinary objective bar and original event-log markup',()=>{
