@@ -734,3 +734,14 @@
   bottom:auto;top:calc(var(--showcase-viewport-height) - 52px)
  }
 }
+
+/* The toolbar menu can cover a side panel while it is open. */
+.hudHeader{z-index:3}
+.hudCamera,.hudTactics,.hudRoster,.hudPanels{position:relative;z-index:0}
+.hudCamera,.hudTactics{align-self:stretch;align-content:start;overflow:auto;scrollbar-width:none}
+.hudLayout .cameraDock #battlePerformanceLab{
+ grid-column:auto;width:var(--hud-target);height:var(--hud-target)
+}
+@container (max-height:500px) and (min-width:580px){
+ .hudCamera:has(#battlePerformanceLab) .cameraDock{grid-template-columns:repeat(3,var(--hud-target))}
+}
