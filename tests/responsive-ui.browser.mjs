@@ -44,6 +44,12 @@ const probe=`
     point:{x:p.x+rect.left,y:p.y+rect.top},aspect:(camera.right-camera.left)/(camera.top-camera.bottom),
     span:camera.top-camera.bottom,buffer:[canvas.width,canvas.height],ratio:renderer.getPixelRatio()};
   },
+  reward(){
+   mixedRui();enterShop();state.wave=encounterWaveLimit();
+   if(!openEncounterUpgradeRewards())throw Error('Reward fixture failed');
+   drawRui();
+  },
+  phase:()=>state.phase,
   training(){
    startTrainingGround();
    for(const [i,kind] of ['hero:vanguard','regiment:vanguard','lone:vanguard','champion:vanguard','legend:vanguard'].entries()){
@@ -305,6 +311,71 @@ test('Showcase collapse and Training placement keep the projected canvas point r
  assert.equal(await page.evaluate(({x,y})=>document.elementFromPoint(x,y)?.id,p),'scene');
  await page.touchscreen.tap(p.x,p.y);
  assert.equal(await page.evaluate(()=>window.__VEILWARDS_DEV__.training().squadCount),1);
+});
+
+test('between-wave rewards and upgrade ledger keep their actions reachable at short height',async t=>{
+ const page=await browser.newPage(touch(740,360));t.after(()=>page.close());
+ await open(page);await page.evaluate(()=>rui.reward());
+ await page.locator('.rewardSelect').first().tap();
+ await page.locator('#rewardConfirm').tap();
+ await page.evaluate(()=>rui.size());
+ assert.equal(await page.evaluate(()=>rui.phase()),'shop');
+ await page.locator('#shopUpgradeBag').tap();
+ assert.equal(await page.locator('#upgradeLedger').isVisible(),true);
+ assert.equal(await page.locator('#shopScreen').evaluate(el=>el.inert),true);
+ await page.locator('#upgradeBagClose').tap();
+ assert.equal(await page.locator('#shopUpgradeBag').evaluate(el=>document.activeElement===el),true);
+ await page.locator('#shopManageToggle').tap();
+ assert.equal(await page.locator('#shopManagement').isVisible(),true);
+ await page.locator('#shopManageClose').tap();
+ assert.equal(await page.locator('#shopManagement').isVisible(),false);
+ const recipients=await page.evaluate(()=>rui.recipients());
+ for(const id of ['rewardConfirm','shopUpgradeBag','upgradeBagClose','shopManageClose'])assert.ok(recipients.includes(id));
+ t.diagnostic(JSON.stringify(recipients));
+});
+test('portrait Training selection stays separate from expanded and collapsed tools',async t=>{
+ const page=await browser.newPage(touch(390,844));t.after(()=>page.close());
+ await open(page);await page.evaluate(()=>rui.training());
+ const card=page.locator('#bar .warbandCard:visible').first().locator('.cardSelect');
+ await hit(page,card);
+ const before=await page.evaluate(()=>window.__VEILWARDS_DEV__.selection());
+ await hit(page,'#trainingCollapse');
+ await hit(page,card);
+ assert.deepEqual(await page.evaluate(()=>window.__VEILWARDS_DEV__.selection()),before);
+ const recipients=await page.evaluate(()=>rui.recipients());
+ assert.deepEqual(recipients.slice(-3),['cardSelect','trainingCollapse','cardSelect']);
+ t.diagnostic(JSON.stringify(recipients));
+});
+
+test('capture matched modes outside the expedition matrix',{skip:!baseline||!evidence},async()=>{
+ const path=join(evidence,'mode-screenshots');await mkdir(path,{recursive:true});
+ for(const [version,directory] of [['before',baseline],['after',dist]]){
+  const context=await browser.newContext(touch(844,390));
+  const solo=await context.newPage();
+  try{
+   const capture=(page,mode)=>page.screenshot({path:join(path,version+'-'+mode+'.png'),scale:'css',timeout:90000});
+   await open(solo,{directory});
+   await solo.evaluate(()=>rui.mixed());
+   const lone=solo.locator('.loneCard');
+   if(version==='after')await lone.locator('.cardSelect').tap();else await lone.locator('.face').tap();
+   await solo.locator('#focusEnter').tap();await solo.evaluate(()=>rui.size());
+   await capture(solo,'hero-focus');
+   await solo.evaluate(()=>rui.training());await capture(solo,'training');
+   await solo.locator('#resetBtn').tap();await solo.locator('#startShowcase').tap();
+   await solo.evaluate(()=>rui.size());await capture(solo,'visual-showcase');
+   await solo.close();
+   const host=await context.newPage(),guest=await context.newPage();
+   await Promise.all([open(host,{directory,online:true}),open(guest,{directory,online:true})]);
+   await host.evaluate(()=>rui.host());
+   await guest.evaluate(code=>rui.guest(code),await host.evaluate(()=>rui.read().room));
+   await guest.waitForFunction(()=>rui.read().role==='guest',null,{polling:50});
+   await host.evaluate(()=>{rui.mixed([0,1]);rui.publish();});
+   await guest.waitForFunction(()=>rui.phase()==='combat',null,{polling:50});
+   await guest.evaluate(()=>{document.getElementById('lobby').hidden=true;rui.size();});
+   await capture(host,'host');await capture(guest,'guest');
+   await guest.locator('#lobbyBtn').tap();await capture(guest,'guest-room');
+  }finally{await context.close();}
+ }
 });
 
 function hudGeometry(){
