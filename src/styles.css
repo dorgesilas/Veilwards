@@ -326,12 +326,19 @@
 
 /* Opt-in developer benchmark panel. */
 #battlePerformanceLab{grid-column:1/-1;width:auto;min-height:44px;font-size:12px}
-#benchmarkPanel{position:fixed;z-index:300;top:max(8px,env(safe-area-inset-top));right:max(8px,env(safe-area-inset-right));width:min(24rem,calc(100vw - 16px));box-sizing:border-box;padding:8px;background:#101e2b;color:var(--ink);border:1px solid var(--rim);border-radius:8px;font-size:13px;max-height:80dvh;overflow:auto}
+#benchmarkPanel{
+ flex:0 1 24rem;min-width:0;max-width:100%;max-height:100%;overflow:auto;
+ overscroll-behavior:contain;touch-action:pan-y;pointer-events:auto;
+ background:#101e2b;color:var(--ink);border:1px solid var(--rim);border-radius:8px;font-size:13px
+}
 #benchmarkPanel[hidden]{display:none}
-#benchmarkPanel summary{cursor:pointer}
+#benchmarkPanel:not([open]){flex-basis:auto}
+#benchmarkPanel > summary{
+ position:sticky;top:0;z-index:1;padding:8px;min-height:36px;background:#101e2b;cursor:pointer
+}
 #benchmarkProgress{color:var(--mint)}
 #benchmarkForm,#benchmarkForm details[open]{display:grid;gap:6px}
-#benchmarkForm{margin-top:8px}
+#benchmarkForm{padding:4px 8px 8px}
 #benchmarkForm label{display:flex;align-items:center;justify-content:space-between;gap:8px}
 #benchmarkForm label:has(input[type=checkbox]){justify-content:flex-start}
 #benchmarkForm select,#benchmarkForm input:not([type=checkbox]){box-sizing:border-box;width:58%;min-width:0}
@@ -744,4 +751,28 @@
 }
 @container (max-height:500px) and (min-width:580px){
  .hudCamera:has(#battlePerformanceLab) .cameraDock{grid-template-columns:repeat(3,var(--hud-target))}
+}
+
+
+/* The Lab shares the bounded panel row with the Training tools and recorder. */
+.hudPanels:has(#benchmarkPanel:not([hidden])) .trainingPanel{flex-shrink:0}
+@container (max-width:580px){
+ .hudPanels:has(#benchmarkPanel:not([hidden])){flex-direction:column}
+ .hudPanels #benchmarkPanel{flex:0 1 auto;width:100%;min-height:36px}
+ .hudPanels:has(#benchmarkPanel:not([hidden])) .trainingPanel{margin-left:0;max-height:50%}
+}
+
+/* Showcase keeps the Lab in the preview area beside the editor and above camera controls. */
+.stage.showcase-active .hudLayout > .hudPanels:has(#benchmarkPanel:not([hidden])){
+ display:flex;position:absolute;flex-direction:row;justify-content:flex-end;
+ inset:max(8px,env(safe-area-inset-top)) max(10px,env(safe-area-inset-right))
+ calc(max(10px,env(safe-area-inset-bottom)) + var(--hud-target) + 6px)
+ max(calc(var(--showcase-editor-width) + 8px),env(safe-area-inset-left))
+}
+.stage.showcase-active.showcase-collapsed .hudLayout > .hudPanels{top:max(58px,calc(env(safe-area-inset-top) + 50px))}
+@media (orientation:portrait), (max-width:560px){
+ .stage.showcase-active:not(.showcase-collapsed) .hudLayout > .hudPanels{
+  left:max(8px,env(safe-area-inset-left));bottom:auto;
+  height:calc(var(--showcase-viewport-height) - max(8px,env(safe-area-inset-top)) - 58px)
+ }
 }

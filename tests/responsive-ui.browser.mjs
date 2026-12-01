@@ -113,7 +113,7 @@ let browser;
 before(async()=>{browser=await chromium.launch(launchOptions);});
 after(()=>browser?.close());
 const touch=(width,height)=>({viewport:{width,height},deviceScaleFactor:2.75,hasTouch:true,isMobile:true});
-async function open(page,{directory=dist,online=false,embed=false,deny=false,trace=false}={}){
+async function open(page,{directory=dist,online=false,embed=false,nested=false,deny=false,trace=false}={}){
  const soloName=directory===baseline?'Veilwards_v4.48_Solo.html':buildName;
  const [index,engine,solo]=await Promise.all(['index.html','game3d.mjs',soloName].map(name=>readFile(join(directory,name),'utf8')));
  await page.addInitScript(()=>{requestAnimationFrame=()=>{};});
@@ -123,6 +123,7 @@ async function open(page,{directory=dist,online=false,embed=false,deny=false,tra
   if(path==='/')return reply('text/html',online?index:instrument(solo));
   if(path==='/game3d.mjs')return reply('text/javascript',instrument(engine));
   if(path==='/p2p_transport.mjs')return reply('text/javascript',transport);
+  if(path==='/outer')return reply('text/html','<body style="margin:0"><iframe src="/embed" allowfullscreen style="border:0;width:1000px;height:580px"></iframe>');
   if(path==='/embed'){
    const policy=deny?"allow=\"fullscreen 'none'\"":'allowfullscreen';
    return reply('text/html','<body style="margin:0"><iframe name="game" src="/" '+policy+' style="border:0;width:960px;height:540px"></iframe>');
@@ -133,9 +134,10 @@ async function open(page,{directory=dist,online=false,embed=false,deny=false,tra
   contentType:'text/javascript',headers:{'Access-Control-Allow-Origin':'*'},
   body:await readFile(join(three,new URL(r.request().url()).pathname.split('/').at(-1)))
  }));
- await page.goto(origin+(embed?'/embed':'/')+(trace?'?rescueTrace=1':''),{waitUntil:'commit',timeout:90000});
- if(embed)await page.locator('iframe').waitFor();
- const frame=embed?page.frame({name:'game'}):page;
+ await page.goto(origin+(nested?'/outer':embed?'/embed':'/')+(trace?'?rescueTrace=1':''),{waitUntil:'commit',timeout:90000});
+ if(nested)await page.frameLocator('iframe').locator('iframe').waitFor();
+ else if(embed)await page.locator('iframe').waitFor();
+ const frame=embed||nested?page.frame({name:'game'}):page;
  await frame.waitForFunction(()=>!!window.rui,null,{polling:50,timeout:60000});
  return frame;
 }
@@ -484,4 +486,129 @@ test('measure matched ultrawide render costs', {skip:!baseline||!evidence||!proc
   }catch(error){throw new Error(version+' performance fixture · '+errors.join(' · '),{cause:error});}
   finally{await page.close();}
  }
+});
+
+const labEvidence=process.env.RUI_LAB_EVIDENCE_DIR;
+async function captureLab(page,name){
+ if(!labEvidence)return;
+ await mkdir(labEvidence,{recursive:true});
+ await page.screenshot({path:join(labEvidence,name+'.png'),scale:'css'});
+}
+
+for(const [width,height] of [[740,360],[844,390]])test('Lab and recorder preserve trusted roster input at '+width+'×'+height,async t=>{
+ const page=await browser.newPage(touch(width,height));t.after(()=>page.close());
+ await open(page);await page.evaluate(()=>rui.training());
+ const panel=page.locator('#benchmarkPanel'),summary=panel.locator(':scope > summary');
+ const read=()=>page.evaluate(()=>({
+  roster:window.__VEILWARDS_DEV__.selection().roster,
+  focus:window.__VEILWARDS_DEV__.selection().focus,
+  progress:document.getElementById('benchmarkProgress').textContent,
+  commands:rui.commands(),recipients:rui.recipients()
+ }));
+ await hit(page,'#battlePerformanceLab');
+ const initial=await read();
+ assert.equal(initial.roster.length,5);
+ assert.equal(initial.progress,'idle');
+ const label=width+'x'+height;
+ await captureLab(page,'rc2-'+label+'-open-before');
+ for(const toolsOpen of [true,false]){
+  assert.equal(await page.locator('#trainingControls').isVisible(),toolsOpen);
+  await hit(page,'#combatRecorderStart');
+  assert.match(await page.locator('#combatRecorderStatus').textContent(),/Recording/);
+  await hit(page,'#combatRecorderStop');
+  await hit(page,'#combatRecorderClear');
+  const rects=await page.evaluate(()=>Object.fromEntries(['benchmarkPanel','trainingPanel','bar'].map(id=>[id,document.getElementById(id).getBoundingClientRect().toJSON()])));
+  assert.ok(rects.benchmarkPanel.bottom<=rects.bar.top);
+  assert.ok(rects.benchmarkPanel.right<=rects.trainingPanel.left+1);
+  for(const [selector,id,recipient] of [
+   ['#card-3 .cardSelect',3,'cardSelect'],['#card-4 .cardSelect',4,'cardSelect'],
+   ['#card-0 .cardSelect',0,'cardSelect'],['[data-half-id="1"]',1,'regHalf'],['[data-half-id="2"]',2,'regHalf']
+  ]){
+   await hit(page,selector);
+   const {roster,focus,progress,commands,recipients}=await read();
+   assert.equal(focus,id);
+   assert.deepEqual(roster,initial.roster);
+   assert.equal(progress,'idle');
+   assert.deepEqual(commands,[]);
+   const actual=recipients.at(-1);
+   assert.ok(actual.split(' ').includes(recipient),actual);
+   t.diagnostic(JSON.stringify({toolsOpen,selector,actual,focus,progress,roster}));
+  }
+  await summary.tap({position:{x:14,y:16}});
+  assert.equal(await panel.evaluate(el=>el.open),false);
+  await hit(page,'#card-3 .cardSelect');
+  assert.equal((await read()).focus,3);
+  await summary.tap({position:{x:14,y:16}});
+  assert.equal(await panel.evaluate(el=>el.open),true);
+  await hit(page,'#trainingCollapse');
+ }
+ await captureLab(page,'rc2-'+label+'-open-after');
+ await hit(page,'#card-0 .face');
+ assert.deepEqual((await read()).commands,[{id:0,type:'skill',which:0}]);
+ const touchSession=await page.context().newCDPSession(page);
+ const finger=(type,x,y)=>touchSession.send('Input.dispatchTouchEvent',{type,touchPoints:type==='touchEnd'?[]:[{x,y}]});
+ const bar=await page.locator('#bar').boundingBox(),y=bar.y+16;
+ await finger('touchStart',bar.x+530,y);
+ for(const x of [485,435,380,310,250])await finger('touchMove',bar.x+x,y);
+ await finger('touchEnd');
+ await page.waitForFunction(()=>document.getElementById('bar').scrollLeft>0,null,{polling:50});
+ assert.deepEqual((await read()).roster,initial.roster);
+ await page.locator('#benchmarkStart').tap();
+ const started=await read();
+ assert.equal(started.recipients.at(-1),'benchmarkStart');
+ assert.match(started.progress,/warmup/i);
+ assert.equal(started.roster.length,4);
+ await page.locator('#benchmarkStop').tap();
+ const stopped=await read();
+ assert.equal(stopped.recipients.at(-1),'benchmarkStop');
+ assert.match(stopped.progress,/stopped/i);
+ assert.equal(await page.evaluate(()=>window.__VEILWARDS_DEV__.benchmark.status().phase),'stopped');
+});
+
+for(const nested of [false,true])test('Performance Lab operates in '+(nested?'nested iframe':'standalone')+' fullscreen',async t=>{
+ const page=await browser.newPage(touch(nested?1260:844,nested?750:390));t.after(()=>page.close());
+ const frame=await open(page,{nested,online:nested});
+ const fullscreen=active=>frame.waitForFunction(active=>(document.fullscreenElement?.id==='gameRoot')===active,active,{polling:50});
+ await frame.locator('#startTraining').tap();
+ const launcher=frame.locator('#battlePerformanceLab'),panel=frame.locator('#benchmarkPanel');
+ const summary=panel.locator(':scope > summary');
+ await launcher.tap();
+ await frame.locator('#hudSettings > summary').tap();
+ await frame.locator('.hudLayout [data-fullscreen]:visible').tap();
+ await fullscreen(true);
+ assert.equal(await panel.evaluate(el=>el.open&&document.fullscreenElement.contains(el)),true);
+ await summary.tap();
+ assert.equal(await panel.evaluate(el=>el.open),false);
+ await launcher.tap();
+ assert.equal(await panel.evaluate(el=>el.open),true);
+ await captureLab(page,'rc2-fullscreen-'+(nested?'nested':'standalone'));
+ await frame.locator('#benchmarkStart').tap();
+ assert.match(await frame.locator('#benchmarkProgress').textContent(),/warmup/i);
+ await frame.locator('#benchmarkStop').tap();
+ assert.match(await frame.locator('#benchmarkProgress').textContent(),/stopped/i);
+ const toggle=frame.locator('.hudLayout [data-fullscreen]:visible');
+ if(!await toggle.count())await frame.locator('#hudSettings > summary').tap();
+ await toggle.tap();await fullscreen(false);
+ assert.equal(await panel.evaluate(el=>el.open),true);
+ if(!await toggle.count())await frame.locator('#hudSettings > summary').tap();
+ await toggle.tap();await fullscreen(true);
+ await frame.evaluate(()=>document.exitFullscreen());await fullscreen(false);
+ assert.equal(await panel.evaluate(el=>el.open),true);
+ await frame.locator('#resetBtn').tap();
+ assert.equal(await panel.count(),0);
+ await frame.locator('#mainMenu [data-fullscreen]').tap();await fullscreen(true);
+ await frame.locator('#startTraining').tap();await launcher.tap();
+ assert.equal(await panel.evaluate(el=>el.open&&document.fullscreenElement.contains(el)),true);
+ await frame.locator('#resetBtn').tap();assert.equal(await panel.count(),0);
+ await frame.locator('#startShowcase').tap();
+ await frame.locator('#performanceTab').tap();
+ await frame.locator('#showcasePerformanceLab').tap();
+ assert.equal(await panel.evaluate(el=>el.open&&document.fullscreenElement.contains(el)),true);
+ await summary.tap();assert.equal(await panel.evaluate(el=>el.open),false);
+ await frame.locator('#showcasePerformanceLab').tap();
+ await frame.locator('#benchmarkStart').tap();
+ await frame.locator('#benchmarkStop').tap();
+ assert.match(await frame.locator('#benchmarkProgress').textContent(),/stopped/i);
+ await frame.locator('#exitShowcase').tap();
+ assert.equal(await panel.count(),0);
 });
