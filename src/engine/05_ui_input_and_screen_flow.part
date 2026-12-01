@@ -257,13 +257,14 @@ function setupHold(trigger,id){
   if(hold.open){
    const choice=highlightPopup(e.clientX,e.clientY);
    if(choice){finishHold(choice);return;}
+   if(!pointInButton(trigger,e.clientX,e.clientY)){finishHold(null);return;}
    // Releasing capture after a hold leaves the picker open for an explicit choice.
    hold.pointer=null;
    popup.querySelector('[aria-pressed="true"]')?.focus({preventScroll:true});
    return;
   }
   const inRange=Math.hypot(e.clientX-hold.startX,e.clientY-hold.startY)<=FORMATION_SLOP;
-  if(!inRange||!pointInButton(trigger,e.clientX,e.clientY)){finishHold(null,false);return;}
+  if(!inRange||!trigger.contains(document.elementFromPoint(e.clientX,e.clientY))){finishHold(null,false);return;}
   finishHold(nextFormation[state.squads[id].formation],false);
  });
  for(const type of ['pointercancel','lostpointercapture'])
@@ -1321,7 +1322,7 @@ function renderArmyRecoveryControls(){
 
 const hudSettings=$('hudSettings');
 document.addEventListener('pointerdown',event=>{
- if(hudSettings.open&&!hudSettings.contains(event.target))hudSettings.open=false;
+ if(hudSettings.open&&!hudSettings.contains(event.target)&&!event.target.closest('dialog'))hudSettings.open=false;
 },true);
 hudSettings.addEventListener('keydown',event=>{
  if(event.key!=='Escape'||!hudSettings.open)return;

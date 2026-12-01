@@ -7,7 +7,7 @@ import {buildName,chromium,fixtureBoot,launchOptions} from './silhouette-fixture
 
 const three=process.env.THREE_BUILD_DIR||dirname(createRequire(import.meta.url).resolve('three'));
 const origin='http://localhost:4177';
-const dist=new URL('../dist/',import.meta.url).pathname;
+const dist=process.env.RUI_DIST||new URL('../dist/',import.meta.url).pathname;
 const baseline=process.env.RUI_BASELINE_DIST,evidence=process.env.RUI_EVIDENCE_DIR;
 const probe=`
  const commands=[], recipients=[], originalAction=action;
@@ -160,7 +160,7 @@ test('740×360 Guest Room stays separate from tactics and a formation tap reache
  await guest.waitForFunction(()=>rui.read().role==='guest',null,{polling:50});
  await host.evaluate(()=>{rui.mixed([0,1]);rui.publish();});
  await guest.waitForFunction(()=>rui.read().phase==='combat',null,{polling:50});
- await guest.evaluate(()=>document.getElementById('lobby').hidden=true);
+ await guest.evaluate(()=>{document.getElementById('lobby').hidden=true;rui.size();});
  await guest.touchscreen.tap(648.78,80);
  assert.equal(await guest.evaluate(()=>rui.read().armed),'neutral');
  if(await guest.locator('#lobby').isVisible())await guest.locator('#lobbyClose').tap();
