@@ -1,5 +1,18 @@
 # Changelog
 
+## v4.48 — Hero Focus Integration
+
+- Made VIS-04C swords, lance segmentation, attachments and animated standards the default production assets. Presets still customize colors and banner styling.
+
+- Integrated keyboard and mouse and landscape touch Focus controls for an owned Lone Hero.
+- Added aim-based attacks, mobile target locks, planted basic attack commitments and skill previews and poses.
+- Integrated host-authoritative Focus input, guest prediction, interruption handling and negotiated snapshot state.
+- Kept VIS-04C appearance presets and the existing production renderer and room lifecycle.
+
+- Corrected several resurrection handoffs and added battlefield Assist on a downed army marker. The intermittent owner-reported resurrection failure remains open.
+
+[Release record](docs/v4.48-release.md) · [Control guide](docs/hero-focus-controls.md) · [Integration and acceptance](docs/hf-int-01.md)
+
 ## v4.47 — Visual Foundations Integration
 
 - Added Visual Showcase with 50-, 100- and 200-figure lineups, terrain and camera controls, and an appearance editor.

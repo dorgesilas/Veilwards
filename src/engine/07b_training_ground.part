@@ -270,6 +270,7 @@ function changeTrainingUpgrade(id,direction){
 }
 function resetTrainingCombatTest(){
  if(!state.training||net.mode!=='solo')return false;
+ stopViewerFocus();
  const diagnosticBefore=combatRecorderActive()?combatRecorderSnapshot():null;
  disarmTacticalCommand();
  // Preserve identities, current coordinates, each army's selected upgrades.

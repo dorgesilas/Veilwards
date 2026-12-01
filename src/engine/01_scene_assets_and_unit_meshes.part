@@ -311,6 +311,7 @@ const figureSilhouetteShapes=new Set([ceramicBody,ceramicHead,ceramicHat,ceramic
 let instanceFigureSilhouettes=false,figureSilhouetteInstancingEnabled=true;
 const figureSilhouetteFrame={instances:0,batches:0,capacity:0,uploadBytes:0};
 const figureSphereMatrix=new THREE.Matrix4(),figureSphereRotation=new THREE.Quaternion();
+const figurePartEuler=new THREE.Euler(0,0,0,'YXZ');
 const figureSpherePosition=new THREE.Vector3(),figureSphereScale=new THREE.Vector3();
 let instanceFigureSpheres=false,figureSphereInstanceCapacity=0;
 function growPaintedFigureBatch(geometry,previous,name){
@@ -332,14 +333,15 @@ function growPaintedFigureBatch(geometry,previous,name){
  scene.add(batch);
  return batch;
 }
-function writePaintedFigureInstance(batch,x,y,z,sx,sy,sz,linearColor,rot){
+function writePaintedFigureInstance(batch,x,y,z,sx,sy,sz,linearColor,rot,pitch,roll){
  const index=batch.count++;
- figureSphereRotation.set(0,Math.sin(rot*.5),0,Math.cos(rot*.5));
+ if(pitch||roll)figureSphereRotation.setFromEuler(figurePartEuler.set(pitch,rot,roll));
+ else figureSphereRotation.set(0,Math.sin(rot*.5),0,Math.cos(rot*.5));
  figureSphereMatrix.compose(figureSpherePosition.set(x,y,z),figureSphereRotation,figureSphereScale.set(sx,sy,sz));
  batch.setMatrixAt(index,figureSphereMatrix);
  batch.setColorAt(index,linearColor);
 }
-function drawFigureSphereInstance(x,y,z,sx,sy,sz,linearColor,rot){
+function drawFigureSphereInstance(x,y,z,sx,sy,sz,linearColor,rot,pitch=0,roll=0){
  const geometry=paintedUnitGeometry(ball,rot);
  let batch=figureSphereBatches.get(geometry);
  if(!batch||batch.count===batch.instanceMatrix.count){
@@ -348,11 +350,11 @@ function drawFigureSphereInstance(x,y,z,sx,sy,sz,linearColor,rot){
   figureSphereInstanceCapacity+=batch.instanceMatrix.count-(previous?.instanceMatrix.count??0);
   figureSphereBatches.set(geometry,batch);
  }
- writePaintedFigureInstance(batch,x,y,z,sx,sy,sz,linearColor,rot);
+ writePaintedFigureInstance(batch,x,y,z,sx,sy,sz,linearColor,rot,pitch,roll);
 }
 // The caller supplies the final appearance. A batch is keyed by baked geometry;
 // all eligible parts use the same opaque painted material and caster policy.
-function drawFigureSilhouetteInstance(shape,x,y,z,sx,sy,sz,linearColor,rot){
+function drawFigureSilhouetteInstance(shape,x,y,z,sx,sy,sz,linearColor,rot,pitch=0,roll=0){
  const geometry=paintedUnitGeometry(shape,rot);
  let batch=figureSilhouetteBatches.get(geometry);
  if(!batch||batch.count===batch.instanceMatrix.count){
@@ -361,16 +363,16 @@ function drawFigureSilhouetteInstance(shape,x,y,z,sx,sy,sz,linearColor,rot){
   batch.userData.allocateInstanceBuffers=true;
   figureSilhouetteBatches.set(geometry,batch);
  }
- writePaintedFigureInstance(batch,x,y,z,sx,sy,sz,linearColor,rot);
+ writePaintedFigureInstance(batch,x,y,z,sx,sy,sz,linearColor,rot,pitch,roll);
 }
-function drawAppearanceEquipmentInstance(shape,x,y,z,sx,sy,sz,rot){
+function drawAppearanceEquipmentInstance(shape,x,y,z,sx,sy,sz,linearColor,rot,pitch=0,roll=0){
  const geometry=paintedUnitGeometry(shape,rot);
  let batch=appearanceEquipmentBatches.get(geometry);
  if(!batch||batch.count===batch.instanceMatrix.count){
   batch=growPaintedFigureBatch(geometry,batch,'Appearance equipment instances');
   appearanceEquipmentBatches.set(geometry,batch);
  }
- writePaintedFigureInstance(batch,x,y,z,sx,sy,sz,batch.material.color,rot);
+ writePaintedFigureInstance(batch,x,y,z,sx,sy,sz,linearColor,rot,pitch,roll);
 }
 function finishAppearanceEquipment(){
  for(const [geometry,batch] of appearanceEquipmentBatches){
@@ -499,8 +501,8 @@ function releaseLostRenderResources(){
  for(const batch of figureSilhouetteBatches.values())batch.userData.allocateInstanceBuffers=true;
 }
 function resetSelectedOutline(){selectedOutlineParts=0}
-function addSelectedOutlinePart(shape,x,y,z,sx,sy,sz,rot){
- if(![x,y,z,sx,sy,sz,rot].every(Number.isFinite))return;
+function addSelectedOutlinePart(shape,x,y,z,sx,sy,sz,rot,pitch=0,roll=0){
+ if(![x,y,z,sx,sy,sz,rot,pitch,roll].every(Number.isFinite))return;
  let obj=selectedOutlineMaskMeshes[selectedOutlineParts];
  if(!obj){
   obj=new THREE.Mesh(shape.geometry,selectedOutlineMaskMaterial);
@@ -508,7 +510,7 @@ function addSelectedOutlinePart(shape,x,y,z,sx,sy,sz,rot){
   obj.castShadow=false;obj.receiveShadow=false;
   selectedOutlineMaskScene.add(obj);selectedOutlineMaskMeshes.push(obj);
  }
- obj.geometry=shape.geometry;obj.position.set(x,y,z);obj.rotation.set(0,rot,0);
+ obj.geometry=shape.geometry;obj.position.set(x,y,z);obj.rotation.set(pitch,rot,roll,'YXZ');
  obj.scale.set(sx,sy,sz);obj.visible=true;selectedOutlineParts++;
 }
 const outlineRestoreColor=new THREE.Color();
@@ -588,24 +590,24 @@ function renderSelectedOutline(capture=null){
  finally{finishOutlinePass(failed);}
  if(net.frameRecovery)framePresentationPassed('outline-composite');
 }
-function draw(shape,x,y,z,sx,sy,sz,color,rot=0,paintUnit=false,opacity=1){
+function draw(shape,x,y,z,sx,sy,sz,color,rot=0,paintUnit=false,opacity=1,pitch=0,roll=0){
  // Reject invalid transforms before they reach Three.js or the shadow map.
- if(![x,y,z,sx,sy,sz,rot].every(Number.isFinite))return;
+ if(![x,y,z,sx,sy,sz,rot,pitch,roll].every(Number.isFinite))return;
  const slot=typeof color==='object'?color:null;
  const matte=paintUnit==='matte';
  if(shape===ball&&paintUnit===true&&instanceFigureSpheres&&opacity>=.995&&sx>0&&sy>0&&sz>0){
-  drawFigureSphereInstance(x,y,z,sx,sy,sz,slot?.painted.color??paintedVertexMaterial(color).color,rot);
+  drawFigureSphereInstance(x,y,z,sx,sy,sz,slot?.painted.color??paintedVertexMaterial(color).color,rot,pitch,roll);
   return;
  }
  if(shape.appearanceEquipment&&paintUnit===true&&instanceFigureSilhouettes&&opacity>=.995&&sx>0&&sy>0&&sz>0){
-  drawAppearanceEquipmentInstance(shape,x,y,z,sx,sy,sz,rot);
+  drawAppearanceEquipmentInstance(shape,x,y,z,sx,sy,sz,slot?.painted.color??paintedVertexMaterial(color).color,rot,pitch,roll);
   return;
  }
  const soldierPart=paintUnit&&figureSilhouetteShapes.has(shape);
  // Material modes other than the existing baked paint, and transforms that
  // cannot be instanced with the original face orientation, stay pooled.
  if(soldierPart&&paintUnit===true&&instanceFigureSilhouettes&&opacity>=.995&&sx>0&&sy>0&&sz>0){
-  drawFigureSilhouetteInstance(shape,x,y,z,sx,sy,sz,slot?.painted.color??paintedVertexMaterial(color).color,rot);
+  drawFigureSilhouetteInstance(shape,x,y,z,sx,sy,sz,slot?.painted.color??paintedVertexMaterial(color).color,rot,pitch,roll);
   return;
  }
  const isSeam=color==='#fff0b1';
@@ -625,7 +627,7 @@ function draw(shape,x,y,z,sx,sy,sz,color,rot=0,paintUnit=false,opacity=1){
   obj.frustumCulled=false;obj.userData.baseMaterial=mat;scene.add(obj);pool.push(obj);
  }
  if(paintUnit&&!matte)obj.geometry=paintedUnitGeometry(shape,rot);
- usedPools.set(key,index+1);obj.visible=true;obj.position.set(x,y,z);obj.rotation.set(0,rot,0);obj.scale.set(sx,sy,sz);
+ usedPools.set(key,index+1);obj.visible=true;obj.position.set(x,y,z);obj.rotation.set(pitch,rot,roll,'YXZ');obj.scale.set(sx,sy,sz);
  // Camera-only occlusion fades on individual terrain objects. Never mutate
  // the globally shared painted materials (other walls would fade too).
  if(opacity<.995){

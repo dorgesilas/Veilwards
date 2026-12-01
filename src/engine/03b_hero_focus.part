@@ -1,0 +1,673 @@
+// Focus sessions are transient battlefield input, outside saves and combat records.
+const heroFocusSessions=new Map();
+const focusView={session:null,keys:new Set(),pointer:null,lastMouse:null,attackPointer:null,attackDrag:null,stick:null,skillDrag:null};
+const FOCUS_MOVE_KEYS=new Set(['w','a','s','d']);
+const FOCUS_STICK_DEADZONE=.02;
+
+function focusEligible(s,owner,detached=false){
+ return !net.frameFatal&&state.phase==='combat'&&!state.ended&&!battlefieldRecoveryPaused()&&
+  s?.owner===owner&&(detached||state.players.includes(owner))&&s.archetype==='lone'&&s.alive&&!s.retired&&s.hp>0&&armyLifecycle(s)==='active';
+}
+function focusSessionFor(s){
+ const session=heroFocusSessions.get(s?.owner);
+ return session?.battlefield===state&&session.squad===s&&session.wave===state.wave&&
+  session.runId===state.run?.id&&session.encounter===state.run?.encounterIndex&&focusEligible(s,s.owner,session.detached)?session:null;
+}
+function beginHeroFocus(s,owner,profile='pc'){
+ if(!focusEligible(s,owner)||heroFocusSessions.has(owner)){
+  recordFocusAttackTrace('entry-rejected',s,null,heroFocusSessions.has(owner)?'session-already-active':'hero-ineligible',{owner,requestedProfile:profile});
+  return null;
+ }
+ clearTacticalOrder(s);overrideArmyAssist(s);
+ s.route=[];s.moveVelocity=0;s.turnProgress=1;s.turnTo=s.heading;
+ delete s.selectedEnemyId;delete s.skillRequested;
+ localMoveTargets.delete(s.id);
+ const session={battlefield:state,squad:s,profile,wave:state.wave,runId:state.run?.id,encounter:state.run?.encounterIndex,
+  generation:++focusGeneration,inputSeq:0,dx:0,dz:0,aim:null,targetId:null,
+  attackHeld:false,attackTap:false,attackArmed:false,attackHeading:null,touchMoving:false,skillAiming:false,inputSuspended:false};
+ heroFocusSessions.set(owner,session);
+ recordFocusAttackTrace('entry',s,session,'focus-entered');
+ dirty=true;
+ return session;
+}
+function clearHeroFocusInput(session){
+ session.dx=0;session.dz=0;session.aim=null;session.attackHeld=false;session.attackTap=false;session.skillAiming=false;
+ if(session.profile==='touch'){session.touchMoving=false;session.attackArmed=false;}
+}
+function endHeroFocus(session,reason='explicit-exit',send=true){
+ if(heroFocusSessions.get(session.squad.owner)!==session)return;
+ recordFocusAttackTrace('exit',session.squad,session,reason);
+ heroFocusSessions.delete(session.squad.owner);
+ if(send&&session.peerId)p2pSend('focus',{kind:'ended',epoch:session.epoch,beginSeq:session.beginSeq,generation:session.generation},session.peerId);
+ clearHeroFocusInput(session);session.targetId=null;session.attackArmed=false;session.attackHeading=null;
+ if(session.battlefield===state){
+  const s=session.squad;
+  s.moveVelocity=0;s.turnTo=s.heading;s.combatFaceTime=0;delete s.skillRequested;
+ }
+ dirty=true;
+}
+function suspendFocusInput(session,reason='input-timeout'){
+ if(!session.inputSuspended){
+  recordFocusAttackTrace('timeout',session.squad,session,reason);
+  session.inputSuspended=true;dirty=true;
+ }
+ clearHeroFocusInput(session);
+}
+function detachTouchFocus(session){
+ session.detached=true;session.peerId=null;
+ suspendFocusInput(session,'peer-departure');
+}
+function pruneHeroFocus(){
+ for(const session of heroFocusSessions.values()){
+  const s=session.squad;
+  if(state.squads[s.id]!==s||focusSessionFor(s)!==session){
+   endHeroFocus(session,s.alive?'battlefield-invalidated':'hero-inactive');
+  }else if(session.peerId&&performance.now()-session.lastInputAt>FOCUS_INPUT_TIMEOUT)suspendFocusInput(session);
+  else if(state.paused)clearHeroFocusInput(session);
+ }
+}
+function viewerFocusSession(){
+ const session=focusView.session;
+ if(!session||session.squad.owner!==net.slot)return null;
+ if(net.mode==='guest')return session.epoch!==undefined&&session.epoch===net.focusEpoch&&focusEligible(state.squads[session.squad.id],net.slot)?session:null;
+ return focusSessionFor(session.squad)===session?session:null;
+}
+function resetViewerFocusInput(send=true){
+ const session=focusView.session;
+ if(send&&(focusView.attackPointer!==null||session?.attackTap))requestPCFocusAttack(session,'cancel');
+ if(focusView.skillDrag){if(send)setFocusSkillAiming(session,false);$('focusCancel').hidden=true;}
+ if(send&&session?.profile==='touch'&&!session.touchDisarmPending&&(session.attackArmed||session.attackHeld||session.touchMoving||focusView.attackDrag||
+    (session.touchArmSeq||0)>(session.touchDisarmSeq||0)))requestTouchFocusAttack(session,'reset');
+ focusView.keys.clear();focusView.pointer=null;focusView.attackPointer=null;focusView.attackDrag=null;
+ focusView.stick=null;focusView.skillDrag=null;
+ if(session)clearHeroFocusInput(session);
+}
+function onFocusViewerVisibilityChange(){
+ if(document.hidden)resetViewerFocusInput();
+}
+function stopViewerFocus(send=true,restore=true,reason='explicit-exit'){
+ const session=focusView.session;
+ if(!session)return;
+ document.removeEventListener('visibilitychange',onFocusViewerVisibilityChange);
+ resetViewerFocusInput(send);focusView.session=null;
+ if(session.epoch){
+  recordFocusAttackTrace('viewer-exit',session.squad,session,reason);
+  if(send)sendGuestFocus(session,'end',{beginSeq:session.beginSeq});
+  if(restore)restoreGuestFocusPosition(session);
+  session.attackArmed=false;session.attackHeading=null;session.targetId=null;
+ }else endHeroFocus(session,reason);
+ dirty=true;
+}
+function canEnterViewerFocus(){
+ return net.mode==='solo'||net.mode==='host'||net.mode==='guest'&&!!net.focusEpoch;
+}
+function enterViewerFocus(profile='pc'){
+ const s=state.squads[selected],current=viewerFocusSession();
+ if(!canEnterViewerFocus()||current||!focusEligible(s,net.slot)){
+  recordFocusAttackTrace('viewer-entry-rejected',s,current,current?'session-already-active':'viewer-ineligible',{requestedProfile:profile});
+  return false;
+ }
+ const session=net.mode==='guest'?beginGuestFocus(s,profile):beginHeroFocus(s,net.slot,profile);
+ if(!session)return false;
+ if(net.mode==='guest'){
+  net.pendingMoves.delete(s.id);net.pendingTargets.delete(s.id);localMoveTargets.delete(s.id);
+  net.remoteTargets.delete('s'+s.id);
+  if(!guestMoveAuthority.has(s.id))rememberGuestMoveAuthority(s);
+  s.route=[];s.moveVelocity=0;
+ }
+ replaceViewerSelection([s.id],s.id);
+ focusView.session=session;
+ document.addEventListener('visibilitychange',onFocusViewerVisibilityChange);
+ if(session.epoch)recordFocusAttackTrace('viewer-entry-request',s,session,'awaiting-host');
+ if(profile==='pc')focusView.pointer=focusView.lastMouse;
+ return true;
+}
+function focusWorldDirection(right,forward){
+ const yaw=cameraRig.yaw,cos=Math.cos(yaw),sin=Math.sin(yaw);
+ const scale=Math.max(1,Math.hypot(right,forward));
+ return {dx:(right*cos-forward*sin)/scale,dz:(-right*sin-forward*cos)/scale};
+}
+function updateViewerFocusInput(){
+ if(!focusView.session)return;
+ const session=viewerFocusSession();
+ if(!session){stopViewerFocus(true,true,'viewer-invalidated');return;}
+ if(session.viewStale)return;
+ if(state.paused||!$('lobby').hidden){resetViewerFocusInput();return;}
+ if(session.profile==='touch'){
+  updateViewerTouchMovement(session);
+  updateTouchAttackGesture(session);
+  const gesture=focusView.skillDrag;
+  session.aim=gesture?.cancelled?null:gesture?.heading??null;
+  return;
+ }
+ const right=(focusView.keys.has('d')?1:0)-(focusView.keys.has('a')?1:0);
+ const forward=(focusView.keys.has('w')?1:0)-(focusView.keys.has('s')?1:0);
+ Object.assign(session,focusWorldDirection(right,forward));
+ if(focusView.pointer){
+  const s=session.squad,p=cameraScreenGround(focusView.pointer,terrain(s.x,s.z));
+  const dx=p.x-(s.x-MAP_CENTER.x),dz=p.z-(s.z-MAP_CENTER.z);
+  if(Math.hypot(dx,dz)>.03)session.aim=Math.atan2(dx,dz);
+ }
+}
+
+function touchMoveActive(dx,dz){return dx*dx+dz*dz>FOCUS_STICK_DEADZONE*FOCUS_STICK_DEADZONE;}
+function setTouchMoving(session,moving){
+ session.touchMoving=moving;
+ if(!moving)return;
+ if(session.attackArmed){session.attackArmed=false;dirty=true;}
+}
+function updateViewerTouchMovement(session){
+ const stick=focusView.stick,{dx,dz}=focusWorldDirection(stick?.right||0,stick?.forward||0);
+ const moving=touchMoveActive(dx,dz),changed=moving!==!!session.touchMoving;
+ session.dx=moving?dx:0;session.dz=moving?dz:0;
+ setTouchMoving(session,moving);
+ if(!changed)return;
+ if(focusView.attackDrag&&moving)focusView.attackDrag.moved=true;
+ if(session.epoch&&session.generation!==null){
+  const seq=sendGuestFocus(session,'touchMove',{moving});
+  if(moving){
+   session.touchDisarmPending=!seq;
+   if(seq)session.touchDisarmSeq=seq;
+  }
+ }
+ syncFocusAttackHUD(session);
+}
+function applyTouchFocusAttack(session,edge){
+ if(session?.profile!=='touch')return false;
+ if(edge==='press'){
+  if(state.paused||session.inputSuspended||!session.touchMoving||session.attackHeld)return false;
+  session.attackHeld=true;
+ }else if(edge==='reset')clearHeroFocusInput(session);
+ else{
+  session.attackHeld=false;
+  if(edge==='cancel')session.attackTap=false;
+ }
+ dirty=true;
+ return true;
+}
+function requestTouchFocusAttack(session,edge){
+ if(session?.profile!=='touch'||edge==='press'&&(session.viewStale||session.inputSuspended||!session.touchMoving))return false;
+ if(session.epoch){
+  const seq=session.generation!==null&&sendGuestFocus(session,'touchAttack',{edge});
+  if(edge==='reset'){
+   session.touchDisarmPending=session.generation!==null&&!seq;
+   if(seq)session.touchDisarmSeq=seq;
+  }
+  if(!seq&&edge==='press')return false;
+ }
+ const applied=applyTouchFocusAttack(session,edge);
+ syncFocusAttackHUD(session);
+ return applied;
+}
+
+function applyPCFocusAttack(session,edge,heading){
+ if(session?.profile!=='pc')return false;
+ if(edge==='press'){
+  if(state.paused||session.inputSuspended||session.attackHeld)return false;
+  session.attackHeld=true;session.attackTap=true;
+  if(heading!==null)session.aim=heading;
+ }else{
+  if(focusAttackTrace&&session.squad.ordinaryBusyRemaining>0)recordFocusAttackTrace(
+   'commitment-continues',session.squad,session,'existing-basic-after-'+edge,focusAttackCommitment.get(session.squad));
+  session.attackHeld=false;
+  if(edge==='cancel')session.attackTap=false;
+ }
+ return true;
+}
+function requestPCFocusAttack(session,edge){
+ if(session?.profile!=='pc'||session.viewStale&&edge==='press')return false;
+ if(net.mode==='guest'){
+  if(session.generation===null)return false;
+  return !!sendGuestFocus(session,'pcAttack',{edge,heading:edge==='press'?session.aim:null});
+ }
+ return applyPCFocusAttack(session,edge,session.aim);
+}
+
+function validFocusTarget(s,target){return target?.hp>0&&dist(s,target)<=s.range+.001;}
+function lockedFocusTarget(s,session){
+ return session.targetId===null?null:(state.enemies.find(e=>e.id===session.targetId&&validFocusTarget(s,e))||null);
+}
+function focusTargetInCone(s,target,heading){
+ return Math.abs(angleDelta(heading,Math.atan2(target.x-s.x,target.z-s.z)))<=Math.PI/4+1e-9;
+}
+function compareFocusTargets(s,a,b){return a.hp-b.hp||dist(s,a)-dist(s,b)||a.id-b.id;}
+function acquireFocusTarget(s,session){
+ const locked=lockedFocusTarget(s,session);
+ if(locked)return locked;
+ let best=null;
+ if(session.attackArmed||session.attackTap||session.attackHeld&&session.touchMoving||session.attackHeading!==null||session.targetId!==null){
+  for(const e of state.enemies){
+   if(validFocusTarget(s,e)&&(session.attackHeading===null||focusTargetInCone(s,e,session.attackHeading))&&
+      (!best||compareFocusTargets(s,e,best)<0))best=e;
+  }
+ }
+ session.targetId=best?.id??null;
+ return best;
+}
+function applyFocusTarget(session,mode,value){
+ if(session?.profile!=='touch'||state.paused)return false;
+ const s=session.squad;
+ if(mode==='manual'){
+  const target=state.enemies.find(e=>e.id===value&&validFocusTarget(s,e));
+  if(!target)return false;
+  session.targetId=target.id;session.attackHeading=null;
+ }else if(mode==='cone'){
+  session.attackHeading=value;session.targetId=null;
+  acquireFocusTarget(s,session);
+ }else if(mode==='tap'||mode==='strike'){
+  if(mode==='strike'||session.touchMoving)session.attackTap=true;
+  else session.attackArmed=true;
+  acquireFocusTarget(s,session);
+ }else return false;
+ dirty=true;
+ return true;
+}
+function requestFocusTarget(session,mode,value=null){
+ if(session?.profile!=='touch'||state.paused||session.viewStale)return false;
+ if(session.touchMoving&&mode==='tap')mode='strike';
+ if(net.mode==='guest'){
+  const seq=session.generation!==null&&sendGuestFocus(session,'target',{mode,value});
+  if(seq&&mode==='tap')session.touchArmSeq=seq;
+  return !!seq;
+ }
+ const applied=applyFocusTarget(session,mode,value);
+ syncFocusAttackHUD(session);
+ return applied;
+}
+function focusWideSlashHeading(session){
+ const s=session.squad,target=session.profile==='touch'?lockedFocusTarget(s,session):null;
+ return target?Math.atan2(target.x-s.x,target.z-s.z):
+  (session.profile==='pc'?session.aim:null)??s.bodyHeading??s.heading;
+}
+function setFocusSkillAiming(session,active){
+ if(session?.profile!=='touch'||active&&session.viewStale)return false;
+ if(net.mode==='guest'){
+  if(session.generation===null)return false;
+  if(!sendGuestFocus(session,'skillAim',{active})&&active)return false;
+ }
+ session.skillAiming=active;
+ return true;
+}
+function requestFocusSkill(session,which,manualHeading){
+ if(!session||state.paused||session.viewStale)return false;
+ const heading=which===0?(manualHeading??focusWideSlashHeading(session)):null;
+ if(net.mode==='guest'){
+  if(session.generation===null)return false;
+  const sent=!!sendGuestFocus(session,'skill',{which,heading});
+  session.skillAiming=false;
+  return sent;
+ }
+ return performFocusSkill(session,which,heading);
+}
+function performFocusSkill(session,which,heading){
+ if(!session||state.paused||!Number.isInteger(which)||which<0||which>=session.squad.cost)return false;
+ session.skillAiming=false;
+ skill(session.squad.id,which,which===0?(heading??focusWideSlashHeading(session)):undefined,session.generation);
+ return true;
+}
+
+function stepFocusMovement(s,dt,input,stats=s){
+ const length=Math.hypot(input.dx,input.dz);
+ const profile=marchProfile(stats),current=s.moveVelocity||0;
+ if(!length){s.moveVelocity=Math.max(0,current-profile.brake*dt);return;}
+ s.moveVelocity=Math.min(marchMaxSpeed(stats),current+profile.accel*dt);
+ const distance=s.moveVelocity*dt*Math.min(1,length);
+ if(!distance)return;
+ const steps=Math.ceil(distance/.24);
+ const dx=input.dx/length*distance/steps,dz=input.dz/length*distance/steps;
+ for(let i=0;i<steps;i++){
+  const x=Math.round(s.x),z=Math.round(s.z),nx=Math.round(s.x+dx),nz=Math.round(s.z+dz);
+  if(!blocked(nx,nz)&&!blocked(nx,z)&&!blocked(x,nz)){s.x+=dx;s.z+=dz;continue;}
+  // Slide along a clear edge without crossing a blocked diagonal corner.
+  if(nx!==x&&!blocked(nx,z)){s.x+=dx;continue;}
+  if(nz!==z&&!blocked(x,nz)){s.z+=dz;continue;}
+  if(nx===x&&!blocked(x,z))s.x+=dx;
+  if(nz===z&&!blocked(x,z))s.z+=dz;
+ }
+}
+function faceFocusedHero(s,dt,session,target){
+ if(s.skillCast||s.ordinaryBusyRemaining>0||s.activeSkillBusyRemaining>0)return;
+ const oldHeading=s.bodyHeading??s.heading;
+ const heading=session.aim??(target?Math.atan2(target.x-s.x,target.z-s.z):
+  session.profile==='touch'&&touchMoveActive(session.dx,session.dz)?Math.atan2(session.dx,session.dz):null);
+ if(!Number.isFinite(heading))return;
+ s.heading=heading;s.aimHeading=heading;
+ s.bodyHeading=stepAngle(oldHeading,heading,19*dt);
+ s.combatFaceTime=0;
+}
+function focusBasicTargets(s,session,enemies){
+ const heading=session.aim??s.bodyHeading??s.heading;
+ return enemies.filter(e=>focusTargetInCone(s,e,heading));
+}
+// One reliable, ordered action carries every Focus transition and input. Its
+// version is negotiated in hello/welcome independently of legacy RTS commands.
+const HERO_FOCUS_VERSION=3,FOCUS_INPUT_PERIOD=50,FOCUS_INPUT_TIMEOUT=425,FOCUS_SNAPSHOT_TIMEOUT=2000;
+let focusGeneration=0,focusSnapshotSerial=0;
+function focusBattleKey(){
+ return JSON.stringify([state.run?.id??null,state.run?.encounterIndex??null,state.wave]);
+}
+function focusWelcome(peerId,msg){
+ if(msg.focusVersion!==HERO_FOCUS_VERSION)return {};
+ let auth=net.focusPeers.get(peerId);
+ if(!auth){
+  auth={epoch:++focusGeneration,lastSeq:0,tokens:8,at:performance.now()};
+  net.focusPeers.set(peerId,auth);
+ }
+ return {focusVersion:HERO_FOCUS_VERSION,focusEpoch:auth.epoch};
+}
+function focusSnapshot(){
+ const focusById={};
+ for(const session of heroFocusSessions.values()){
+  const s=session.squad;
+  if(focusSessionFor(s)!==session)continue;
+  focusById[s.id]={generation:session.generation,inputSeq:session.inputSeq,targetId:session.targetId,range:s.range,
+   attackArmed:session.attackArmed,attackHeading:session.attackHeading,inputSuspended:session.inputSuspended,
+   casting:!!s.skillCast,busy:!!s.skillCast||s.ordinaryBusyRemaining>0||s.activeSkillBusyRemaining>0};
+  if(session.ordinaryRevision)focusById[s.id].ordinaryRevision=session.ordinaryRevision;
+  if(session.touchIntentSeq)focusById[s.id].touchIntentSeq=session.touchIntentSeq;
+ }
+ return {focusSerial:++focusSnapshotSerial,focusById};
+}
+// Report only transitions of the existing action clock to this hero's owner.
+function publishFocusOrdinaryTransition(session){
+ const s=session.squad,remaining=s.ordinaryBusyRemaining||0;
+ const committed=remaining>0;
+ if(committed===!!session.ordinaryCommitted)return;
+ session.ordinaryCommitted=committed;
+ const revision=session.ordinaryRevision=(session.ordinaryRevision||0)+1;
+ p2pSend('focus',{kind:'ordinaryCommitment',epoch:session.epoch,generation:session.generation,revision,
+  at:state.time,remaining,x:s.x,z:s.z,velocity:s.moveVelocity||0,heading:s.bodyHeading??s.heading,
+  casting:!!s.skillCast},session.peerId);
+}
+function receiveGuestOrdinaryCommitment(msg,peerId){
+ if(net.mode!=='guest'||peerId!==net.hostPeer)return;
+ const session=viewerFocusSession();
+ if(!session||session.generation===null||msg.epoch!==session.epoch||msg.generation!==session.generation||
+    !Number.isSafeInteger(msg.revision)||msg.revision<=(session.ordinaryRevision||0)||
+    ![msg.at,msg.remaining,msg.x,msg.z,msg.velocity].every(Number.isFinite)||
+    msg.remaining<0||msg.remaining>ORDINARY_ACTION_CONFIG.executionDuration||msg.velocity<0||
+    !Number.isFinite(msg.heading)||typeof msg.casting!=='boolean')return;
+ const s=session.squad;
+ session.ordinaryRevision=msg.revision;
+ session.ordinaryCommitted=msg.remaining>0;
+ session.casting=msg.casting;
+ session.busy=session.ordinaryCommitted||session.casting;
+ // Roll prediction back once. The displayed figure and its camera can ease to the anchor.
+ const moveVelocity=session.ordinaryCommitted?0:msg.velocity;
+ session.predicted={x:msg.x,z:msg.z,moveVelocity};
+ session.history.length=0;
+ const host=guestMoveAuthority.get(s.id);
+ if(host)Object.assign(host,{x:msg.x,z:msg.z,moveVelocity,bodyHeading:msg.heading});
+ s.ordinaryBusyRemaining=msg.remaining;
+ s.moveVelocity=moveVelocity;
+ s.targetBodyHeading=msg.heading;
+ // The local animation clock can age the pose but only the host releases movement.
+ s.attackPulse=Math.max(0,msg.remaining-Math.max(0,state.time-msg.at));
+}
+function olderFocusOrdinary(session,metadata){
+ return (metadata.ordinaryRevision||0)<(session.ordinaryRevision||0);
+}
+function sendGuestFocus(session,kind,payload={}){
+ if(!net.focusEpoch||session.epoch!==net.focusEpoch||!net.hostPeer)return false;
+ const seq=++net.focusSeq;
+ if(!p2pSend('focus',{...payload,kind,epoch:session.epoch,seq,generation:session.generation},net.hostPeer))return false;
+ if(focusAttackTrace&&kind!=='input')recordFocusAttackTrace('viewer-command',session.squad,session,kind,{seq,edge:payload.edge});
+ return seq;
+}
+function beginGuestFocus(s,profile){
+ const session={squad:s,profile,epoch:net.focusEpoch,generation:null,requestedAt:performance.now(),
+  targetId:null,dx:0,dz:0,aim:null,attackHeld:false,attackTap:false,attackArmed:false,attackHeading:null,touchMoving:false,
+  skillAiming:false,lastSend:-Infinity,
+  history:[],predicted:{x:s.x,z:s.z,moveVelocity:0},casting:false,busy:false};
+ const beginSeq=sendGuestFocus(session,'begin',{id:s.id,profile,battle:focusBattleKey(),rtsSeq:net.nextMoveSeq});
+ if(!beginSeq)return null;
+ session.beginSeq=beginSeq;
+ return session;
+}
+function focusRequestInput(session,now){
+ if(session.generation===null||now-session.lastSend<FOCUS_INPUT_PERIOD)return;
+ const {dx,dz}=session;
+ const seq=sendGuestFocus(session,'input',{dx,dz,aim:session.aim,aiming:session.skillAiming,receiving:!session.viewStale,
+  disarm:session.touchDisarmPending||undefined});
+ if(!seq)return;
+ if(session.touchDisarmPending){session.touchDisarmPending=false;session.touchDisarmSeq=seq;}
+ // Keep movement that has a matching input on the wire. Other predicted
+ // steps are held visually until the next authoritative correction.
+ session.history=session.history.filter(step=>step.seq!==Infinity||step.dx===dx&&step.dz===dz);
+ for(const step of session.history)if(step.seq===Infinity)step.seq=seq;
+ Object.assign(session,{lastInputSeq:seq,lastDx:dx,lastDz:dz,lastSend:now});
+}
+function syncGuestFocusAck(msg,peerId){
+ if(net.mode!=='guest'||peerId!==net.hostPeer||msg?.epoch!==net.focusEpoch)return;
+ const session=focusView.session;
+ if(!session||msg.beginSeq!==session.beginSeq)return;
+ if(msg.kind==='begun'&&session.generation===null&&Number.isSafeInteger(msg.generation)&&Number.isSafeInteger(msg.serial)){
+  session.generation=msg.generation;session.startedAfter=msg.serial;
+  recordFocusAttackTrace('viewer-entry-confirmed',session.squad,session,'host-accepted');
+ }
+ if(msg.kind==='rejected'||(msg.kind==='ended'&&msg.generation===session.generation)){
+  stopViewerFocus(false,true,msg.kind==='rejected'?'host-rejected':'host-ended');
+ }
+}
+function focusHeadingValid(heading){return heading===null||(Number.isFinite(heading)&&Math.abs(heading)<=Math.PI);}
+function receiveHostFocus(msg,peerId){
+ const owner=net.peers.get(peerId),auth=net.focusPeers.get(peerId);
+ if(net.mode!=='host'||!Number.isInteger(owner)||!auth||msg?.epoch!==auth.epoch||
+    !Number.isSafeInteger(msg.seq)||msg.seq<=auth.lastSeq)return;
+ auth.lastSeq=msg.seq;
+ const current=heroFocusSessions.get(owner);
+ if(msg.kind==='end'){
+  if(current?.peerId===peerId&&current.beginSeq===msg.beginSeq&&
+     (msg.generation===null||msg.generation===current.generation))endHeroFocus(current);
+  return;
+ }
+ const ownsSession=current?.peerId===peerId&&msg.generation===current.generation&&focusSessionFor(current.squad)===current;
+ // A neutral input edge must work even if earlier commands spent the budget.
+ if(msg.kind==='pcAttack'&&(msg.edge==='release'||msg.edge==='cancel')){
+  if(ownsSession)applyPCFocusAttack(current,msg.edge,null);
+  return;
+ }
+ if(ownsSession&&current.profile==='touch'){
+  if(msg.kind==='touchMove'&&typeof msg.moving==='boolean'){
+   if(!current.inputSuspended&&!state.paused)setTouchMoving(current,msg.moving);
+   if(!msg.moving){current.dx=0;current.dz=0;}
+   current.touchIntentSeq=msg.seq;
+   return;
+  }
+  if(msg.kind==='touchAttack'&&['release','cancel','reset'].includes(msg.edge)){
+   applyTouchFocusAttack(current,msg.edge);current.touchIntentSeq=msg.seq;
+   return;
+  }
+ }
+ if(msg.kind==='skillAim'&&msg.active===false){
+  if(ownsSession&&current.profile==='touch')current.skillAiming=false;
+  return;
+ }
+ const now=performance.now();
+ auth.tokens=Math.min(8,auth.tokens+Math.max(0,now-auth.at)*.03);auth.at=now;
+ if(auth.tokens<1)return;
+ auth.tokens--;
+ if(msg.kind==='begin'){
+  pruneHeroFocus();
+  const s=Number.isSafeInteger(msg.id)?state.squads[msg.id]:null;
+  const valid=state.players.includes(owner)&&!state.paused&&['pc','touch'].includes(msg.profile)&&
+   msg.battle===focusBattleKey()&&Number.isSafeInteger(msg.rtsSeq)&&msg.rtsSeq>=0;
+  if(valid&&current?.detached&&focusEligible(s,owner))endHeroFocus(current,'peer-reentered-focus');
+  const session=valid?beginHeroFocus(s,owner,msg.profile):null;
+  if(!session){
+   if(!valid)recordFocusAttackTrace('entry-rejected',s,null,'begin-validation',{owner});
+   p2pSend('focus',{kind:'rejected',epoch:auth.epoch,beginSeq:msg.seq},peerId);
+   return;
+  }
+  Object.assign(session,{peerId,epoch:auth.epoch,beginSeq:msg.seq,lastInputAt:now});
+  s.lastMoveSeq=Math.max(s.lastMoveSeq||0,msg.rtsSeq);
+  p2pSend('focus',{kind:'begun',epoch:auth.epoch,beginSeq:msg.seq,generation:session.generation,serial:focusSnapshotSerial},peerId);
+  return;
+ }
+ if(!ownsSession)return;
+ if(now-current.lastInputAt>FOCUS_INPUT_TIMEOUT)suspendFocusInput(current);
+ if(msg.kind==='input'){
+  if(![msg.dx,msg.dz].every(Number.isFinite)||Math.hypot(msg.dx,msg.dz)>1.000001||
+     !focusHeadingValid(msg.aim)||typeof msg.aiming!=='boolean')return;
+  current.lastInputAt=now;current.inputSeq=msg.seq;
+  if(msg.receiving===false){suspendFocusInput(current,'guest-missing-snapshots');return;}
+  if(current.inputSuspended){
+   current.inputSuspended=false;
+   recordFocusAttackTrace('input-resumed',current.squad,current,'fresh-heartbeat');
+  }
+  if(state.paused){clearHeroFocusInput(current);return;}
+  let {dx,dz}=msg;
+  if(current.profile==='touch'){
+   if(msg.disarm===true)clearHeroFocusInput(current);
+   const moving=touchMoveActive(dx,dz);setTouchMoving(current,moving);
+   if(!moving){dx=0;dz=0;}
+   current.touchIntentSeq=msg.seq;
+  }
+  Object.assign(current,{dx,dz,aim:msg.aim,skillAiming:current.profile==='touch'&&msg.aiming});
+ }else if(current.inputSuspended)return;
+ else if(msg.kind==='pcAttack'&&msg.edge==='press'&&focusHeadingValid(msg.heading)){
+  applyPCFocusAttack(current,msg.edge,msg.heading);
+ }else if(msg.kind==='touchAttack'&&msg.edge==='press'){
+  if(applyTouchFocusAttack(current,'press'))current.touchIntentSeq=msg.seq;
+ }else if(msg.kind==='target'){
+  const {mode,value}=msg;
+  if(mode==='tap'||mode==='strike'||mode==='cone'&&value!==null&&focusHeadingValid(value)||mode==='manual'&&Number.isSafeInteger(value)){
+   if(applyFocusTarget(current,mode,value))current.touchIntentSeq=msg.seq;
+  }
+ }else if(msg.kind==='skillAim'&&msg.active===true&&current.profile==='touch'&&!state.paused){
+  current.skillAiming=true;
+ }else if(msg.kind==='skill'&&focusHeadingValid(msg.heading)){
+  performFocusSkill(current,msg.which,msg.heading);
+ }
+}
+function restoreGuestFocusPosition(session){
+ const s=state.squads[session.squad.id],host=guestMoveAuthority.get(s?.id);
+ if(!s||!host)return;
+ s.route=host.route.map(p=>({...p}));
+ for(const key of GUEST_MOVE_FIELDS)s[key]=host[key];
+ if(session.generation!==null){s.route=[];s.moveVelocity=0;}
+ s.targetBodyHeading=host.bodyHeading??host.heading;
+ net.remoteTargets.set('s'+s.id,{entity:s,x:s.x,z:s.z});
+}
+function acceptGuestFocusSnapshot(s,metadata,serial,sameBattle){
+ const session=focusView.session;
+ if(!session?.epoch||session.squad.id!==s.id)return false;
+ const previous=session.squad;
+ session.squad=s;
+ if(!sameBattle||!focusEligible(s,net.slot)){
+  stopViewerFocus(false,false,'snapshot-invalidated');return false;
+ }
+ if(session.generation===null||serial<=session.startedAfter)return true;
+ if(metadata?.generation!==session.generation){
+  stopViewerFocus(false,false,'snapshot-invalidated');return false;
+ }
+ if(Number.isFinite(metadata.range))s.range=metadata.range;
+ session.targetId=metadata.targetId??null;
+ session.attackArmed=metadata.attackArmed===true&&!session.touchMoving&&!session.touchDisarmPending&&!session.viewStale&&!metadata.inputSuspended&&
+  (metadata.touchIntentSeq||0)>=(session.touchDisarmSeq||0);
+ session.attackHeading=metadata.attackHeading??null;
+ session.inputSuspended=metadata.inputSuspended===true;
+ // Snapshots and Focus messages can arrive in either order.
+ if(olderFocusOrdinary(session,metadata)){
+  for(const key of ['ordinaryBusyRemaining','attackPulse','targetBodyHeading','moveVelocity'])s[key]=previous[key];
+  return true;
+ }
+ session.casting=metadata.casting;session.busy=metadata.busy;
+ const revision=metadata.ordinaryRevision||0,oldRevision=session.ordinaryRevision||0;
+ const wasCommitted=session.ordinaryCommitted;
+ session.ordinaryCommitted=s.ordinaryBusyRemaining>0;
+ session.ordinaryRevision=revision;
+ if(revision&&revision===oldRevision&&session.ordinaryCommitted){
+  s.attackPulse=Math.min(previous.attackPulse||0,s.attackPulse||0);
+  return true; // The notice already gave us the exact stationary position.
+ }
+ const acknowledged=metadata.inputSeq||0;
+ // Inputs sampled during the stop are intent for resume, never motion to replay.
+ if(wasCommitted||session.ordinaryCommitted||revision>oldRevision)session.history.length=0;
+ else session.history=session.history.filter(step=>step.seq>acknowledged);
+ const predicted={x:s.x,z:s.z,moveVelocity:s.moveVelocity||0};
+ if(!session.casting&&!s.loneCastPose)for(const step of session.history)stepFocusMovement(predicted,step.dt,step,s);
+ session.predicted=predicted;
+ return true;
+}
+function stepGuestHeroFocus(dt){
+ const session=viewerFocusSession();
+ if(!session?.epoch)return;
+ const now=performance.now();
+ if(session.generation===null&&now-session.requestedAt>1000){
+  stopViewerFocus(true,true,'begin-ack-timeout');return;
+ }
+ const stale=session.generation!==null&&now-Math.max(net.lastReceive,session.requestedAt)>FOCUS_SNAPSHOT_TIMEOUT;
+ if(stale!==!!session.viewStale){
+  resetViewerFocusInput();
+  session.viewStale=stale;
+  if(stale&&!session.ordinaryCommitted)session.predicted={x:session.squad.x,z:session.squad.z,moveVelocity:0};
+  session.history.length=0;
+  session.lastSend=-Infinity;
+  recordFocusAttackTrace(stale?'viewer-timeout':'viewer-resumed',session.squad,session,stale?'snapshot-timeout':'fresh-snapshot');
+  dirty=true;
+ }
+ focusRequestInput(session,now);
+ if(state.paused||stale)return;
+ const s=session.squad;
+ if(!session.ordinaryCommitted&&!session.casting&&!s.loneCastPose){
+  const {dx,dz}=session,submitted=dx===session.lastDx&&dz===session.lastDz;
+  const input={seq:submitted?session.lastInputSeq:Infinity,at:now,dt,dx,dz};
+  session.history.push(input);
+  while(session.history.length>32||now-session.history[0].at>350)session.history.shift();
+  stepFocusMovement(session.predicted,dt,input,s);
+ }
+ const desired=session.predicted,dx=desired.x-s.x,dz=desired.z-s.z,distance=Math.hypot(dx,dz);
+ let blend=1-Math.exp(-30*dt);
+ if(session.ordinaryCommitted){
+  // Corrections should never carry the planted figure faster than its normal march.
+  if(distance>0)blend=Math.min(blend,marchMaxSpeed(s)*dt/distance);
+ }else if(distance>1.25)blend=1;
+ s.x+=dx*blend;s.z+=dz*blend;s.moveVelocity=session.ordinaryCommitted?0:desired.moveVelocity;
+ if(!session.busy&&!s.loneCastPose&&!(s.attackPulse>0))faceFocusedHero(s,dt,session,lockedFocusTarget(s,session));
+}
+
+// Developer opt-in. Preview-only viewers cannot report authoritative attacks.
+const FOCUS_ATTACK_TRACE_LIMIT=512;
+let focusAttackTrace=null,focusAttackCommitment=new WeakMap();
+function startFocusAttackTrace(){
+ focusAttackTrace={events:[],next:0,total:0,role:net.mode};
+ focusAttackCommitment=new WeakMap();
+}
+function recordFocusAttackTrace(event,s,session,reason,details){
+ if(!focusAttackTrace)return;
+ const trace=focusAttackTrace,slot=trace.next;
+ trace.events[slot]={time:state.time,event,reason,role:net.mode,authority:net.mode!=='guest',
+  squadId:s?.id??null,owner:s?.owner??null,focusValid:net.mode==='guest'?null:!!session&&focusSessionFor(s)===session,
+  profile:session?.profile??'none',generation:session?.generation??null,
+  movement:session?[session.dx,session.dz]:null,attackHeld:session?.attackHeld??false,
+  attackTap:session?.attackTap??false,attackArmed:session?.attackArmed??false,
+  targetLockId:session?.targetId??null,skillAiming:session?.skillAiming??false,
+  inputSuspended:session?.inputSuspended??false,...details};
+ trace.next=(slot+1)%FOCUS_ATTACK_TRACE_LIMIT;trace.total++;
+}
+function traceBasicStart(s,session,reason,actionId,targetId,tap){
+ const action={actionId,targetId,permission:reason,visualRecorded:false};
+ focusAttackCommitment.set(s,action);
+ recordFocusAttackTrace('attack-initiated',s,session,reason,{actionId,targetId,attackTap:!!tap});
+}
+function traceBasicCompletion(s){
+ const action=focusAttackCommitment.get(s);
+ focusAttackCommitment.delete(s);
+ const finished=s.alive&&!s.retired&&armyLifecycle(s)==='active';
+ recordFocusAttackTrace(finished?'commitment-finished':'commitment-interrupted',s,focusSessionFor(s),
+  finished?action.permission:'hero-inactive',{actionId:action.actionId,targetId:action.targetId});
+}
+function traceBasicAnimation(s){
+ const action=focusAttackCommitment.get(s);
+ if(!action||action.visualRecorded||s.attackPulse<=0||s.skillCast)return;
+ action.visualRecorded=true;
+ recordFocusAttackTrace('attack-animation',s,focusSessionFor(s),'visual-only',{actionId:action.actionId,targetId:action.targetId});
+}
+function focusAttackTraceReport(){
+ const trace=focusAttackTrace;if(!trace)return null;
+ const events=trace.total>FOCUS_ATTACK_TRACE_LIMIT?
+  trace.events.slice(trace.next).concat(trace.events.slice(0,trace.next)):trace.events.slice();
+ return {schemaVersion:1,sourceCommit:BENCHMARK_BUILD.commit,startedRole:trace.role,
+  discarded:trace.total-events.length,events};
+}

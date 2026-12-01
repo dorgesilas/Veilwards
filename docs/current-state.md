@@ -1,14 +1,16 @@
 # Current state and technical handoff
 
-Veilwards v4.47 includes the accepted REL-04-M foundation and VIS-04C integration. The annotated `v4.47` tag identifies the release source. Resolve the exact identities with:
+Veilwards v4.48 integrates Hero Focus, makes the accepted VIS-04C equipment and standards the gameplay defaults, and includes the RES-01 resurrection handoff and battlefield Assist corrections.
+
+Start RUI-01 from the official annotated `v4.48` tag. Resolve its exact commit and tree identities with:
 
 ```sh
-git rev-parse v4.47^{commit} v4.47^{tree} v4.47:src
+git rev-parse v4.48^{commit} v4.48^{tree} v4.48:src
 ```
 
-The tag's peeled commit is the authoritative baseline for HF-INT-01. Preserve the Hero Focus experimental branch and its artifacts until that integration is authorized separately.
-
+- [v4.48 release record and open acceptance](v4.48-release.md)
+- [Resurrection investigation and rescue-log procedure](res-01.md)
+- [Hero Focus controls](hero-focus-controls.md)
 - [Release index](release-index.md)
-- [Acceptance record and continuing backlog](v4.47-release.md)
 - [Architecture](architecture.md)
 - [Build and recovery procedure](release-and-recovery.md)

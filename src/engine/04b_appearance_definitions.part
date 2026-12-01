@@ -107,7 +107,7 @@ function presentAppearance(definition,allowEnvironment){
   setRenderWeaponPalette(definition.weapons,renderAppearance.originalMaterials);
   if(!previous||['bannerMode','bannerSize','bannerShape','bannerPattern','bannerColor',
    'regimentWidth','regimentHeight','regimentPole','warbandWidth','warbandHeight','warbandPole']
-   .some(key=>previous[key]!==renderAppearance[key]))prepareBannerDesigns(renderAppearance);
+   .some(key=>previous[key]!==renderAppearance[key]))bannerDesigns=buildBannerDesigns(renderAppearance);
  }else if(previous)clearBannerCloths();
  applyAppearanceEnvironment(allowEnvironment?renderAppearance:null);
 }
@@ -144,7 +144,7 @@ function releaseShowcaseRenderResources(){
  for(const mask of selectedOutlineMaskMeshes)selectedOutlineMaskScene.remove(mask);
  selectedOutlineMaskMeshes.length=0;
  resetSelectedOutline();
- const customGeometryIds=[coloredLanceShaft?.id,...[...swordShapes.values()].map(shape=>shape.id)].filter(Boolean);
+ const customGeometryIds=[coloredLanceShaft?.id,productionLanceShaft?.id,...[...swordShapes.values()].map(shape=>shape.id)].filter(Boolean);
  for(const [key,geometry] of paintedUnitGeometryCache){
   if(customGeometryIds.some(id=>key.startsWith(id+':'))){geometry.dispose();paintedUnitGeometryCache.delete(key);}
  }

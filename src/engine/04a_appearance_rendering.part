@@ -239,7 +239,7 @@ function migrateVis03Weapons(materials){
 const weaponSlots=mapWeaponRegions(()=>null);
 const legacyWeaponSlots={};
 const lanceShaftViews=[];
-let coloredLanceShaft=null;
+let coloredLanceShaft=null,productionLanceShaft=null;
 const LANCE_REGIONS=['handle','preTip','tip'];
 const LANCE_BOUNDARIES=[-.5,.15,.40,.5];
 
@@ -264,7 +264,7 @@ function paintLanceGeometry(view){
  paintWeaponRegions(view,colors);
 }
 
-function makeColoredLanceShaft(){
+function makeProductionLanceShaft(){
  // The original top and bottom faces are retained. Each side is split at
  // 65% and 90% of the local height. There are no internal end caps.
  const triangles=[],regionForVertex=[];
@@ -277,14 +277,25 @@ function makeColoredLanceShaft(){
   triangles.push(...sides);
   regionForVertex.push(...Array(sides.length*3).fill(region));
  }
- const shape=mesh(triangles),regions=Uint8Array.from(regionForVertex);
+ const shape=mesh(triangles);
  shape.appearanceEquipment=true;
+ return {shape,regions:Uint8Array.from(regionForVertex)};
+}
+let lanceShaftRegions=null;
+function lanceShaft(custom){
+ if(!productionLanceShaft){
+  const {shape,regions}=makeProductionLanceShaft();
+  productionLanceShaft=shape;lanceShaftRegions=regions;
+ }
+ if(!custom)return productionLanceShaft;
+ if(coloredLanceShaft)return coloredLanceShaft;
+ const shape={...productionLanceShaft,id:productionLanceShaft.id+':palette'};
  shape.onPaintedGeometry=geometry=>{
-  const view=weaponRegionView(geometry,regions);
+  const view=weaponRegionView(geometry,lanceShaftRegions);
   lanceShaftViews.push(view);
   paintLanceGeometry(view);
  };
- return shape;
+ return coloredLanceShaft=shape;
 }
 
 function resolveAppearanceWeapon(archetype,type,region,shade,authored){
@@ -315,12 +326,12 @@ function setRenderWeaponPalette(next,original){
 }
 function getColoredLanceShaft(){
  if(activeWeaponMode!=='global'||!LANCE_REGIONS.some(region=>weaponPalette.colors.lance[region]))return null;
- return coloredLanceShaft??=makeColoredLanceShaft();
+ return lanceShaft(true);
 }
 
 // Figure-local units. Positive Y goes toward the pommel when the sword
 // points down. The grip interval encloses the mitt in either attachment.
-const SWORD_GRIP_ANCHOR=.625;
+const SWORD_GRIP_ANCHOR=.625,REFINED_SWORD_TIP=-.584;
 const SWORD_JOINS={guardBottom:-.109,guardTop:-.066,pommel:.099};
 const SWORD_REGIONS=['blade','guard','handle'];
 const SWORD_REGION_SHADES=['main','light','dark'];
@@ -372,7 +383,7 @@ function swordCap(ring,top){
 function buildSwordParts(){
  const {guardBottom,guardTop,pommel}=SWORD_JOINS;
  const root=diamondBladeRing(guardBottom,.066),shoulder=diamondBladeRing(-.159,.081),taper=diamondBladeRing(-.468,.056);
- const point=[0,-.584,0];
+ const point=[0,REFINED_SWORD_TIP,0];
  const blade=[...swordSides(shoulder,root),...swordSides(taper,shoulder)];
  for(let i=0;i<taper.length;i++)blade.push(swordTriangle(point,taper[(i+1)%taper.length],taper[i]));
 
@@ -392,21 +403,21 @@ function buildSwordParts(){
 
 let refinedSwordParts=null,refinedSwordMesh=null,refinedSwordRegions=null;
 
-function swordRegionColors(archetype){
+function swordRegionColors(archetype,teamColor){
  return SWORD_REGIONS.map((region,index)=>{
   const authored=WEAPON_FAMILIES.sword.regions[region][1];
-  const color=refinedSwordMode==='original'?authored:
+  const color=archetype===null?teamTint(authored,teamColor):
    resolveAppearanceWeapon(archetype,'vanguard',region,SWORD_REGION_SHADES[index],authored);
   return typeof color==='string'?paintedVertexMaterial(color).color:color.painted.color;
  });
 }
 
 function updateSwordFacings(){
- for(const view of swordFacingViews)paintWeaponRegions(view,swordRegionColors(view.archetype));
+ for(const view of swordFacingViews)if(view.archetype!==null)paintWeaponRegions(view,swordRegionColors(view.archetype,view.teamColor));
 }
 
-function getRefinedSword(archetype){
- const key=refinedSwordMode==='legacy'?archetype:'shared';
+function getRefinedSword(archetype,custom,teamColor){
+ const key=!custom?(teamColor??'authored'):refinedSwordMode==='legacy'?archetype:'shared';
  let shape=swordShapes.get(key);
  if(shape)return shape;
  if(!refinedSwordMesh){
@@ -416,16 +427,16 @@ function getRefinedSword(archetype){
  }
  shape={...refinedSwordMesh,id:refinedSwordMesh.id+':sword:'+key,appearanceEquipment:true};
  shape.onPaintedGeometry=geometry=>{
-  const view={...weaponRegionView(geometry,refinedSwordRegions),archetype};
+  const view={...weaponRegionView(geometry,refinedSwordRegions),archetype:custom?archetype:null,teamColor};
   swordFacingViews.push(view);
-  paintWeaponRegions(view,swordRegionColors(archetype));
+  paintWeaponRegions(view,swordRegionColors(view.archetype,view.teamColor));
  };
  swordShapes.set(key,shape);
  return shape;
 }
 
-function drawRefinedSword(part,archetype,x,z){
- part(getRefinedSword(archetype),x,SWORD_GRIP_ANCHOR,z,1,1,1,'#ffffff');
+function drawRefinedSword(part,archetype,x,z,custom,teamColor){
+ part(getRefinedSword(archetype,custom&&refinedSwordMode!=='original',teamColor),x,SWORD_GRIP_ANCHOR,z,1,1,1,'#ffffff');
 }
 
 // The soldier's more lateral grip starts further back. Move both grips along
@@ -547,7 +558,13 @@ function makeBannerCloth(vertical,material){
  return {cloth,vertical,positions,wasDeformed:false,frame:-1};
 }
 
-function prepareBannerDesigns(settings){
+// Standard proportions and animation from the accepted VIS-04C reference.
+const PRODUCTION_BANNERS=Object.freeze({
+ bannerMode:'class',regimentWidth:1.12,regimentHeight:.40,regimentPole:2.36,
+ warbandWidth:.49,warbandHeight:1.13,warbandPole:2.93,bannerAnimated:true,bannerAmplitude:.15,bannerSpeed:1
+});
+const productionBannerDesigns=new Map();
+function buildBannerDesigns(settings,teamColor=null){
  const designs={regiment:{},warband:{}};
  for(const family of Object.keys(designs)){
   const vertical=family==='warband';
@@ -560,13 +577,14 @@ function prepareBannerDesigns(settings){
    const globalShape={original:'rectangle',swallowtail:vertical?'fork':'swallowtail',pennant:vertical?'point':'pennant'};
    const shape=global?globalShape[settings.bannerShape]:vertical&&identity.vertical==='step'?'hangingStep':identity[vertical?'vertical':'horizontal'];
    const design={
-    family,type,shape,pattern:global?settings.bannerPattern:identity.pattern,colors:colorsForStyle,
+    family,type,shape,pattern:global?settings.bannerPattern:identity.pattern,
+    colors:teamColor?[teamTint(colorsForStyle[0],teamColor,true),colorsForStyle[1]]:colorsForStyle,
     width:settings[family+'Width']*scale,height:settings[family+'Height']*scale,pole:settings[family+'Pole']
    };
    designs[family][type]=design;
   }
  }
- bannerDesigns=designs;
+ return designs;
 }
 
 function beginBannerFrame(){
@@ -618,12 +636,16 @@ function deformBanner(entry,id,amplitude,speed){
  if(amplitude)bannerUploads++;
 }
 
-function drawAppearanceBanner(part,family,type,classColor,id,x,y,z,heading,scale){
- if(family==='regiment'&&renderAppearance.bannerMode==='legacy'){
+function drawAppearanceBanner(part,family,type,classColor,id,x,y,z,heading,scale,appearance,teamColor,showcase){
+ if(family==='regiment'&&showcase&&appearance?.bannerMode==='legacy'){
   drawRegimentBanner(part,classColor);
   return;
  }
- const vertical=family==='warband',design=bannerDesigns[family][type];
+ const settings=appearance??PRODUCTION_BANNERS;
+ if(!appearance&&!productionBannerDesigns.has(teamColor))
+  productionBannerDesigns.set(teamColor,buildBannerDesigns(PRODUCTION_BANNERS,teamColor));
+ const designs=appearance?bannerDesigns:productionBannerDesigns.get(teamColor);
+ const vertical=family==='warband',design=designs[family][type];
  const {width,height,pole}=design,base=.435,top=pole-(vertical?.11:.10);
  const poleX=vertical?-.16:-.11,depth=-.025;
  const left=vertical?poleX-width/2:poleX;
@@ -647,6 +669,6 @@ function drawAppearanceBanner(part,family,type,classColor,id,x,y,z,heading,scale
  cloth.rotation.y=heading;
  cloth.scale.set(width*scale,height*scale,scale);
  const started=benchmarkCapture?performance.now():0;
- deformBanner(entry,id,renderAppearance.bannerAnimated?renderAppearance.bannerAmplitude:0,renderAppearance.bannerSpeed);
+ deformBanner(entry,id,showcase?(settings.bannerAnimated?settings.bannerAmplitude:0):(settings.bannerAmplitude||PRODUCTION_BANNERS.bannerAmplitude),settings.bannerSpeed);
  if(benchmarkCapture)bannerCpuMs+=performance.now()-started;
 }

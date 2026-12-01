@@ -164,6 +164,8 @@ function aiTacticalThink(){
  state.aiNextThink=state.time+1.05;
  for(const s of state.squads){
   if(!state.aiOwners.includes(s.owner)||!s.alive||s.retired)continue;
+  if(s.assistTargetId!==undefined||s.pendingAssistTargetId!==undefined||
+     state.squads.some(t=>automaticRescueCandidate(s,t,canRequestArmyAssist)))continue;
   const target=closestLivingEnemy(s);
   if(target){
    const d=dist(s,target),preferred=Math.max(1.0,s.range*.78);
@@ -420,8 +422,19 @@ function queueSkillArea(caster,area){
 // body facing, strikes, timed terrain, and area presentation.
 const WIDE_SLASH_RADIUS=3; // Three transverse grid tiles, one row ahead.
 const WHIRLWIND_RADIUS=2.3;
+const LONE_RADIAL_SKILL_RADIUS={1:WHIRLWIND_RADIUS,2:2.45,3:3.2};
 const PHASE2_SKILL_TIMINGS={0:{windup:.37,duration:.77,cooldown:8},1:{windup:.42,duration:1.01,cooldown:12,bonusDelay:.26}};
 const PHASE2_ATTACK_ANIMATION=.34;
+let loneCastSerial=0;
+function wireLoneCast(cast){
+ return {serial:cast.serial,which:cast.which,elapsed:cast.elapsed,heading:cast.heading,
+  firstHit:cast.firstHit,secondHit:cast.secondHit,extraSpin:cast.extraSpin};
+}
+function announceLoneCast(s,cast){
+ if(net.mode!=='host'||!net.focusPeers.size)return;
+ const packet={kind:'loneCast',id:s.id,battle:focusBattleKey(),cast:wireLoneCast(cast)};
+ for(const [peer,auth] of net.focusPeers)p2pSend('focus',{...packet,epoch:auth.epoch},peer);
+}
 // A training-only ACTIVE cooldown override. Passive timers, main attack rate,
 // Kael coordination and autonomous Archer Backup stay unchanged.
 function activeSkillCooldown(base){return state.training&&state.trainingFastActives?1:base;}
@@ -437,7 +450,7 @@ function phase2CastHeading(s,which){
  const marked=phase2MarkedTarget(s);
  return marked?Math.atan2(marked.x-s.x,marked.z-s.z):s.bodyHeading??s.heading;
 }
-function phase2StartLoneSkill(s,which,fromQueue=false){
+function phase2StartLoneSkill(s,which,fromQueue=false,directedHeading){
  if(battlefieldRecoveryPaused()||!s?.alive||s.assistTargetId!==undefined||s.archetype!=='lone'||which>1||which<0||which>=s.cost)return false;
  if((s[which===0?'cooldown':'cooldown2']||0)>0||s.skillCast)return false;
  if(!fromQueue&&(s.ordinaryBusyRemaining||0)>0){
@@ -445,14 +458,15 @@ function phase2StartLoneSkill(s,which,fromQueue=false){
   if(s.skillRequested===undefined)s.skillRequested=which;
   return false;
  }
- const heading=phase2CastHeading(s,which);
+ const heading=directedHeading??phase2CastHeading(s,which);
  if(!phase2SkillTargets(s,which,heading).length){notify('No enemy in that skill area.',1.2);return false;}
  const timing=PHASE2_SKILL_TIMINGS[which];
  cancelRespawnProtection(s,'offensive-action');deferOrdinaryAction(s,'active-skill');
- s.skillCast={which,elapsed:0,heading,initialTargetId:phase2MarkedTarget(s)?.id??null,firstHit:false,secondHit:false};
+ s.skillCast={serial:++loneCastSerial,which,elapsed:0,heading,extraSpin:which===1&&upgradeLevel(s.owner,'hero-extra-whirlwind-spin')>0,initialTargetId:directedHeading===undefined?(phase2MarkedTarget(s)?.id??null):null,firstHit:false,secondHit:false};
  s[which===0?'cooldown':'cooldown2']=activeSkillCooldown(timing.cooldown);
  s.moveVelocity=0;
  s.aimHeading=heading;s.bodyHeading=heading;s.combatFaceTime=timing.duration;
+ announceLoneCast(s,s.skillCast);
  notify(`${s.name} · ${which===0?'Wide Slash':'Whirlwind'}!`,1.2);
  dirty=true;return true;
 }
@@ -493,11 +507,13 @@ function phase2UpdateLoneCast(s,dt){
  s.aimHeading=cast.heading;s.bodyHeading=cast.heading;
  if(!cast.firstHit&&cast.elapsed>=timing.windup){
   cast.firstHit=true;phase2ResolveLoneSpin(s,cast);
+  announceLoneCast(s,cast);
  }
  if(cast.which===1&&cast.firstHit&&!cast.secondHit&&
     upgradeLevel(s.owner,'hero-extra-whirlwind-spin')>0&&
     cast.elapsed>=timing.windup+timing.bonusDelay){
   cast.secondHit=true;phase2ResolveLoneSpin(s,cast,true);
+  announceLoneCast(s,cast);
  }
  if(cast.elapsed>=timing.duration){
   if(cast.which===1&&!cast.finalRippleQueued){
@@ -639,21 +655,25 @@ function phase2UpdateBackupArcher(s,dt){
  strike(s,target,'bow');
 }
 
-function skill(id,which=0){
+function skill(id,which=0,directedHeading,focusGeneration){
  const s=state.squads[id];if(net.mode==='guest'||battlefieldRecoveryPaused()||state.ended||!s||!s.alive||s.assistTargetId!==undefined||s.pendingAssistTargetId!==undefined||state.phase!=='combat')return;
  const cdKey=which===0?'cooldown':`cooldown${which+1}`;
  if((s[cdKey]||0)>0||s.archetype==='regiment'||s.skillCast||s.activeSkillBusyRemaining>0)return;
- if(s.ordinaryBusyRemaining>0){if(s.skillRequested===undefined)s.skillRequested=which;return;}
  if(s.archetype!=='lone'&&which!==0)return;
  if(s.archetype==='lone'&&which>=s.cost)return;
- if(s.archetype==='lone'&&which<=1){phase2StartLoneSkill(s,which);return;}
+ if(s.ordinaryBusyRemaining>0){
+  if(s.skillRequested===undefined)s.skillRequested=focusGeneration===undefined&&directedHeading===undefined?
+   which:{which,heading:directedHeading,focusGeneration};
+  return;
+ }
+ if(s.archetype==='lone'&&which<=1){phase2StartLoneSkill(s,which,false,directedHeading);return;}
  const nearest=state.enemies.filter(e=>e.hp>0&&dist(s,e)<=s.range+1.6).sort((a,b)=>dist(s,a)-dist(s,b))[0];let used=false,skillName='',areaPlan=null;
  const offense=captureOffense(s);
  let skillAttack=null;const skillDamage=(target,amount)=>{if(!skillAttack)skillAttack=beginCombatAction(s,'skill',{source:'skill-'+which,offense});return resolveCombatEnemyHit(skillAttack,target,amount)};
  const strikeEnemies=(range,dmg,impactKind='radial')=>{const near=state.enemies.filter(e=>e.hp>0&&dist(s,e)<=range);for(const e of near)skillDamage(e,dmg);if(near.length){strike(s,near[0],'skill');queueTerrainImpact(s,impactKind,range);areaPlan={x:s.x,z:s.z,radius:range,kind:'aoe'}}return !!near.length};
  if(s.archetype==='lone'){
-  if(which===2){used=strikeEnemies(2.45,120+16*s.level,'radial');skillName='Champion Whirl';}
-  if(which===3){used=strikeEnemies(3.2,220+24*s.level,'radial');skillName='Legendfall';}
+  if(which===2){used=strikeEnemies(LONE_RADIAL_SKILL_RADIUS[which],120+16*s.level,'radial');skillName='Champion Whirl';}
+  if(which===3){used=strikeEnemies(LONE_RADIAL_SKILL_RADIUS[which],220+24*s.level,'radial');skillName='Legendfall';}
  }else{
   const mult=offense.formationMultiplier;
   if(s.type==='vanguard'){used=strikeEnemies(1.9,48*mult,'radial');skillName='Roundhouse';}
@@ -847,7 +867,16 @@ function action(sid,a){
  return runLocalMutation('local-squad-action',applyLocalSquadAction,sid,a);
 }
 function applyLocalSquadAction(sid,a){
- if(['assist','skip-dbno'].includes(a.type)){if(net.mode==='guest'){sendGuestCommand(sid,a);return true;}return a.type==='assist'?commandArmyAssist(sid,a.targetId,net.slot):skipArmyDBNO(sid,net.slot);}
+ const focus=viewerFocusSession();
+ if(focus)return sid===focus.squad.id&&a.type==='skill'?requestFocusSkill(focus,a.which):false;
+ if(['assist','skip-dbno'].includes(a.type)){
+  if(net.mode==='guest'){
+   const sent=sendGuestCommand(sid,a);
+   if(rescueTrace&&a.type==='assist')rescueTraceEvent('guest-assist',{helperId:sid,targetId:a.targetId,result:sent?'sent':'send-failed'});
+   return true;
+  }
+  return a.type==='assist'?commandArmyAssist(sid,a.targetId,net.slot):skipArmyDBNO(sid,net.slot);
+ }
  if(!owns(sid)||state.phase!=='combat'||state.ended)return false;
  const s=state.squads[sid];
  if(['move','hold','attack','tactical'].includes(a.type)&&(!s.alive||s.retired))return false;
@@ -916,7 +945,7 @@ function sendGuestCommand(sid,a){
  }
  return true;
 }
-function applyAction(sid,a,owner=net.slot){if(net.frameFatal||!a||net.mode==='guest'||battlefieldRecoveryPaused()||state.phase!=='combat'||state.ended)return;const s=state.squads[sid];if(a.type==='assist')return commandArmyAssist(sid,a.targetId,owner);if(a.type==='skip-dbno')return skipArmyDBNO(sid,owner);if(!s||!s.alive||s.retired||s.owner!==owner)return;
+function applyAction(sid,a,owner=net.slot){if(net.frameFatal||!a||net.mode==='guest'||battlefieldRecoveryPaused()||state.phase!=='combat'||state.ended)return;const s=state.squads[sid];if(a.type==='assist')return commandArmyAssist(sid,a.targetId,owner);if(a.type==='skip-dbno')return skipArmyDBNO(sid,owner);if(!s||!s.alive||s.retired||s.owner!==owner||focusSessionFor(s))return;
  if(a.type==='attack'||a.type==='tactical'){
   const accepted=a.type==='attack'?applyManualTarget(s,a,owner):applyTacticalDestination(s,a,owner);
   if(accepted)overrideArmyAssist(s);
@@ -956,6 +985,7 @@ function travel(o,goal,dt){
 }
 function update(dt,uncappedDelta=dt){
  if(net.mode==='guest')return;
+ pruneHeroFocus();
  if(state.phase!=='combat'||state.ended)return updateCombatInterval(dt,uncappedDelta);
  let remaining=Math.min(Math.max(0,dt),.06);
  if(remaining===0)return updateCombatInterval(0,uncappedDelta);
@@ -986,6 +1016,48 @@ function update(dt,uncappedDelta=dt){
   remaining=recoveryCountdown(remaining,step);
  }
 }
+function updateOrdinarySquadAction(s,dt,marked,focus,focusTarget){
+ const attackReason=!focus?'rts-auto':focus.inputSuspended?null:focus.profile==='touch'?
+  (focusTarget&&!focus.skillAiming?(focus.touchMoving&&focus.attackHeld?'touch-held':focus.attackTap?'touch-tap':
+   focus.attackArmed&&!focus.touchMoving?'touch-armed-lock':null):null):
+  focus.attackHeld?'pc-held':focus.attackTap?'pc-tap':null;
+ const tap=focus?.attackTap;
+ if(focus)focus.attackTap=false;
+ if(!ordinaryActionEligible(s)){deferOrdinaryAction(s,s.skillCast||s.activeSkillBusyRemaining>0?'active-skill':'ordinary-action-executing');return;}
+ if(s.type==='healer'){if(s.heal<=0){const t=healTarget(s);if(t){
+  const heal=beginCombatAction(s,'skill',{source:'healer-basic'});scheduleOrdinaryAction(s,heal);heal.primaryHealPower=heal.offense.combinedATK;
+  recordCombatHeal(heal,t,heal.primaryHealPower);strike(s,t,'heal');effect(t.x,t.z,'#99d6bf',.35,.65);
+ }else deferOrdinaryAction(s,'no-healing-target');}return}
+ if(!attackReason){deferOrdinaryAction(s,'focus-manual-input');return;}
+ if(s.attack<=0&&!s.skillCast&&hasOffensiveAttackCapability(s)&&!(phase2RegimentHasBackup(s)&&s.soldiers<=1)){
+  let enemies=focusTarget?[focusTarget]:state.enemies.filter(e=>e.hp>0&&dist(s,e)<=s.range+.001).sort((a,b)=>dist(s,a)-dist(s,b));
+  if(focus?.profile==='pc')enemies=focusBasicTargets(s,focus,enemies);
+  const kaelReady=s.archetype==='hero'&&s.type==='lancer'&&upgradeLevel(s.owner,'kael-coordinated-attack')>0&&state.time>=s.coordinationDue;
+  if(kaelReady)enemies.reverse();
+  // Explicit basic-attack priority only; skills, Backup and hit math are unchanged.
+  const targetIndex=marked?enemies.findIndex(e=>e.id===marked.id):-1;
+  if(targetIndex>0)enemies.unshift(enemies.splice(targetIndex,1)[0]);
+  if(enemies.length){
+   if(focus){faceFocusedHero(s,dt,focus,focusTarget);s.moveVelocity=0;}
+   s.hitCount++;
+   const wrenPierce=s.archetype==='hero'&&s.type==='archer'&&
+     upgradeLevel(s.owner,'wren-piercing-strike')>0&&((s.mainActionCount||0)+1)%5===0;
+   const basicAction=beginCombatAction(s,'main',{source:wrenPierce?'wren-piercing-strike':'basic'});
+   scheduleOrdinaryAction(s,basicAction);
+   if(focusAttackTrace&&s.archetype==='lone')traceBasicStart(s,focus,attackReason,basicAction.id,enemies[0].id,tap);
+   const power=basicAction.offense.combinedATK;
+   if(kaelReady)basicAction.kaelCoordinationReady=true;
+   if(wrenPierce){phase2WrenPiercingStrike(s,enemies[0],basicAction);}
+   else if(s.type==='vanguard'||s.type==='knight'){
+     // Lone Hero starts with a SINGLE-TARGET basic attack; its AoE belongs
+     // exclusively to manually cast skills. Legacy cleave remains mutation-only.
+     const sweep=s.mutation==='cleave'&&s.hitCount%3===0;
+     (sweep?enemies:enemies.slice(0,1)).forEach(e=>resolveCombatEnemyHit(basicAction,e,power));strike(s,enemies[0],sweep?'slash':'stab');
+   }else{resolveCombatEnemyHit(basicAction,enemies[0],power);if(s.mutation==='double'&&s.type==='lancer')resolveCombatEnemyHit(beginCombatAction(s,'secondary',{source:'legacy-double',parent:basicAction,offense:basicAction.offense}),enemies[0],power*.55);
+     if(s.mutation==='pierce'&&s.type==='archer'&&enemies[1])resolveCombatEnemyHit(beginCombatAction(s,'secondary',{source:'legacy-pierce',parent:basicAction,offense:basicAction.offense}),enemies[1],power*.6);
+     strike(s,enemies[0],s.type==='archer'?'bow':'stab');if(s.type==='archer')effect(enemies[0].x,enemies[0].z,'#f1ce9d',.5,.6)}
+  }else deferOrdinaryAction(s,'no-attack-target');}else if(s.attack<=0)deferOrdinaryAction(s,'no-ordinary-offense');
+}
 function updateCombatInterval(dt,uncappedDelta=dt,frameRespawns){if(net.mode==='guest')return;if(state.phase!=='combat'||state.ended){
  if(!state.ended&&!state.paused&&['shop','reward','intermission'].includes(state.phase)){for(const u of state.squads)advanceOrdinaryCountdown(u,Math.min(Math.max(0,dt),.06)*state.speed,false);dirty=true;}if(!state.ended&&['shop','reward'].includes(state.phase))suspendTacticalOrders();else clearTacticalOrders();return;}if(checkCriticalObjectiveFailure())return;
  const recoveryStep=Math.min(Math.max(0,dt),.06);
@@ -1002,48 +1074,38 @@ function updateCombatInterval(dt,uncappedDelta=dt,frameRespawns){if(net.mode==='
  phase2UpdateBattlefieldControl();
  for(const s of state.squads){if(!s.alive||s.retired){clearTacticalOrder(s);continue;}s.motion+=dt*((s.moveVelocity||0)>.09?6.2:2.5);s.flash=Math.max(0,s.flash-dt);s.attackPulse=Math.max(0,(s.attackPulse||0)-dt);
   if(s.assistTargetId!==undefined){deferOrdinaryAction(s,'assisting');updateArmyRegeneration(s);continue;}
+  const hadOrder=!!(s.route?.length||s.tacticalOrder||s.skillCast||s.skillRequested!==undefined);
   if(s.archetype==='lone')phase2UpdateLoneCast(s,dt);
   updateQueuedActiveSkill(s);
-  updateManualTargetOrder(s);
-  if(!s.skillCast)stepSquadMovement(s,dt);
+  const focus=focusSessionFor(s);
+  const focusTarget=focus?.profile==='touch'?acquireFocusTarget(s,focus):null;
+  if(!focus){
+   updateManualTargetOrder(s);
+   if(!s.skillCast)stepSquadMovement(s,dt);
+  }
   stepStanceTransition(s,dt);
-  const marked=manualOrderTarget(s),tacticalFacing=tacticalCombatTarget(s);
-  const opponent=tacticalFacing&&dist(s,tacticalFacing)<=Math.max(1.3,s.range+.3)?tacticalFacing:closestLivingEnemy(s,Math.max(1.3,s.range+.3));
-  faceSquadDuringCombat(s,dt,opponent);
+  const marked=manualOrderTarget(s);
+  if(!focus){
+   const tacticalFacing=tacticalCombatTarget(s);
+   const opponent=tacticalFacing&&dist(s,tacticalFacing)<=Math.max(1.3,s.range+.3)?tacticalFacing:closestLivingEnemy(s,Math.max(1.3,s.range+.3));
+   faceSquadDuringCombat(s,dt,opponent);
+  }
   if(s.skillCast){s.bodyHeading=s.skillCast.heading;s.aimHeading=s.skillCast.heading;}
+  // Recovery evaluated before this action loop. If an order or cast finished
+  // inside the loop, give that next evaluation priority over a fresh attack.
+  const rescueHandoff=hadOrder&&!automaticRescueOrderBlock(s)&&armyRescueExecutionFree(s)&&
+   state.squads.some(t=>automaticRescueCandidate(s,t,canRequestArmyAssist));
   if(s.archetype==='hero'&&s.type==='lancer'&&upgradeLevel(s.owner,'kael-coordinated-attack')>0&&s.coordinationDue===undefined)s.coordinationDue=state.time+5;
-  if(s.archetype==='regiment')phase2UpdateBackupArcher(s,dt);
+  if(s.archetype==='regiment'&&!rescueHandoff)phase2UpdateBackupArcher(s,dt);
   if(!state.training)healFromCrystal(s,dt);
   updateArmyRegeneration(s);
-  if(!ordinaryActionEligible(s)){deferOrdinaryAction(s,s.skillCast||s.activeSkillBusyRemaining>0?'active-skill':'ordinary-action-executing');continue;}
-  if(s.type==='healer'){if(s.heal<=0){const t=healTarget(s);if(t){
-   const heal=beginCombatAction(s,'skill',{source:'healer-basic'});scheduleOrdinaryAction(s,heal);heal.primaryHealPower=heal.offense.combinedATK;
-   recordCombatHeal(heal,t,heal.primaryHealPower);strike(s,t,'heal');effect(t.x,t.z,'#99d6bf',.35,.65);
-  }else deferOrdinaryAction(s,'no-healing-target');}continue}
-  if(s.attack<=0&&!s.skillCast&&hasOffensiveAttackCapability(s)&&!(phase2RegimentHasBackup(s)&&s.soldiers<=1)){const enemies=state.enemies.filter(e=>e.hp>0&&dist(s,e)<=s.range+.001).sort((a,b)=>dist(s,a)-dist(s,b));
-   const kaelReady=s.archetype==='hero'&&s.type==='lancer'&&upgradeLevel(s.owner,'kael-coordinated-attack')>0&&state.time>=s.coordinationDue;
-   if(kaelReady)enemies.reverse();
-   // Explicit basic-attack priority only; skills, Backup and hit math are unchanged.
-   const targetIndex=marked?enemies.findIndex(e=>e.id===marked.id):-1;
-   if(targetIndex>0)enemies.unshift(enemies.splice(targetIndex,1)[0]);
-   if(enemies.length){
-    s.hitCount++;
-    const wrenPierce=s.archetype==='hero'&&s.type==='archer'&&
-      upgradeLevel(s.owner,'wren-piercing-strike')>0&&((s.mainActionCount||0)+1)%5===0;
-    const basicAction=beginCombatAction(s,'main',{source:wrenPierce?'wren-piercing-strike':'basic'});
-    scheduleOrdinaryAction(s,basicAction);
-    const power=basicAction.offense.combinedATK;
-    if(kaelReady)basicAction.kaelCoordinationReady=true;
-    if(wrenPierce){phase2WrenPiercingStrike(s,enemies[0],basicAction);}
-    else if(s.type==='vanguard'||s.type==='knight'){
-      // Lone Hero starts with a SINGLE-TARGET basic attack; its AoE belongs
-      // exclusively to manually cast skills. Legacy cleave remains mutation-only.
-      const sweep=s.mutation==='cleave'&&s.hitCount%3===0;
-      (sweep?enemies:enemies.slice(0,1)).forEach(e=>resolveCombatEnemyHit(basicAction,e,power));strike(s,enemies[0],sweep?'slash':'stab');
-    }else{resolveCombatEnemyHit(basicAction,enemies[0],power);if(s.mutation==='double'&&s.type==='lancer')resolveCombatEnemyHit(beginCombatAction(s,'secondary',{source:'legacy-double',parent:basicAction,offense:basicAction.offense}),enemies[0],power*.55);
-      if(s.mutation==='pierce'&&s.type==='archer'&&enemies[1])resolveCombatEnemyHit(beginCombatAction(s,'secondary',{source:'legacy-pierce',parent:basicAction,offense:basicAction.offense}),enemies[1],power*.6);
-      strike(s,enemies[0],s.type==='archer'?'bow':'stab');if(s.type==='archer')effect(enemies[0].x,enemies[0].z,'#f1ce9d',.5,.6)}
-   }else deferOrdinaryAction(s,'no-attack-target');}else if(s.attack<=0)deferOrdinaryAction(s,'no-ordinary-offense');
+  if(!rescueHandoff)updateOrdinarySquadAction(s,dt,marked,focus,focusTarget);
+  // Resolve eligible attacks at the start position, then move only when free.
+  if(focus&&!s.skillCast&&!s.ordinaryBusyRemaining){
+   stepFocusMovement(s,dt,focus);
+   faceFocusedHero(s,dt,focus,focusTarget);
+  }
+  if(focus?.peerId)publishFocusOrdinaryTransition(focus);
  }
  for(const e of state.enemies){if(e.hp<=0)continue;e.flash=Math.max(0,e.flash-dt);e.attack-=dt;e.attackPulse=Math.max(0,(e.attackPulse||0)-dt);e.motion+=dt*((e.moveVelocity||0)>.09?5.9:2.0);
  if(state.training&&e.trainingPatrol){trainingStepPatrolEnemy(e,dt);continue;}

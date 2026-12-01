@@ -6,7 +6,7 @@ import {after, before, test} from 'node:test';
 
 const {chromium}=createRequire(import.meta.url)('playwright-core');
 const readBuild=name=>readFile(new URL('../dist/'+name,import.meta.url),'utf8');
-const solo=await readBuild('Veilwards_v4.47_Solo.html');
+const solo=await readBuild('Veilwards_v4.48_Solo.html');
 const url='http://veilwards.test/';
 const selectiveVariant='figure-sphere-receivers-off';
 const scenario='training-50-idle';
@@ -18,7 +18,7 @@ before(async()=>{
 });
 after(()=>browser?.close());
 
-async function openGame(page,html=solo){
+async function openGame(page,html=solo,query=''){
  if(process.env.THREE_BUILD_DIR){
   await page.route('https://cdn.jsdelivr.net/npm/three@0.180.0/build/**',async route=>{
    const path=new URL(route.request().url()).pathname.split('/').pop();
@@ -26,7 +26,7 @@ async function openGame(page,html=solo){
     body:await readFile(join(process.env.THREE_BUILD_DIR,path))});
   });
  }
- await page.route(url,route=>route.fulfill({contentType:'text/html',body:html}));
+ await page.route(url+query,route=>route.fulfill({contentType:'text/html',body:html}));
  await page.addInitScript(()=>{
   // Drive the real frame callback and its warmup deterministically.
   let time=0;
@@ -43,14 +43,20 @@ async function openGame(page,html=solo){
    mesh.geometry.getAttribute('position').count===360;
   window.isFigureSphereBatch=mesh=>mesh.isInstancedMesh&&mesh.name==='Figure sphere instances';
  });
- await page.goto(url);
+ await page.goto(url+query);
  await page.waitForFunction(()=>!!window.__VEILWARDS_DEV__,null,{polling:50,timeout:15000});
 }
 
 async function exerciseOutline(fault,offscreen,reference){
  const page=await browser.newPage({viewport:{width:640,height:360},ignoreHTTPSErrors:true});
  try{
-  await openGame(page);
+  // Freeze the banner pose while comparing exact pixels across recovery frames.
+  const boot='scheduleFrame();\n})();';
+  const fixture=solo.replace(boot,`
+   const advanceBannerFrame=beginBannerFrame;
+   beginBannerFrame=()=>{advanceBannerFrame();bannerTime=0;};
+  `+boot);
+  await openGame(page,fixture);
   return await page.evaluate(async({fault,offscreen,reference,scenario,variant})=>{
    const {Color,WebGLCubeRenderTarget}=await import('https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js');
    const dev=window.__VEILWARDS_DEV__,{benchmark,rendererInstance:renderer}=dev;
@@ -472,7 +478,8 @@ test('figure spheres preserve transforms, tint and actual shadow submissions thr
   assert.ok(frames['turned-and-moved'].batches>frames['selected-fast'].batches);
   assert.ok(frames.defeated.parts.length<frames.resurrected.parts.length);
   assert.equal(frames.resurrected.parts.length,frames['selected-fast'].parts.length);
-  assert.ok(frames['stress-spawned'].parts.length>=1400);
+  // The refined sword incorporates its pommel in the sword mesh.
+  assert.ok(frames['stress-spawned'].parts.length>=1200);
   assert.notDeepEqual(frames['stress-moving'].parts,frames['stress-spawned'].parts);
   assert.equal(frames.cleared.parts.length+frames['stress-cleared'].parts.length,0);
 
@@ -600,7 +607,12 @@ test('multiplayer host and guest apply their own rendering policy across real ga
   assert.ok(hostFast.sphereColors.includes(await remoteRobe(host)));
   assert.ok(guestFast.sphereColors.includes(await remoteRobe(guest)));
   const latestSnapshot=()=>host.evaluate(()=>window.testMessages.filter(message=>message.type==='state').at(-1).data);
-  const before=await latestSnapshot();
+  const {focusSerial:beforeSerial,...before}=await latestSnapshot();
+  const assertSameSnapshot=async()=>{
+   const {focusSerial,...packet}=await latestSnapshot();
+   assert.ok(focusSerial>beforeSerial,'the authoritative snapshot counter advances');
+   assert.deepEqual(packet,before);
+  };
   const sentGuest=()=>guest.evaluate(()=>window.testMessages.length);
   const sentHost=()=>host.evaluate(()=>window.testMessages.length);
   const [hostCount,guestCount]=await Promise.all([sentHost(),sentGuest()]);
@@ -621,7 +633,7 @@ test('multiplayer host and guest apply their own rendering policy across real ga
   await sync();
   assertFastAndFull(guestFast,await renderedMeshes(guest));
   assert.deepEqual((await renderedMeshes(host)).sphereReceivers,[]);
-  assert.deepEqual(await latestSnapshot(),before);
+  await assertSameSnapshot();
   assert.ok(guestCount>0,'the guest participated in the actual game handshake');
   await host.evaluate(()=>{
    document.getElementById('graphicsSettings0').click();
@@ -638,9 +650,393 @@ test('multiplayer host and guest apply their own rendering policy across real ga
   await sync();
   assert.equal((await renderedMeshes(host)).pixelRatio,1.2);
   assert.equal((await renderedMeshes(guest)).pixelRatio,1.6);
-  assert.deepEqual(await latestSnapshot(),before);
+  await assertSameSnapshot();
 
  }finally{await context.close();}
+});
+
+test('Hero Focus drives both host and guest through the browser room flow',async()=>{
+ const context=await browser.newContext({viewport:{width:640,height:390},ignoreHTTPSErrors:true});
+ try{
+  const [html,engine]=await Promise.all([readBuild('index.html'),readBuild('game3d.mjs')]);
+  const closing='scheduleFrame();\n})();';
+  const probe=engine.replace(closing,`
+window.setFocusTimeoutFixture=()=>{
+ const s=state.squads[1];s.attack=0;
+ spawn({kind:'brute',position:{x:s.x,z:s.z+1},trainingDummy:true,invulnerable:true});
+ window.focusDummyId=state.enemies.at(-1).id;
+};
+window.guestFocusInputSuspended=()=>focusSessionFor(state.squads[1])?.inputSuspended;
+window.guestOrdinary=()=>{
+ const session=viewerFocusSession();
+ return {revision:session.ordinaryRevision,committed:session.ordinaryCommitted,
+  x:session.predicted.x,z:session.predicted.z,visibleX:session.squad.x};
+};
+window.whirlStrokes=0;
+const originalFxStroke=fxCtx.stroke.bind(fxCtx);
+fxCtx.stroke=(...args)=>{
+ if(fxCtx.strokeStyle==='#ffdd9d')window.whirlStrokes++;
+ return originalFxStroke(...args);
+};
+`+closing);
+  await context.route(url+'game3d.mjs',route=>route.fulfill({contentType:'text/javascript',body:probe}));
+  await context.route(url+'p2p_transport.mjs',route=>route.fulfill({contentType:'text/javascript',body:localTransport}));
+  const host=await context.newPage(),guest=await context.newPage();
+  await Promise.all([openGame(host,html),openGame(guest,html)]);
+  await Promise.all([host,guest].map(page=>page.evaluate(()=>__VEILWARDS_DEV__.setShadows(false))));
+  await host.locator('#startMultiplayer').click();
+  await host.locator('#hostRoom').click();
+  await host.waitForFunction(()=>__VEILWARDS_DEV__.p2p().mode==='host',null,{polling:50});
+  const room=await host.locator('#roomCode').inputValue();
+  await guest.locator('#startMultiplayer').click();
+  await guest.locator('#roomCode').fill(room);
+  await guest.locator('#joinRoom').click();
+  await guest.waitForFunction(()=>__VEILWARDS_DEV__.p2p().mode==='guest',null,{polling:50});
+  await host.locator('#beginOnline').click();
+  await guest.waitForFunction(()=>__VEILWARDS_DEV__.read().phase==='draft',null,{polling:50});
+  const step=(page,ms=50)=>page.evaluate(delay=>stepFrame(delay),ms);
+  await step(guest,300);
+  for(const page of [host,guest])await page.locator('#draftChoices button').filter({hasText:'Lone'}).click();
+  await host.waitForFunction(()=>__VEILWARDS_DEV__.read().phase==='combat',null,{polling:50});
+  await host.evaluate(()=>{
+   for(const s of __VEILWARDS_DEV__.read().squads){s.x=8+2*s.owner;s.z=6;}
+  });
+  await step(host,300);
+  await guest.waitForFunction(()=>__VEILWARDS_DEV__.read().phase==='combat',null,{polling:50});
+  await step(guest,300);
+  await host.keyboard.press('f');
+  await guest.keyboard.press('f');
+  for(const page of [host,guest])await page.locator('#focusExit').waitFor();
+  await host.waitForFunction(()=>testMessages.some(m=>m.type==='focus'&&m.data.kind==='begun'),null,{polling:50});
+  await guest.keyboard.down('d');
+  await step(guest);
+  await guest.waitForFunction(()=>__VEILWARDS_DEV__.read().squads[1].x>10,null,{polling:50});
+  assert.equal(await host.evaluate(()=>__VEILWARDS_DEV__.read().squads[1].x),10);
+  for(let i=0;i<4;i++){await step(guest);await step(host);}
+  assert.ok(await host.evaluate(()=>__VEILWARDS_DEV__.read().squads[1].x)>10.05);
+  await guest.keyboard.up('d');
+  await host.evaluate(()=>setFocusTimeoutFixture());
+  await step(host,2100);
+  assert.equal(await host.evaluate(()=>guestFocusInputSuspended()),true);
+  assert.equal(await host.evaluate(()=>__VEILWARDS_DEV__.read().squads[1].mainActionCount),0);
+  assert.ok(await guest.locator('#focusExit').isVisible());
+  await guest.waitForFunction(()=>__VEILWARDS_DEV__.read().enemies.length>0,null,{polling:50});
+  await step(guest);
+  await host.waitForFunction(()=>guestFocusInputSuspended()===false,null,{polling:50});
+  const dummyId=await host.evaluate(()=>focusDummyId);
+  const aim=await guest.evaluate(id=>{
+   const target=__VEILWARDS_DEV__.read().enemies.find(e=>e.id===id);
+   const {x,y}=__VEILWARDS_DEV__.project(target.x,0,target.z),rect=document.querySelector('#scene').getBoundingClientRect();
+   return [rect.left+x,rect.top+y];
+  },dummyId);
+  await guest.keyboard.down('d');await guest.mouse.move(...aim);await step(guest);
+  await guest.mouse.down({button:'left'});
+  const snapshotCount=()=>host.evaluate(()=>testMessages.filter(m=>m.type==='state').length);
+  const beforeAttack=await snapshotCount();
+  await step(host);
+  await guest.waitForFunction(()=>guestOrdinary().committed===true,null,{polling:50});
+  assert.equal(await snapshotCount(),beforeAttack,'attack stop arrives before the next full state packet');
+  const stop=await guest.evaluate(()=>guestOrdinary());
+  const anchor=await host.evaluate(()=>{const {x,z}=__VEILWARDS_DEV__.read().squads[1];return [x,z];});
+  assert.deepEqual([stop.x,stop.z],anchor);
+  await guest.mouse.up({button:'left'});
+  for(let i=0;i<7;i++){await step(guest);await step(host);}
+  await guest.waitForFunction(()=>guestOrdinary().committed===false,null,{polling:50});
+  await step(guest);
+  assert.ok((await guest.evaluate(()=>guestOrdinary())).x>stop.x,'held movement resumes after the host release');
+  await guest.keyboard.up('d');
+  await guest.keyboard.press('e');
+  await host.waitForFunction(()=>__VEILWARDS_DEV__.read().squads[1].skillCast?.which===1,null,{polling:50});
+  await guest.waitForFunction(()=>__VEILWARDS_DEV__.read().squads[1].loneCastPose?.which===1,null,{polling:50});
+  for(let i=0;i<8;i++)await step(host);
+  assert.equal(await host.evaluate(()=>whirlStrokes),0);
+  await step(host);
+  await guest.waitForFunction(()=>__VEILWARDS_DEV__.read().squads[1].loneCastPose?.firstHit,null,{polling:50});
+  await step(guest);
+  assert.ok(await host.evaluate(()=>whirlStrokes>0));
+  assert.ok(await guest.evaluate(()=>whirlStrokes>0));
+  await guest.locator('#focusExit').click();
+  assert.ok(await host.locator('#focusExit').isVisible());
+  await host.waitForFunction(()=>testMessages.some(m=>m.type==='focus'&&m.data.kind==='ended'),null,{polling:50});
+  await host.locator('#focusExit').click();
+  assert.equal(await guest.locator('#focusExit').isVisible(),false);
+ }finally{await context.close();}
+});
+
+const controlsProbeClock='scheduleFrame();\n})();';
+const controlsProbe=solo.replace(controlsProbeClock,`
+window.prepareFocusControls=()=>{
+ startTrainingGround();shadowsEnabled=false;updateShadowToggle();
+ recruit(0,'lone','vanguard',{position:{x:8,z:6},select:true});
+ spawn({kind:'brute',position:{x:8,z:7},trainingDummy:true,invulnerable:true});
+ spawn({kind:'wisp',position:{x:7,z:6},trainingDummy:true,invulnerable:true});
+ state.enemies[0].hp=1;state.squads[0].attack=99;
+ if(!$('trainingControls').hidden)$('trainingCollapse').click();
+};
+window.focusControlsFrame=(ms=50)=>{
+ const frame={tiles:[],sectors:[]};window.focusPreviewFrame=frame;stepFrame(ms);return frame;
+};
+window.focusControlsState=()=>{
+ const s=state.squads[0],focus=viewerFocusSession();
+ return {profile:focus?.profile,held:focus?.attackHeld,armed:focus?.attackArmed,target:focus?.targetId,
+  hits:s.mainActionCount,x:s.x,z:s.z,busy:s.ordinaryBusyRemaining,attack:s.attack,
+  cast:s.skillCast?.which,cooldown:s.cooldown,aiming:focus?.skillAiming};
+};
+const observedTileTint=tintGroundTile;
+tintGroundTile=(x,z,color,...rest)=>{
+ if(color==='#a4e5d7')window.focusPreviewFrame?.tiles.push([x,z]);
+ return observedTileTint(x,z,color,...rest);
+};
+const observedSector=drawFocusGroundSector;
+drawFocusGroundSector=(unit,radius,heading,color)=>{
+ window.focusPreviewFrame?.sectors.push({radius,heading,color});
+ return observedSector(unit,radius,heading,color);
+};
+`+controlsProbeClock);
+
+test('Hero Focus opt-in trace downloads authoritative attack-origin JSON',async()=>{
+ const page=await browser.newPage({viewport:{width:860,height:460},acceptDownloads:true,ignoreHTTPSErrors:true});
+ try{
+  await openGame(page,controlsProbe,'?focusTrace=1');
+  await page.evaluate(()=>{
+   prepareFocusControls();focusControlsFrame(200);
+   __VEILWARDS_DEV__.read().squads[0].attack=0;
+   focusControlsFrame();
+  });
+  await page.keyboard.press('f');
+  const [download]=await Promise.all([
+   page.waitForEvent('download'),page.locator('#focusTraceExport').click()
+  ]);
+  const report=JSON.parse(await readFile(await download.path(),'utf8'));
+  assert.equal(download.suggestedFilename(),'veilwards-focus-attack-log.json');
+  const attack=report.events.find(e=>e.event==='attack-initiated');
+  assert.equal(attack.reason,'rts-auto');assert.equal(attack.authority,true);assert.equal(attack.focusValid,false);
+  assert.ok(report.events.some(e=>e.event==='entry'&&e.profile==='pc'));
+ }finally{await page.close();}
+});
+
+test('Hero Focus PC input stays quiet through movement and an actual mouse chord release',async()=>{
+ const page=await browser.newPage({viewport:{width:860,height:460},ignoreHTTPSErrors:true});
+ try{
+  await openGame(page,controlsProbe);
+  await page.evaluate(()=>{prepareFocusControls();focusControlsFrame(200);});
+  await page.keyboard.press('f');
+  const aim=()=>page.evaluate(()=>{
+   const hero=__VEILWARDS_DEV__.read().squads[0],enemy=__VEILWARDS_DEV__.read().enemies[0];
+   hero.attack=0;
+   const p=__VEILWARDS_DEV__.project(enemy.x,0,enemy.z),rect=document.querySelector('#scene').getBoundingClientRect();
+   return [rect.left+p.x,rect.top+p.y];
+  });
+  await page.mouse.move(...await aim());
+  await page.keyboard.down('d');
+  await page.evaluate(()=>{for(let i=0;i<3;i++)focusControlsFrame();});
+  await page.keyboard.up('d');
+  const moved=await page.evaluate(()=>focusControlsState());
+  assert.equal(moved.profile,'pc');assert.equal(moved.hits,0);assert.ok(moved.x>8);
+  await page.mouse.move(...await aim());
+  await page.keyboard.down('d');
+  await page.mouse.down({button:'left'});
+  await page.evaluate(()=>focusControlsFrame());
+  const committed=await page.evaluate(()=>focusControlsState());
+  assert.equal(committed.hits,1);assert.equal(committed.busy,.34);
+  assert.deepEqual([committed.x,committed.z],[moved.x,moved.z]);
+  await page.mouse.down({button:'right'});
+  await page.mouse.up({button:'left'});
+  assert.equal((await page.evaluate(()=>focusControlsState())).held,false);
+  await page.evaluate(()=>{for(let i=0;i<6;i++)focusControlsFrame();});
+  assert.equal((await page.evaluate(()=>focusControlsState())).x,committed.x);
+  await page.evaluate(()=>focusControlsFrame());
+  assert.ok((await page.evaluate(()=>focusControlsState())).x>committed.x);
+  await page.keyboard.up('d');
+  await page.evaluate(()=>{
+   const hero=__VEILWARDS_DEV__.read().squads[0];
+   hero.attack=0;hero.ordinaryBusyRemaining=0;
+   focusControlsFrame();
+  });
+  assert.equal((await page.evaluate(()=>focusControlsState())).hits,1);
+  await page.mouse.up({button:'right'});
+ }finally{await page.close();}
+});
+
+test('Touch Focus requires Attack interaction and projects directional and skill footprints',async()=>{
+ const page=await browser.newPage({viewport:{width:860,height:440},isMobile:true,hasTouch:true,ignoreHTTPSErrors:true});
+ try{
+  await openGame(page,controlsProbe);
+  await page.evaluate(()=>{prepareFocusControls();focusControlsFrame(200);});
+  const point=async selector=>{
+   const box=await page.locator(selector).boundingBox();
+   return [Math.round(box.x+box.width/2),Math.round(box.y+box.height/2)];
+  };
+  await page.mouse.click(...await point('#focusEnter'));
+  assert.equal((await page.evaluate(()=>focusControlsState())).profile,'pc','real mouse wins over coarse capability');
+  await page.mouse.click(...await point('#focusExit'));
+  await page.touchscreen.tap(...await point('#focusEnter'));
+  assert.equal((await page.evaluate(()=>focusControlsState())).profile,'touch');
+  const cdp=await page.context().newCDPSession(page),frame=()=>page.evaluate(()=>focusControlsFrame());
+  const send=(type,...points)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints:points.map(([id,x,y])=>({id,x,y}))});
+  const [jx,jy]=await point('#focusStick');
+  await send('touchStart',[1,jx,jy]);await send('touchMove',[1,jx+32,jy]);
+  await page.evaluate(()=>{
+   __VEILWARDS_DEV__.read().squads[0].attack=0;
+   for(let i=0;i<5;i++)focusControlsFrame();
+  });
+  await send('touchEnd');
+  const moved=await page.evaluate(()=>focusControlsState());
+  assert.ok(moved.x>8);assert.equal(moved.hits,0);assert.equal(moved.armed,false);
+  const enemyId=await page.evaluate(()=>{
+   const {squads,enemies}=__VEILWARDS_DEV__.read();
+   Object.assign(squads[0],{x:8,z:6,attack:99});return enemies[1].id;
+  });
+  const [ax,ay]=await point('#focusTarget');
+  await send('touchStart',[1,ax,ay]);await send('touchMove',[1,ax-37,ay-30]);
+  const cone=(await frame()).sectors[0];
+  assert.ok(cone&&Math.abs(cone.heading+Math.PI/2)<.12);
+  assert.equal((await page.evaluate(()=>focusControlsState())).armed,false);
+  await send('touchEnd');
+  let view=await page.evaluate(()=>focusControlsState());
+  assert.equal(view.armed,false);assert.equal(view.target,enemyId);
+  for(let i=0;i<3;i++)await page.touchscreen.tap(ax,ay);
+  view=await page.evaluate(()=>focusControlsState());
+  assert.equal(view.target,enemyId);assert.equal(view.armed,true);
+  const [sx,sy]=await point('#focusSkill0');
+  await send('touchStart',[1,sx,sy]);
+  const tiles=(await frame()).tiles;
+  assert.deepEqual(tiles,[[7,5],[7,6],[7,7]]);
+  view=await page.evaluate(()=>focusControlsState());
+  assert.equal(view.aiming,true);assert.equal(view.cast,undefined);assert.equal(view.cooldown,0);
+  const [cx,cy]=await point('#focusCancel');
+  await send('touchMove',[1,cx,cy]);assert.deepEqual((await frame()).tiles,[]);
+  await send('touchEnd');
+  assert.equal((await page.evaluate(()=>focusControlsState())).cooldown,0);
+  const [wx,wy]=await point('#focusSkill1');
+  await send('touchStart',[1,wx,wy]);
+  assert.deepEqual((await frame()).sectors,[{radius:2.3,heading:null,color:'#a4e5d7'}]);
+  await send('touchCancel');assert.deepEqual((await frame()).sectors,[]);
+  await send('touchStart',[1,sx,sy]);await send('touchEnd');await frame();
+  view=await page.evaluate(()=>focusControlsState());
+  assert.equal(view.aiming,false);assert.equal(view.cast,0);assert.ok(view.cooldown>0);assert.equal(view.hits,0);
+ }finally{await page.close();}
+});
+
+test('Touch Focus disengages on movement and stops for deliberate multitouch attacks',async()=>{
+ const page=await browser.newPage({viewport:{width:860,height:440},isMobile:true,hasTouch:true,ignoreHTTPSErrors:true});
+ try{
+  await openGame(page,controlsProbe);
+  await page.evaluate(()=>{prepareFocusControls();focusControlsFrame(200);});
+  await page.locator('#focusEnter').tap();
+  await page.locator('#focusTarget').tap();
+  const start=await page.evaluate(()=>focusControlsState());
+  assert.equal(start.armed,true);assert.equal(start.hits,0);
+  const {x,y,width,height}=await page.locator('#focusStick').boundingBox();
+  const jx=Math.round(x+width/2),jy=Math.round(y+height/2);
+  const attackButton=await page.locator('#focusTarget').boundingBox();
+  const ax=Math.round(attackButton.x+attackButton.width/2),ay=Math.round(attackButton.y+attackButton.height/2);
+  const cdp=await page.context().newCDPSession(page);
+  const send=(type,...points)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints:points.map(([id,x,y])=>({id,x,y}))});
+  const frames=count=>page.evaluate(n=>{for(let i=0;i<n;i++)focusControlsFrame();return focusControlsState();},count);
+  await send('touchStart',[1,jx,jy]);await send('touchMove',[1,jx+7,jy]);
+  assert.equal((await page.evaluate(()=>focusControlsState())).armed,false);
+  const moving=await frames(3);
+  assert.ok(moving.x>start.x);assert.equal(moving.target,start.target);
+  await send('touchStart',[1,jx+7,jy],[2,ax,ay]);
+  const held=await frames(4);
+  assert.equal(held.held,true);assert.equal(held.armed,false);
+  await page.evaluate(()=>{__VEILWARDS_DEV__.read().squads[0].attack=0;});
+  const committed=await frames(1);
+  assert.equal(committed.hits,1);assert.equal(committed.busy,.34);
+  assert.deepEqual([committed.x,committed.z],[held.x,held.z]);
+  await send('touchMove',[1,jx-7,jy],[2,ax,ay]);
+  const still=await frames(6);
+  assert.deepEqual([still.x,still.z],[held.x,held.z]);
+  const resumed=await frames(1);
+  assert.ok(resumed.x<held.x);assert.ok(resumed.attack>1.5);assert.equal(resumed.hits,1);
+  await send('touchCancel');
+  const released=await frames(1);
+  assert.equal(released.held,false);assert.equal(released.armed,false);
+ }finally{await page.close();}
+});
+
+test('Hero Focus preparation is rendered within one frame and uses the original impact clock',async t=>{
+ const clock='scheduleFrame();\n})();';
+ const instrumented=solo.replace(clock,`
+let castProbe;
+window.prepareCastProbe=busy=>{
+ startTrainingGround();shadowsEnabled=false;updateShadowToggle();
+ recruit(0,'lone','vanguard',{position:{x:8,z:6},select:true});
+ spawn({kind:'brute',position:{x:8,z:7},trainingDummy:true});
+ state.squads[0].attack=100;state.squads[0].ordinaryBusyRemaining=busy;
+ state.squads[0].attackPulse=busy;
+ castProbe={};window.castProbe=castProbe;
+};
+window.addEventListener('keydown',event=>{
+ if(event.key==='q'||event.key==='e'){
+  castProbe.input=performance.now();
+ }
+},true);
+const observedSkill=skill;
+skill=(id,...args)=>{
+ const s=state.squads[id],queued=s.skillRequested,cast=s.skillCast;
+ const result=observedSkill(id,...args);
+ if(castProbe?.input!==undefined&&(s.skillRequested!==queued||s.skillCast!==cast)){
+  castProbe.accepted??=performance.now();
+ }
+ return result;
+};
+const observedStart=phase2StartLoneSkill;
+phase2StartLoneSkill=(...args)=>{
+ const started=observedStart(...args);
+ if(started){
+  castProbe.active=performance.now();castProbe.activeGame=state.time;
+ }
+ return started;
+};
+const observedImpact=phase2ResolveLoneSpin;
+phase2ResolveLoneSpin=(s,cast,bonus)=>{
+ const result=observedImpact(s,cast,bonus);
+ if(!bonus){castProbe.impact=performance.now();castProbe.impactGame=state.time;}
+ return result;
+};
+const observedDraw=draw;
+draw=(shape,...args)=>{
+ const result=observedDraw(shape,...args);
+ if(shape.appearanceEquipment&&shape.id.includes(':sword:')&&Math.abs(args[11])>.02){
+  castProbe.visible??=performance.now();
+ }
+ return result;
+};
+`+clock);
+ assert.notEqual(instrumented,solo);
+ const page=await browser.newPage({viewport:{width:720,height:480},ignoreHTTPSErrors:true});
+ try{
+  await openGame(page,instrumented);
+  for(const [key,windup,busy] of [['q',370,0],['e',420,0],['q',370,.34]]){
+   await page.evaluate(delay=>{prepareCastProbe(delay);stepFrame(1000/60);},busy);
+   // Reset the fixture commitment after the setup frame, then use the real key handlers.
+   await page.evaluate(delay=>{
+    __VEILWARDS_DEV__.read().squads[0].ordinaryBusyRemaining=delay;
+    __VEILWARDS_DEV__.read().squads[0].attackPulse=delay;
+   },busy);
+   await page.keyboard.press('f');
+   await page.keyboard.press(key);
+   const result=await page.evaluate(()=>{
+    for(let i=0;i<65&&castProbe.impact===undefined;i++)stepFrame(1000/60);
+    return castProbe;
+   });
+   const timings={
+    inputToAcceptance:result.accepted-result.input,
+    acceptanceToActive:result.active-result.accepted,
+    activeToFirstRenderedPose:result.visible-result.active,
+    firstRenderedPoseToImpact:result.impact-result.visible,
+    activeToImpactSimulation:(result.impactGame-result.activeGame)*1000
+   };
+   t.diagnostic(JSON.stringify({key,busy,...timings}));
+   assert.ok(timings.inputToAcceptance>=0&&timings.inputToAcceptance<1);
+   assert.ok(busy?timings.acceptanceToActive>=busy*1000:timings.acceptanceToActive===0);
+   assert.ok(timings.activeToFirstRenderedPose>=0&&timings.activeToFirstRenderedPose<17);
+   assert.ok(timings.firstRenderedPoseToImpact>=windup-17&&timings.firstRenderedPoseToImpact<windup+17);
+   assert.ok(timings.activeToImpactSimulation>=windup-1e-7&&timings.activeToImpactSimulation<windup+17);
+  }
+ }finally{await page.close();}
 });
 
 for(const [name,fault,offscreen,reference=false] of [
