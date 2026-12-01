@@ -1253,6 +1253,7 @@ function renderFlow(){if(!state)return;syncPerformanceLabAccess();if(state.phase
  hostStart.disabled=!players().every(p=>state.ready[p])||players().some(p=>state.upgradeOffers?.[p]?.length);
  hostStart.textContent=state.wave>=encounterWaveLimit()?'Host: Start next stage':'Host: Start next wave';
  }
+ syncHUDDialog();
 }
 $('shopReroll').onclick=()=>{if(state.phase==='shop'&&!pendingShopPurchase)playerAction({type:'purchase',purchase:{kind:'reroll',roll:state.shopRolls?.[net.slot]}})};
 $('shopManageToggle').onclick=()=>{shopManagementOpen=!shopManagementOpen;uiStamp='';renderFlow()};

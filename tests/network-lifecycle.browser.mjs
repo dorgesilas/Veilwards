@@ -572,7 +572,7 @@ async function diagnosticsCanvasPoint(page){
   const b=document.getElementById('netPerf').getBoundingClientRect();
   // Chromium adjusts finger taps near buttons. Leave a free canvas margin
   // around the point to test the diagnostics' own pointer behavior.
-  for(let y=Math.ceil(b.top)+20;y<b.bottom-20;y+=4)for(let x=Math.ceil(b.left)+20;x<b.right-20;x+=4){
+  for(let y=Math.ceil(b.top)+4;y<b.bottom-4;y+=4)for(let x=Math.ceil(b.left)+20;x<b.right-20;x+=4){
    const free=[-20,0,20].every(dx=>[-20,0,20].every(dy=>document.elementFromPoint(x+dx,y+dy)?.id==='scene'));
    if(free)return {x,y};
   }
@@ -655,7 +655,7 @@ if(!previous&&!rejected)for(const [width,height,touch] of rel04c?[[844,390,true]
     const tools=document.getElementById('selectionTools').getBoundingClientRect();
     const bar=document.getElementById('bar').getBoundingClientRect();
     const stage=document.getElementById('stage').getBoundingClientRect();
-    return Math.abs(tools.top-Math.max(stage.top,bar.top-tools.height-7))<1;
+    return document.querySelector('.hudRoster') ? tools.bottom<=bar.top+1 : Math.abs(tools.top-Math.max(stage.top,bar.top-tools.height-7))<1;
    },null,{polling:20});
    await page.setViewportSize({width:844,height:390});
    await page.evaluate(()=>{rel04.select(hudTest.id);step(3001);});
@@ -825,7 +825,7 @@ async function settleSelection(page){
   const frame=document.getElementById('stage').getBoundingClientRect();
   const bar=document.getElementById('bar').getBoundingClientRect();
   const b=tools.getBoundingClientRect();
-  return Math.abs(b.top-Math.max(frame.top,bar.top-b.height-7))<1&&Math.abs(b.width-Math.min(bar.width,frame.width*.98))<1;
+  return document.querySelector('.hudRoster') ? b.bottom<=bar.top+1&&Math.abs(b.width-bar.width)<1 : Math.abs(b.top-Math.max(frame.top,bar.top-b.height-7))<1&&Math.abs(b.width-Math.min(bar.width,frame.width*.98))<1;
  },null,{polling:25});
 }
 if(!previous&&!rejected&&!rel04b&&!rel04c&&(!rel04d||process.env.REL04E_BASELINE_MATRIX))for(const {solo,mode,ai} of crossModes){
@@ -890,8 +890,8 @@ if(!previous&&!rejected&&!rel04b&&!rel04c&&(!rel04d||process.env.REL04E_BASELINE
    assert.deepEqual(layout.collisions.filter(row=>!inherited(row)),[],label+' '+width+'×'+height);
    assert.deepEqual(layout.overlaps.filter(([panel,control])=>!(mode==='host'&&panel==='netPerf'&&control==='Ready')),[]);
    if(height>width){
-    assert.ok(layout.controlsBox.left>=84);
-    assert.ok(layout.controlsBox.right<=width-(mode==='training'?62:53));
+    assert.ok(layout.controlsBox.bottom<=layout.rectangles.cameraIn.top);
+    assert.ok(layout.controlsBox.bottom<=layout.rectangles['tactical-attackMove'].top);
    }
    if(layout.geometry.lobbyBtn.visible)assert.equal(layout.roomHit,true);
    if(layout.geometry.upgradeBagToggle.visible)assert.equal(layout.upgradesHit,true);

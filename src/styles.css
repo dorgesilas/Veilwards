@@ -69,14 +69,6 @@
 .netPerf[hidden]{display:none}
 .lobby #netInvite{overflow-wrap:anywhere;user-select:text}
 @media(orientation:portrait) and (pointer:coarse){
- /* The camera dock ends at 80px and the tactical dock starts 46px
-    from the right. Selection tools mark combat even with no squad selected,
-    so the side lanes are reserved before diagnostics appear. */
- .stage:has(.selectionTools:not([hidden]),.netPerf:not([hidden])) .controls{left:84px;right:var(--portrait-controls-right,53px);width:auto;max-width:none;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:stretch;gap:4px;pointer-events:none}
- .stage:has(.selectionTools:not([hidden]),.netPerf:not([hidden])) .controls>.controlBtn{min-width:0;min-height:35px;padding:3px;line-height:1.15}
- .netPerfStack{grid-column:1/-1;padding-inline:0}
- .stage.training-active{--portrait-controls-right:calc(62px + env(safe-area-inset-right))}
- .stage:has(.selectionTools:not([hidden]),.netPerf:not([hidden])) .cameraDock #battlePerformanceLab{grid-column:auto;width:35px}
  #netPerf{font-size:9px;padding-block:3px}
  #netAuthorityBattle{font:600 11px/1.35 system-ui,sans-serif}
 }
@@ -650,12 +642,12 @@
 .warbandActions .formationName{font-size:8px;line-height:1.1}
 .warbandActions .currentForm[aria-expanded=true]{border-color:var(--gold);background:#3d5262}
 .regimentHalves{grid-template:1fr / repeat(2,minmax(0,1fr));gap:3px}
-.regHalfRow{position:relative;min-width:0}
+.regHalfRow{display:grid;grid-template-columns:minmax(0,1fr) 24px;gap:0;min-width:0}
 .regHalfRow .selectionCheckLabel{
- position:absolute;right:0;top:0;width:24px;height:24px;min-height:24px;z-index:1
+ grid-column:2;grid-row:1;width:24px;min-height:24px
 }
 .regimentCard .regHalf{
- display:grid;grid-template-rows:auto 4px auto;align-content:center;min-width:0;min-height:0;
+ display:grid;grid-column:1;grid-row:1;grid-template-rows:auto 4px auto;align-content:center;min-width:0;min-height:0;
  height:var(--card-action);gap:3px;padding:2px 3px
 }
 .regHalfHeader strong{font-size:10px}
@@ -677,7 +669,7 @@
 .formationPopup .popupBtn{width:72px;height:48px;gap:2px}
 .popupBtn[aria-pressed=true]{border-color:var(--gold);color:var(--gold)}
 @container (max-width:1120px) or (max-height:560px){
- .hudLayout{--card-action:44px;--card-header:27px;--warband-width:136px;--regiment-width:146px;--skill-width:54px}
+ .hudLayout{--card-action:44px;--card-header:27px;--warband-width:136px;--regiment-width:156px;--skill-width:54px}
  .hudLayout .topHud .stat{padding-block:2px;min-height:0}
  .hudLayout .topHud .scaleText{line-height:1}
 }
