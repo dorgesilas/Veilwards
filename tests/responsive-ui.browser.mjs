@@ -338,35 +338,39 @@ const matrix=[
 test('capture matched viewport matrix', {skip:!baseline||!evidence},async()=>{
  const path=join(evidence,'screenshots');await mkdir(path,{recursive:true});
  const rows=[];
- for(const [width,height,input] of matrix)for(const online of [false,true]){
-  const options=input==='touch'?touch(width,height):
-   {viewport:{width,height},hasTouch:input==='hybrid',deviceScaleFactor:input==='hybrid'?2:1};
+ for(const input of ['touch','mouse','hybrid'])for(const online of [false,true]){
+  const sizes=matrix.filter(row=>row[2]===input);
+  const [firstWidth,firstHeight]=sizes[0];
+  const options=input==='touch'?touch(firstWidth,firstHeight):
+   {viewport:{width:firstWidth,height:firstHeight},hasTouch:input==='hybrid',deviceScaleFactor:input==='hybrid'?2:1};
   for(const [version,directory] of [['before',baseline],['after',dist]]){
    const page=await browser.newPage(options);
    try{
     await open(page,{directory,online});
-    await page.evaluate(()=>rui.mixed());
-    const projection=await page.evaluate(()=>rui.size());
-    const metrics=await page.evaluate(hudGeometry);
-    const label=version+'-'+(online?'online':'solo')+'-'+width+'x'+height;
-    await page.screenshot({path:join(path,label+'.png'),scale:'css'});
-    rows.push({version,online,width,height,input,projection,metrics});
-    await writeFile(join(evidence,'viewport-matrix.json'),JSON.stringify(rows,null,2)+'\n');
-    if(version==='after'&&width>height){
-     assert.deepEqual([projection.rect.width,projection.rect.height],[width,height]);
-     assert.equal(projection.rect.width,projection.fx.width);
-     assert.equal(projection.rect.height,projection.fx.height);
-     assert.ok(Math.abs(projection.aspect-width/height)<.005);
-    }
-    if(width===844&&height===390){
-     await page.evaluate(()=>rui.recovery());
-     if(version==='after')await page.locator('#recoverySummary').tap();
-     await page.screenshot({path:join(path,label+'-dbno.png'),scale:'css'});
+    for(const [width,height] of sizes){
+     await page.setViewportSize({width,height});
+     await page.evaluate(()=>rui.mixed());
+     const projection=await page.evaluate(()=>rui.size());
+     const metrics=await page.evaluate(hudGeometry);
+     const label=version+'-'+(online?'online':'solo')+'-'+width+'x'+height;
+     await page.screenshot({path:join(path,label+'.png'),scale:'css'});
+     rows.push({version,online,width,height,input,projection,metrics});
+     await writeFile(join(evidence,'viewport-matrix.json'),JSON.stringify(rows,null,2)+'\n');
+     if(version==='after'&&width>height){
+      assert.deepEqual([projection.rect.width,projection.rect.height],[width,height]);
+      assert.equal(projection.rect.width,projection.fx.width);
+      assert.equal(projection.rect.height,projection.fx.height);
+      assert.ok(Math.abs(projection.aspect-width/height)<.005);
+     }
+     if(width===844&&height===390){
+      await page.evaluate(()=>rui.recovery());
+      if(version==='after')await page.locator('#recoverySummary').tap();
+      await page.screenshot({path:join(path,label+'-dbno.png'),scale:'css'});
+     }
     }
    }finally{await page.close();}
   }
  }
- await writeFile(join(evidence,'viewport-matrix.json'),JSON.stringify(rows,null,2)+'\n');
 });
 test('measure matched ultrawide render costs', {skip:!baseline||!evidence||!process.env.RUI_PERF},async()=>{
  await mkdir(evidence,{recursive:true});
