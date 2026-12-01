@@ -53,21 +53,29 @@ const probe=`
   },
   workload(kind){
    if(kind==='expedition'){mixedRui();for(const x of [4,6,10,13])spawn({kind:'grunt',side:0,position:{x,z:5}});}
-   else benchmarkPrepareTraining(BENCHMARK_SCENARIOS['training-'+kind+'-active']);
+   else benchmarkPrepareTraining(BENCHMARK_SCENARIOS[kind==='50'?'training-50-idle':'training-200-active']);
    state.paused=true;drawRui();
   },
   cost(mode,count){
    renderResolutionPreference=mode;const gl=renderer.getContext(),pixel=new Uint8Array(4);
-   for(let i=0;i<3;i++)render();
-   const ms=[];
-   for(let i=0;i<count;i++){
-    const start=performance.now();render();const submitted=performance.now();
-    gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixel);
-    ms.push([submitted-start,performance.now()-start]);
-   }
-   return {ms,css:[canvas.clientWidth,canvas.clientHeight],buffer:[canvas.width,canvas.height],
-    fx:[fxLayer.width,fxLayer.height],mask:[selectedOutlineMaskTarget.width,selectedOutlineMaskTarget.height],
-    calls:renderer.info.render.calls,triangles:renderer.info.render.triangles,glError:gl.getError()};
+   const resizeWrites={count:0},setSize=renderer.setDrawingBufferSize;
+   renderer.setDrawingBufferSize=function(...args){resizeWrites.count++;return setSize.apply(this,args);};
+   try{
+    render();gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixel);
+    const allocation=resizeWrites.count,frames=[];
+    state.paused=false;
+    for(let i=0;i<count;i++){
+     const start=performance.now();update(.016);const simulated=performance.now();
+     render();const submitted=performance.now();
+     gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixel);
+     frames.push({simulationMs:simulated-start,renderCpuMs:submitted-simulated,
+      synchronizedFrameMs:performance.now()-start});
+    }
+    return {frames,css:[canvas.clientWidth,canvas.clientHeight],buffer:[canvas.width,canvas.height],dpr:devicePixelRatio,
+     ratio:renderer.getPixelRatio(),fx:[fxLayer.width,fxLayer.height],mask:[selectedOutlineMaskTarget.width,selectedOutlineMaskTarget.height],
+     calls:renderer.info.render.calls,triangles:renderer.info.render.triangles,resources:{...renderer.info.memory},
+     allocation,steadyAllocations:resizeWrites.count-allocation,glError:gl.getError()};
+   }finally{state.paused=true;renderer.setDrawingBufferSize=setSize;}
   }
  };
 `;
@@ -100,7 +108,8 @@ before(async()=>{browser=await chromium.launch(launchOptions);});
 after(()=>browser?.close());
 const touch=(width,height)=>({viewport:{width,height},deviceScaleFactor:2.75,hasTouch:true,isMobile:true});
 async function open(page,{directory=dist,online=false,embed=false,deny=false,trace=false}={}){
- const [index,engine,solo]=await Promise.all(['index.html','game3d.mjs',buildName].map(name=>readFile(join(directory,name),'utf8')));
+ const soloName=directory===baseline?'Veilwards_v4.48_Solo.html':buildName;
+ const [index,engine,solo]=await Promise.all(['index.html','game3d.mjs',soloName].map(name=>readFile(join(directory,name),'utf8'));
  await page.addInitScript(()=>{requestAnimationFrame=()=>{};});
  await page.route(origin+'/**',async r=>{
   const path=new URL(r.request().url()).pathname;
@@ -385,10 +394,10 @@ test('measure matched ultrawide render costs', {skip:!baseline||!evidence||!proc
   try{
    await open(page,{directory});
    for(const kind of ['expedition','50','200']){
-    await page.evaluate(kind=>rui.workload(kind),kind);
     for(const mode of ['performance','auto']){
-     const result=await page.evaluate(mode=>rui.cost(mode,8),mode);
+     const result=await page.evaluate(([kind,mode])=>{rui.workload(kind);return rui.cost(mode,3);},[kind,mode]);
      assert.equal(result.glError,0);
+     assert.equal(result.steadyAllocations,0);
      rows.push({version,kind,mode,...result});
      await writeFile(join(evidence,'ultrawide-render-costs.json'),JSON.stringify(rows,null,2)+'\n');
     }

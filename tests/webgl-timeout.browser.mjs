@@ -5,7 +5,7 @@ import {after,before,test} from 'node:test';
 import {buildName,chromium,fixtureBoot,launchOptions,openFixture} from './silhouette-fixture.mjs';
 
 const previous=process.env.REL03B_PREVIOUS_DIST;
-const source=await readFile(previous?join(previous,buildName):new URL('../dist/'+buildName,import.meta.url),'utf8');
+const source=await readFile(previous?join(previous,'Veilwards_v4.48_Solo.html'):new URL('../dist/'+buildName,import.meta.url),'utf8');
 const end=fixtureBoot(source)+'\n})();';
 const html=source.replace(end,`
  const timeoutGL=renderer.getContext();
