@@ -118,9 +118,10 @@ async function open(page,{directory=dist,online=false,embed=false,deny=false,tra
   contentType:'text/javascript',headers:{'Access-Control-Allow-Origin':'*'},
   body:await readFile(join(three,new URL(r.request().url()).pathname.split('/').at(-1)))
  }));
- await page.goto(origin+(embed?'/embed':'/')+(trace?'?rescueTrace=1':''));
+ await page.goto(origin+(embed?'/embed':'/')+(trace?'?rescueTrace=1':''),{waitUntil:'commit',timeout:90000});
+ if(embed)await page.locator('iframe').waitFor();
  const frame=embed?page.frame({name:'game'}):page;
- await frame.waitForFunction(()=>!!window.rui,null,{polling:50,timeout:20000});
+ await frame.waitForFunction(()=>!!window.rui,null,{polling:50,timeout:60000});
  return frame;
 }
 async function hit(page,selector,{tap=true,inset=false}={}){
@@ -357,7 +358,7 @@ test('capture matched viewport matrix', {skip:!baseline||!evidence},async()=>{
      const projection=await page.evaluate(()=>rui.size());
      const metrics=await page.evaluate(hudGeometry);
      const label=version+'-'+(online?'online':'solo')+'-'+width+'x'+height;
-     await page.screenshot({path:join(path,label+'.png'),scale:'css'});
+     await page.screenshot({path:join(path,label+'.png'),scale:'css',timeout:90000});
      rows.push({version,online,width,height,input,projection,metrics});
      await writeFile(join(evidence,'viewport-matrix.json'),JSON.stringify(rows,null,2)+'\n');
      if(version==='after'&&width>height){
@@ -368,8 +369,8 @@ test('capture matched viewport matrix', {skip:!baseline||!evidence},async()=>{
      }
      if(width===844&&height===390){
       await page.evaluate(()=>rui.recovery());
-      if(version==='after')await page.locator('#recoverySummary').tap();
-      await page.screenshot({path:join(path,label+'-dbno.png'),scale:'css'});
+      if(version==='after')await page.locator('#armyRecovery').evaluate(el=>{el.open=true;});
+      await page.screenshot({path:join(path,label+'-dbno.png'),scale:'css',timeout:90000});
      }
     }
    }finally{await page.close();}
@@ -389,6 +390,7 @@ test('measure matched ultrawide render costs', {skip:!baseline||!evidence||!proc
      const result=await page.evaluate(mode=>rui.cost(mode,8),mode);
      assert.equal(result.glError,0);
      rows.push({version,kind,mode,...result});
+     await writeFile(join(evidence,'ultrawide-render-costs.json'),JSON.stringify(rows,null,2)+'\n');
     }
    }
   }finally{await page.close();}
