@@ -109,7 +109,7 @@ after(()=>browser?.close());
 const touch=(width,height)=>({viewport:{width,height},deviceScaleFactor:2.75,hasTouch:true,isMobile:true});
 async function open(page,{directory=dist,online=false,embed=false,deny=false,trace=false}={}){
  const soloName=directory===baseline?'Veilwards_v4.48_Solo.html':buildName;
- const [index,engine,solo]=await Promise.all(['index.html','game3d.mjs',soloName].map(name=>readFile(join(directory,name),'utf8'));
+ const [index,engine,solo]=await Promise.all(['index.html','game3d.mjs',soloName].map(name=>readFile(join(directory,name),'utf8')));
  await page.addInitScript(()=>{requestAnimationFrame=()=>{};});
  await page.route(origin+'/**',async r=>{
   const path=new URL(r.request().url()).pathname;
