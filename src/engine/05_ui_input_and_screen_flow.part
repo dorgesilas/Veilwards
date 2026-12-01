@@ -76,7 +76,7 @@ function makeCards(){
   const face=card.querySelector('.face');if(face)face.style.background=`linear-gradient(160deg, ${blendHex('#435867',colors[s.type]||'#80a8ad',.50)}, #203249)`;
   root.appendChild(card);
  }
- cardsStamp=rosterCardsStamp();updateCards();positionSelectionTools();
+ cardsStamp=rosterCardsStamp();updateCards();
 }
 function rosterCardsStamp(){return JSON.stringify([rosterOrder,ownSquads().map(s=>[s.id,s.name,s.cost,s.retired,s.groupId])]);}
 function ensureCards(){const mark=rosterCardsStamp();if(mark!==cardsStamp)makeCards()}
@@ -143,22 +143,13 @@ function updateSelectionTools(){
   button.title=`Group ${number}: ${ids.length}/${assigned} commandable. Select, Set (replace), or Add. Ctrl+Shift+${number} is the Set alternative when browser tab shortcuts intercept Ctrl+${number}.`;
  }
 }
-function positionSelectionTools(){
- const bar=$('bar'),tools=$('selectionTools');if(!bar?.getBoundingClientRect||!tools||tools.hidden)return;
- const rect=bar.getBoundingClientRect(),parent=stage.getBoundingClientRect();
- tools.style.top=Math.max(0,rect.top-parent.top-tools.offsetHeight-7)+'px';
- tools.style.width=rect.width+'px';
-}
 $('selectAllSquads').onclick=selectAllSquads;
 // Create once, in numeric order. Hidden numbers remain reachable in the picker.
 $('controlGroupButtons').innerHTML=Array.from({length:MAX_CONTROL_GROUPS},(_,i)=>`<button type="button" class="groupButton" id="controlGroup-${i+1}" hidden aria-label="Control group ${i+1}">${i+1}<small>0</small></button>`).join('');
 $('controlGroupNumber').innerHTML=Array.from({length:MAX_CONTROL_GROUPS},(_,i)=>`<option value="${i+1}">${i+1}</option>`).join('');
 for(let number=1;number<=MAX_CONTROL_GROUPS;number++)$('controlGroup-'+number).onclick=()=>useControlGroupButton(number);
-$('controlGroupAction').onchange=()=>{updateSelectionTools();positionSelectionTools();};
+$('controlGroupAction').onchange=updateSelectionTools;
 $('controlGroupApply').onclick=()=>{if(['replace','add'].includes($('controlGroupAction').value))useControlGroupButton(Number($('controlGroupNumber').value));};
-if(typeof ResizeObserver!=='undefined'){
- const observer=new ResizeObserver(positionSelectionTools);observer.observe($('bar'));observer.observe(stage);observer.observe($('selectionTools'));
-}
 function syncHUD(){
  const capture=typeof benchmarkCapture==='undefined'?null:benchmarkCapture;
  if(!capture)return syncBattlefieldHUD();
@@ -825,7 +816,7 @@ window.addEventListener('keydown',e=>{
  if(state.phase==='showcase'){showcaseKeyCommand(e);return;}
  if(e.key.toLowerCase()==='escape'&&state?.phase==='shop'&&pendingShopPurchase){e.preventDefault();cancelShopPurchase();return}
  const active=document.activeElement,choiceInput=active?.tagName==='INPUT'&&['checkbox','radio','button'].includes(active.type);
- if((['INPUT','TEXTAREA','SELECT'].includes(active?.tagName)&&!choiceInput)||active?.isContentEditable||e.isComposing||!$('lobby').hidden||state.phase!=='combat'||state.ended)return;
+ if((['INPUT','TEXTAREA','SELECT'].includes(active?.tagName)&&!choiceInput)||active?.isContentEditable||e.isComposing||hudDialog||!$('lobby').hidden||state.phase!=='combat'||state.ended)return;
  if(e.key===' '&&(choiceInput||active?.id==='receiverPolicyBtn'))return;
  // Physical digits survive Shift punctuation. Ctrl+Shift+digit is a Set
  // alternative; native Ctrl+digit may be reserved by the browser tab strip.
@@ -1181,19 +1172,95 @@ $('startSolo').onclick=localMutationHandler('local-solo-start',()=>{if(net.mode!
 $('startMultiplayer').onclick=()=>{if(BUILD_MODE==='solo')return; $('mainMenu').hidden=true;$('lobby').hidden=false;uiStamp='';lobbyButtons()};
 
 function renderArmyRecoveryControls(){
- let panel=document.getElementById('armyRecovery');if(!panel){panel=document.createElement('section');panel.id='armyRecovery';panel.style.cssText='position:absolute;left:12px;top:140px;max-height:35%;overflow:auto;background:#172c3cee;color:white;padding:8px;border-radius:8px;font-size:13px;z-index:12;max-width:280px';$('stage').appendChild(panel);}
- if(window.innerWidth<=600){panel.style.position='fixed';panel.style.top='auto';panel.style.bottom='8px';panel.style.maxHeight='30vh';}else{panel.style.position='absolute';panel.style.top='140px';panel.style.bottom='auto';panel.style.maxHeight='35%';}
- const down=state.squads.filter(u=>!u.retired&&(['dbno','respawning'].includes(armyLifecycle(u))||(u.respawnProtectionRemaining||0)>0));
- const label=u=>`${u.name} #${u.id} · P${u.owner+1} · ${(u.respawnProtectionRemaining||0)>0?`Protected ${Math.ceil(u.respawnProtectionRemaining)}s`:armyLifecycle(u)==='dbno'?`DBNO ${Math.ceil(u.dbnoRemaining)}s · Rescue ${Math.floor((u.resurrectionProgress||0)*100)}% (${u.rescueHelperCount||0})`:`Respawn ${Math.ceil(u.respawnRemaining)}s`}`;
- for(const el of panel.querySelectorAll('[data-recovery-id]')){const u=state.squads[Number(el.dataset.recoveryId)];if(u)el.textContent=label(u);}
- const stamp=JSON.stringify(down.map(u=>[u.id,u.lifecycle,u.owner]));
- panel.hidden=!down.length||state.phase!=='combat';if(panel.dataset.stamp===stamp)return;panel.dataset.stamp=stamp;panel.replaceChildren();panel.hidden=!down.length||state.phase!=='combat';
- for(const u of down){const row=document.createElement('div');row.style.marginBottom='8px';const text=document.createElement('div');text.dataset.recoveryId=String(u.id);text.textContent=`${u.name} #${u.id} · P${u.owner+1} · ${(u.respawnProtectionRemaining||0)>0?`Protected ${Math.ceil(u.respawnProtectionRemaining)}s`:armyLifecycle(u)==='dbno'?`DBNO ${Math.ceil(u.dbnoRemaining)}s · Rescue ${Math.floor((u.resurrectionProgress||0)*100)}% (${u.rescueHelperCount||0})`:`Respawn ${Math.ceil(u.respawnRemaining)}s`}`;row.appendChild(text);
- if(armyLifecycle(u)==='dbno'){
-  const assist=document.createElement('button');assist.textContent='Assist with selected';assist.onclick=localMutationHandler('local-group-assist',()=>{for(const h of selectedCommandableSquads())action(h.id,{type:'assist',targetId:u.id});});row.appendChild(assist);
-  if(u.owner===net.slot){const skip=document.createElement('button');skip.textContent='Skip DBNO → respawn';skip.title='Irreversible: cancels rescue and starts ordinary respawn';skip.onclick=()=>action(u.id,{type:'skip-dbno'});row.appendChild(skip);}
- }for(const b of row.querySelectorAll('button'))b.style.cssText='min-height:44px;padding:6px;margin:3px 3px 0 0;border-radius:5px';panel.appendChild(row);}
+ const panel=$('armyRecovery'),rows=$('recoveryRows');
+ const down=state.squads.filter(u=>!u.retired&&(['dbno','respawning'].includes(armyLifecycle(u))||
+  (u.respawnProtectionRemaining||0)>0));
+ panel.hidden=!down.length||state.phase!=='combat';
+ if(panel.hidden)panel.open=false;
+ const summary=down.length===1?'1 recovering':down.length+' recovering';
+ if($('recoverySummary').textContent!==summary)$('recoverySummary').textContent=summary;
+ const label=u=>{
+  const status=(u.respawnProtectionRemaining||0)>0?`Protected ${Math.ceil(u.respawnProtectionRemaining)}s`:
+   armyLifecycle(u)==='dbno'?`Down ${Math.ceil(u.dbnoRemaining)}s · Rescue ${Math.floor((u.resurrectionProgress||0)*100)}% (${u.rescueHelperCount||0})`:
+   `Respawn ${Math.ceil(u.respawnRemaining)}s`;
+  return `${u.name} #${u.id} · P${u.owner+1} · ${status}`;
+ };
+ const stamp=JSON.stringify([net.slot,down.map(u=>[u.id,armyLifecycle(u),u.owner])]);
+ if(rows.dataset.stamp!==stamp){
+  rows.dataset.stamp=stamp;rows.replaceChildren();
+  for(const u of down){
+   const row=document.createElement('div'),text=document.createElement('div');
+   row.className='recoveryRow';text.dataset.recoveryId=String(u.id);row.append(text);
+   if(armyLifecycle(u)==='dbno'){
+    const assist=document.createElement('button');assist.type='button';assist.textContent='Assist with selected';
+    assist.onclick=localMutationHandler('local-group-assist',()=>{
+     for(const h of selectedCommandableSquads())action(h.id,{type:'assist',targetId:u.id});
+    });
+    row.append(assist);
+    if(u.owner===net.slot){
+     const skip=document.createElement('button');skip.type='button';skip.textContent='Skip DBNO → respawn';
+     skip.title='Irreversible: cancels rescue and starts ordinary respawn';
+     skip.onclick=()=>action(u.id,{type:'skip-dbno'});row.append(skip);
+    }
+   }
+   rows.append(row);
+  }
+ }
+ for(const el of rows.querySelectorAll('[data-recovery-id]')){
+  const text=label(state.squads[Number(el.dataset.recoveryId)]);
+  if(el.textContent!==text)el.textContent=text;
+ }
 }
+
+const hudSettings=$('hudSettings');
+document.addEventListener('pointerdown',event=>{
+ if(hudSettings.open&&!hudSettings.contains(event.target))hudSettings.open=false;
+},true);
+hudSettings.addEventListener('keydown',event=>{
+ if(event.key!=='Escape'||!hudSettings.open)return;
+ event.stopPropagation();hudSettings.open=false;hudSettings.querySelector('summary').focus();
+});
+
+const roomPanel=$('lobby'),upgradePanel=$('upgradeLedger'),hudBackdrop=$('hudBackdrop');
+const screenPanels=[...stage.querySelectorAll('.flowScreen,#endOverlay')];
+let hudDialog=null,hudDialogOpener=null;
+function syncHUDDialog(){
+ const next=[upgradePanel,roomPanel].find(panel=>!panel.hidden)||null;
+ const flowOpen=screenPanels.some(panel=>!panel.hidden);
+ const hudInert=!!next||flowOpen;
+ $('hudLayout').inert=hudInert;
+ canvas.inert=hudInert;
+ for(const panel of screenPanels)panel.inert=!!next;
+ hudBackdrop.hidden=!next;
+ if(next===hudDialog)return;
+ if(next){
+  if(!hudDialog)hudDialogOpener=document.activeElement;
+  cancelViewportGestures();hudSettings.open=false;
+  next.querySelector('.close,#upgradeBagClose').focus();
+ }else{
+  if(!hudDialogOpener?.closest('[hidden],[inert]'))hudDialogOpener?.focus();
+  hudDialogOpener=null;
+ }
+ hudDialog=next;
+}
+if(typeof MutationObserver!=='undefined'){
+ const observer=new MutationObserver(syncHUDDialog);
+ for(const panel of [roomPanel,upgradePanel,...screenPanels])
+  observer.observe(panel,{attributes:true,attributeFilter:['hidden']});
+}
+stage.addEventListener('keydown',event=>{
+ if(!hudDialog)return;
+ if(event.key==='Escape'){
+  event.preventDefault();event.stopPropagation();
+  hudDialog.querySelector('.close,#upgradeBagClose').click();
+ }else if(event.key==='Tab'){
+  const controls=[...hudDialog.querySelectorAll('button,input,select,[tabindex]')]
+   .filter(el=>!el.disabled&&el.tabIndex>=0&&el.getClientRects().length);
+  const first=controls[0],last=controls.at(-1);
+  if(event.shiftKey&&document.activeElement===first){event.preventDefault();last?.focus();}
+  if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first?.focus();}
+ }
+});
 
 const graphicsDialog=$('graphicsDialog'),renderResolutionSelect=$('renderResolution');
 addRenderResolutionOptions(renderResolutionSelect);

@@ -464,3 +464,139 @@
 .hero-focus-touch .trainingPanel{max-height:32dvh}
 
 #focusSignal{position:absolute;z-index:12;left:50%;top:calc(104px + env(safe-area-inset-top));transform:translateX(-50%);padding:4px 9px;border-radius:6px;background:#102739;color:#f3d098;font-size:12px;pointer-events:none}
+
+/* Shared HUD regions. Only visible controls and panels receive pointer input. */
+.stage{container-type:size}
+.hudLayout{
+ --hud-gap:6px;--hud-target:40px;--roster-width:980px;
+ position:absolute;inset:0;z-index:8;display:grid;
+ grid-template:"header header header" auto "camera panels tactics" minmax(0,1fr) "roster roster roster" auto / auto minmax(0,1fr) auto;
+ gap:var(--hud-gap);padding:max(8px,env(safe-area-inset-top)) max(10px,env(safe-area-inset-right))
+ max(8px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left));
+ pointer-events:none
+}
+.hudHeader{
+ grid-area:header;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;
+ gap:4px 12px;min-width:0;position:relative;z-index:2
+}
+.hudLayout .topHud,.stage.training-active .hudLayout .topHud{
+ position:static;inset:auto;display:flex;gap:6px;align-items:center;min-width:0
+}
+.hudLayout .boss{margin:0;min-width:0}
+.hudLayout .controls,.stage.training-active .hudLayout .controls{
+ position:static;inset:auto;max-width:none;width:auto;display:flex;gap:4px;
+ align-items:flex-start;justify-content:flex-end;pointer-events:none
+}
+.hudLayout .controls>.controlBtn,.hudSettings summary{min-height:var(--hud-target);pointer-events:auto}
+.hudLayout .controls>[hidden],.hudSettingsPanel>[hidden]{display:none}
+.hudSettings{position:relative;pointer-events:auto}
+.hudSettings summary,.armyRecovery summary{cursor:pointer;list-style:none;display:flex;align-items:center;justify-content:center}
+.hudSettings summary::-webkit-details-marker,.armyRecovery summary::-webkit-details-marker{display:none}
+.hudSettings summary::after,.armyRecovery summary::after{content:'▾';margin-left:5px}
+.hudSettings[open] summary::after,.armyRecovery[open] summary::after{content:'▴'}
+.hudSettingsPanel{
+ position:absolute;inset:calc(100% + 4px) 0 auto auto;min-width:156px;display:grid;gap:4px;
+ max-height:calc(76cqh - 50px);overflow:auto;overscroll-behavior:contain;
+ padding:5px;border:1px solid var(--rim);border-radius:8px;background:var(--glass)
+}
+.hudSettingsPanel button{min-height:var(--hud-target)}
+.hudStatus{grid-column:1/-1;min-width:0;display:flex;justify-content:center;gap:6px;pointer-events:none}
+.hudStatus:has(> [hidden]):not(:has(.netPerf:not([hidden]),#expeditionRecoveryHUD:not([hidden]))){display:none}
+.hudLayout .netPerfStack{flex:0 1 auto;padding:0}
+.hudStatus #expeditionRecoveryHUD{
+ position:static;transform:none;width:auto;padding:5px 9px;border-radius:7px;font-size:12px
+}
+.hudCamera,.hudTactics{min-height:0;align-self:start;display:grid;gap:5px}
+.hudCamera{grid-area:camera}.hudTactics{grid-area:tactics;justify-items:end}
+.hudLayout .cameraDock,.hudLayout .tacticalDock,.stage.training-active .hudLayout .tacticalDock{
+ position:static;inset:auto;transform:none;pointer-events:none
+}
+.hudLayout .cameraDock{grid-template-columns:repeat(2,var(--hud-target));gap:4px}
+.hudLayout .cameraDock button,.hudLayout .tacticalMode{
+ width:var(--hud-target);height:var(--hud-target);pointer-events:auto
+}
+.hudLayout #focusEnter{position:static;min-height:var(--hud-target);padding-inline:6px;pointer-events:auto;font-size:12px}
+.hudLayout .skillDock,.stage.training-active .hudLayout .skillDock{
+ position:static;max-width:116px;pointer-events:auto
+}
+.hudPanels{
+ grid-area:panels;min-width:0;min-height:0;display:flex;align-items:flex-start;justify-content:space-between;gap:8px
+}
+.hudPanels .trainingPanel,.stage.training-active .hudPanels .trainingPanel{
+ position:relative;inset:auto;margin-left:auto;max-height:100%;width:min(235px,36cqw);pointer-events:auto
+}
+.hudPanels .trainingPanel:has(#trainingControls[hidden]){width:max-content;max-width:100%}
+.hudPanels .trainingPanelTop{position:sticky;top:0;z-index:1;background:#102638}
+.hudPanels .combatRecorderHud{width:100%;margin:0;max-width:none}
+.hudPanels .recorderFull{display:none}.hudPanels .recorderShort{display:inline}
+.hudPanels .recorderHudButtons{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+.armyRecovery{
+ max-height:100%;max-width:min(220px,38cqw);min-width:0;overflow:auto;overscroll-behavior:contain;
+ background:var(--glass);border:1px solid var(--rim);border-radius:8px;color:#e0eeeb;
+ pointer-events:auto;font-size:11px
+}
+.armyRecovery summary{
+ justify-content:space-between;position:sticky;top:0;z-index:1;min-height:var(--hud-target);
+ padding:0 8px;background:#14283a;color:#f0cc89;font-weight:750
+}
+.recoveryRows{padding:4px 8px}.recoveryRow{padding:6px 0;border-bottom:1px solid var(--rim)}
+.recoveryRow button{
+ min-height:40px;margin:4px 4px 0 0;padding:4px 7px;border:1px solid #688798;border-radius:6px;
+ background:#233c50;color:var(--ink);font-size:11px
+}
+.hudRoster{grid-area:roster;width:min(100%,var(--roster-width));justify-self:center;min-width:0;display:grid;gap:2px}
+.hudLayout .selectionTools{
+ position:static;inset:auto;transform:none;max-width:100%;padding:0;min-height:0
+}
+.hudLayout .bar,.stage.training-active .hudLayout .bar{
+ position:static;inset:auto;transform:none;width:100%;max-height:none;pointer-events:none
+}
+.hudLayout .bar>.card:not(.emptyCard){pointer-events:auto}
+.hudLayout .bar>.emptyCard{pointer-events:none}
+.stage.showcase-active .hudLayout,.hero-focus-touch .hudRoster,.hero-focus-active .hudLayout .skillDock{display:none}
+.hero-focus-touch .hudPanels .trainingPanel{max-height:min(100%,34cqh)}
+.hero-focus-touch .hudPanels .armyRecovery{max-height:34cqh}
+.hero-focus-active #focusExit,.hero-focus-active #focusSignal{z-index:10}
+.notice,.footer{display:none}
+
+.hudBackdrop{position:absolute;inset:0;z-index:28;background:#06111ca0}
+.stage .lobby,.stage .upgradeLedger{
+ position:absolute;inset:max(8px,env(safe-area-inset-top)) auto auto 50%;z-index:29;
+ transform:translateX(-50%);max-height:calc(100% - max(8px,env(safe-area-inset-top)) - max(8px,env(safe-area-inset-bottom)));
+ overflow:auto;overscroll-behavior:contain
+}
+.stage .lobby .close,.stage .upgradeLedger .ledgerHeading{position:sticky;top:0;z-index:1}
+.stage .lobby .close{float:right;min-width:40px;min-height:40px}
+.stage .lobby .row{clear:none}
+.flowScreen,.modalBG{
+ padding:max(8px,env(safe-area-inset-top)) max(8px,env(safe-area-inset-right))
+ max(8px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left))
+}
+
+@container (max-width:1120px) or (max-height:560px){
+ .hudLayout{--hud-gap:4px;--hud-target:38px;padding-inline:max(6px,env(safe-area-inset-left)) max(6px,env(safe-area-inset-right))}
+ .hudHeader{gap:3px 6px}
+ .hudLayout .brand{display:none}
+ .hudLayout .boss,.hudLayout .stat{padding:3px 6px;border-radius:6px}
+ .hudLayout .stat{min-width:0}
+ .hudLayout .wavebox{gap:4px}
+ .hudLayout .stat small{font-size:8px;letter-spacing:.03em}
+ .hudLayout .stat b{font-size:11px}
+ .hudLayout .boss .hpbar{margin-top:2px;height:5px}
+ .hudLayout .controls>.controlBtn,.hudSettings summary{padding:3px 7px;white-space:nowrap}
+ .hudLayout .bar,.stage.training-active .hudLayout .bar{height:100px;max-height:100px}
+}
+@media (any-pointer:coarse){
+ .hudLayout{--hud-target:44px}
+ .hudLayout .selectionTools :is(button,select){height:34px}
+}
+@container (max-width:580px){
+ .hudHeader{grid-template-columns:1fr}
+ .hudLayout .topHud .boss{max-width:none}
+ .hudLayout .controls,.stage.training-active .hudLayout .controls{justify-content:flex-end}
+ .hudLayout .bar,.stage.training-active .hudLayout .bar{
+  height:auto;max-height:35cqh;overflow:auto;pointer-events:auto;padding-top:8px
+ }
+ .hudPanels .trainingPanel,.stage.training-active .hudPanels .trainingPanel{width:min(210px,44cqw)}
+ .hudPanels:has(.trainingPanel:not([hidden])) .armyRecovery{max-width:33cqw}
+}
