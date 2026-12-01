@@ -198,19 +198,23 @@ test('formation touch, mouse and keyboard commit once, and drag, cancellation an
  const cdp=await page.context().newCDPSession(page),finger={x,y,id:11};
  await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[finger]});
  await cdp.send('Input.dispatchTouchEvent',{type:'touchCancel',touchPoints:[]});
+ const committed=await page.evaluate(()=>rui.commands());
+ assert.deepEqual(committed,[{id:0,type:'formation',key:'spear'},{id:0,type:'formation',key:'shield'},
+  {id:0,type:'formation',key:'balanced'}],'touch cancellation adds no command');
  await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[finger]});
  await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[finger,{x:x+80,y,id:12}]});
  await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+ assert.deepEqual(await page.evaluate(()=>rui.commands()),[],'second touch cancels the press');
  await page.mouse.move(x,y);await page.mouse.down();
  await trigger.evaluate(el=>{if(el.hasPointerCapture(1))el.releasePointerCapture(1);});
  await page.mouse.move(x+1,y);await page.mouse.up();
+ assert.deepEqual(await page.evaluate(()=>rui.commands()),[],'a released capture cancels the press');
  await page.mouse.move(x,y);await page.mouse.down();
  await page.setViewportSize({width:390,height:844});await page.evaluate(()=>rui.size());await page.mouse.up();
  await page.setViewportSize({width:844,height:390});
  const actions=await page.evaluate(()=>rui.commands());
- assert.deepEqual(actions,[{id:0,type:'formation',key:'spear'},{id:0,type:'formation',key:'shield'},
-  {id:0,type:'formation',key:'balanced'}]);
- t.diagnostic(JSON.stringify(actions));
+ assert.deepEqual(actions,[],'rotation cancels the press');
+ t.diagnostic(JSON.stringify({committed,afterRotation:actions}));
 });
 test('cards separate ability and selection, preserve Focus and support each Training skill tier',async t=>{
  const page=await browser.newPage(touch(844,390));t.after(()=>page.close());

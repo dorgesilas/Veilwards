@@ -243,7 +243,10 @@ function setupHold(trigger,id){
   e.stopPropagation();e.preventDefault();trigger.focus({preventScroll:true});
   const pending=hold=start(e.pointerId,e.clientX,e.clientY);
   pending.timer=setTimeout(()=>{if(hold===pending)openPopup();},FORMATION_HOLD_MS);
-  try{trigger.setPointerCapture(e.pointerId);}catch{}
+  try{
+   trigger.setPointerCapture(e.pointerId);
+   pending.captured=trigger.hasPointerCapture(e.pointerId);
+  }catch{}
  });
  trigger.addEventListener('pointermove',e=>{
   if(!ownsPointer(e))return;
@@ -253,7 +256,9 @@ function setupHold(trigger,id){
  trigger.addEventListener('pointerup',e=>{
   if(!ownsPointer(e))return;
   e.stopPropagation();
-  if(!formationPressValid(hold)){finishHold(null,false);return;}
+  if(!formationPressValid(hold)||(hold.captured&&!trigger.hasPointerCapture(e.pointerId))){
+   finishHold(null,false);return;
+  }
   if(hold.open){
    const choice=highlightPopup(e.clientX,e.clientY);
    if(choice){finishHold(choice);return;}
