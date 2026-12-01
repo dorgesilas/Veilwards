@@ -459,21 +459,29 @@ test('capture matched viewport matrix', {skip:!baseline||!evidence},async()=>{
 });
 test('measure matched ultrawide render costs', {skip:!baseline||!evidence||!process.env.RUI_PERF},async()=>{
  await mkdir(evidence,{recursive:true});
- const rows=[];
+ const path=join(evidence,'ultrawide-render-costs.json');
+ const side=process.env.RUI_PERF_SIDE;
+ assert.ok(!side||side==='before'||side==='after');
+ const rows=side?JSON.parse(await readFile(path,'utf8').catch(error=>{if(error.code==='ENOENT')return '[]';throw error;}))
+  .filter(row=>row.version!==side):[];
  for(const [version,directory] of [['before',baseline],['after',dist]]){
-  const page=await browser.newPage({viewport:{width:3440,height:1440},deviceScaleFactor:1.6});
+  if(side&&side!==version)continue;
+  const page=await browser.newPage({viewport:{width:960,height:540},deviceScaleFactor:1.6});
+  const errors=[];
+  page.on('pageerror',error=>errors.push(error.message));
   try{
    await open(page,{directory});
+   await page.setViewportSize({width:3440,height:1440});
    for(const kind of ['expedition','50','200']){
     for(const mode of ['performance','auto']){
      const result=await page.evaluate(([kind,mode])=>{rui.workload(kind);return rui.cost(mode,3);},[kind,mode]);
      assert.equal(result.glError,0);
      assert.equal(result.steadyAllocations,0);
      rows.push({version,kind,mode,...result});
-     await writeFile(join(evidence,'ultrawide-render-costs.json'),JSON.stringify(rows,null,2)+'\n');
+     await writeFile(path,JSON.stringify(rows,null,2)+'\n');
     }
    }
-  }finally{await page.close();}
-  await writeFile(join(evidence,'ultrawide-render-costs.json'),JSON.stringify(rows,null,2)+'\n');
+  }catch(error){throw new Error(version+' performance fixture · '+errors.join(' · '),{cause:error});}
+  finally{await page.close();}
  }
 });
