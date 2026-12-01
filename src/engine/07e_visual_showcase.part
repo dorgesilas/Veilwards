@@ -32,7 +32,7 @@ function showcaseHome(){
  const aspect=canvas.clientWidth/Math.max(1,canvas.clientHeight);
  cameraRig.span=SHOWCASE_CAMERA_SPANS[showcasePopulation]*Math.max(1,1.15/Math.max(.1,aspect));
  cameraRig.z=showcasePopulation===50?2:showcasePopulation===100?1:0;
- resize();
+ resize(canvas.getBoundingClientRect());
 }
 
 function selectShowcaseSquad(id){
@@ -223,6 +223,7 @@ function startVisualShowcase(){
  stage.classList.add('showcase-active');
  canvas.tabIndex=0;
  stage.append($('visualShowcaseTemplate').content.cloneNode(true));
+ syncFullscreenControls();
  document.documentElement.classList.add('showcase-open');
  showcaseLifetime=new AbortController();
  syncPerformanceLabAccess();
@@ -250,6 +251,7 @@ function closeVisualShowcase(){
  for(const group of Object.keys(colorEditors))delete colorEditors[group];
  editorColorSuite=null;editorWeaponPalette=null;showcaseDefaults=null;
  stage.classList.remove('showcase-active');
+ invalidatePlayableView();
  canvas.removeAttribute('tabindex');
  document.documentElement.classList.remove('showcase-open');
  releaseShowcaseRenderResources();

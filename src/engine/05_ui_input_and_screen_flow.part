@@ -244,7 +244,12 @@ function setupHold(trigger,id){
 function openPopup(){if(net.frameFatal||!hold)return;const opened=hold;hold.open=true;popup.hidden=false;popup.innerHTML=Object.keys(form).map(k=>`<button class="popupBtn" data-val="${k}" type="button"><span>${formShort[k]}</span>${form[k].name}</button>`).join('');const rect=hold.trigger.getBoundingClientRect(),sr=stage.getBoundingClientRect();let top=rect.top-sr.top-76,left=rect.left-sr.left+rect.width/2-123;popup.style.top=Math.max(12,top)+'px';popup.style.left=clamp(left,5,sr.width-255)+'px';popup.querySelectorAll('button').forEach(b=>b.onclick=()=>{if(hold===opened)finishHold(b.dataset.val);});notify('Slide to a formation, then release.',1.3)}
 function highlightPopup(x,y){if(!hold?.open)return;hold.choice=null;popup.querySelectorAll('.popupBtn').forEach(b=>{let r=b.getBoundingClientRect(),yes=x>=r.left&&x<=r.right&&y>=r.top&&y<=r.bottom;b.classList.toggle('highlight',yes);if(yes)hold.choice=b.dataset.val})}
 function finishHold(option){if(!hold)return;clearTimeout(hold.timer);let id=hold.id;hold=null;popup.hidden=true;popup.innerHTML='';if(option&&!net.frameFatal){focusSquad(id);action(id,{type:'formation',key:option})}}
-function canvasPos(e){const r=canvas.getBoundingClientRect();return{x:e.clientX-r.left,y:e.clientY-r.top}}
+function canvasPos(e){
+ const rect=canvas.getBoundingClientRect();
+ if(viewportNeedsMeasure||Math.round(rect.width)!==playableView.w||Math.round(rect.height)!==playableView.h||
+    rect.left!==playableView.left||rect.top!==playableView.top)resize(rect);
+ return {x:e.clientX-playableView.left,y:e.clientY-playableView.top};
+}
 // Select the *body*, not a tall weapon, overhead banner, or a whole vertical
 // capsule extending up from the feet. A compact, screen-projected torso ellipse
 // follows each animated formation station. This lets players select soldiers
@@ -500,14 +505,18 @@ function commandAt(p,forced=false,pressedId=null,pressedEnemy=null,toggle=false,
 // pinch or two-finger twist cancels the tap, including when over a soldier.
 const activeCanvasPointers=new Map();
 let cameraGesture=null;
-function cancelSessionInput(){
+function cancelViewportGestures(){
  resetViewerFocusInput();
+ hover=null;
  const pointers=[...activeCanvasPointers.keys()],formation=hold;
  activeCanvasPointers.clear();cameraGesture=null;pointerDown=null;
- trainingPlacementArmed=false;disarmTacticalCommand();
  if(formation)finishHold(null);
  for(const id of pointers){try{canvas.releasePointerCapture(id);}catch{}}
  if(formation?.pointer!==undefined){try{formation.trigger.releasePointerCapture(formation.pointer);}catch{}}
+}
+function cancelSessionInput(){
+ cancelViewportGestures();
+ trainingPlacementArmed=false;disarmTacticalCommand();
 }
 function gesturePair(){
  if(activeCanvasPointers.size<2)return null;
@@ -628,7 +637,7 @@ function finishCanvasPointer(e,cancelled=false){
   releaseFocusMouse(cancelled?'cancel':'release');
   return;
  }
- const known=activeCanvasPointers.has(e.pointerId),p=canvasPos(e);
+ const p=canvasPos(e),known=activeCanvasPointers.has(e.pointerId);
  if(!known)return;
  const g=cameraGesture;
  activeCanvasPointers.delete(e.pointerId);
@@ -1203,3 +1212,28 @@ renderResolutionSelect.onchange=()=>{
  syncWebGLResolution();
 };
 for(const type of ['keydown','keyup'])graphicsDialog.addEventListener(type,event=>event.stopPropagation());
+
+// Fullscreen belongs to the common root so dialogs and mode panels stay available.
+const gameRoot=$('gameRoot');
+function syncFullscreenControls(){
+ const active=document.fullscreenElement===gameRoot;
+ for(const button of gameRoot.querySelectorAll('[data-fullscreen]')){
+  button.hidden=!document.fullscreenEnabled||typeof gameRoot.requestFullscreen!=='function';
+  button.textContent=active?'Exit fullscreen':'Fullscreen';
+  button.setAttribute('aria-pressed',String(active));
+ }
+}
+gameRoot.addEventListener('click',async event=>{
+ if(!event.target.closest('[data-fullscreen]'))return;
+ try{
+  if(document.fullscreenElement===gameRoot)await document.exitFullscreen();
+  else await gameRoot.requestFullscreen();
+ }catch{
+  notify('Fullscreen is unavailable in this window.',2);
+ }finally{syncFullscreenControls();}
+});
+document.addEventListener('fullscreenchange',()=>{
+ cancelViewportGestures();
+ invalidatePlayableView();
+ syncFullscreenControls();
+});
