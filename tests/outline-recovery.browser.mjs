@@ -6,7 +6,7 @@ import {after, before, test} from 'node:test';
 
 const {chromium}=createRequire(import.meta.url)('playwright-core');
 const readBuild=name=>readFile(new URL('../dist/'+name,import.meta.url),'utf8');
-const solo=await readBuild('Veilwards_v4.48_RC_Solo.html');
+const solo=await readBuild('Veilwards_v4.48_Solo.html');
 const url='http://veilwards.test/';
 const selectiveVariant='figure-sphere-receivers-off';
 const scenario='training-50-idle';

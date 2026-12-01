@@ -1,6 +1,6 @@
 # Changelog
 
-## v4.48 RC — Hero Focus Integration
+## v4.48 — Hero Focus Integration
 
 - Made VIS-04C swords, lance segmentation, attachments and animated standards the default production assets. Presets still customize colors and banner styling.
 
@@ -9,7 +9,9 @@
 - Integrated host-authoritative Focus input, guest prediction, interruption handling and negotiated snapshot state.
 - Kept VIS-04C appearance presets and the existing production renderer and room lifecycle.
 
-[Control guide](docs/hero-focus-controls.md) · [Integration and acceptance](docs/hf-int-01.md)
+- Corrected several resurrection handoffs and added battlefield Assist on a downed army marker. The intermittent owner-reported resurrection failure remains open.
+
+[Release record](docs/v4.48-release.md) · [Control guide](docs/hero-focus-controls.md) · [Integration and acceptance](docs/hf-int-01.md)
 
 ## v4.47 — Visual Foundations Integration
 

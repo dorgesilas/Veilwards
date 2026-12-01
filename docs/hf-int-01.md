@@ -1,6 +1,6 @@
 # HF-INT-01 integration and handoff
 
-The v4.48 Release Candidate starts directly at official v4.47 commit `bab08b94db525a21a4d377398269996dfce540c4`, runtime tree `b5607bbd944a44bb6bcd674927dc813870d7849f` and full tree `e0f48c54b615201149aaf11fb4f0b5dd1c3f861c`. HF-04 implementation `b766974b12ab7e569770d6d1a4eff3024364ae88` and delivery `7465fca7a359984993e3b0ae14010e975800c053` supply the accepted controls and timing. The experiment’s OPT-03B foundation was `d3bc1108f6c033e14d8b06af41efaf21d4325760`. [Accepted experiment](https://github.com/dorgesilas/Veilwards/blob/7465fca7a359984993e3b0ae14010e975800c053/docs/hero-focus-experiment.md)
+Hero Focus integration started at official v4.47 commit `bab08b94db525a21a4d377398269996dfce540c4`, runtime tree `b5607bbd944a44bb6bcd674927dc813870d7849f` and full tree `e0f48c54b615201149aaf11fb4f0b5dd1c3f861c`. HF-04 implementation `b766974b12ab7e569770d6d1a4eff3024364ae88` and delivery `7465fca7a359984993e3b0ae14010e975800c053` supply the accepted controls and timing. The experiment’s OPT-03B foundation was `d3bc1108f6c033e14d8b06af41efaf21d4325760`. [Accepted experiment](https://github.com/dorgesilas/Veilwards/blob/7465fca7a359984993e3b0ae14010e975800c053/docs/hero-focus-experiment.md)
 
 ## Implementation boundaries
 
@@ -11,9 +11,9 @@ The v4.48 Release Candidate starts directly at official v4.47 commit `bab08b94db
 - The 425 ms host timeout and two-second guest prediction timeout clear unsafe intent. Delayed snapshots cannot override newer guest disarming. Production room retirement still invalidates callbacks and aborts in-flight snapshot publications per peer. Departing touch guests keep their heroes suspended until a valid RTS order or a fresh Focus session. The accepted PC departure behavior releases the hero to ordinary RTS control after departure.
 - Focus controls hide during Showcase, and the live attack trace is opt-in. Training retains its existing lifecycle and damage tools.
 
-## Verification and candidate delivery
+## Candidate verification history
 
-Run `python3 verify.py` from the candidate checkout. For Chromium, set `CHROMIUM_PATH` if needed and make `playwright-core` available to Node. Run `node --test --test-concurrency=2 tests/*.browser.mjs`. The browser room test uses BroadcastChannel. The native run uses Trystero core over genuine local WebRTC with a fixture signaling broker and local TURN. Match claims to the run evidence.
+For the official source and current limitations, see the [v4.48 release record](v4.48-release.md). Run `python3 verify.py` from the checkout. For Chromium, set `CHROMIUM_PATH` if needed and make `playwright-core` available to Node. Run `node --test --test-concurrency=2 tests/*.browser.mjs`. The browser room test uses BroadcastChannel. The native run uses Trystero core over genuine local WebRTC with a fixture signaling broker and local TURN. Match claims to the run evidence.
 
 Recreate the Recovery Kit from a committed revision with `python3 tools/package_release.py --ref <candidate> --output Veilwards_v4.48_RC_Recovery_Kit.zip`. The Solo and Multiplayer engine payloads should match byte for byte. Verify the outer SHA-256 manifest as well as the Kit’s internal manifest before using the artifacts. The delivery branch stores the artifacts and evidence separately from the candidate source.
 

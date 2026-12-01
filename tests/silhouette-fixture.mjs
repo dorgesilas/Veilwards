@@ -8,7 +8,7 @@ const require=createRequire(import.meta.url);
 export const {chromium}=require('playwright-core');
 export const launchOptions={executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium',
  args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']};
-export const buildName='Veilwards_v4.48_RC_Solo.html';
+export const buildName='Veilwards_v4.48_Solo.html';
 
 export function fixtureBoot(source){
  return source.includes('scheduleFrame();\n})();')?'scheduleFrame();':'requestAnimationFrame(frame);';

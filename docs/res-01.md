@@ -2,7 +2,7 @@
 
 ## Release disposition
 
-Keep v4.48 in candidate status. Review and accept the isolated RES-01 changes before porting them into a successor candidate. Run the instrumented build in the owner’s original expedition setup, especially if recovery becomes unavailable again. The intermittent report remains open. PR #15 still points to independently verified C01.
+The owner authorized v4.48 promotion with the intermittent resurrection failure documented as unresolved. The isolated RES-01 handoff, battlefield Assist, and diagnostics corrections are included. Reproduce the intermittent report using the owner’s original expedition setup and collect the opt-in rescue logs.
 
 The investigation started from C01 commit `010c930c4ccb2bc945364cbbc7cd662d743125ef` and confirmed its `src` tree `f39e244be59300510a4b030c7c9c099496076fe5`. Matched before-fix probes also ran on official v4.47, `bab08b94db525a21a4d377398269996dfce540c4`. See [PR #15 and C01 evidence](https://github.com/dorgesilas/Veilwards/pull/15).
 
@@ -44,7 +44,7 @@ Guest clients send the existing Assist message already used by the recovery menu
 
 Specific lifecycle checks covered five simultaneous two-target episodes with two helpers, last-helper withdrawal, alternating cancellation and explicit reassignment, normal expiration and respawn, a new DBNO episode after respawn, a wave change, a real next-encounter checkpoint, three companion recovery episodes, and authoritative Host/Guest assists with a pending lock and a rejected foreign command. Existing suite cases also cover damage, last-stand ties, and old checkpoints.
 
-1. Open the RES-01 Solo HTML in a WebGL browser, or use the RES-01 Multiplayer ZIP with the usual web or itch.io hosting. Add `#res-01` to the game’s address and reload before starting. For a room, enable it on both the Host and the Guest before joining.
+1. Open the v4.48 Solo HTML in a WebGL browser, or use the v4.48 Multiplayer ZIP with the usual web or itch.io hosting. Add `#res-01` to the game’s address and reload before starting. For a room, enable it on both the Host and the Guest before joining.
 2. Play the same expedition and setup that showed the problem. If recovery stops, keep the affected army selected and try the visible marker and then **Assist with selected** in the recovery panel.
 3. In the battlefield controls, click **Export rescue log** as soon as possible. Send `veilwards-rescue-log.json` with the approximate wave, role, and the last order the helper received. In multiplayer, identify each file as Host or Guest. Capture the Host log even if the symptom only appears on the Guest.
 
