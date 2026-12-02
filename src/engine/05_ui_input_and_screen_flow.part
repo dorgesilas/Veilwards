@@ -42,7 +42,9 @@ function makeCards(){
   const cap=deploymentCapacityRange(s),span=cap.start===cap.end?String(cap.start):`${cap.start}–${cap.end}`;
   const label=`Select ${s.name} · capacity ${span} · double-activate to center`;
   const heading=`<div class="cardHeader"><button type="button" class="cardSelect" title="${label}" aria-label="${label}"><span class="slot"><b>${fieldSlotLabel(s)}</b></span><span class="name">${s.name}</span>${s.archetype==='regiment'?'':hp}</button>${s.archetype==='regiment'?'':selectionCheckbox(s)}</div>`;
-  const portrait=`<button type="button" class="desktopPortrait" aria-label="Select ${s.name}">${ceramicPortrait}</button>`;
+  const warbandStatus=s.archetype==='hero'?'<span class="cooldown" hidden></span>'+
+   (s.type==='lancer'?'<span class="coordReady" hidden title="Coordinated Attack ready">✦</span>':''):'';
+  const portrait=`<button type="button" class="desktopPortrait" aria-label="Select ${s.name}">${ceramicPortrait}${warbandStatus}</button>`;
   if(s.archetype==='lone'){
    const abilities=loneSkills.slice(0,s.cost).map((a,j)=>`<button type="button" class="loneSkill" data-skill="${j}" title="${a.name} (${a.key})" aria-label="${a.name}, ${a.key}"><span class="abilityTop"><b>${a.key}</b><span class="abilityIcon">${a.icon}</span></span><strong class="compactSkillName">${a.label}</strong><strong class="desktopSkillName">${a.name}</strong><span class="desktopSkillName abilityTags">${a.tags.map(tag=>`<em>${tag}</em>`).join('')}</span><span class="loneSkillCD" hidden></span></button>`).join('');
    card.innerHTML=heading+portrait+`<span class="desktopCardRole">Solo fighter · ${s.cost} skills</span><div class="loneAbilityGrid">${abilities}</div>`;
@@ -54,7 +56,7 @@ function makeCards(){
    card.querySelectorAll('.regHalf').forEach(btn=>btn.onclick=e=>{e.stopPropagation();const id=Number(btn.dataset.halfId);activateUnitSelection(id,'card:'+id,performance.now(),!!e.shiftKey)});
   }else{
    const buttons=Object.entries(fkeys).map(([key,val])=>`<button type="button" class="fbtn" data-key="${val}" title="${form[val].name}" aria-label="${form[val].name}" aria-keyshortcuts="Shift+${key.toUpperCase()}">${formShort[val]} ⇧${key.toUpperCase()}</button>`).join('');
-   card.innerHTML=heading+portrait+`<span class="desktopCardRole">${s.role}</span><div class="desktopFormation formButtons">${buttons}</div><div class="warbandActions"><button type="button" class="face" aria-label="${s.ability} (Q)" title="${s.ability} (Q)">${ceramicPortrait}<span class="cooldown" hidden></span>${s.type==='lancer'?'<span class="coordReady" hidden title="Coordinated Attack ready">✦</span>':''}</button><button type="button" class="currentForm" aria-label="Change formation" aria-controls="formationPopup" aria-expanded="false" aria-keyshortcuts="Enter Space ArrowDown"><span class="formationGlyph"></span><span class="formationName"></span></button><span class="soldierCount" title="Soldiers"><span aria-hidden="true">♟</span><b class="soldierVal">${s.soldiers||'—'}</b></span></div>`;
+   card.innerHTML=heading+portrait+`<span class="desktopCardRole">${s.role}</span><div class="desktopFormation formButtons">${buttons}</div><div class="warbandActions"><button type="button" class="face" aria-label="${s.ability} (Q)" title="${s.ability} (Q)">${ceramicPortrait}${warbandStatus}</button><button type="button" class="currentForm" aria-label="Change formation" aria-controls="formationPopup" aria-expanded="false" aria-keyshortcuts="Enter Space ArrowDown"><span class="formationGlyph"></span><span class="formationName"></span></button><span class="soldierCount" title="Soldiers"><span aria-hidden="true">♟</span><b class="soldierVal">${s.soldiers||'—'}</b></span></div>`;
    const ability=card.querySelector('.face');
    ability.onclick=()=>{focusSquad(s.id);action(s.id,{type:'skill',which:0});};
    for(const button of card.querySelectorAll('.desktopFormation button'))button.onclick=()=>commitFormation(s.id,button.dataset.key);
@@ -207,10 +209,12 @@ function updateCards(){if(!state)return;renderArmyRecoveryControls();
    });
    continue;
   }
-  const cd=s.cooldown||0,overlay=card.querySelector('.cooldown');if(overlay){overlay.hidden=cd<.05;overlay.textContent=Math.ceil(cd)}
-  const ready=card.querySelector('.coordReady');
-  if(ready){const due=(state.coordinationDueById||{})[s.id]??s.coordinationDue;
-   ready.hidden=!(s.alive&&upgradeLevel(s.owner,'kael-coordinated-attack')>0&&due!==undefined&&state.time>=due);
+  const cd=s.cooldown||0;
+  for(const overlay of card.querySelectorAll('.cooldown')){overlay.hidden=cd<.05;overlay.textContent=Math.ceil(cd);}
+  if(s.type==='lancer'){
+   const due=(state.coordinationDueById||{})[s.id]??s.coordinationDue;
+   const ready=s.alive&&upgradeLevel(s.owner,'kael-coordinated-attack')>0&&due!==undefined&&state.time>=due;
+   for(const indicator of card.querySelectorAll('.coordReady'))indicator.hidden=!ready;
   }
   const face=card.querySelector('.face');face.disabled=!canUseRosterSkill(s,cd);
   face.title=cd>.05?`${s.ability} · ${Math.ceil(cd)}s`:`${s.ability} (Q)`;
