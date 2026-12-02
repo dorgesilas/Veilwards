@@ -743,7 +743,8 @@ canvas.addEventListener('pointerdown',e=>{
    if(e.cancelable)e.preventDefault();
    focusView.pointer=canvasPos(e);
    updateViewerFocusInput();
-   if(requestPCFocusAttack(focus,'press')){
+   const target=findEnemy(focusView.pointer,true);
+   if(requestPCFocusAttack(focus,'press',target?.id)){
     focusView.attackPointer=e.pointerId;
     try{canvas.setPointerCapture(e.pointerId)}catch{}
    }

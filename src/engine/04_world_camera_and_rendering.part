@@ -69,7 +69,8 @@ function stepHeroFocusCamera(dt){
   return false;
  }
  if(!focusCameraSaved){
-  focusCameraSaved={...(cameraFollow.saved||cameraFollow.restore||cameraRig)};
+  // An in-progress RTS restore owns its destination. Active Follow uses the live view.
+  focusCameraSaved={...(cameraFollow.restore||cameraRig)};
   cancelCameraCenter();stopCameraFollow(false);
  }
  const s=session.squad,mix=1-Math.exp(-10*dt);

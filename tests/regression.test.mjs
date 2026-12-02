@@ -6935,6 +6935,39 @@ test('Hero Focus remote targeting and skills resolve from host range, cooldown a
  h.toHost({...target,seq:target.seq+1,mode:'manual',value:99999});
  assert.equal(remote.targetId,enemy.id);
 });
+test('C04 desktop targeting validates guest intent on the host and reacquires on death and range loss',()=>{
+ const h=focusNetworkHarness(),{host,guest,unit,enemy}=h;
+ host.hero.attack=100;unit.range=1.5;
+ Object.assign(enemy,{x:8.2,z:6.42});
+ const far=host.enemy(501,8.5,7),outside=host.enemy(502,8.7,7.4);
+ host.state.enemies.push(far,outside);h.begin('pc');
+ const session=guest.api.viewerFocusSession(),remote=h.remote();session.aim=Math.atan2(.5,1);
+ const send=(edge,targetId)=>{
+  assert.equal(guest.api.requestPCFocusAttack(session,edge,targetId),true);
+  const {payload}=guest.sent.at(-1);h.toHost(payload);return payload;
+ };
+ assert.equal(send('press',far.id).targetId,far.id);
+ assert.equal(remote.manualTargetId,far.id);
+ assert.equal(guest.api.getUnit(unit.id).mainActionCount??0,0);
+ host.step();assert.ok(far.hp<1000);assert.equal(enemy.hp,1000);
+ assert.equal(guest.api.getUnit(unit.id).mainActionCount??0,0,'guest cannot resolve damage');
+ far.hp=0;host.step(41);
+ assert.equal(remote.manualTargetId,null);assert.equal(remote.targetId,enemy.id);
+ assert.ok(enemy.hp<1000);assert.equal(unit.mainActionCount,2);
+ send('release');host.step(41);assert.equal(unit.mainActionCount,2);
+ for(const invalid of [outside.id,far.id,9999,'501']){
+  send('press',invalid);
+  assert.equal(remote.manualTargetId,null);
+  send('cancel');
+ }
+ // Move the explicitly selected enemy beyond basic range while the button is held.
+ far.x=8.5;far.hp=1000;h.advance(100);send('press',far.id);
+ assert.equal(remote.manualTargetId,far.id);
+ far.x=10;host.step();
+ assert.equal(remote.manualTargetId,null);assert.equal(remote.targetId,enemy.id);
+ assert.equal(unit.mainActionCount,3);
+});
+
 test('RC4 Focus guest sends aim intent and only the host acquires the legal skill target',()=>{
  const h=focusNetworkHarness(),{host,guest,unit,enemy}=h;
  enemy.hp=0;unit.attack=100;host.hero.attack=100;

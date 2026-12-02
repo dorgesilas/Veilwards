@@ -11,6 +11,7 @@ const dist=process.env.RUI_DIST||new URL('../dist/',import.meta.url).pathname;
 const baseline=process.env.RUI_BASELINE_DIST,evidence=process.env.RUI_EVIDENCE_DIR;
 const rc2=process.env.RUI_RC2_DIST;
 const rc3=process.env.RUI_RC3_DIST;
+const rc4=process.env.RUI_RC4_DIST,c04Evidence=process.env.RUI_C04_EVIDENCE_DIR;
 const rc4Evidence=process.env.RUI_RC4_EVIDENCE_DIR;
 const probe=`
  const commands=[], recipients=[], originalAction=action;
@@ -42,6 +43,40 @@ const probe=`
    const session=viewerFocusSession();
    return {stick:!!focusView.stick,profile:session?.profile,dx:session?.dx,dz:session?.dz};
   },
+  c04Fixture(){
+   startTrainingGround();
+   recruit(0,'lone','vanguard',{position:{x:8,z:6},select:true});
+   const s=state.squads[0];s.range=1.5;s.attack=0;
+   state.enemies=[];
+   for(const [id,dx,dz] of [[1,.20,.42],[2,.50,1.00]]){
+    spawn({kind:'grunt',position:{x:8,z:6},trainingDummy:true});
+    Object.assign(state.enemies.at(-1),{id,x:s.x+dx,z:s.z+dz,hp:1000,maxHp:1000});
+   }
+   startFocusAttackTrace();drawRui();
+  },
+  c04Target(){
+   const s=state.squads[0],e=state.enemies[1],rect=canvas.getBoundingClientRect();
+   const ellipse=bodyPickEllipse(e.x,terrain(e.x,e.z),e.z,1,false,false);
+   const bothInCone=p=>{
+    const point=cameraScreenGround(p,terrain(s.x,s.z));
+    const heading=Math.atan2(point.x-(s.x-MAP_CENTER.x),point.z-(s.z-MAP_CENTER.z));
+    return state.enemies.every(enemy=>focusTargetInCone(s,enemy,heading));
+   };
+   let body;
+   for(const down of [0,.25,.5,.75,.9]){
+    for(const side of [0,.25,-.25,.5,-.5]){
+     const p={x:ellipse.center.x+side*ellipse.rx,y:ellipse.center.y+down*ellipse.ry};
+     if(findEnemy(p,true)?.id===e.id&&bothInCone(p)){body=p;break;}
+    }
+    if(body)break;
+   }
+   const ground=project(s.x+1,terrain(s.x,s.z),s.z+2);
+   const screen=p=>({x:p.x+rect.left,y:p.y+rect.top,hit:findEnemy(p,true)?.id??null,inCone:bothInCone(p)});
+   return {body:screen(body),ground:screen(ground)};
+  },
+  c04Snapshot:()=>({trace:focusAttackTraceReport(),hp:state.enemies.map(e=>[e.id,e.hp])}),
+  c04Camera:()=>({world:camera.position.toArray(),follow:cameraFollow.active,
+   restore:cameraFollow.restore?{...cameraFollow.restore}:null}),
   focusTouches:()=>[...focusView.canvasTouches.entries()],
   focusScenario(){
    mixedRui();state.paused=false;state.enemies=[];
@@ -163,7 +198,7 @@ after(()=>browser?.close());
 const touch=(width,height)=>({viewport:{width,height},deviceScaleFactor:2.75,hasTouch:true,isMobile:true});
 async function open(page,{directory=dist,online=false,embed=false,nested=false,deny=false,trace=false}={}){
  const soloName=directory===baseline?'Veilwards_v4.48_Solo.html':directory===rc2?'Veilwards_v4.49-rc2_Solo.html':
-  directory===rc3?'Veilwards_v4.49-rc3_Solo.html':buildName;
+  directory===rc3?'Veilwards_v4.49-rc3_Solo.html':directory===rc4?'Veilwards_v4.49-rc4_Solo.html':buildName;
  const [index,engine,solo]=await Promise.all(['index.html','game3d.mjs',soloName].map(name=>readFile(join(directory,name),'utf8')));
  await page.addInitScript(()=>{requestAnimationFrame=()=>{};});
  await page.route(origin+'/**',async r=>{
@@ -1028,4 +1063,125 @@ test('RC4 pinch changes only zoom and preserves a separate joystick stream and a
  const restored=await page.evaluate(()=>rui.focusCamera(120));
  checkZoom(restored,rts.span);near(last(restored).x,rts.x);near(last(restored).z,rts.z);
  await rc4EvidenceFile('mobile-pinch-camera',{rts,initial,inSamples,oneFinger,enemy,follow,during,outSamples,moved,followed,restored});
+});
+
+async function writeC04(name,data){
+ if(!c04Evidence)return;
+ await mkdir(c04Evidence,{recursive:true});
+ await writeFile(join(c04Evidence,name+'.json'),JSON.stringify(data,null,2)+'\n');
+}
+
+test('C04 desktop body click honors the farther enemy and ground click keeps directional acquisition',async()=>{
+ const results=[];
+ for(const [version,directory] of [...(rc4?[['rc4',rc4]]:[]),['rc5',dist]]){
+  const page=await browser.newPage({viewport:{width:1100,height:660}});
+  try{
+   await open(page,{directory});await page.evaluate(()=>rui.c04Fixture());
+   await hit(page,'#focusEnter',{tap:false});await page.evaluate(()=>rui.focusCamera(100));
+   const {body,ground}=await page.evaluate(()=>rui.c04Target());
+   assert.equal(body.hit,2);assert.equal(ground.hit,null);assert.ok(body.inCone&&ground.inCone);
+   await page.mouse.move(body.x,body.y);
+   await page.evaluate(()=>rui.focusCamera(3,true));
+   assert.deepEqual((await page.evaluate(()=>rui.c04Snapshot())).hp,[[1,1000],[2,1000]]);
+   await page.mouse.click(body.x,body.y);
+   await page.evaluate(()=>rui.focusCamera(1,true));
+   const direct=await page.evaluate(()=>rui.c04Snapshot());
+   const damaged=version==='rc4'?1:2;
+   assert.equal(direct.hp.find(([id])=>id!==damaged)[1],1000);
+   assert.ok(direct.hp.find(([id])=>id===damaged)[1]<1000);
+   const selected=direct.trace.events.find(e=>e.event==='attack-initiated');
+   assert.equal(selected.targetId,damaged);
+   const acquisition=direct.trace.events.find(e=>e.event==='basic-target-acquired'&&e.targetId===damaged);
+   assert.equal(acquisition.reason,version==='rc4'?'direction':'explicit');
+   if(version==='rc5')assert.equal(acquisition.manualTargetId,2);
+   await page.evaluate(()=>{
+    rui.focusCamera(25,true);
+    __VEILWARDS_DEV__.read().squads[0].attack=0;
+   });
+   await page.mouse.click(ground.x,ground.y);
+   await page.evaluate(()=>rui.focusCamera(1,true));
+   const directional=await page.evaluate(()=>rui.c04Snapshot());
+   assert.equal(directional.trace.events.filter(e=>e.event==='attack-initiated').at(-1).targetId,1);
+   assert.equal(directional.trace.events.filter(e=>e.event==='basic-target-acquired').at(-1).reason,'direction');
+   results.push({version,body,ground,direct,directional});
+  }finally{await page.close();}
+ }
+ await writeC04('desktop-targeting-before-after',results);
+});
+
+test('C04 camera restores stationary pose, live Follow pose and a pending RTS destination',async()=>{
+ const results=[];
+ for(const [version,directory] of [...(rc4?[['rc4',rc4]]:[]),['rc5',dist]]){
+  for(const condition of ['stationary','follow','restoring']){
+   const page=await browser.newPage({viewport:{width:1100,height:660}});
+   try{
+    await open(page,{directory});await page.evaluate(()=>rui.focusScenario());
+    const read=()=>page.evaluate(()=>({...rui.focusCamera()[0],...rui.c04Camera()}));
+    await hit(page,'#cameraOut',{tap:false});
+    const preFollow=await read();
+    if(condition!=='stationary'){
+     await hit(page,'#cameraFollow',{tap:false});
+     await page.evaluate(()=>rui.focusCamera(120));
+     if(condition==='restoring'){
+      await hit(page,'#cameraFollow',{tap:false});await page.evaluate(()=>rui.focusCamera(5));
+     }
+    }
+    const live=await read();
+    assert.equal(live.follow,condition==='follow');
+    assert.equal(!!live.restore,condition==='restoring');
+    await hit(page,'#focusEnter',{tap:false});
+    const entry=await page.evaluate(()=>rui.focusCamera(120));
+    await page.mouse.move(550,320);await page.mouse.wheel(0,260);
+    await page.waitForFunction(()=>rui.focusCamera()[0].target>9.2,null,{polling:25});
+    const zoom=await page.evaluate(()=>rui.focusCamera(120));
+    checkZoom(zoom,last(zoom).target);checkFollowing(zoom,live.yaw);
+    await hit(page,'#focusExit',{tap:false});
+    const restored=await page.evaluate(()=>rui.focusCamera(150)),final=await read();
+    const expected=condition==='restoring'?live.restore:condition==='follow'&&version==='rc4'?preFollow:live;
+    for(const key of ['x','z','span','yaw'])assert.equal(final[key],expected[key],condition+' '+key);
+    assert.equal(final.follow,false);
+    assert.equal(final.restore,null);
+    if(condition==='follow'){
+     assert.notEqual(live.span,preFollow.span);
+     assert.deepEqual(final.world,version==='rc4'?preFollow.world:live.world);
+    }
+    results.push({version,condition,preFollow,live,entry,zoom,restored,final});
+   }finally{await page.close();}
+  }
+ }
+ await writeC04('camera-restoration-matrix',results);
+});
+
+test('C04 records six immediate post-rotation exit taps without retrying',async t=>{
+ const attempts=[];
+ for(let trial=1;trial<=6;trial++){
+  const page=await browser.newPage(touch(844,390));
+  try{
+   await open(page);await page.evaluate(()=>rui.focusScenario());await hit(page,'#focusEnter');
+   await page.evaluate(()=>{
+    window.exitEvents=[];
+    for(const type of ['pointerdown','pointerup','pointercancel','touchend','click']){
+     document.addEventListener(type,e=>{
+      if(e.target.closest?.('#focusExit'))exitEvents.push({type,trusted:e.isTrusted});
+     },true);
+    }
+   });
+   const cdp=await page.context().newCDPSession(page);
+   const box=await bounds(page.locator('#focusStick')),x=box.x+box.width/2,y=box.y+box.height/2;
+   await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});
+   await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:x+30,y}]});
+   assert.equal((await page.evaluate(()=>rui.focusInput())).stick,true);
+   await page.setViewportSize({width:390,height:844});await page.evaluate(()=>rui.size());
+   const cleared=await page.evaluate(()=>rui.focusInput());
+   assert.deepEqual(cleared,{stick:false,profile:'touch',dx:0,dz:0});
+   await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+   await page.setViewportSize({width:844,height:390});await page.evaluate(()=>rui.size());
+   const position=await hit(page,'#focusExit');
+   const result=await page.evaluate(()=>({exited:!rui.focusInput().profile,events:window.exitEvents}));
+   attempts.push({trial,position,cleared,...result});
+   assert.ok(result.events.some(e=>e.type==='pointerdown'&&e.trusted));
+  }finally{await page.close();}
+ }
+ await writeC04('post-rotation-exit-taps',attempts);
+ t.diagnostic(JSON.stringify(attempts));
 });

@@ -5,7 +5,7 @@ Choose a Lone Hero in the opening draft or place a Lone Swordsman in Training Gr
 ## Keyboard and mouse
 
 - Move with **WASD** and aim with the mouse. LMB tap attempts a single basic attack. Hold LMB to repeat at the ordinary cadence. Release LMB to stop repeats, including while another mouse button remains down.
-- A basic attack prefers an eligible enemy within 45° to either side of the aim. If the cone is empty, it picks the nearest enemy in basic attack range. Focus movement never chases a target.
+- Click directly on an eligible enemy to select it for the basic attack. A new click on the ground returns to directional targeting. A basic attack without a valid direct selection prefers an eligible enemy within 45° to either side of the aim. If the cone is empty, it picks the nearest enemy in basic attack range. Focus movement never chases a target.
 - Use **Q**, **E**, **R**, and **Shift+F** for unlocked skills. **F** still controls ordinary camera follow when a selected unit is ineligible for Focus.
 - Scroll the mouse wheel over the battlefield to zoom while the camera follows the hero.
 
@@ -18,7 +18,7 @@ Choose a Lone Hero in the opening draft or place a Lone Swordsman in Training Gr
 - Hold **Slash** to preview the three tiles the cast can hit. A direct selection in reach takes priority. Otherwise Slash finds an enemy in its actual sweep, favoring the direction you drag when that direction can hit. When no enemy can be hit, the preview uses the drag direction or the hero’s facing. Hold a radial skill to preview its range. Release to cast, or release over the cancel zone to abandon. Holding a preview pauses new basic attacks.
 - Pinch with two fingers on the battlefield to zoom. The controls keep their own touch input streams.
 
-Wide Slash chooses its heading when the cast begins and holds it through the swing. The camera uses the ordinary zoom limits and eases back to the previous RTS zoom when you exit Focus.
+Wide Slash chooses its heading when the cast begins and holds it through the swing. The camera uses the ordinary zoom limits and eases back to the RTS view present at entry, including the live position and span during ordinary Follow. Exiting Focus returns to RTS control with Follow off. If the RTS camera was already restoring a previous view at entry, it completes that restoration on exit.
 
 An authorized attack starts before that frame’s movement and plants the hero for the existing 340 ms commitment. The latest movement resumes when the swing ends. With neutral movement the hero stays in place.
 
