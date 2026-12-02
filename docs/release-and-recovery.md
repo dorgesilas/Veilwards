@@ -12,7 +12,15 @@ Create a current-version Recovery Kit at a milestone or official release. Select
 python3 tools/package_release.py --ref <commit-or-tag> --output ../Veilwards_Recovery_Kit.zip
 ```
 
-The command exports that revision and builds and verifies it in a temporary directory. The Kit contains the committed files, the five generated artifacts, TAP verification, the commit SHA, and checksums. Record the printed Kit SHA-256 with the release. Extract it into a new directory, verify `SHA256SUMS.txt`, and run `python3 verify.py` there to replay current verification. Compare the rebuilt artifacts against the recorded checksums. For bitwise reproduction of the compressed ZIP use the same Python and zlib versions. The ZIP member timestamps and permissions are fixed by the build.
+The command exports that revision and builds and verifies it in a temporary directory. The Kit contains the committed files, the five generated artifacts, TAP verification, the commit SHA, and checksums. Record the printed Kit SHA-256 with the release. Extract the Kit outside any Git checkout and run the following in its `Veilwards/` directory. The environment variable supplies the source identity that the build embeds in the playables.
+
+```sh
+sha256sum -c SHA256SUMS.txt
+VEILWARDS_SOURCE_COMMIT="$(cat SOURCE_COMMIT.txt)" python3 verify.py
+sha256sum -c SHA256SUMS.txt
+```
+
+For bitwise reproduction of the compressed distribution ZIP use the same Python and zlib versions. The ZIP member timestamps and permissions are fixed by the build.
 
 ## Historical recovery
 
