@@ -47,11 +47,11 @@ const probe=`
   },
   killEnemiesByObjective(objId,role=null){
    for(const e of state.enemies){
-    if(e.pcObjectiveId===objId&&(!role||e.pcRole===role))e.hp=0;
+    if(e.pcObjectiveId===objId&&(!role||e.pcRole===role))hurt(e,e.hp+1000);
    }
   },
   killSiteEnemies(siteId){
-   for(const e of state.enemies)if(e.pcSiteId===siteId)e.hp=0;
+   for(const e of state.enemies)if(e.pcSiteId===siteId&&e.hp>0)hurt(e,e.hp+1000);
   },
   damageFirstSiteEnemy(siteId,hp){
    const e=state.enemies.find(x=>x.pcSiteId===siteId&&x.hp>0);
@@ -60,7 +60,7 @@ const probe=`
   },
   killFirstSiteEnemy(siteId){
    const e=state.enemies.find(x=>x.pcSiteId===siteId&&x.hp>0);
-   if(e)e.hp=0;
+   if(e)hurt(e,e.hp+1000);
    return e?e.id:null;
   },
   moveSiteEnemiesOutside(siteId,dx,dz=0){
