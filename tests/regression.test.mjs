@@ -8363,3 +8363,131 @@ test('OBJ-01A AC-01 multi-owner stacking respects 3x cap across player counts an
  assert.equal(s.pointControl.objectives[1].contested,false);
 });
 
+// -------- OBJ-01B Territorial Assault (AC-02, AC-04) --------
+test('OBJ-01B AC-02 Territorial Assault full assault, persistence, dedicated enemy recapture, player recapture and recorder validation',()=>{
+ const h=makeHarness(),a=h.api;
+ const step=(sec,dt=.05)=>{let r=sec;while(r>1e-9){const d=Math.min(dt,r);a.update(d);r-=d;}};
+ assert.equal(runInContext("startPointControlScenario('exp-pc-territorial-assault',{roster:POINT_CONTROL_ROSTER_PRESETS.regiments,record:true})",h.ctx),true);
+ const s=a.getState(),pc=s.pointControl;
+ assert.equal(runInContext('[W,H]',h.ctx).join('x'),'27x21');
+ assert.equal(pc.objectives.length,3);
+ assert.equal(s.enemies.length,8);
+ const [ptA,ptB,ptC]=pc.objectives;
+ assert.deepEqual([ptA.x,ptA.z,ptA.role,ptA.capacity],[9,4,'optional',10]);
+ assert.deepEqual([ptB.x,ptB.z,ptB.role,ptB.capacity],[9,16,'optional',10]);
+ assert.deepEqual([ptC.x,ptC.z,ptC.role,ptC.capacity],[22,10,'mandatory',30]);
+
+ // Clear A defenders & A recapper so A stays friendly after withdrawal
+ s.enemies.filter(e=>e.pcObjectiveId==='A').forEach(e=>{e.hp=0;});
+ // Move 2 distinct Regiments onto A (2x) -> captures A in 5s
+ const sq=a.squads();
+ sq[0].x=9;sq[0].z=4;sq[2].x=9;sq[2].z=4;
+ step(5);
+ assert.equal(ptA.owner,'friendly');
+ assertNear(ptA.progress,10);
+ assert.equal(s.ended,false,'capturing optional A does not end stage');
+
+ // Withdraw from A -> friendly ownership persists while unoccupied
+ sq[0].x=3;sq[0].z=10;sq[2].x=3;sq[2].z=10;
+ step(3);
+ assert.equal(ptA.owner,'friendly');
+ assertNear(ptA.progress,10);
+
+ // Clear ONLY B's two defenders, leave B's dedicated recapture force alive at (15,16)
+ s.enemies.filter(e=>e.pcObjectiveId==='B'&&e.pcRole==='defender').forEach(e=>{e.hp=0;});
+ sq[0].x=9;sq[0].z=16;sq[2].x=9;sq[2].z=16;sq[4].x=9;sq[4].z=16; // 3x -> captures B in 3.34s
+ step(3.5);
+ assert.equal(ptB.owner,'friendly');
+ assertNear(ptB.progress,10);
+
+ // Withdraw from B -> dedicated recapture enemy autonomously moves into B and returns it to enemy ownership!
+ sq[0].x=3;sq[0].z=10;sq[2].x=3;sq[2].z=10;sq[4].x=3;sq[4].z=10;
+ const recapperB=s.enemies.find(e=>e.pcObjectiveId==='B'&&e.pcRole==='recapture');
+ assert.ok(recapperB,'dedicated recapture enemy for B exists');
+ step(20); // travel ~6 tiles + 10s recapture at 1x
+ assert.equal(ptB.owner,'enemy','dedicated recapture force recovered optional point B');
+ assertNear(ptB.progress,0);
+
+ // Player defeats B's recapper and recaptures B
+ recapperB.hp=0;
+ sq[0].x=9;sq[0].z=16;sq[2].x=9;sq[2].z=16;
+ step(5);
+ assert.equal(ptB.owner,'friendly','player recaptured optional point B');
+
+ // Contest C while C defenders are alive -> progress pauses
+ sq[0].x=22;sq[0].z=10;sq[2].x=22;sq[2].z=10;sq[4].x=22;sq[4].z=10;
+ step(2);
+ assert.equal(ptC.contested,true);
+ assertNear(ptC.progress,0);
+
+ // Defeat C defenders and capture C at 3x (10s) -> immediate victory exactly once
+ s.enemies.filter(e=>e.pcObjectiveId==='C').forEach(e=>{e.hp=0;});
+ step(10);
+ assert.equal(ptC.owner,'friendly');
+ assert.equal(s.ended,true);
+ assert.equal(s.win,true);
+ assert.equal(pc.victoryTriggered,true);
+ // Additional update calls do not double-trigger victory or alter state
+ const winTime=s.time;
+ step(2);
+ assert.equal(s.time,winTime);
+
+ // Mathematical validation of diagnostic recording intervals
+ const report=plain(runInContext('pointControlReport()',h.ctx));
+ assert.equal(report.schema,'veilwards-point-control-observation/1.0');
+ assert.ok(report.intervals.length>=4,'recorded capture intervals');
+ assert.ok(report.summary.maxIntervalDeltaError<1e-4,`maxIntervalDeltaError=${report.summary.maxIntervalDeltaError}`);
+ assert.ok(report.events.some(e=>e.type==='stage-victory'&&e.objectiveId==='C'));
+});
+
+test('OBJ-01B AC-02 Territorial Assault direct assault bypasses optional A & B with 6 of 8 enemies surviving',()=>{
+ const h=makeHarness(),a=h.api;
+ const step=(sec,dt=.05)=>{let r=sec;while(r>1e-9){const d=Math.min(dt,r);a.update(d);r-=d;}};
+ assert.equal(runInContext("startPointControlScenario('exp-pc-territorial-assault',{roster:POINT_CONTROL_ROSTER_PRESETS.direct,record:true})",h.ctx),true);
+ const s=a.getState(),pc=s.pointControl;
+ const [ptA,ptB,ptC]=pc.objectives;
+ // Place Lone Hero (2x) + 2 Warbands (1x + 1x) directly at C after clearing C's 2 defenders only
+ s.enemies.filter(e=>e.pcObjectiveId==='C').forEach(e=>{e.hp=0;});
+ for(const u of a.squads()){u.x=22;u.z=10;}
+ step(1);
+ assertNear(ptC.friendlyPowerRaw,4,'Lone Hero 2x + 2 Warbands = 4x raw');
+ assertNear(ptC.friendlyPowerEffective,3,'capped at 3x effective');
+ assertNear(ptC.progress,3);
+ step(9);
+ assert.equal(ptA.owner,'enemy','optional A remained enemy-owned');
+ assert.equal(ptB.owner,'enemy','optional B remained enemy-owned');
+ assert.equal(ptC.owner,'friendly','mandatory C captured');
+ assert.equal(s.enemies.filter(e=>e.hp>0).length,6,'6 of 8 original enemies still alive at victory');
+ assert.equal(s.ended,true);
+ assert.equal(s.win,true);
+});
+
+test('OBJ-01B AC-04 objective tracker centers camera without deselecting army or issuing commands, and reset restores Outpost 07',()=>{
+ const h=makeHarness(),a=h.api;
+ runInContext("globalThis.centerCameraOnTile=(x,z)=>{cameraOperations.push(['center-tile',x,z]);return true;};",h.ctx);
+ assert.equal(runInContext("startPointControlScenario('exp-pc-territorial-assault',{roster:POINT_CONTROL_ROSTER_PRESETS.direct})",h.ctx),true);
+ const s=a.getState(),hero=a.squads()[0];
+ a.replaceViewerSelection([hero.id],hero.id);
+ runInContext("armedTacticalMode='attackMove'",h.ctx);
+ const routeBefore=JSON.stringify(hero.route);
+ const selBefore=JSON.stringify(a.selectedIds());
+ assert.equal(runInContext("centerCameraOnPointControlObjective('C')",h.ctx),true);
+ assert.deepEqual(plain(runInContext('cameraOperations.at(-1)',h.ctx)),['center-tile',22,10]);
+ assert.equal(JSON.stringify(a.selectedIds()),selBefore,'army selection preserved');
+ assert.equal(runInContext('armedTacticalMode',h.ctx),'attackMove','armed tactical mode preserved');
+ assert.equal(JSON.stringify(hero.route),routeBefore,'no movement command issued');
+ assert.equal(hero.tacticalOrder,undefined,'no tactical order issued');
+
+ // Render hooks draw ground rings and meshes cleanly
+ const drawCountBefore=h.draws.length;
+ runInContext('drawPointControlMeshes();drawPointControlOverlay(1);',h.ctx);
+ assert.ok(h.draws.length>drawCountBefore,'point control meshes and overlay rendered');
+
+ // Cleanup on engine reset() restores exact Outpost 07 map (19x15)
+ runInContext('reset()',h.ctx);
+ assert.equal(runInContext('activeMapId',h.ctx),'outpost-07');
+ assert.equal(runInContext('[W,H,CRYSTAL_TILE.x,CRYSTAL_TILE.z]',h.ctx).join(','),'19,15,9,7');
+ assert.equal(a.getState().pointControl,null);
+});
+
+

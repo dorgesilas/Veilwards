@@ -849,3 +849,75 @@
 #rotateDevice::backdrop{background:#0d1723}
 #rotateDevice h2{margin:0;color:var(--gold);font-size:20px;letter-spacing:.14em}
 #rotateDevice p{margin:0;color:#d7ebeb;font-size:15px}
+
+/* OBJ-01 Point Control — compact objective tracker & experimental setup */
+.hudPanels .objectiveTracker{
+ margin-left:auto;max-height:100%;width:min(224px,40cqw);min-width:148px;
+ overflow:auto;overscroll-behavior:contain;pointer-events:auto;
+ background:var(--glass);border:1px solid var(--rim);border-radius:9px;
+ padding:5px 6px;display:flex;flex-direction:column;gap:4px;color:var(--ink);font-size:11px
+}
+.hudPanels .objectiveTracker[hidden]{display:none}
+.hero-focus-touch .hudPanels .objectiveTracker{max-height:34cqh}
+.pcTrackerHead{display:flex;align-items:center;justify-content:space-between;gap:4px;padding-bottom:2px;border-bottom:1px solid #ffffff1c}
+.pcTrackerHead strong{font-size:10px;letter-spacing:.08em;color:var(--gold);white-space:nowrap}
+.pcTrackerActions{display:flex;gap:3px;align-items:center}
+.pcTrackerActions button{
+ min-height:24px;padding:1px 6px;font-size:10px;border-radius:5px;border:1px solid #688798;
+ background:#1d3447;color:var(--ink);cursor:pointer
+}
+.pcTrackerActions button.recording{border-color:#f28482;background:#4a2328;color:#ffd7d6}
+.pcTrackerList{display:grid;gap:4px}
+.pcTrackerList[hidden]{display:none}
+.objectiveTrackerBtn{
+ width:100%;text-align:left;padding:5px 7px;border-radius:7px;border:1px solid #567385;
+ background:#14283ad9;color:var(--ink);cursor:pointer;display:grid;gap:3px;min-height:34px
+}
+.objectiveTrackerBtn:hover{background:#1b354ce8;border-color:#8db6cc}
+.objectiveTrackerBtn.owner-friendly{border-color:#5fd4b3a8}
+.objectiveTrackerBtn.owner-enemy{border-color:#e56b6f99}
+.objectiveTrackerBtn.contested{border-color:#ffd166;box-shadow:inset 0 0 0 1px #ffd16666}
+.objectiveTrackerBtn.cleared{border-color:#7cc9b877;background:#122b32b8;opacity:.86}
+.objectiveTrackerBtn.dormant{border-style:dashed;opacity:.88}
+.pcRowTop{display:flex;align-items:center;justify-content:space-between;gap:5px;font-size:11px;line-height:1.15}
+.pcRowTop b{font-weight:750;white-space:nowrap}
+.pcRowTop .pcBadge{font-size:9px;letter-spacing:.04em;text-transform:uppercase;padding:1px 4px;border-radius:4px;background:#ffffff14;color:#d4e7ee;white-space:nowrap}
+.objectiveTrackerBtn.owner-friendly .pcBadge{background:#235c4e;color:#b8f7e4}
+.objectiveTrackerBtn.contested .pcBadge{background:#5c4714;color:#ffe296}
+.objectiveTrackerBtn.cleared .pcBadge{background:#1e4846;color:#a5e5d8}
+.pcRowBar{height:4px;border-radius:99px;background:#091520;overflow:hidden}
+.pcRowBar>span{display:block;height:100%;background:#63e6be;transition:width .08s linear}
+.objectiveTrackerBtn.contested .pcRowBar>span{background:#ffd166}
+.objectiveTrackerBtn.cleared .pcRowBar>span{background:#7cc9b8}
+.pcRowSub{display:flex;justify-content:space-between;gap:4px;font-size:9.5px;color:#b8d0dc}
+@container (max-height:460px){
+ .hudPanels .objectiveTracker{width:min(190px,36cqw);padding:4px 5px;gap:3px}
+ .objectiveTrackerBtn{padding:3px 5px;min-height:28px;gap:2px}
+}
+.pcSetupPanel{max-width:560px;width:min(94vw,560px);display:grid;gap:10px;text-align:left;max-height:92vh;overflow:auto}
+.pcSetupHead{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.pcSetupHead h2{margin:0;font-size:18px;color:var(--gold)}
+.pcScenarioChoices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.pcScenarioBtn{
+ padding:9px 10px;border-radius:9px;border:1px solid #567385;background:#132638;color:var(--ink);
+ text-align:left;cursor:pointer;display:grid;gap:3px
+}
+.pcScenarioBtn.active{border-color:#7ce0c3;background:#19384a;box-shadow:inset 0 0 0 1px #7ce0c366}
+.pcScenarioBtn small{color:#bfd5df;font-size:11px;line-height:1.25}
+.pcRosterSection{display:grid;gap:6px;padding:8px;border:1px solid var(--rim);border-radius:8px;background:#0e1d2b99}
+.pcRosterTop{display:flex;align-items:center;justify-content:space-between;font-size:12px}
+.pcPresetRow,.pcRecruitControls{display:flex;flex-wrap:wrap;gap:6px}
+.pcPresetRow button,.pcRecruitControls button,.pcSetupHead button{
+ padding:5px 8px;border-radius:6px;border:1px solid #5e7c8f;background:#1b3246;color:var(--ink);cursor:pointer;font-size:11px
+}
+.pcRecruitControls select{flex:1 1 180px;min-height:32px;border-radius:6px;border:1px solid #5e7c8f;background:#112333;color:var(--ink);padding:4px 6px;font-size:12px}
+.pcRosterList{display:flex;flex-wrap:wrap;gap:5px;min-height:28px;align-items:center}
+.pcRosterChip{
+ display:inline-flex;align-items:center;gap:5px;padding:3px 7px;border-radius:6px;
+ background:#1d394e;border:1px solid #6b91a6;font-size:11px
+}
+.pcRosterChip button{border:0;background:transparent;color:#f5b4b4;cursor:pointer;padding:0 2px;font-weight:700}
+.pcRecordToggle{display:flex;align-items:center;gap:6px;font-size:12px;color:#d6e6ee;cursor:pointer}
+.pcSetupActions{display:flex;justify-content:flex-end}
+@media (max-width:560px){.pcScenarioChoices{grid-template-columns:1fr}}
+
