@@ -673,7 +673,8 @@ test('compact mixed and Training rosters use one slot size and retain touch form
  await open(page);
  for(const [width,height] of mobileSizes){
   await page.setViewportSize({width,height});
-  await page.evaluate(()=>rui.mixed());
+  await page.waitForFunction(([width,height])=>innerWidth===width&&innerHeight===height,[width,height],{polling:50});
+  await page.evaluate(()=>{rui.mixed();rui.size();rui.commands();});
   const standard=await slotSizes(page);
   assert.equal(standard.length,2);assert.equal(standard[0].width,standard[1].width);
   assert.equal(standard[0].height,standard[1].height);assert.equal(standard[0].top,standard[1].top);
@@ -682,6 +683,7 @@ test('compact mixed and Training rosters use one slot size and retain touch form
   await c02Screenshot(page,'rc3-mobile-'+width+'x'+height);
   await hit(page,'#card-0 .currentForm');
   assert.equal(await page.evaluate(()=>rui.formation(0)),'spear');
+  assert.deepEqual(await page.evaluate(()=>rui.commands()),[{id:0,type:'formation',key:'spear'}]);
   await page.evaluate(()=>rui.training());
   assert.deepEqual(await slotSizes(page),standard);
   await page.evaluate(()=>rui.maximum());
