@@ -16,6 +16,7 @@ const rejected=process.env.REL04B_PREVIOUS_DIST;
 const historical=rel04d??rel04c??rel04b??rejected??previous;
 const root=historical??new URL('../dist/',import.meta.url).pathname;
 const [index,engine]=await Promise.all(['index.html','game3d.mjs'].map(name=>readFile(join(root,name),'utf8')));
+const landscapeOnly=index.includes('id="rotateDevice"');
 const boot=fixtureBoot(engine),end=boot+'\n})();';
 assert.ok(engine.includes(end));
 const three=process.env.THREE_BUILD_DIR||dirname(createRequire(import.meta.url).resolve('three'));
@@ -668,7 +669,7 @@ if(!previous&&!rejected)for(const [width,height,touch] of rel04c?[[844,390,true]
  },{viewport:{width,height},isMobile:touch,hasTouch:touch});
 }
 
-if(!previous&&!rejected&&!rel04b)browserCase('REL04-V06 trusted portrait Menu and Zoom Out touches reach separate controls',async(page,t)=>{
+if(!landscapeOnly&&!previous&&!rejected&&!rel04b)browserCase('REL04-V06 trusted portrait Menu and Zoom Out touches reach separate controls',async(page,t)=>{
  const screenshot=async phase=>{
   if(portraitScreenshots)await page.screenshot({path:join(portraitScreenshots,`320x568-${phase}.png`)});
  };
@@ -752,9 +753,9 @@ if(!previous&&!rejected&&!rel04b)browserCase('REL04-V06 a trusted Host Menu touc
  const after=await page.evaluate(()=>({mode:rel04.read().mode,touch:window.lastMenuTouch,menu:!document.getElementById('mainMenu').hidden}));
  assert.deepEqual(after,{mode:'solo',touch:{trusted:true,pointer:'touch'},menu:true});
  t.diagnostic(JSON.stringify({before,layout,point,after}));
-},{viewport:{width:320,height:568},isMobile:true,hasTouch:true});
+},{viewport:landscapeOnly?{width:740,height:360}:{width:320,height:568},isMobile:true,hasTouch:true});
 
-const phone=(width=320,height=568)=>({viewport:{width,height},isMobile:true,hasTouch:true});
+const phone=(width=landscapeOnly?740:320,height=landscapeOnly?360:568)=>({viewport:{width,height},isMobile:true,hasTouch:true});
 async function startNormalSolo(page,ai=1,kind='Soldiers only'){
  await page.locator('#soloAiCount').selectOption(String(ai));
  await page.locator('#startSolo').tap();
@@ -779,7 +780,7 @@ async function touchResult(page,x,y){
 }
 function centerOf(r){return [(r.left+r.right)/2,(r.top+r.bottom)/2];}
 
-if(!previous&&!rejected&&!rel04b&&!rel04c)for(const {solo,width,height,id} of [
+if(!landscapeOnly&&!previous&&!rejected&&!rel04b&&!rel04c)for(const {solo,width,height,id} of [
  {solo:false,width:320,height:568,id:'lobbyBtn'},
  {solo:true,width:320,height:568,id:'resetBtn'},
  {solo:false,width:360,height:640,id:'upgradeBagToggle'},
@@ -828,7 +829,7 @@ async function settleSelection(page){
   return document.querySelector('.hudRoster') ? b.bottom<=bar.top+1&&Math.abs(b.width-bar.width)<1 : Math.abs(b.top-Math.max(frame.top,bar.top-b.height-7))<1&&Math.abs(b.width-Math.min(bar.width,frame.width*.98))<1;
  },null,{polling:25});
 }
-if(!previous&&!rejected&&!rel04b&&!rel04c&&(!rel04d||process.env.REL04E_BASELINE_MATRIX))for(const {solo,mode,ai} of crossModes){
+if(!landscapeOnly&&!previous&&!rejected&&!rel04b&&!rel04c&&(!rel04d||process.env.REL04E_BASELINE_MATRIX))for(const {solo,mode,ai} of crossModes){
  const label=`${solo?'solo-html':'multiplayer'}-${mode}${ai===undefined?'':'-'+ai}`;
  browserCase(`REL04-V07 cross-mode portrait lanes ${label}`,async(page,t)=>{
   if(mode==='single')await startNormalSolo(page,ai);

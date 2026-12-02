@@ -152,6 +152,7 @@ function measurePlayableView(rect=canvas.getBoundingClientRect()){
  if(w!==playableView.w||h!==playableView.h||left!==playableView.left||top!==playableView.top){
   Object.assign(playableView,{w,h,left,top});
   cancelViewportGestures();
+  syncMobileOrientation();
  }
  viewportNeedsMeasure=false;
 }

@@ -395,6 +395,7 @@ const developmentDiagnostics=bootParams.get('benchmark')==='1'||bootParams.get('
 $('startShowcase').onclick=localMutationHandler('local-showcase-start',startVisualShowcase);
 reset();lobbyButtons();resize();
 syncFullscreenControls();
+syncMobileOrientation();
 window.addEventListener('resize',invalidatePlayableView);
 if(typeof ResizeObserver!=='undefined')new ResizeObserver(invalidatePlayableView).observe(canvas);
 if(bootParams.get('focusTrace')==='1'){

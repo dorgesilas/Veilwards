@@ -75,6 +75,10 @@ function viewerFocusSession(){
 }
 function resetViewerFocusInput(send=true){
  const session=focusView.session;
+ const captures=[
+  ['scene',focusView.attackPointer],['focusStick',focusView.stick?.id],
+  ['focusTarget',focusView.attackDrag?.id],['focusSkill'+focusView.skillDrag?.which,focusView.skillDrag?.id]
+ ];
  if(send&&(focusView.attackPointer!==null||session?.attackTap))requestPCFocusAttack(session,'cancel');
  if(focusView.skillDrag){if(send)setFocusSkillAiming(session,false);$('focusCancel').hidden=true;}
  if(send&&session?.profile==='touch'&&!session.touchDisarmPending&&(session.attackArmed||session.attackHeld||session.touchMoving||focusView.attackDrag||
@@ -82,6 +86,9 @@ function resetViewerFocusInput(send=true){
  focusView.keys.clear();focusView.pointer=null;focusView.attackPointer=null;focusView.attackDrag=null;
  focusView.stick=null;focusView.skillDrag=null;
  resetFocusCanvasTouches();
+ for(const [id,pointer] of captures){
+  if(pointer!=null){try{$(id).releasePointerCapture(pointer);}catch{}}
+ }
  if(session)clearHeroFocusInput(session);
 }
 function onFocusViewerVisibilityChange(){
@@ -480,8 +487,8 @@ function beginGuestFocus(s,profile){
  session.beginSeq=beginSeq;
  return session;
 }
-function focusRequestInput(session,now){
- if(session.generation===null||now-session.lastSend<FOCUS_INPUT_PERIOD)return;
+function focusRequestInput(session,now,immediate=false){
+ if(session.generation===null||!immediate&&now-session.lastSend<FOCUS_INPUT_PERIOD)return;
  const {dx,dz}=session;
  const seq=sendGuestFocus(session,'input',{dx,dz,aim:session.aim,aiming:session.skillAiming,receiving:!session.viewStale,
   disarm:session.touchDisarmPending||undefined});
