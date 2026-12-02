@@ -1123,6 +1123,7 @@ function updateCombatInterval(dt,uncappedDelta=dt,frameRespawns){if(net.mode==='
  for(const e of state.enemies){if(e.hp<=0)continue;e.flash=Math.max(0,e.flash-dt);e.attack-=dt;e.attackPulse=Math.max(0,(e.attackPulse||0)-dt);e.motion+=dt*((e.moveVelocity||0)>.09?5.9:2.0);
  if(state.training&&e.trainingPatrol){trainingStepPatrolEnemy(e,dt);continue;}
  if(state.training&&e.trainingDummy&&!state.trainingEnemyAttacks){e.route=[];e.moveVelocity=Math.max(0,(e.moveVelocity||0)-enemyMarchProfile(e).brake*dt);continue;}
+ if(state.pointControl&&typeof pointControlEnemyStep==='function'&&pointControlEnemyStep(e,dt))continue;
  const near=closestActiveAlly(e,(state.training?99:2.5)-1e-7);const t=near||(state.training?null:{...CRYSTAL_TILE,beacon:true});if(!t){e.route=[];continue;}const d=dist(e,t);
  if(d<1.1){
   // Engaged enemies stop marching and snap to the threat as readily as allies.
@@ -1139,6 +1140,7 @@ function updateCombatInterval(dt,uncappedDelta=dt,frameRespawns){if(net.mode==='
  if(state.training){renderTrainingEventLog();dirty=true;return;}
  if(checkCriticalObjectiveFailure())return;
  updatePartyWipe(0);if(state.ended||battlefieldRecoveryPaused())return;
+ if(state.pointControl&&typeof updatePointControl==='function'){updatePointControl(dt);if(state.ended)return;dirty=true;return;}
  if(expeditionRecovery().phase==='idle'&&encounterWaveCleared()){if(!state.roundDoneAt)state.roundDoneAt=state.time;if(state.time-state.roundDoneAt>.85)enterShop();}else state.roundDoneAt=0;
  dirty=true}
 function end(win){
@@ -1148,4 +1150,10 @@ function end(win){
   if(!win&&state.run.status!=='lost'){const enc=currentEncounter();if(enc)state.run.completed.push({encounterId:enc.id,outcome:'defeat',defeated:state.defeated,beaconHp:state.beacon,duration:Math.round(state.time*100)/100});}
   state.run.status=win?'won':'lost';
  }
- state.phase='ended';state.ended=true;state.win=win;$('endOverlay').hidden=false;$('endTitle').textContent=win?'Outpost secured!':state.expeditionRecovery?.failureReason==='party-wipe'?'Expedition failed — party wiped':'The Beacon has fallen';$('endText').textContent=win?`Run completed: ${state.run?.completed.length||1} encounters secured, ${state.run?.completed.reduce((n,c)=>n+c.defeated,0)||state.defeated} enemies stopped.`:`Run ended at encounter ${(state.run?.encounterIndex||0)+1}. ${state.defeated} enemies repelled in the final defense.`;dirty=true;renderFlow()}
+ state.phase='ended';state.ended=true;state.win=win;$('endOverlay').hidden=false;
+ if(state.pointControl&&typeof pointControlEndCopy==='function'){
+  const copy=pointControlEndCopy(win);$('endTitle').textContent=copy.title;$('endText').textContent=copy.text;
+ }else{
+  $('endTitle').textContent=win?'Outpost secured!':state.expeditionRecovery?.failureReason==='party-wipe'?'Expedition failed — party wiped':'The Beacon has fallen';$('endText').textContent=win?`Run completed: ${state.run?.completed.length||1} encounters secured, ${state.run?.completed.reduce((n,c)=>n+c.defeated,0)||state.defeated} enemies stopped.`:`Run ended at encounter ${(state.run?.encounterIndex||0)+1}. ${state.defeated} enemies repelled in the final defense.`;
+ }
+ dirty=true;renderFlow()}
