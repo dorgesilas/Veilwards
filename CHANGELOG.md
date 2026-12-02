@@ -1,5 +1,15 @@
 # Changelog
 
+## v4.49 — Responsive UI Foundations
+
+- Expanded the battlefield to the browser viewport and kept canvas picking, camera proportions and render settings aligned through resize and fullscreen.
+- Added three roster densities, consistent Warband and Regiment slot sizing, horizontal Regiment squads and two-slot Lone Hero cards with visible skills.
+- Isolated HUD command regions and kept recovery, room controls, the Training recorder and Performance Lab reachable.
+- Improved Hero Focus target acquisition and camera restoration, and added wheel and pinch zoom.
+- Enabled both landscape orientations on mobile. Portrait fallback blocks manual input while simulation continues. Orientation changes clear held input, and the first deliberate Exit tap restores RTS controls.
+
+[Release and acceptance record](docs/v4.49-release.md)
+
 ## v4.48 — Hero Focus Integration
 
 - Made VIS-04C swords, lance segmentation, attachments and animated standards the default production assets. Presets still customize colors and banner styling.

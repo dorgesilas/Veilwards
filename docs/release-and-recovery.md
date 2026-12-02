@@ -4,9 +4,9 @@
 
 For an official release, verify the exact intended Git revision in a fresh checkout. Build the Solo HTML and itch.io Multiplayer ZIP, run full current verification, and complete manual acceptance on the intended release build. Include physical Android testing and live WebRTC synchronization and same-peer reconnect. Exercise host-authoritative state during grace, Last Stand, and terminal failure. Use the [manual acceptance checklist](https://github.com/dorgesilas/Veilwards/blob/delivery/cf2-batch2f-audit-01/MANUAL_ACCEPTANCE.md) for gameplay coverage.
 
-The [v4.48 release record](v4.48-release.md) records known issues and open acceptance. The [release index](release-index.md) links the official archives and verification evidence.
+The [v4.49 release record](v4.49-release.md) records physical acceptance and the owner-approved deferrals. The [release index](release-index.md) links the official archives and verification evidence.
 
-Create a current-version Recovery Kit at a milestone or official release. Select the committed revision explicitly. For v4.48, use `--ref v4.48 --output ../Veilwards_v4.48_Recovery_Kit.zip`.
+Create a current-version Recovery Kit at a milestone or official release. Select the committed revision explicitly. For v4.49, use `--ref v4.49 --output ../Veilwards_v4.49_Recovery_Kit.zip`.
 
 ```sh
 python3 tools/package_release.py --ref <commit-or-tag> --output ../Veilwards_Recovery_Kit.zip
