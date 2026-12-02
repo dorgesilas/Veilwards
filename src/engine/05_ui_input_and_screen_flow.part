@@ -1,13 +1,11 @@
 const formShort={shield:'▣',balanced:'◇',spear:'➤'};
 const fkeys={z:'shield',x:'balanced',c:'spear'};
-function abilityDescriptions(s){
- if(s.archetype==='lone')return [
-  {name:'Wide Slash',tags:['3 Wide','Melee'],icon:'⚔'},
-  {name:'Whirlwind',tags:['360°','Melee'],icon:'⟲'},
-  {name:'Champion Whirl',tags:['AoE','Melee'],icon:'⟲'},
-  {name:'Legendfall',tags:['AoE','Ultimate'],icon:'✷'}].slice(0,s.cost);
- return [{name:s.ability,tags:[s.type==='healer'?'Heal':s.type==='vanguard'?'AoE':s.type==='archer'?'Ranged':'Reach'],icon:'✦'}]
-}
+const loneSkills=[
+ {name:'Wide Slash',label:'Slash',tags:['3 Wide','Melee'],icon:'⚔',key:'Q'},
+ {name:'Whirlwind',label:'Whirlwind',tags:['360°','Melee'],icon:'⟲',key:'E'},
+ {name:'Champion Whirl',label:'Champion',tags:['AoE','Melee'],icon:'⟲',key:'R'},
+ {name:'Legendfall',label:'Legendfall',tags:['AoE','Ultimate'],icon:'✷',key:'Shift+F'}
+];
 // Double-activate the SAME owned deployment icon/card or keyboard slot.
 // Mouse and touch both produce click events, including Android taps. Track
 // each source independently so a card tap + number press cannot fake a double.
@@ -28,57 +26,69 @@ function selectionCheckbox(s){
  return `<label class="selectionCheckLabel" title="Add/remove ${s.name} from selection"><input type="checkbox" class="selectionCheck" data-select-id="${s.id}" aria-label="Select ${s.name}${s.archetype==='regiment'?(s.regimentHalf===0?' Alpha':' Bravo'):''}"><span class="selectionCheckText">Select</span></label>`;
 }
 function makeCards(){
+ if(hold)finishHold(null,false);
  reconcileViewerControls();
- const root=$('bar');root.replaceChildren();const slots=slotAssignments();const count=slots.length;
- for(let i=0;i<count;i++){
-  const s=slots[i];
+ const root=$('bar');root.replaceChildren();const slots=slotAssignments();
+ for(const [i,s] of slots.entries()){
   const card=document.createElement('div');
-  if(!s){card.className='card emptyCard';card.innerHTML=`<span class="slot">${i+1}</span><div class="cardContent"><div class="rightPart"><div class="name">Empty slot</div><div class="sub">Recruit after a wave</div></div></div>`;card.style.opacity='.55';root.appendChild(card);continue}
-  card.id='card-'+s.id;card.tabIndex=0;
-  card.className='card'+(s.archetype==='lone'?' loneCard':s.archetype==='regiment'?' regimentCard':'');
+  if(!s){
+   card.className='card emptyCard';card.innerHTML=`<span aria-hidden="true">${i+1} · Empty</span>`;
+   root.append(card);continue;
+  }
+  card.id='card-'+s.id;card.dataset.archetype=s.archetype;
+  card.className='card '+(s.archetype==='lone'?'loneCard':s.archetype==='regiment'?'regimentCard':'warbandCard');
   card.style.setProperty('--slots',s.cost);
-  // Use computed px widths: CSS calc multiplication support differs on Android.
-  if(s.archetype==='lone'){card.style.setProperty('--training-lone-width',`${176+s.cost*126}px`);card.style.setProperty('--training-lone-width-mobile',`${160+s.cost*118}px`)}
-  card.style.flexGrow=String(s.cost);
-  card.setAttribute('aria-label',`${s.name}, uses ${s.cost} deployment capacity. Click to select, Shift-click to toggle. Double tap to center camera`);
-  card.title='Double-click or double-tap to center camera on this unit';
-  const portrait=`<div class="faceCol"><button type="button" class="face" title="Select ${s.name}" aria-label="Select ${s.name}">${ceramicPortrait}${s.archetype==='hero'?'<span class="cooldown" hidden></span>':''}${s.archetype==='hero'&&s.type==='lancer'?'<span class="coordReady" hidden title="Coordinated Attack ready">✦</span>':''}</button><span class="soldierCount"><span>♟</span><b class="soldierVal">${s.soldiers||'—'}</b></span></div>`;
-  const hp=`<div class="health"><div class="hpbar"><div class="hpfill"></div></div><b class="healthValue">${Math.ceil(s.hp)}/${s.maxHp}</b></div>`;
+  const hp=`<span class="health"><span class="hpbar"><span class="hpfill"></span></span><b class="healthValue">${Math.ceil(s.hp)}/${s.maxHp}</b></span>`;
   const cap=deploymentCapacityRange(s),span=cap.start===cap.end?String(cap.start):`${cap.start}–${cap.end}`;
-  const slotBadge=`<span class="slot"><b>${fieldSlotLabel(s)}</b><small>CAP ${span}</small></span>`;
+  const label=`Select ${s.name} · capacity ${span} · double-activate to center`;
+  const heading=`<div class="cardHeader"><button type="button" class="cardSelect" title="${label}" aria-label="${label}"><span class="slot"><b>${fieldSlotLabel(s)}</b></span><span class="name">${s.name}</span>${s.archetype==='regiment'?'':hp}</button>${s.archetype==='regiment'?'':selectionCheckbox(s)}</div>`;
+  const warbandStatus=s.archetype==='hero'?'<span class="cooldown" hidden></span>'+
+   (s.type==='lancer'?'<span class="coordReady" hidden title="Coordinated Attack ready">✦</span>':''):'';
+  const portrait=`<button type="button" class="desktopPortrait" aria-label="Select ${s.name}">${ceramicPortrait}${warbandStatus}</button>`;
   if(s.archetype==='lone'){
-   const abilities=abilityDescriptions(s).map((a,j)=>`<button type="button" class="loneSkill" data-skill="${j}" aria-label="${a.name}, ability ${['Q','E','R','Shift+F'][j]}"><span class="abilityTop"><b>${['Q','E','R','Shift+F'][j]}</b><span class="abilityIcon">${a.icon}</span></span><strong>${a.name}</strong><span class="abilityTags">${a.tags.map(tag=>`<em>${tag}</em>`).join('')}</span><span class="loneSkillCD" hidden>0s</span></button>`).join('');
-   card.innerHTML=`${slotBadge}<div class="loneLayout">${portrait}<div class="loneDetails"><div class="name">${s.name}</div><div class="sub">Solo fighter · ${s.cost} skills</div>${selectionCheckbox(s)}${hp}</div><div class="loneAbilityGrid">${abilities}</div></div>`;
-   card.querySelector('.face').onclick=e=>{e.stopPropagation();activateUnitSelection(s.id,'card:'+s.id,performance.now(),!!e.shiftKey)};
-   card.querySelectorAll('.loneSkill').forEach(b=>b.onclick=e=>{e.stopPropagation();focusSquad(s.id);action(s.id,{type:'skill',which:Number(b.dataset.skill)})});
+   const abilities=loneSkills.slice(0,s.cost).map((a,j)=>`<button type="button" class="loneSkill" data-skill="${j}" title="${a.name} (${a.key})" aria-label="${a.name}, ${a.key}"><span class="abilityTop"><b>${a.key}</b><span class="abilityIcon">${a.icon}</span></span><strong class="compactSkillName">${a.label}</strong><strong class="desktopSkillName">${a.name}</strong><span class="desktopSkillName abilityTags">${a.tags.map(tag=>`<em>${tag}</em>`).join('')}</span><span class="loneSkillCD" hidden></span></button>`).join('');
+   card.innerHTML=heading+portrait+`<span class="desktopCardRole">Solo fighter · ${s.cost} skills</span><div class="loneAbilityGrid">${abilities}</div>`;
+   card.querySelectorAll('.loneSkill').forEach(b=>b.onclick=()=>{focusSquad(s.id);action(s.id,{type:'skill',which:Number(b.dataset.skill)})});
   }else if(s.archetype==='regiment'){
-   const partner=partnerOf(s);
-   card.innerHTML=`${slotBadge}<div class="regimentTop"><b>${s.name}</b><small>Q Alpha · E Bravo</small></div><div class="regimentHalves">
-    ${[s,partner].filter(Boolean).map((half,j)=>`<div class="regHalfRow">${selectionCheckbox(half)}<button type="button" class="regHalf" data-half-id="${half.id}" aria-label="Select ${j===0?'Alpha':'Bravo'} detachment"><span class="regHalfHeader"><span class="regHalfGlyph">⚑</span><strong>${j===0?'Alpha':'Bravo'}</strong><small>5 troops</small></span><span class="regHalfHP"><span></span></span><small class="regHalfStat">${half.soldiers}/5 · ${Math.ceil(half.hp)} HP</small></button></div>`).join('')}
+   card.innerHTML=heading+`<div class="regimentHalves">
+    ${[s,partnerOf(s)].filter(Boolean).map((half,j)=>`<div class="regHalfRow">${selectionCheckbox(half)}<button type="button" class="regHalf" data-half-id="${half.id}" aria-label="Select ${j===0?'Alpha':'Bravo'} detachment"><span class="regHalfHeader"><strong>${j===0?'Alpha':'Bravo'}</strong></span><span class="regHalfHP"><span></span></span><small class="regHalfStat">${Math.ceil(half.hp)}/${half.maxHp}</small></button></div>`).join('')}
     </div>`;
    card.querySelectorAll('.regHalf').forEach(btn=>btn.onclick=e=>{e.stopPropagation();const id=Number(btn.dataset.halfId);activateUnitSelection(id,'card:'+id,performance.now(),!!e.shiftKey)});
   }else{
-   card.innerHTML=`${slotBadge}<div class="cardContent">${portrait}<div class="rightPart"><div class="name">${s.name}</div><div class="sub">${s.role}</div><div class="formation"><button type="button" class="currentForm" aria-label="Change formation">◇ Balanced</button><div class="formButtons">${Object.entries(fkeys).map(([key,val])=>`<button type="button" class="fbtn" data-key="${val}" title="${form[val].name}">${formShort[val]} ⇧${key.toUpperCase()}</button>`).join('')}</div>${selectionCheckbox(s)}</div>${hp}</div></div>`;
-   // Portrait is selection-only, including on the first tap of a double tap.
-   // Hero skill remains on Q and the skill dock; no accidental spell casts.
-   card.querySelector('.face').onclick=e=>{e.stopPropagation();activateUnitSelection(s.id,'card:'+s.id,performance.now(),!!e.shiftKey)};
-   card.querySelectorAll('.fbtn').forEach(b=>b.addEventListener('click',e=>{e.stopPropagation();focusSquad(s.id);action(s.id,{type:'formation',key:b.dataset.key})}));
+   const buttons=Object.entries(fkeys).map(([key,val])=>`<button type="button" class="fbtn" data-key="${val}" title="${form[val].name}" aria-label="${form[val].name}" aria-keyshortcuts="Shift+${key.toUpperCase()}">${formShort[val]} ⇧${key.toUpperCase()}</button>`).join('');
+   card.innerHTML=heading+portrait+`<span class="desktopCardRole">${s.role}</span><div class="desktopFormation formButtons">${buttons}</div><div class="warbandActions"><button type="button" class="face" aria-label="${s.ability} (Q)" title="${s.ability} (Q)">${ceramicPortrait}${warbandStatus}</button><button type="button" class="currentForm" aria-label="Change formation" aria-controls="formationPopup" aria-expanded="false" aria-keyshortcuts="Enter Space ArrowDown"><span class="formationGlyph"></span><span class="formationName"></span></button><span class="soldierCount" title="Soldiers"><span aria-hidden="true">♟</span><b class="soldierVal">${s.soldiers||'—'}</b></span></div>`;
+   const ability=card.querySelector('.face');
+   ability.onclick=()=>{focusSquad(s.id);action(s.id,{type:'skill',which:0});};
+   for(const button of card.querySelectorAll('.desktopFormation button'))button.onclick=()=>commitFormation(s.id,button.dataset.key);
    setupHold(card.querySelector('.currentForm'),s.id);
   }
+  for(const button of card.querySelectorAll('.cardSelect,.desktopPortrait')){
+   button.onclick=e=>{e.stopPropagation();selectCard(s,!!e.shiftKey);};
+  }
+  card.style.setProperty('--portrait-bg',`linear-gradient(160deg, ${blendHex('#435867',colors[s.type]||'#80a8ad',.50)}, #203249)`);
   card.querySelectorAll('.selectionCheck').forEach(input=>{
    input.onclick=e=>e.stopPropagation();
    input.onchange=()=>{const id=Number(input.dataset.selectId);if(input.checked!==isSquadSelected(id))setSelected(id,true);};
   });
   card.addEventListener('click',e=>{if(e.target.closest('button,input,label'))return;
-   if(s.archetype==='regiment')selectRegiment(s,!!e.shiftKey);
-   else activateUnitSelection(s.id,'card:'+s.id,performance.now(),!!e.shiftKey);
+   selectCard(s,!!e.shiftKey);
   });
-  const face=card.querySelector('.face');if(face)face.style.background=`linear-gradient(160deg, ${blendHex('#435867',colors[s.type]||'#80a8ad',.50)}, #203249)`;
   root.appendChild(card);
  }
- cardsStamp=rosterCardsStamp();updateCards();positionSelectionTools();
+ cardsStamp=rosterCardsStamp();updateCards();
 }
-function rosterCardsStamp(){return JSON.stringify([rosterOrder,ownSquads().map(s=>[s.id,s.name,s.cost,s.retired,s.groupId])]);}
+function selectCard(s,toggle){
+ if(s.archetype!=='regiment')return activateUnitSelection(s.id,'card:'+s.id,performance.now(),toggle);
+ const focus=[s,partnerOf(s)].find(commandableSquad);
+ if(!focus)return;
+ const source='regiment:'+s.id,now=performance.now();
+ if(!toggle&&lastUnitActivation.source===source&&now-lastUnitActivation.at<=DOUBLE_SELECT_MS){
+  centerCameraOnSquad(focus.id);
+  lastUnitActivation={source:'',id:-1,at:-Infinity};
+ }else lastUnitActivation={source,id:focus.id,at:now};
+ selectRegiment(s,toggle);
+}
+function rosterCardsStamp(){return JSON.stringify([rosterOrder,ownSquads().map(s=>[s.id,s.name,s.archetype,s.type,s.cost,s.retired,s.groupId])]);}
 function ensureCards(){const mark=rosterCardsStamp();if(mark!==cardsStamp)makeCards()}
 function refreshSelectionUI(){dirty=true;updateCards();updateTacticalDock();if(state?.training&&typeof trainingDamageFocusSelected==='function')trainingDamageFocusSelected();}
 function setSelected(id,toggle=false){
@@ -96,7 +106,8 @@ function focusSquad(id){
 }
 function selectRegiment(s,toggle=false){
  const ids=[s,partnerOf(s)].filter(commandableSquad).map(u=>u.id);
- if(!toggle)replaceViewerSelection(ids,s.id);
+ disarmTacticalCommand();
+ if(!toggle)replaceViewerSelection(ids,ids.includes(s.id)?s.id:ids[0]);
  else{
   const next=new Set(selectedSquadIds),remove=ids.every(id=>next.has(id));
   for(const id of ids)if(remove)next.delete(id);else next.add(id);
@@ -143,22 +154,13 @@ function updateSelectionTools(){
   button.title=`Group ${number}: ${ids.length}/${assigned} commandable. Select, Set (replace), or Add. Ctrl+Shift+${number} is the Set alternative when browser tab shortcuts intercept Ctrl+${number}.`;
  }
 }
-function positionSelectionTools(){
- const bar=$('bar'),tools=$('selectionTools');if(!bar?.getBoundingClientRect||!tools||tools.hidden)return;
- const rect=bar.getBoundingClientRect(),parent=stage.getBoundingClientRect();
- tools.style.top=Math.max(0,rect.top-parent.top-tools.offsetHeight-7)+'px';
- tools.style.width=rect.width+'px';
-}
 $('selectAllSquads').onclick=selectAllSquads;
 // Create once, in numeric order. Hidden numbers remain reachable in the picker.
 $('controlGroupButtons').innerHTML=Array.from({length:MAX_CONTROL_GROUPS},(_,i)=>`<button type="button" class="groupButton" id="controlGroup-${i+1}" hidden aria-label="Control group ${i+1}">${i+1}<small>0</small></button>`).join('');
 $('controlGroupNumber').innerHTML=Array.from({length:MAX_CONTROL_GROUPS},(_,i)=>`<option value="${i+1}">${i+1}</option>`).join('');
 for(let number=1;number<=MAX_CONTROL_GROUPS;number++)$('controlGroup-'+number).onclick=()=>useControlGroupButton(number);
-$('controlGroupAction').onchange=()=>{updateSelectionTools();positionSelectionTools();};
+$('controlGroupAction').onchange=updateSelectionTools;
 $('controlGroupApply').onclick=()=>{if(['replace','add'].includes($('controlGroupAction').value))useControlGroupButton(Number($('controlGroupNumber').value));};
-if(typeof ResizeObserver!=='undefined'){
- const observer=new ResizeObserver(positionSelectionTools);observer.observe($('bar'));observer.observe(stage);observer.observe($('selectionTools'));
-}
 function syncHUD(){
  const capture=typeof benchmarkCapture==='undefined'?null:benchmarkCapture;
  if(!capture)return syncBattlefieldHUD();
@@ -175,19 +177,25 @@ function syncBattlefieldHUD(){if(!state||state.phase==='showcase')return;syncExp
 function updateCards(){if(!state)return;renderArmyRecoveryControls();
  reconcileViewerControls();updateSelectionTools();syncHeroFocusHUD();
  for(const s of ownDeployments()){
-  const card=$('card-'+s.id);if(!card)continue;
+  const card=$('card-'+s.id);if(card?.dataset.archetype!==s.archetype)continue;
   const family=s.archetype==='regiment'?[s,partnerOf(s)].filter(Boolean):[s];
   card.classList.toggle('active',family.some(t=>isSquadSelected(t.id)));
   card.classList.toggle('focused',family.some(t=>t.id===selected));
   const badge=card.querySelector('.slot b');if(badge)badge.textContent=[...new Set(family.map(t=>fieldSlotLabel(t)))].join('/');
   card.querySelectorAll('.selectionCheck').forEach(input=>{const id=Number(input.dataset.selectId);input.checked=isSquadSelected(id);input.disabled=!commandableSquad(state.squads[id])||state.phase!=='combat';});
   card.classList.toggle('dead',family.every(t=>!t.alive));
+  for(const button of card.querySelectorAll('.cardSelect,.desktopPortrait'))
+   button.disabled=state.phase!=='combat'||!family.some(commandableSquad);
   card.style.borderTopColor=colors[s.type]||'#90b1bc';
   if(s.archetype==='regiment'){
    for(const t of family){const btn=card.querySelector(`[data-half-id="${t.id}"]`);if(!btn)continue;
     btn.classList.toggle('selected',isSquadSelected(t.id));btn.classList.toggle('focused',selected===t.id);btn.classList.toggle('routed',!t.alive);
     btn.disabled=!t.alive||state.phase!=='combat';
-    btn.querySelector('.regHalfStat').textContent=`${t.soldiers}/${t.soldiersMax} · ${Math.ceil(t.hp)} HP`;
+    const hp=`${Math.ceil(t.hp)}/${t.maxHp}`;
+    btn.querySelector('.regHalfStat').textContent=hp;
+    const troops=`${t.soldiers}/${t.soldiersMax} troops`;
+    btn.title=`${hp} HP · ${troops}`;
+    btn.setAttribute('aria-label',`Select ${t.regimentHalf===0?'Alpha':'Bravo'}, ${btn.title}`);
     btn.querySelector('.regHalfHP>span').style.width=`${100*clamp(t.hp/t.maxHp,0,1)}%`;
    }continue;
   }
@@ -197,54 +205,186 @@ function updateCards(){if(!state)return;renderArmyRecoveryControls();
   if(s.archetype==='lone'){
    card.querySelectorAll('.loneSkill').forEach(b=>{const i=Number(b.dataset.skill),key=i===0?'cooldown':`cooldown${i+1}`,cd=s[key]||0;
     const layer=b.querySelector('.loneSkillCD');layer.hidden=cd<.05;layer.textContent=Math.ceil(cd)+'s';
-    b.disabled=!s.alive||state.phase!=='combat'||cd>.05;
+    b.disabled=!canUseRosterSkill(s,cd);
    });
-   const face=card.querySelector('.face');if(face)face.disabled=!s.alive||state.phase!=='combat';
    continue;
   }
-  const cd=s.cooldown||0,overlay=card.querySelector('.cooldown');if(overlay){overlay.hidden=cd<.05;overlay.textContent=Math.ceil(cd)}
-  const ready=card.querySelector('.coordReady');
-  if(ready){const due=(state.coordinationDueById||{})[s.id]??s.coordinationDue;
-   ready.hidden=!(s.alive&&upgradeLevel(s.owner,'kael-coordinated-attack')>0&&due!==undefined&&state.time>=due);
+  const cd=s.cooldown||0;
+  for(const overlay of card.querySelectorAll('.cooldown')){overlay.hidden=cd<.05;overlay.textContent=Math.ceil(cd);}
+  if(s.type==='lancer'){
+   const due=(state.coordinationDueById||{})[s.id]??s.coordinationDue;
+   const ready=s.alive&&upgradeLevel(s.owner,'kael-coordinated-attack')>0&&due!==undefined&&state.time>=due;
+   for(const indicator of card.querySelectorAll('.coordReady'))indicator.hidden=!ready;
   }
-  const face=card.querySelector('.face');if(face)face.disabled=!s.alive||state.phase!=='combat';
-  const f=card.querySelector('.currentForm');if(f){f.textContent=`${formShort[s.formation]} ${form[s.formation].name}`;f.disabled=!s.alive||state.phase!=='combat';}
-  card.querySelectorAll('.fbtn').forEach(b=>{b.classList.toggle('on',b.dataset.key===s.formation);b.disabled=!s.alive||state.phase!=='combat'});
+  const face=card.querySelector('.face');face.disabled=!canUseRosterSkill(s,cd);
+  face.title=cd>.05?`${s.ability} · ${Math.ceil(cd)}s`:`${s.ability} (Q)`;
+  const f=card.querySelector('.currentForm');
+  f.querySelector('.formationGlyph').textContent=formShort[s.formation];
+  f.querySelector('.formationName').textContent=form[s.formation].name;
+  f.setAttribute('aria-label',`Formation: ${form[s.formation].name}. Press to cycle or hold to choose.`);
+  f.title='Cycle formation · hold or press Down to choose · Shift+Z/X/C';
+  f.disabled=!formationEligible(s);
+  for(const button of card.querySelectorAll('.desktopFormation button')){
+   const active=button.dataset.key===s.formation;
+   button.disabled=f.disabled;button.classList.toggle('on',active);
+   button.setAttribute('aria-pressed',String(active));
+  }
  }
+ syncDesktopSkill();
+ if(hold&&!formationPressValid(hold))finishHold(null,false);
+}
+function syncDesktopSkill(){
+ const dock=$('skillDock'),s=state.squads[selected];
+ dock.hidden=state.phase!=='combat'||s?.archetype!=='hero'||!commandableSquad(s)||!!viewerFocusSession();
+ if(dock.hidden)return;
+ const button=$('desktopWarbandSkill'),cd=s.cooldown||0;
+ button.textContent=cd>.05?`Q · ${s.ability} · ${Math.ceil(cd)}s`:`Q · ${s.ability}`;
+ button.disabled=!canUseRosterSkill(s,cd);
+}
+$('desktopWarbandSkill').onclick=()=>{
+ const s=state.squads[selected];
+ if(s?.archetype==='hero'&&canUseRosterSkill(s,s.cooldown||0))action(s.id,{type:'skill',which:0});
+};
+function canUseRosterSkill(s,cd){
+ return commandableSquad(s)&&state.phase==='combat'&&!state.ended&&!battlefieldRecoveryPaused()&&
+  !viewerFocusSession()&&!net.frameFatal&&cd<=.05;
 }
 let hold=null;
+const formationDismiss=$('formationDismiss');
+const FORMATION_HOLD_MS=350,FORMATION_SLOP=16;
+const nextFormation={shield:'balanced',balanced:'spear',spear:'shield'};
+function formationEligible(s){
+ return commandableSquad(s)&&s.archetype==='hero'&&state.phase==='combat'&&!state.ended&&
+  !battlefieldRecoveryPaused()&&!viewerFocusSession()&&!net.frameFatal;
+}
+function formationPressValid(press){
+ return press.trigger.isConnected&&state.squads[press.id]===press.unit&&formationEligible(press.unit);
+}
+function commitFormation(id,key){
+ if(formationEligible(state.squads[id])){focusSquad(id);action(id,{type:'formation',key});}
+}
 function setupHold(trigger,id){
  const ownsPointer=e=>hold?.trigger===trigger&&hold.pointer===e.pointerId;
+ const start=(pointer=null,startX=0,startY=0)=>({id,unit:state.squads[id],trigger,pointer,startX,startY,open:false});
  trigger.addEventListener('pointerdown',e=>{
-  if(net.frameFatal||!trigger.isConnected||!owns(id)||state.squads[id]?.archetype!=='hero'||state.phase!=='combat')return;
-  e.stopPropagation();e.preventDefault();if(hold)finishHold(null);
-  const pending=hold={id,trigger,startX:e.clientX,startY:e.clientY,pointer:e.pointerId,open:false,choice:null};
-  pending.timer=setTimeout(()=>{if(hold===pending&&!net.frameFatal)openPopup()},350);
-  try{trigger.setPointerCapture(e.pointerId)}catch{}
+  if(e.button!==0||!formationEligible(state.squads[id])||hold)return;
+  e.stopPropagation();e.preventDefault();trigger.focus({preventScroll:true});
+  const pending=hold=start(e.pointerId,e.clientX,e.clientY);
+  pending.timer=setTimeout(()=>{if(hold===pending)openPopup();},FORMATION_HOLD_MS);
+  try{
+   trigger.setPointerCapture(e.pointerId);
+   pending.captured=trigger.hasPointerCapture(e.pointerId);
+  }catch{}
  });
  trigger.addEventListener('pointermove',e=>{
   if(!ownsPointer(e))return;
   if(hold.open)highlightPopup(e.clientX,e.clientY);
-  else if(Math.hypot(e.clientX-hold.startX,e.clientY-hold.startY)>22)clearTimeout(hold.timer);
+  else if(Math.hypot(e.clientX-hold.startX,e.clientY-hold.startY)>FORMATION_SLOP)finishHold(null,false);
  });
  trigger.addEventListener('pointerup',e=>{
-  if(net.frameFatal||!ownsPointer(e))return;
+  if(!ownsPointer(e))return;
   e.stopPropagation();
-  if(hold.open){highlightPopup(e.clientX,e.clientY);finishHold(hold.choice);return;}
-  finishHold(null);
-  const next={shield:'balanced',balanced:'spear',spear:'shield'}[state.squads[id].formation];
-  focusSquad(id);action(id,{type:'formation',key:next});
+  if(!formationPressValid(hold)||(hold.captured&&!trigger.hasPointerCapture(e.pointerId))){
+   finishHold(null,false);return;
+  }
+  if(hold.open){
+   const choice=highlightPopup(e.clientX,e.clientY);
+   if(choice){finishHold(choice);return;}
+   if(!pointInButton(trigger,e.clientX,e.clientY)){finishHold(null);return;}
+   // Releasing capture after a hold leaves the picker open for an explicit choice.
+   hold.pointer=null;
+   popup.querySelector('[aria-pressed="true"]')?.focus({preventScroll:true});
+   return;
+  }
+  const inRange=Math.hypot(e.clientX-hold.startX,e.clientY-hold.startY)<=FORMATION_SLOP;
+  if(!inRange||!trigger.contains(document.elementFromPoint(e.clientX,e.clientY))){finishHold(null,false);return;}
+  finishHold(nextFormation[state.squads[id].formation],false);
  });
- trigger.addEventListener('pointercancel',e=>{if(ownsPointer(e))finishHold(null);});
+ for(const type of ['pointercancel','lostpointercapture'])
+  trigger.addEventListener(type,e=>{if(ownsPointer(e))finishHold(null,false);});
+ trigger.addEventListener('click',e=>{
+  e.stopPropagation();
+  // Pointer sequences have already committed or terminated. Native keyboard and AT clicks have no pointer.
+  if(!e.detail&&!e.pointerType&&!hold)commitFormation(id,nextFormation[state.squads[id]?.formation]);
+ });
+ trigger.addEventListener('keydown',e=>{
+  if(e.key!=='ArrowDown')return;
+  e.preventDefault();e.stopPropagation();
+  if(!hold&&formationEligible(state.squads[id])){hold=start();openPopup();}
+ });
  trigger.addEventListener('contextmenu',e=>{
-  e.preventDefault();
-  if(!net.frameFatal&&trigger.isConnected&&!hold){hold={id,trigger,open:true,choice:null};openPopup();}
+  e.preventDefault();e.stopPropagation();
+  if(e.pointerType==='mouse'&&e.button===2&&!hold&&formationEligible(state.squads[id])){
+   hold=start();openPopup();
+  }
  });
 }
-function openPopup(){if(net.frameFatal||!hold)return;const opened=hold;hold.open=true;popup.hidden=false;popup.innerHTML=Object.keys(form).map(k=>`<button class="popupBtn" data-val="${k}" type="button"><span>${formShort[k]}</span>${form[k].name}</button>`).join('');const rect=hold.trigger.getBoundingClientRect(),sr=stage.getBoundingClientRect();let top=rect.top-sr.top-76,left=rect.left-sr.left+rect.width/2-123;popup.style.top=Math.max(12,top)+'px';popup.style.left=clamp(left,5,sr.width-255)+'px';popup.querySelectorAll('button').forEach(b=>b.onclick=()=>{if(hold===opened)finishHold(b.dataset.val);});notify('Slide to a formation, then release.',1.3)}
-function highlightPopup(x,y){if(!hold?.open)return;hold.choice=null;popup.querySelectorAll('.popupBtn').forEach(b=>{let r=b.getBoundingClientRect(),yes=x>=r.left&&x<=r.right&&y>=r.top&&y<=r.bottom;b.classList.toggle('highlight',yes);if(yes)hold.choice=b.dataset.val})}
-function finishHold(option){if(!hold)return;clearTimeout(hold.timer);let id=hold.id;hold=null;popup.hidden=true;popup.innerHTML='';if(option&&!net.frameFatal){focusSquad(id);action(id,{type:'formation',key:option})}}
-function canvasPos(e){const r=canvas.getBoundingClientRect();return{x:e.clientX-r.left,y:e.clientY-r.top}}
+function pointInButton(button,x,y){
+ const r=button.getBoundingClientRect();
+ return x>=r.left&&x<r.right&&y>=r.top&&y<r.bottom;
+}
+function openPopup(){
+ if(!hold)return;
+ if(!formationPressValid(hold)){finishHold(null,false);return;}
+ const opened=hold;opened.open=true;clearTimeout(opened.timer);opened.timer=null;
+ popup.innerHTML=Object.entries(form).map(([key,value])=>`<button class="popupBtn" data-val="${key}" type="button" aria-pressed="${opened.unit.formation===key}"><span>${formShort[key]}</span>${value.name}</button>`).join('');
+ popup.hidden=false;formationDismiss.hidden=false;opened.trigger.setAttribute('aria-expanded','true');
+ const rect=opened.trigger.getBoundingClientRect(),bounds=stage.getBoundingClientRect();
+ const {width,height}=popup.getBoundingClientRect();
+ popup.style.top=Math.max(8,rect.top-bounds.top-height-6)+'px';
+ popup.style.left=clamp(rect.left-bounds.left+(rect.width-width)/2,8,Math.max(8,bounds.width-width-8))+'px';
+ popup.querySelectorAll('button').forEach(b=>b.onclick=()=>{if(hold===opened)finishHold(b.dataset.val);});
+ if(opened.pointer===null)popup.querySelector('[aria-pressed="true"]')?.focus({preventScroll:true});
+}
+function highlightPopup(x,y){
+ let choice=null;
+ for(const button of popup.querySelectorAll('.popupBtn')){
+  const hit=pointInButton(button,x,y);
+  button.classList.toggle('highlight',hit);
+  if(hit)choice=button.dataset.val;
+ }
+ return choice;
+}
+function finishHold(option,restoreFocus=true){
+ if(!hold)return;
+ const press=hold;hold=null;
+ clearTimeout(press.timer);dismissalPointer=null;popup.hidden=true;formationDismiss.hidden=true;popup.replaceChildren();
+ press.trigger.setAttribute('aria-expanded','false');
+ if(press.pointer!==null){try{press.trigger.releasePointerCapture(press.pointer);}catch{}}
+ if(restoreFocus&&press.open&&press.trigger.isConnected)press.trigger.focus({preventScroll:true});
+ if(option&&formationPressValid(press))commitFormation(press.id,option);
+}
+document.addEventListener('pointerdown',e=>{
+ if(!hold||hold.pointer===null||hold.pointer===e.pointerId)return;
+ e.preventDefault();e.stopPropagation();finishHold(null,false);
+},true);
+document.addEventListener('keydown',e=>{
+ if(!hold?.open)return;
+ if(e.key==='Escape'){
+  e.preventDefault();e.stopPropagation();finishHold(null);return;
+ }
+ if(e.key!=='Tab'){e.stopPropagation();return;}
+ if(e.key==='Tab'){
+  const buttons=[...popup.querySelectorAll('button')],index=buttons.indexOf(document.activeElement);
+  e.preventDefault();buttons[(index+(e.shiftKey?buttons.length-1:1))%buttons.length]?.focus();
+ }
+},true);
+let dismissalPointer=null;
+formationDismiss.onpointerdown=e=>{dismissalPointer=e.pointerId;};
+formationDismiss.onpointercancel=()=>{dismissalPointer=null;};
+formationDismiss.onclick=e=>{
+ // A captured hold can generate a click after the scrim appeared.
+ if(dismissalPointer!==null&&(e.pointerId===undefined||e.pointerId===dismissalPointer))finishHold(null);
+ dismissalPointer=null;
+};
+formationDismiss.oncontextmenu=e=>{e.preventDefault();finishHold(null);};
+formationDismiss.addEventListener('wheel',e=>e.preventDefault(),{passive:false});
+function canvasPos(e){
+ const rect=canvas.getBoundingClientRect();
+ if(viewportNeedsMeasure||Math.round(rect.width)!==playableView.w||Math.round(rect.height)!==playableView.h||
+    rect.left!==playableView.left||rect.top!==playableView.top)resize(rect);
+ return {x:e.clientX-playableView.left,y:e.clientY-playableView.top};
+}
 // Select the *body*, not a tall weapon, overhead banner, or a whole vertical
 // capsule extending up from the feet. A compact, screen-projected torso ellipse
 // follows each animated formation station. This lets players select soldiers
@@ -500,14 +640,18 @@ function commandAt(p,forced=false,pressedId=null,pressedEnemy=null,toggle=false,
 // pinch or two-finger twist cancels the tap, including when over a soldier.
 const activeCanvasPointers=new Map();
 let cameraGesture=null;
-function cancelSessionInput(){
+function cancelViewportGestures(){
+ clearFocusExitPress();
  resetViewerFocusInput();
- const pointers=[...activeCanvasPointers.keys()],formation=hold;
+ hover=null;
+ const pointers=[...activeCanvasPointers.keys()];
  activeCanvasPointers.clear();cameraGesture=null;pointerDown=null;
- trainingPlacementArmed=false;disarmTacticalCommand();
- if(formation)finishHold(null);
+ if(hold)finishHold(null,false);
  for(const id of pointers){try{canvas.releasePointerCapture(id);}catch{}}
- if(formation?.pointer!==undefined){try{formation.trigger.releasePointerCapture(formation.pointer);}catch{}}
+}
+function cancelSessionInput(){
+ cancelViewportGestures();
+ trainingPlacementArmed=false;disarmTacticalCommand();
 }
 function gesturePair(){
  if(activeCanvasPointers.size<2)return null;
@@ -544,21 +688,64 @@ function activateHeroFocus(profile='pc'){
  if(!enterViewerFocus(profile))return false;hover=null;syncHeroFocusHUD();
  return true;
 }
+function focusPinchDistance(){
+ if(focusView.canvasTouches.size<2)return null;
+ const [a,b]=focusView.canvasTouches.values();
+ return Math.max(1,Math.hypot(a.x-b.x,a.y-b.y));
+}
+function resetFocusCanvasTouches(){
+ const ids=[...focusView.canvasTouches.keys()];
+ focusView.canvasTouches.clear();focusView.canvasTap=null;focusView.pinchDistance=null;
+ for(const id of ids){try{canvas.releasePointerCapture(id);}catch{}}
+}
+function beginFocusCanvasTouch(e){
+ const point=canvasPos(e),id=e.pointerId;
+ focusView.canvasTouches.set(id,point);
+ if(focusView.canvasTouches.size===1)focusView.canvasTap={id,point,target:findEnemy(point)};
+ else focusView.canvasTap=null;
+ focusView.pinchDistance=focusPinchDistance();
+ try{canvas.setPointerCapture(id)}catch{}
+}
+function moveFocusCanvasTouch(session,e,point){
+ if(!focusView.canvasTouches.has(e.pointerId))return;
+ focusView.canvasTouches.set(e.pointerId,point);
+ const tap=focusView.canvasTap;
+ if(tap&&Math.hypot(tap.point.x-point.x,tap.point.y-point.y)>13)focusView.canvasTap=null;
+ const distance=focusPinchDistance();
+ if(distance!==null&&focusView.pinchDistance!==null)zoomHeroFocusCamera(session,focusView.pinchDistance/distance);
+ focusView.pinchDistance=distance;
+}
+function finishFocusCanvasTouch(e,cancelled){
+ if(!focusView.canvasTouches.delete(e.pointerId))return false;
+ const session=viewerFocusSession(),tap=focusView.canvasTap;
+ focusView.canvasTap=null;focusView.pinchDistance=focusPinchDistance();
+ if(session&&!cancelled&&tap?.id===e.pointerId&&tap.target){
+  const point=canvasPos(e);
+  if(Math.hypot(tap.point.x-point.x,tap.point.y-point.y)<=13)requestFocusTarget(session,'manual',tap.target.id);
+ }
+ return true;
+}
 canvas.addEventListener('pointerdown',e=>{
  if(net.frameFatal)return;
  const focus=viewerFocusSession();
  if(focus){
   if(state.paused)return;
   if(focus.profile==='touch'){
-   const target=e.button===0&&findEnemy(canvasPos(e));
-   if(target)requestFocusTarget(focus,'manual',target.id);
+   if(e.button===0&&e.pointerType==='touch'){
+    if(e.cancelable)e.preventDefault();
+    beginFocusCanvasTouch(e);
+   }else if(e.button===0){
+    const target=findEnemy(canvasPos(e));
+    if(target)requestFocusTarget(focus,'manual',target.id);
+   }
    return;
   }
   if(e.button===0&&e.pointerType==='mouse'&&(e.buttons&1)&&focusView.attackPointer===null){
    if(e.cancelable)e.preventDefault();
    focusView.pointer=canvasPos(e);
    updateViewerFocusInput();
-   if(requestPCFocusAttack(focus,'press')){
+   const target=findEnemy(focusView.pointer,true);
+   if(requestPCFocusAttack(focus,'press',target?.id)){
     focusView.attackPointer=e.pointerId;
     try{canvas.setPointerCapture(e.pointerId)}catch{}
    }
@@ -585,8 +772,10 @@ canvas.addEventListener('pointermove',e=>{
  if(net.frameFatal)return;
  const p=canvasPos(e);
  if(e.pointerType!=='touch')focusView.lastMouse=p;
- if(viewerFocusSession()){
-  if(e.pointerType!=='touch')focusView.pointer=p;
+ const focus=viewerFocusSession();
+ if(focus){
+  if(e.pointerType==='touch')moveFocusCanvasTouch(focus,e,p);
+  else focusView.pointer=p;
   if(focusView.attackPointer===e.pointerId&&Number.isInteger(e.buttons)&&!(e.buttons&1))releaseFocusMouse('release');
   return;
  }
@@ -624,11 +813,12 @@ function releaseFocusMouse(edge){
 }
 function finishCanvasPointer(e,cancelled=false){
  if(net.frameFatal)return;
+ if(finishFocusCanvasTouch(e,cancelled))return;
  if(focusView.attackPointer===e.pointerId){
   releaseFocusMouse(cancelled?'cancel':'release');
   return;
  }
- const known=activeCanvasPointers.has(e.pointerId),p=canvasPos(e);
+ const p=canvasPos(e),known=activeCanvasPointers.has(e.pointerId);
  if(!known)return;
  const g=cameraGesture;
  activeCanvasPointers.delete(e.pointerId);
@@ -643,7 +833,7 @@ function finishCanvasPointer(e,cancelled=false){
 }
 canvas.addEventListener('pointerup',localMutationHandler('local-battlefield-pointer',finishCanvasPointer));
 canvas.addEventListener('pointercancel',e=>finishCanvasPointer(e,true));
-canvas.addEventListener('lostpointercapture',e=>{if(focusView.attackPointer===e.pointerId)finishCanvasPointer(e,true);});
+canvas.addEventListener('lostpointercapture',e=>finishCanvasPointer(e,true));
 // MouseEvent is delivered for each button release. PointerEvent is only
 // delivered when the final button in a mouse chord is released.
 window.addEventListener('mouseup',e=>{if(e.button===0)releaseFocusMouse('release');},true);
@@ -651,8 +841,12 @@ window.addEventListener('pointercancel',e=>{if(e.pointerId===focusView.attackPoi
 canvas.addEventListener('pointerleave',()=>{hover=null});
 canvas.addEventListener('wheel',e=>{
  if(e.cancelable)e.preventDefault();
- if(viewerFocusSession())return;
- zoomCameraAt(Math.exp(clamp(e.deltaY,-260,260)*.0014),canvasPos(e));
+ const focus=viewerFocusSession();
+ if(focus?.profile==='touch')return;
+ const unit=focus?(e.deltaMode===1?16:e.deltaMode===2?canvas.clientHeight:1):1;
+ const factor=Math.exp(clamp(e.deltaY*unit,-260,260)*.0014);
+ if(focus){zoomHeroFocusCamera(focus,factor);return;}
+ zoomCameraAt(factor,canvasPos(e));
 },{passive:false});
 canvas.addEventListener('contextmenu',localMutationHandler('local-battlefield-pointer',e=>{e.preventDefault();commandAt(canvasPos(e),true);}));
 // A compact camera dock is easier to reach on Android than keyboard modifiers.
@@ -662,7 +856,46 @@ $('cameraRotate').onclick=()=>turnCamera(Math.PI/4);
 $('cameraHome').onclick=()=>{if(state.phase==='showcase')showcaseHome();else{resetCameraView();resize()}};
 $('cameraFollow').onclick=()=>toggleCameraFollow();
 $('focusEnter').onclick=e=>activateHeroFocus(e.pointerType==='touch'||(!e.pointerType&&window.matchMedia('(pointer: coarse)').matches)?'touch':'pc');
-$('focusExit').onclick=()=>{stopViewerFocus();syncHeroFocusHUD();canvas.focus({preventScroll:true});};
+const focusExit=$('focusExit');
+let focusExitPress=null,focusExitTouchClick=false;
+function clearFocusExitPress(){
+ const press=focusExitPress;focusExitPress=null;
+ if(press&&focusExit.hasPointerCapture(press.id))focusExit.releasePointerCapture(press.id);
+}
+function exitViewerFocus(){
+ if(!viewerFocusSession())return;
+ stopViewerFocus();syncHeroFocusHUD();canvas.focus({preventScroll:true});
+}
+focusExit.onpointerdown=e=>{
+ if(e.button!==0||focusExitPress)return;
+ focusExitTouchClick=e.pointerType==='touch';
+ if(!focusExitTouchClick)return;
+ // Settle any pending viewport change before claiming the first new tap.
+ measurePlayableView();
+ const session=viewerFocusSession();
+ if(!session||rotateDevice.open)return;
+ e.preventDefault();
+ focusExitPress={id:e.pointerId,x:e.clientX,y:e.clientY,session};
+ focusExit.setPointerCapture(e.pointerId);
+};
+focusExit.onpointermove=e=>{
+ const press=focusExitPress;
+ if(press?.id===e.pointerId&&Math.hypot(e.clientX-press.x,e.clientY-press.y)>12)clearFocusExitPress();
+};
+focusExit.onpointercancel=focusExit.onlostpointercapture=e=>{
+ if(focusExitPress?.id===e.pointerId)clearFocusExitPress();
+};
+focusExit.onpointerup=e=>{
+ const press=focusExitPress;
+ if(press?.id!==e.pointerId)return;
+ clearFocusExitPress();
+ if(press.session===viewerFocusSession()&&Math.hypot(e.clientX-press.x,e.clientY-press.y)<=12&&
+    focusExit.contains(document.elementFromPoint(e.clientX,e.clientY)))exitViewerFocus();
+};
+focusExit.onclick=e=>{
+ if(e.pointerType==='touch'||e.sourceCapabilities?.firesTouchEvents||e.detail&&focusExitTouchClick)return;
+ exitViewerFocus();
+};
 const focusStick=$('focusStick');
 function moveFocusStick(e){
  const stick=focusView.stick,session=viewerFocusSession();
@@ -810,14 +1043,14 @@ $('resetBtn').onclick=$('playAgain').onclick=()=>{
  return runLocalMutation('local-return-to-menu',net.mode==='guest'||net.mode==='host'?leaveLocal:reset);
 };
 window.addEventListener('keyup',e=>focusView.keys.delete(e.key.toLowerCase()));
-window.addEventListener('blur',()=>{focusView.lastMouse=null;resetViewerFocusInput();});
+window.addEventListener('blur',()=>{focusView.lastMouse=null;cancelViewportGestures();});
 window.addEventListener('keydown',e=>{
  if(net.frameFatal)return;
  if(state.phase==='showcase'){showcaseKeyCommand(e);return;}
  if(e.key.toLowerCase()==='escape'&&state?.phase==='shop'&&pendingShopPurchase){e.preventDefault();cancelShopPurchase();return}
  const active=document.activeElement,choiceInput=active?.tagName==='INPUT'&&['checkbox','radio','button'].includes(active.type);
- if((['INPUT','TEXTAREA','SELECT'].includes(active?.tagName)&&!choiceInput)||active?.isContentEditable||e.isComposing||!$('lobby').hidden||state.phase!=='combat'||state.ended)return;
- if(e.key===' '&&(choiceInput||active?.id==='receiverPolicyBtn'))return;
+ if((['INPUT','TEXTAREA','SELECT'].includes(active?.tagName)&&!choiceInput)||active?.isContentEditable||e.isComposing||!$('upgradeLedger').hidden||!$('lobby').hidden||state.phase!=='combat'||state.ended)return;
+ if(e.key===' '&&(choiceInput||['BUTTON','SUMMARY'].includes(active?.tagName)))return;
  // Physical digits survive Shift punctuation. Ctrl+Shift+digit is a Set
  // alternative; native Ctrl+digit may be reserved by the browser tab strip.
  const digit=/^Digit[0-9]$/.test(e.code||'')?Number(e.code.slice(-1)):Number(e.key);
@@ -887,13 +1120,6 @@ window.addEventListener('keydown',e=>{
  else if(k==='h')issueArmedBattlefieldOrder({type:'hold'});
  else if(k===' '||k==='escape')$('pauseBtn').click()
 });
-function updateSkillDock(){const dock=$('skillDock'),s=state.squads[selected];dock.hidden=state.phase!=='combat'||!s||!owns(s.id)||!s.alive||s.archetype!=='hero';
- if(dock.hidden)return;
- const labels=s.archetype==='lone'?['Wide Slash','Whirlwind','Champion Whirl','Legendfall'].slice(0,s.cost):[s.ability];
- const hash=s.id+'|'+labels.join('|');if(dock.dataset.hash!==hash){dock.dataset.hash=hash;dock.innerHTML='';labels.forEach((name,i)=>{const btn=document.createElement('button');btn.type='button';btn.dataset.skill=i;btn.innerHTML=`<b>${['Q','E','R','Shift+F'][i]}</b> ${name}`;btn.onclick=()=>{focusSquad(s.id);action(s.id,{type:'skill',which:i})};dock.appendChild(btn)})}
- dock.querySelectorAll('button').forEach((b,i)=>{const k=i===0?'cooldown':'cooldown'+(i+1);const cd=s[k]||0;b.disabled=cd>.05;b.title=cd>.05?Math.ceil(cd)+'s left':'Ready';b.style.opacity=cd>.05?'.52':'1'});
-}
-
 // The card's numeric values describe the owner's CURRENT roster, not a
 // permanent promise: living soldier counts and formations can change in combat.
 const REWARD_INFO={
@@ -1067,14 +1293,19 @@ function renderAcquiredUpgrades(me){
  }
 }
 $('rewardConfirm').onclick=()=>{if(selectedRewardId&&state.phase==='reward'&&state.upgradeOffers?.[net.slot]?.some(o=>o.id===selectedRewardId))playerAction({type:'reward',id:selectedRewardId});};
-$('upgradeBagToggle').onclick=()=>{$('upgradeLedger').hidden=!$('upgradeLedger').hidden;if(!$('upgradeLedger').hidden)renderAcquiredUpgrades(net.slot);};
+for(const id of ['upgradeBagToggle','shopUpgradeBag']){
+ $(id).onclick=()=>{
+  hudDialogOpener=$(id);$('upgradeLedger').hidden=false;renderAcquiredUpgrades(net.slot);
+ };
+}
 $('upgradeBagClose').onclick=()=>{$('upgradeLedger').hidden=true;};
 function renderFlow(){if(!state)return;syncPerformanceLabAccess();if(state.phase==='showcase')return;updateTacticalDock();
  if(typeof renderCombatRecorderControls==='function')renderCombatRecorderControls();
  const me=net.slot;
  const mark=JSON.stringify([state.training,state.phase,state.run?.encounterIndex,state.run?.status,state.run?.completed.length,net.mode,net.slot,state.shopVersion,players().map(p=>[p,state.ready[p]]),state.ready[me],state.wallet[me],state.drafts[me],state.offers[me],state.shopUsed?.[me],state.shopRolls?.[me],state.shopConsolationClaimed?.[me],pendingShopPurchase,shopManagementOpen,state.upgradeOffers?.[me],state.rewardDone,state.rewardStage,state.upgradeLevels?.[me],ownSquads().map(s=>[s.id,s.name,s.cost,s.level,s.hp,s.retired]),net.members.map(m=>m.slot)]);
- if(mark===uiStamp){updateSkillDock();return}uiStamp=mark;
- const phase=state.phase;const start=$('mainMenu'),draft=$('draftScreen'),shop=$('shopScreen'),intermission=$('intermissionScreen');
+ if(mark===uiStamp)return;
+ uiStamp=mark;
+ const phase=state.phase;if(phase!=='combat'&&hold)finishHold(null,false);const start=$('mainMenu'),draft=$('draftScreen'),shop=$('shopScreen'),intermission=$('intermissionScreen');
  if(phase!=='shop')pendingShopPurchase=null;
  $('rewardScreen').hidden=phase!=='reward';if(phase==='reward')renderRewardScreen(me);else selectedRewardId=null;
  const bag=$('upgradeBagToggle');bag.hidden=state.training||!['combat','shop'].includes(phase);
@@ -1153,7 +1384,7 @@ function renderFlow(){if(!state)return;syncPerformanceLabAccess();if(state.phase
  hostStart.disabled=!players().every(p=>state.ready[p])||players().some(p=>state.upgradeOffers?.[p]?.length);
  hostStart.textContent=state.wave>=encounterWaveLimit()?'Host: Start next stage':'Host: Start next wave';
  }
- updateSkillDock();
+ syncHUDDialog();
 }
 $('shopReroll').onclick=()=>{if(state.phase==='shop'&&!pendingShopPurchase)playerAction({type:'purchase',purchase:{kind:'reroll',roll:state.shopRolls?.[net.slot]}})};
 $('shopManageToggle').onclick=()=>{shopManagementOpen=!shopManagementOpen;uiStamp='';renderFlow()};
@@ -1169,22 +1400,99 @@ $('shopReady').onclick=()=>playerAction({type:'purchase',purchase:{kind:state.re
 $('shopStart').onclick=()=>playerAction({type:'purchase',purchase:{kind:'start'}});
 $('intermissionReady').onclick=()=>playerAction({type:'continue'});
 $('startSolo').onclick=localMutationHandler('local-solo-start',()=>{if(net.mode!=='solo')leaveLocal();startSoloWithAI();});
-$('startMultiplayer').onclick=()=>{if(BUILD_MODE==='solo')return; $('mainMenu').hidden=true;$('lobby').hidden=false;uiStamp='';lobbyButtons()};
+$('startMultiplayer').onclick=()=>{if(BUILD_MODE==='solo')return; hudDialogOpener=$('startMultiplayer');$('mainMenu').hidden=true;$('lobby').hidden=false;uiStamp='';lobbyButtons()};
 
 function renderArmyRecoveryControls(){
- let panel=document.getElementById('armyRecovery');if(!panel){panel=document.createElement('section');panel.id='armyRecovery';panel.style.cssText='position:absolute;left:12px;top:140px;max-height:35%;overflow:auto;background:#172c3cee;color:white;padding:8px;border-radius:8px;font-size:13px;z-index:12;max-width:280px';$('stage').appendChild(panel);}
- if(window.innerWidth<=600){panel.style.position='fixed';panel.style.top='auto';panel.style.bottom='8px';panel.style.maxHeight='30vh';}else{panel.style.position='absolute';panel.style.top='140px';panel.style.bottom='auto';panel.style.maxHeight='35%';}
- const down=state.squads.filter(u=>!u.retired&&(['dbno','respawning'].includes(armyLifecycle(u))||(u.respawnProtectionRemaining||0)>0));
- const label=u=>`${u.name} #${u.id} · P${u.owner+1} · ${(u.respawnProtectionRemaining||0)>0?`Protected ${Math.ceil(u.respawnProtectionRemaining)}s`:armyLifecycle(u)==='dbno'?`DBNO ${Math.ceil(u.dbnoRemaining)}s · Rescue ${Math.floor((u.resurrectionProgress||0)*100)}% (${u.rescueHelperCount||0})`:`Respawn ${Math.ceil(u.respawnRemaining)}s`}`;
- for(const el of panel.querySelectorAll('[data-recovery-id]')){const u=state.squads[Number(el.dataset.recoveryId)];if(u)el.textContent=label(u);}
- const stamp=JSON.stringify(down.map(u=>[u.id,u.lifecycle,u.owner]));
- panel.hidden=!down.length||state.phase!=='combat';if(panel.dataset.stamp===stamp)return;panel.dataset.stamp=stamp;panel.replaceChildren();panel.hidden=!down.length||state.phase!=='combat';
- for(const u of down){const row=document.createElement('div');row.style.marginBottom='8px';const text=document.createElement('div');text.dataset.recoveryId=String(u.id);text.textContent=`${u.name} #${u.id} · P${u.owner+1} · ${(u.respawnProtectionRemaining||0)>0?`Protected ${Math.ceil(u.respawnProtectionRemaining)}s`:armyLifecycle(u)==='dbno'?`DBNO ${Math.ceil(u.dbnoRemaining)}s · Rescue ${Math.floor((u.resurrectionProgress||0)*100)}% (${u.rescueHelperCount||0})`:`Respawn ${Math.ceil(u.respawnRemaining)}s`}`;row.appendChild(text);
- if(armyLifecycle(u)==='dbno'){
-  const assist=document.createElement('button');assist.textContent='Assist with selected';assist.onclick=localMutationHandler('local-group-assist',()=>{for(const h of selectedCommandableSquads())action(h.id,{type:'assist',targetId:u.id});});row.appendChild(assist);
-  if(u.owner===net.slot){const skip=document.createElement('button');skip.textContent='Skip DBNO → respawn';skip.title='Irreversible: cancels rescue and starts ordinary respawn';skip.onclick=()=>action(u.id,{type:'skip-dbno'});row.appendChild(skip);}
- }for(const b of row.querySelectorAll('button'))b.style.cssText='min-height:44px;padding:6px;margin:3px 3px 0 0;border-radius:5px';panel.appendChild(row);}
+ const panel=$('armyRecovery'),rows=$('recoveryRows');
+ const down=state.squads.filter(u=>!u.retired&&(['dbno','respawning'].includes(armyLifecycle(u))||
+  (u.respawnProtectionRemaining||0)>0));
+ panel.hidden=!down.length||state.phase!=='combat';
+ if(panel.hidden)panel.open=false;
+ const summary=down.length===1?'1 recovering':down.length+' recovering';
+ if($('recoverySummary').textContent!==summary)$('recoverySummary').textContent=summary;
+ const label=u=>{
+  const status=(u.respawnProtectionRemaining||0)>0?`Protected ${Math.ceil(u.respawnProtectionRemaining)}s`:
+   armyLifecycle(u)==='dbno'?`Down ${Math.ceil(u.dbnoRemaining)}s · Rescue ${Math.floor((u.resurrectionProgress||0)*100)}% (${u.rescueHelperCount||0})`:
+   `Respawn ${Math.ceil(u.respawnRemaining)}s`;
+  return `${u.name} #${u.id} · P${u.owner+1} · ${status}`;
+ };
+ const stamp=JSON.stringify([net.slot,down.map(u=>[u.id,armyLifecycle(u),u.owner])]);
+ if(rows.dataset.stamp!==stamp){
+  rows.dataset.stamp=stamp;rows.replaceChildren();
+  for(const u of down){
+   const row=document.createElement('div'),text=document.createElement('div');
+   row.className='recoveryRow';text.dataset.recoveryId=String(u.id);row.append(text);
+   if(armyLifecycle(u)==='dbno'){
+    const assist=document.createElement('button');assist.type='button';assist.textContent='Assist with selected';
+    assist.onclick=localMutationHandler('local-group-assist',()=>{
+     for(const h of selectedCommandableSquads())action(h.id,{type:'assist',targetId:u.id});
+    });
+    row.append(assist);
+    if(u.owner===net.slot){
+     const skip=document.createElement('button');skip.type='button';skip.textContent='Skip DBNO → respawn';
+     skip.title='Irreversible: cancels rescue and starts ordinary respawn';
+     skip.onclick=()=>action(u.id,{type:'skip-dbno'});row.append(skip);
+    }
+   }
+   rows.append(row);
+  }
+ }
+ for(const el of rows.querySelectorAll('[data-recovery-id]')){
+  const text=label(state.squads[Number(el.dataset.recoveryId)]);
+  if(el.textContent!==text)el.textContent=text;
+ }
 }
+
+const hudSettings=$('hudSettings');
+document.addEventListener('pointerdown',event=>{
+ if(hudSettings.open&&!hudSettings.contains(event.target)&&!event.target.closest('dialog'))hudSettings.open=false;
+},true);
+hudSettings.addEventListener('keydown',event=>{
+ if(event.key!=='Escape'||!hudSettings.open)return;
+ event.stopPropagation();hudSettings.open=false;hudSettings.querySelector('summary').focus();
+});
+
+const roomPanel=$('lobby'),upgradePanel=$('upgradeLedger'),hudBackdrop=$('hudBackdrop');
+const screenPanels=[...stage.querySelectorAll('.flowScreen,#endOverlay')];
+let hudDialog=null,hudDialogOpener=null;
+function syncHUDDialog(){
+ const next=[upgradePanel,roomPanel].find(panel=>!panel.hidden)||null;
+ const flowOpen=screenPanels.some(panel=>!panel.hidden);
+ const hudInert=!!next||flowOpen;
+ for(const id of ['focusTouch','focusExit'])$(id).inert=hudInert;
+ $('hudLayout').inert=hudInert;
+ canvas.inert=hudInert;
+ for(const panel of screenPanels)panel.inert=!!next;
+ hudBackdrop.hidden=!next;
+ if(next===hudDialog)return;
+ if(next){
+  if(!hudDialog&&!hudDialogOpener)hudDialogOpener=document.activeElement;
+  cancelViewportGestures();hudSettings.open=false;
+  next.querySelector('.close,#upgradeBagClose').focus();
+ }else{
+  if(!hudDialogOpener?.closest('[hidden],[inert]'))hudDialogOpener?.focus();
+  hudDialogOpener=null;
+ }
+ hudDialog=next;
+}
+if(typeof MutationObserver!=='undefined'){
+ const observer=new MutationObserver(syncHUDDialog);
+ for(const panel of [roomPanel,upgradePanel,...screenPanels])
+  observer.observe(panel,{attributes:true,attributeFilter:['hidden']});
+}
+stage.addEventListener('keydown',event=>{
+ if(!hudDialog)return;
+ if(event.key==='Escape'){
+  event.preventDefault();event.stopPropagation();
+  hudDialog.querySelector('.close,#upgradeBagClose').click();
+ }else if(event.key==='Tab'){
+  const controls=[...hudDialog.querySelectorAll('button,input,select,[tabindex]')]
+   .filter(el=>!el.disabled&&el.tabIndex>=0&&el.getClientRects().length);
+  const first=controls[0],last=controls.at(-1);
+  if(event.shiftKey&&document.activeElement===first){event.preventDefault();last?.focus();}
+  if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first?.focus();}
+ }
+});
 
 const graphicsDialog=$('graphicsDialog'),renderResolutionSelect=$('renderResolution');
 addRenderResolutionOptions(renderResolutionSelect);
@@ -1203,3 +1511,84 @@ renderResolutionSelect.onchange=()=>{
  syncWebGLResolution();
 };
 for(const type of ['keydown','keyup'])graphicsDialog.addEventListener(type,event=>event.stopPropagation());
+
+// Fullscreen belongs to the common root so dialogs and mode panels stay available.
+const gameRoot=$('gameRoot');
+const rotateDevice=$('rotateDevice');
+const coarseHandheld=window.matchMedia('(pointer: coarse) and (hover: none)');
+const portraitViewport=window.matchMedia('(orientation: portrait)');
+const deviceOrientation=screen.orientation;
+const usesTouchOrientation=()=>navigator.maxTouchPoints>0&&coarseHandheld.matches;
+let lastDeviceOrientation;
+function syncMobileOrientation(){
+ const mobile=usesTouchOrientation();
+ const angle=deviceOrientation?.angle??window.orientation;
+ const orientation=mobile?`${deviceOrientation?.type||''}:${angle}`:null;
+ const turned=orientation!==null&&lastDeviceOrientation!=null&&orientation!==lastDeviceOrientation;
+ lastDeviceOrientation=orientation;
+ // An embedded player may keep a landscape viewport when the device turns.
+ const embeddedPortrait=window.parent!==window&&deviceOrientation?.type?.startsWith('portrait');
+ const blocked=mobile&&(portraitViewport.matches||!!embeddedPortrait);
+ if(turned||blocked!==rotateDevice.open){
+  cancelViewportGestures();
+  const session=viewerFocusSession();
+  if(session?.epoch)focusRequestInput(session,performance.now(),true);
+ }
+ if(blocked&&!rotateDevice.open)rotateDevice.showModal();
+ else if(!blocked&&rotateDevice.open)rotateDevice.close();
+}
+rotateDevice.addEventListener('cancel',event=>event.preventDefault());
+window.addEventListener('keydown',event=>{
+ if(!rotateDevice.open)return;
+ event.preventDefault();event.stopImmediatePropagation();
+},true);
+for(const query of [coarseHandheld,portraitViewport])query.addEventListener?.('change',syncMobileOrientation);
+deviceOrientation?.addEventListener?.('change',syncMobileOrientation);
+window.addEventListener('orientationchange',syncMobileOrientation);
+window.addEventListener('resize',syncMobileOrientation);
+
+let landscapeLock=false;
+async function lockMobileLandscape(){
+ if(!usesTouchOrientation()||typeof deviceOrientation?.lock!=='function')return;
+ try{
+  await deviceOrientation.lock('landscape');
+  landscapeLock=true;
+  if(document.fullscreenElement!==gameRoot)releaseLandscapeLock();
+ }catch{/* The viewport fallback also covers fullscreen browsers that reject orientation locking. */}
+}
+function releaseLandscapeLock(){
+ if(!landscapeLock)return;
+ landscapeLock=false;
+ try{deviceOrientation.unlock?.();}catch{/* The browser may already have released its lock. */}
+}
+let fullscreenNoticeTimer;
+function syncFullscreenControls(){
+ const active=document.fullscreenElement===gameRoot;
+ for(const button of gameRoot.querySelectorAll('[data-fullscreen]')){
+  button.hidden=!document.fullscreenEnabled||typeof gameRoot.requestFullscreen!=='function';
+  button.textContent=active?'Exit fullscreen':'Fullscreen';
+  button.setAttribute('aria-pressed',String(active));
+ }
+}
+gameRoot.addEventListener('click',async event=>{
+ if(!event.target.closest('[data-fullscreen]'))return;
+ try{
+  if(document.fullscreenElement===gameRoot)await document.exitFullscreen();
+  else{
+   await gameRoot.requestFullscreen();
+   void lockMobileLandscape();
+  }
+ }catch{
+  const notice=$('fullscreenNotice');
+  notice.textContent='Fullscreen is unavailable in this window.';notice.hidden=false;
+  clearTimeout(fullscreenNoticeTimer);
+  fullscreenNoticeTimer=setTimeout(()=>{notice.hidden=true;},3000);
+ }finally{syncFullscreenControls();}
+});
+document.addEventListener('fullscreenchange',()=>{
+ if(document.fullscreenElement!==gameRoot)releaseLandscapeLock();
+ cancelViewportGestures();
+ invalidatePlayableView();
+ syncMobileOrientation();
+ syncFullscreenControls();
+});

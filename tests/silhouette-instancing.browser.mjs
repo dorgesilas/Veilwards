@@ -6,7 +6,7 @@ import {assertMatched,buildName,chromium,launchOptions,openFixture} from './silh
 
 const candidate=await readFile(new URL('../dist/'+buildName,import.meta.url),'utf8');
 const baseline=process.env.OPT04C_BASELINE_DIR?
- await readFile(join(process.env.OPT04C_BASELINE_DIR,'dist',buildName),'utf8'):candidate;
+ await readFile(join(process.env.OPT04C_BASELINE_DIR,'dist','Veilwards_v4.48_Solo.html'),'utf8'):candidate;
 
 test('mixed classes and owners preserve silhouettes, motion, color, outlines and lifecycle',async t=>{
  const browser=await chromium.launch(launchOptions);

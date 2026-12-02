@@ -2,6 +2,7 @@
 // Camera pose is presentation-only. All pathfinding, input orders and P2P
 // positions remain in the original map-tile coordinate system.
 const CAMERA_DEFAULT_SPAN=16.6,CAMERA_MIN_SPAN=7.3,CAMERA_MAX_SPAN=27;
+const FOCUS_CAMERA_DEFAULT_SPAN=9.2;
 const CAMERA_RADIUS=Math.hypot(16,20),CAMERA_HEIGHT=17;
 const cameraRig={x:0,z:0,yaw:Math.atan2(16,20),span:CAMERA_DEFAULT_SPAN};
 function clampCameraPose(){
@@ -58,6 +59,9 @@ function toggleCameraFollow(){
  cameraFollow.active=true;syncCameraFollowButton();
 }
 let focusCameraSaved=null;
+function zoomHeroFocusCamera(session,factor){
+ session.zoomSpan=clamp((session.zoomSpan??FOCUS_CAMERA_DEFAULT_SPAN)*factor,CAMERA_MIN_SPAN,CAMERA_MAX_SPAN);
+}
 function stepHeroFocusCamera(dt){
  const session=viewerFocusSession();
  if(!session){
@@ -65,11 +69,13 @@ function stepHeroFocusCamera(dt){
   return false;
  }
  if(!focusCameraSaved){
-  focusCameraSaved={...(cameraFollow.saved||cameraFollow.restore||cameraRig)};
+  // An in-progress RTS restore owns its destination. Active Follow uses the live view.
+  focusCameraSaved={...(cameraFollow.restore||cameraRig)};
   cancelCameraCenter();stopCameraFollow(false);
  }
  const s=session.squad,mix=1-Math.exp(-10*dt);
- const dx=s.x-MAP_CENTER.x-cameraRig.x,dz=s.z-MAP_CENTER.z-cameraRig.z,ds=9.2-cameraRig.span;
+ const dx=s.x-MAP_CENTER.x-cameraRig.x,dz=s.z-MAP_CENTER.z-cameraRig.z;
+ const ds=(session.zoomSpan??FOCUS_CAMERA_DEFAULT_SPAN)-cameraRig.span;
  if(Math.abs(dx)+Math.abs(dz)+Math.abs(ds)<.001)return true;
  cameraRig.x+=dx*mix;cameraRig.z+=dz*mix;cameraRig.span+=ds*mix;
  resize();
@@ -111,7 +117,7 @@ function stepCameraFollow(dt){
 }
 function resetCameraView(){focusCameraSaved=null;cancelCameraCenter();stopCameraFollow(false);cameraRig.x=0;cameraRig.z=0;cameraRig.yaw=Math.atan2(16,20);cameraRig.span=CAMERA_DEFAULT_SPAN;updateCameraPose();}
 function cameraScreenGround(p,y=0){
- const w=Math.max(1,canvas.clientWidth),h=Math.max(1,canvas.clientHeight);
+ const {w,h}=playableView;
  const o=cameraRayOrigin.set(p.x/w*2-1,1-p.y/h*2,-1).unproject(camera);
  const d=camera.getWorldDirection(cameraRayDirection);
  const t=Math.max(0,(y-o.y)/d.y);
@@ -137,12 +143,30 @@ function zoomCameraAt(factor,p){
 function turnCamera(delta){cancelCameraCenter();cameraRig.yaw+=delta;updateCameraPose();}
 // This function is safe on desktop and coarse-pointer devices.
 function moveCameraKeys(dx,dz){cancelCameraCenter();stopCameraFollow(false);cameraRig.x+=dx;cameraRig.z+=dz;updateCameraPose();}
-function resize(){
- const w=Math.max(1,canvas.clientWidth),h=Math.max(1,canvas.clientHeight);
+const playableView={w:1,h:1,left:0,top:0,fxRatio:0};
+let viewportNeedsMeasure=true;
+function invalidatePlayableView(){viewportNeedsMeasure=true;}
+function measurePlayableView(rect=canvas.getBoundingClientRect()){
+ const w=Math.max(1,Math.round(rect.width)),h=Math.max(1,Math.round(rect.height));
+ const {left,top}=rect;
+ if(w!==playableView.w||h!==playableView.h||left!==playableView.left||top!==playableView.top){
+  Object.assign(playableView,{w,h,left,top});
+  cancelViewportGestures();
+  syncMobileOrientation();
+ }
+ viewportNeedsMeasure=false;
+}
+function resize(rect){
+ if(rect||viewportNeedsMeasure||canvas.clientWidth!==playableView.w||canvas.clientHeight!==playableView.h)
+  measurePlayableView(rect);
+ const {w,h}=playableView;
  syncWebGLResolution(w,h);
- const dpr=autoRenderPixelRatio();const px=Math.round(w*dpr),py=Math.round(h*dpr);
- if(fxLayer.width!==px||fxLayer.height!==py){fxLayer.width=px;fxLayer.height=py}
- fxCtx.setTransform(dpr,0,0,dpr,0,0);
+ const dpr=autoRenderPixelRatio(),px=Math.round(w*dpr),py=Math.round(h*dpr);
+ if(fxLayer.width!==px||fxLayer.height!==py||playableView.fxRatio!==dpr){
+  fxLayer.width=px;fxLayer.height=py;
+  fxCtx.setTransform(dpr,0,0,dpr,0,0);
+  playableView.fxRatio=dpr;
+ }
  const span=cameraRig.span,aspect=w/h;
  camera.left=-span*aspect/2;camera.right=span*aspect/2;camera.top=span/2;camera.bottom=-span/2;
  camera.updateProjectionMatrix();updateCameraPose();
@@ -151,7 +175,7 @@ function world(x,y,z){return [x-MAP_CENTER.x,y,z-(H-1)/2]}
 const _projectV=new THREE.Vector3();
 function project(x,y,z){const [wx,wy,wz]=world(x,y,z);
  _projectV.set(wx,wy,wz).project(camera);
- return {x:(_projectV.x+1)*canvas.clientWidth/2,y:(1-_projectV.y)*canvas.clientHeight/2};
+ return {x:(_projectV.x+1)*playableView.w/2,y:(1-_projectV.y)*playableView.h/2};
 }
 const SUN={dir:[-.48,-1,1.05],yaw:Math.atan2(-.48,1.05)}; // light originates from the upper-right of the isometric view
 function groundAtWorld(wx,wz){return terrain(wx+MAP_CENTER.x,wz+(H-1)/2)}
@@ -1195,7 +1219,7 @@ function drawHeroFocusAim(){
  const attack=focusView.attackDrag,skill=focusView.skillDrag;
  if(Number.isFinite(attack?.heading))drawFocusGroundSector(s,s.range,attack.heading,'#f3d098');
  if(!skill||skill.cancelled)return;
- if(skill.which===0)drawFocusSlashPreview(s,skill.heading??focusWideSlashHeading(session));
+ if(skill.which===0)drawFocusSlashPreview(s,acquireFocusSlash(s,session,skill.heading??session.attackHeading).heading);
  else drawFocusGroundSector(s,LONE_RADIAL_SKILL_RADIUS[skill.which],null,'#a4e5d7');
 }
 // One transient 2D stroke per confirmed swing, following the posed blade tip.
@@ -1233,7 +1257,7 @@ function drawWhirlwindSwordTrail(scale){
  }
 }
 function renderVectorFX(){
- const w=canvas.clientWidth,h=canvas.clientHeight;fxCtx.clearRect(0,0,w,h);
+ const {w,h}=playableView;fxCtx.clearRect(0,0,w,h);
  const sunX=w*.93,sunY=h*.09,sunR=Math.max(w,h)*.48;
  const glow=fxCtx.createRadialGradient(sunX,sunY,0,sunX,sunY,sunR);
  glow.addColorStop(0,'rgba(255,247,214,.14)');
@@ -1353,7 +1377,7 @@ function submitBattlefieldScene(){
 function submitCanvasEffects(){
  framePhase='canvas-effects';
  if(state.phase==='showcase'){
-  fxCtx.clearRect(0,0,canvas.clientWidth,canvas.clientHeight);
+  fxCtx.clearRect(0,0,playableView.w,playableView.h);
   drawSelectedUnitCircle();
  }else renderVectorFX();
  if(net.frameRecovery)framePresentationPassed('canvas-effects');

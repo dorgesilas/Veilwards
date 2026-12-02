@@ -59,6 +59,7 @@ function onRendererContextRestored(){
   renderer.resetState();
   renderer.setRenderTarget(null);
   rendererLoss=null;
+  invalidatePlayableView();
   verifyRestoredFrame=true;
  }catch(error){stopFailedFrame('renderer-state-failure',1,error,'context-restore');}
 }
@@ -393,6 +394,10 @@ const bootParams=new URLSearchParams(window.location.search);
 const developmentDiagnostics=bootParams.get('benchmark')==='1'||bootParams.get('diagnostics')==='1';
 $('startShowcase').onclick=localMutationHandler('local-showcase-start',startVisualShowcase);
 reset();lobbyButtons();resize();
+syncFullscreenControls();
+syncMobileOrientation();
+window.addEventListener('resize',invalidatePlayableView);
+if(typeof ResizeObserver!=='undefined')new ResizeObserver(invalidatePlayableView).observe(canvas);
 if(bootParams.get('focusTrace')==='1'){
  startFocusAttackTrace();
  const button=$('focusTraceExport');button.hidden=false;
@@ -420,7 +425,7 @@ if(BUILD_MODE==='online'&&inviteCode&&/^[A-F0-9]{6}$/i.test(inviteCode)){
 }
 if(BUILD_MODE==='solo'){
  $('startMultiplayer').hidden=true;$('lobbyBtn').hidden=true;$('lobby').hidden=true;
- const brand=document.querySelector('.brand small');if(brand)brand.textContent='SOLO · v4.48';
+ const brand=document.querySelector('.brand small');if(brand)brand.textContent='SOLO · '+brand.textContent;
  // No menu marketing copy or dynamic replacement. Intermission copy remains untouched.
 }
 scheduleFrame();

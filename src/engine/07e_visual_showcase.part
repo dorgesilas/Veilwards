@@ -32,7 +32,7 @@ function showcaseHome(){
  const aspect=canvas.clientWidth/Math.max(1,canvas.clientHeight);
  cameraRig.span=SHOWCASE_CAMERA_SPANS[showcasePopulation]*Math.max(1,1.15/Math.max(.1,aspect));
  cameraRig.z=showcasePopulation===50?2:showcasePopulation===100?1:0;
- resize();
+ resize(canvas.getBoundingClientRect());
 }
 
 function selectShowcaseSquad(id){
@@ -210,6 +210,16 @@ function bindShowcaseControls(){
   scheduleWorkingAppearance();
  };
  $('showcasePerformanceLab').onclick=benchmarkOpen;
+ const editorButton=$('toggleShowcaseEditor'),editor=$('showcaseControls'),presets=$('showcasePresetActions');
+ function setEditorVisible(visible){
+  editor.hidden=!visible;presets.hidden=visible;
+  editorButton.textContent=visible?'Hide editor':'Show editor';
+  editorButton.setAttribute('aria-expanded',String(visible));
+  stage.classList.toggle('showcase-collapsed',!visible);
+  invalidatePlayableView();
+ }
+ editorButton.onclick=()=>setEditorVisible(editor.hidden);
+ presets.onclick=()=>{setEditorVisible(true);$('presetsTab').click();$('presetsTab').focus();};
  $('exitShowcase').onclick=localMutationHandler('local-showcase-exit',()=>reset());
 
 }
@@ -223,6 +233,7 @@ function startVisualShowcase(){
  stage.classList.add('showcase-active');
  canvas.tabIndex=0;
  stage.append($('visualShowcaseTemplate').content.cloneNode(true));
+ syncFullscreenControls();
  document.documentElement.classList.add('showcase-open');
  showcaseLifetime=new AbortController();
  syncPerformanceLabAccess();
@@ -249,7 +260,8 @@ function closeVisualShowcase(){
  $('visualShowcasePanel')?.remove();
  for(const group of Object.keys(colorEditors))delete colorEditors[group];
  editorColorSuite=null;editorWeaponPalette=null;showcaseDefaults=null;
- stage.classList.remove('showcase-active');
+ stage.classList.remove('showcase-active','showcase-collapsed');
+ invalidatePlayableView();
  canvas.removeAttribute('tabindex');
  document.documentElement.classList.remove('showcase-open');
  releaseShowcaseRenderResources();

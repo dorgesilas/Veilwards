@@ -5,7 +5,7 @@ import {after,before,test} from 'node:test';
 import {buildName,chromium,fixtureBoot,launchOptions,openFixture} from './silhouette-fixture.mjs';
 
 const baseline=process.env.REL03_BASELINE_DIST;
-const source=await readFile(baseline?join(baseline,buildName):new URL('../dist/'+buildName,import.meta.url),'utf8');
+const source=await readFile(baseline?join(baseline,'Veilwards_v4.48_Solo.html'):new URL('../dist/'+buildName,import.meta.url),'utf8');
 const end=fixtureBoot(source)+'\n})();';
 const html=source.replace(end,`
  const lifecycleDisposals={};
@@ -26,7 +26,9 @@ const html=source.replace(end,`
    silhouette:figureSilhouetteBatches.values().next().value,terrain:scene.children.find(obj=>obj.isInstancedMesh&&obj.geometry===cube.geometry)};
  }
  function lifePointer(node,type,id=1){
-  node.dispatchEvent(new PointerEvent('pointer'+type,{bubbles:true,pointerId:id,clientX:50,clientY:75,pointerType:'mouse'}));
+  const box=node.getBoundingClientRect();
+  node.dispatchEvent(new PointerEvent('pointer'+type,{bubbles:true,pointerId:id,
+   clientX:node===canvas?50:box.x+box.width/2,clientY:node===canvas?75:box.y+box.height/2,pointerType:'mouse'}));
  }
  window.lifecycleProbe={
   solo(){
@@ -41,9 +43,11 @@ const html=source.replace(end,`
   resolution(mode){renderResolutionPreference=mode;resize();},
   hold(open=false){
    const trigger=$('card-0').querySelector('.currentForm');
-   lifePointer(trigger,'down');
    lifePointer(canvas,'down',2);
-   if(open)openPopup();
+   lifePointer(trigger,'down');
+   if(open){
+    openPopup();
+   }
    detachedTrigger=trigger;detachedChoice=popup.querySelector('button[data-val="spear"]');
   },
   staleEvents(){
@@ -248,7 +252,7 @@ test('Retired formation timers, popup callbacks and pointer events cannot affect
  });
  t.diagnostic(JSON.stringify({result,errors}));
  const {started,menu,fired,replacement,stale,released}=result;
- assert.equal(started.timers,1);
+ assert.equal(started.timers,baseline?1:0);
  assert.equal(started.pointers,1);
  assert.equal(menu.phase,'menu');
  if(baseline){

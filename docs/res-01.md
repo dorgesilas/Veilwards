@@ -46,7 +46,7 @@ Specific lifecycle checks covered five simultaneous two-target episodes with two
 
 1. Open the v4.48 Solo HTML in a WebGL browser, or use the v4.48 Multiplayer ZIP with the usual web or itch.io hosting. Add `#res-01` to the game’s address and reload before starting. For a room, enable it on both the Host and the Guest before joining.
 2. Play the same expedition and setup that showed the problem. If recovery stops, keep the affected army selected and try the visible marker and then **Assist with selected** in the recovery panel.
-3. In the battlefield controls, click **Export rescue log** as soon as possible. Send `veilwards-rescue-log.json` with the approximate wave, role, and the last order the helper received. In multiplayer, identify each file as Host or Guest. Capture the Host log even if the symptom only appears on the Guest.
+3. In the battlefield controls, click **Export rescue log** (under **Settings** in RUI-01) as soon as possible. Send `veilwards-rescue-log.json` with the approximate wave, role, and the last order the helper received. In multiplayer, identify each file as Host or Guest. Capture the Host log even if the symptom only appears on the Guest.
 
 The trace records nearby changes in eligibility, assignment and cancellation, lifecycle transitions, explicit command results, and a final snapshot of recovery state. It keeps the most recent 512 events and reports how many earlier events rolled off. It covers ordinary expeditions as well as Training Ground. The existing Training Ground combat recorder is available for a controlled reproduction.
 

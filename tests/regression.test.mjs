@@ -35,14 +35,14 @@ function makeHarness(){
  };
  const browser={
   performance:{now:()=>1000},console,BENCHMARK_BUILD:{commit:'test'},
-  fxCtx,draws,keys,sent,
+  fxCtx,draws,keys,sent,playableView:{w:800,h:500,left:0,top:0},viewportNeedsMeasure:false,
   window:{matchMedia:()=>({matches:false}),addEventListener(event,callback){if(event==='keydown')keys.push(callback);else globalHandlers.set(event,callback)}},
-  canvas:{clientWidth:800,clientHeight:500,getBoundingClientRect:()=>({left:0,top:0}),addEventListener(event,callback){pointerHandlers.set(event,callback)},setPointerCapture(){}},
+  canvas:{clientWidth:800,clientHeight:500,getBoundingClientRect:()=>({left:0,top:0,width:800,height:500}),addEventListener(event,callback){pointerHandlers.set(event,callback)},setPointerCapture(){}},
   document:{activeElement:{tagName:'DIV'},addEventListener(event,callback){globalHandlers.set(event,callback)},
    removeEventListener(event,callback){if(globalHandlers.get(event)===callback)globalHandlers.delete(event)}},
   $:id=>{
    if(!elements.has(id))elements.set(id,{hidden:true,click(){},setAttribute(){},classList:{toggle(){}},style:{},
-    setPointerCapture(){},getBoundingClientRect:()=>({left:440,right:550,top:230,bottom:270})});
+    setPointerCapture(){},addEventListener(){},getBoundingClientRect:()=>({left:440,right:550,top:230,bottom:270})});
    return elements.get(id);
   },
   colors:{vanguard:'#f3a78a',lancer:'#99b9bf',archer:'#a2d6ac',healer:'#ffeacc'},
@@ -1228,9 +1228,9 @@ test('icon double activation is separate from number presses and existing skill 
  assert.equal(h.ctx.activateUnitSelection(0,'card:0',clock),true);
  assert.equal(h.ctx.cameraOperations.filter(op=>op[0]==='center').length,1);
  const uiSource=read('05_ui_input_and_screen_flow.part');
- assert.match(uiSource,/card\.querySelector\('\.face'\)\.onclick=e=>\{e\.stopPropagation\(\);activateUnitSelection\(s\.id,'card:'\+s\.id,performance\.now\(\),!!e\.shiftKey\)\}/);
- assert.doesNotMatch(uiSource,/card\.querySelector\('\.face'\)\.onclick=e=>\{e\.stopPropagation\(\);setSelected\(s\.id\);action\(s\.id,\{type:'skill'/,
-  'portrait tap cannot fire hero skill while attempting to center');
+ assert.match(uiSource,/querySelectorAll\('\.cardSelect,\.desktopPortrait'\)\)\{\s*button\.onclick=.*selectCard/);
+ assert.match(uiSource,/ability\.onclick=.*action\(s\.id,\{type:'skill',which:0\}/,
+  'the portrait has a separate ability action');
  assert.match(uiSource,/card\.querySelectorAll\('\.regHalf'\).*activateUnitSelection\(id,'card:'\+id,performance\.now\(\),!!e\.shiftKey\)/);
 });
 
@@ -1431,6 +1431,7 @@ test('host transmits impact timeline while guests use local presentation time, n
 // implementation; no hand-written reimplementation of Training Ground rules.
 function makeTrainingHarness(){
  const h=makeHarness(),elements=new Map();
+ h.ctx.invalidatePlayableView=()=>{};
  h.ctx.$=id=>{if(!elements.has(id))elements.set(id,{hidden:true,value:'',checked:false,style:{},classList:{add(){},remove(){},toggle(){}},click(){},setAttribute(){}});return elements.get(id)};
  const source=read('07b_training_ground.part');
  runInContext(source+'\nglobalThis.trainingAPI={startTrainingGround,trainingSpawnAt,trainingStepPatrolEnemy,updateTrainingControls,changeTrainingUpgrade,resetTrainingCombatTest,clearTrainingEventLog,renderTrainingEventLog};',h.ctx);
@@ -1667,13 +1668,11 @@ test('training markup, click interception and flat-only drawing are present in b
 
 
 // v4.20: ability readability, real ability footprints and slower terrain wave.
-test('training Lone Hero skill buttons scale with 2–4 abilities instead of fixed 260px',()=>{
+test('training Lone Hero skill buttons scale in one row with 2–4 abilities',()=>{
  const css=readFileSync(join(root,'src','styles.css'),'utf8');
- assert.match(css,/training-active \.bar \.loneCard\{flex:0 0 var\(--training-lone-width,480px\)/);
  const uiSource=read('05_ui_input_and_screen_flow.part');
- assert.match(uiSource,/176\+s\.cost\*126/,'width computed from actual skill count');
- assert.match(css,/training-active \.loneAbilityGrid\{grid-template-columns:repeat\(var\(--slots,2\),minmax\(112px,1fr\)\)/);
- assert.doesNotMatch(css,/training-active \.bar \.loneCard\{flex-basis:260px/);
+ assert.match(uiSource,/loneSkills\.slice\(0,s\.cost\)/);
+ assert.match(css,/grid-template-columns:repeat\(var\(--slots,2\),minmax\(var\(--skill-width\),1fr\)\)/);
 });
 
 test('skill AoE indicator draws the actual Euclidean damage radius, not the 13-tile ripple',()=>{
@@ -1932,11 +1931,11 @@ test('run checkpoints preserve explicit roster order by stable identity',()=>{
 
 test('compact roster cards label persistent groups separately from cost and preserve style sizing',()=>{
  const source=read('05_ui_input_and_screen_flow.part');
- assert.match(source,/const count=slots\.length/);
+ assert.match(source,/slots\.entries\(\)/);
  assert.match(source,/activateControlGroup\(number\)/);
  assert.match(source,/assignControlGroup\(number,/);
- assert.match(source,/const slotBadge=/);
- assert.match(source,/CAP \$\{span\}/);
+ assert.match(source,/\$\{fieldSlotLabel\(s\)\}/);
+ assert.match(source,/capacity \$\{span\}/);
  assert.doesNotMatch(source,/\.reserved\?/);
 });
 
@@ -3787,7 +3786,7 @@ function tacticalDOM(h){
  const elements=new Map();
  h.ctx.$=id=>{
   if(!elements.has(id)){
-   const classes=new Set(),attrs={};elements.set(id,{hidden:false,disabled:false,textContent:'',attrs,classes,
+   const classes=new Set(),attrs={};elements.set(id,{hidden:id==='upgradeLedger',disabled:false,textContent:'',attrs,classes,
     setAttribute(k,v){attrs[k]=v},classList:{toggle(k,on){if(on)classes.add(k);else classes.delete(k)}}});
   }
   return elements.get(id);
@@ -4647,7 +4646,7 @@ function organizationControls(){
  const h=groupControls();
  for(let n=1;n<=h.a.maxControlGroups();n++){const el=h.dom.el('controlGroup-'+n),small={textContent:''};el.querySelector=()=>small;}
  h.dom.el('controlGroupAction').value='select';h.dom.el('controlGroupNumber').value='1';
- const start=ui.indexOf("$('selectAllSquads').onclick=selectAllSquads;"),end=ui.indexOf("if(typeof ResizeObserver",start);
+ const start=ui.indexOf("$('selectAllSquads').onclick=selectAllSquads;"),end=ui.indexOf("function syncHUD(",start);
  runInContext(ui.slice(start,end),h.ctx);
  h.ctx.updateCards=()=>h.a.updateSelectionTools();
  return {...h,bar:()=>{h.a.updateSelectionTools();return Array.from({length:h.a.maxControlGroups()},(_,i)=>i+1).filter(n=>!h.dom.el('controlGroup-'+n).hidden)},
@@ -5419,7 +5418,7 @@ test('Recorder HUD: input containment stops propagation without canceling native
 test('Recorder HUD: toolbar markup is outside the menu and exposes the exact required button order once',()=>{
  const html=readFileSync(join(root,'src/index.template.html'),'utf8');const start=html.indexOf('<section id="combatRecorderHud"'),end=html.indexOf('</section>',start);assert.ok(start>0&&end>start);
  const toolbar=html.slice(start,end);assert.deepEqual(Array.from(toolbar.matchAll(/id="combatRecorder(Start|Stop|Clear|Export)"/g),m=>m[1]),['Start','Stop','Clear','Export']);
- assert.ok(end<html.indexOf('id="trainingPanel"'));for(const id of ['Start','Stop','Clear','Export'])assert.equal(html.split('id="combatRecorder'+id+'"').length-1,1);
+ assert.ok(end<html.indexOf('id="trainingControls"'));for(const id of ['Start','Stop','Clear','Export'])assert.equal(html.split('id="combatRecorder'+id+'"').length-1,1);
  assert.ok(html.includes('START RECORD')&&html.includes('STOP RECORD')&&html.includes('CLEAR RECORD')&&html.includes('EXPORT RECORD'));
 });
 test('Recorder HUD: relocation retains ordinary objective bar and original event-log markup',()=>{
@@ -6936,6 +6935,62 @@ test('Hero Focus remote targeting and skills resolve from host range, cooldown a
  h.toHost({...target,seq:target.seq+1,mode:'manual',value:99999});
  assert.equal(remote.targetId,enemy.id);
 });
+test('C04 desktop targeting validates guest intent on the host and reacquires on death and range loss',()=>{
+ const h=focusNetworkHarness(),{host,guest,unit,enemy}=h;
+ host.hero.attack=100;unit.range=1.5;
+ Object.assign(enemy,{x:8.2,z:6.42});
+ const far=host.enemy(501,8.5,7),outside=host.enemy(502,8.7,7.4);
+ host.state.enemies.push(far,outside);h.begin('pc');
+ const session=guest.api.viewerFocusSession(),remote=h.remote();session.aim=Math.atan2(.5,1);
+ const send=(edge,targetId)=>{
+  assert.equal(guest.api.requestPCFocusAttack(session,edge,targetId),true);
+  const {payload}=guest.sent.at(-1);h.toHost(payload);return payload;
+ };
+ assert.equal(send('press',far.id).targetId,far.id);
+ assert.equal(remote.manualTargetId,far.id);
+ assert.equal(guest.api.getUnit(unit.id).mainActionCount??0,0);
+ host.step();assert.ok(far.hp<1000);assert.equal(enemy.hp,1000);
+ assert.equal(guest.api.getUnit(unit.id).mainActionCount??0,0,'guest cannot resolve damage');
+ far.hp=0;host.step(41);
+ assert.equal(remote.manualTargetId,null);assert.equal(remote.targetId,enemy.id);
+ assert.ok(enemy.hp<1000);assert.equal(unit.mainActionCount,2);
+ send('release');host.step(41);assert.equal(unit.mainActionCount,2);
+ for(const invalid of [outside.id,far.id,9999,'501']){
+  send('press',invalid);
+  assert.equal(remote.manualTargetId,null);
+  send('cancel');
+ }
+ // Move the explicitly selected enemy beyond basic range while the button is held.
+ far.x=8.5;far.hp=1000;h.advance(100);send('press',far.id);
+ assert.equal(remote.manualTargetId,far.id);
+ far.x=10;host.step();
+ assert.equal(remote.manualTargetId,null);assert.equal(remote.targetId,enemy.id);
+ assert.equal(unit.mainActionCount,3);
+});
+
+test('RC4 Focus guest sends aim intent and only the host acquires the legal skill target',()=>{
+ const h=focusNetworkHarness(),{host,guest,unit,enemy}=h;
+ enemy.hp=0;unit.attack=100;host.hero.attack=100;
+ const near=host.enemy(504,8,6.1),edge=host.enemy(505,10,6);
+ host.state.enemies.push(near,edge);h.begin('touch');
+ const session=guest.api.viewerFocusSession(),remote=h.remote();
+ runInContext('startFocusAttackTrace()',host.ctx);
+ guest.api.requestFocusTarget(session,'manual',near.id);h.toHost(guest.sent.at(-1).payload);
+ assert.equal(remote.manualTargetId,near.id);
+ const packet=h.snapshot();
+ assert.equal(packet.focusById[unit.id].manualTargetId,near.id);
+ assert.equal(session.manualTargetId,near.id);
+ assert.ok(guest.api.requestFocusSkill(session,0,0));const cast=guest.sent.at(-1).payload;
+ assert.equal(cast.heading,0);assert.equal(guest.api.getUnit(unit.id).cooldown,0);
+ host.deliver('focus',cast,'impostor');assert.equal(unit.skillCast,undefined);
+ h.toHost(cast);assert.equal(unit.cooldown,8);
+ host.step(8);assert.ok(edge.hp<1000);assert.equal(near.hp,1000);
+ const trace=plain(runInContext('focusAttackTraceReport()',host.ctx));
+ const acquisition=trace.events.find(e=>e.event==='skill-target-acquired');
+ assert.equal(acquisition.reason,'automatic');assert.equal(acquisition.targetId,edge.id);
+ assert.equal(acquisition.authority,true);assert.equal(acquisition.role,'host');
+ console.log('RC4 HOST TARGET TRACE '+JSON.stringify(trace));
+});
 test('Hero Focus reconciles a guest moving with an acknowledged vector while keeping combat authoritative',()=>{
  const h=focusNetworkHarness(),{host,guest,unit}=h;h.begin();
  const session=guest.api.viewerFocusSession();
@@ -7074,24 +7129,84 @@ test('Touch Focus remains disarmed when the joystick enters range and when the p
  assert.ok(a.enterViewerFocus('touch'));assert.equal(a.viewerFocusSession().attackArmed,false);
 });
 
-test('Touch Focus direction gates acquisition, preserves valid locks outside the cone and waits in the same cone after loss',()=>{
+test('Touch Focus prefers its aim, falls back outside the cone, and seeks again when enemies leave',()=>{
  const h=pcFocusHarness(),{a,state,hero}=h;
  const nearer=h.enemy(71,8.25,6.75),stable=h.enemy(70,7.75,6.75),farther=h.enemy(50,8,7.25);
  const outside=h.enemy(49,9,6),high=h.enemy(40,8,6.5);
  Object.assign(nearer,{hp:20,maxHp:500});Object.assign(stable,{hp:20,maxHp:25});
  farther.hp=20;outside.hp=1;high.hp=21;state.enemies=[outside,farther,nearer,high,stable];
  a.enterViewerFocus('touch');hero.attack=100;
+ runInContext('startFocusAttackTrace()',h.ctx);
  const session=a.viewerFocusSession();a.requestFocusTarget(session,'cone',0);assert.equal(session.targetId,70);
  stable.x=9.25;stable.z=6;nearer.hp=2;h.step();
- assert.equal(session.targetId,70,'an existing in-range lock can leave the cone');
+ assert.equal(session.targetId,71,'a valid enemy in the aimed direction takes priority');
  stable.hp=0;h.step();assert.equal(session.targetId,71);
  a.requestFocusTarget(session,'cone',Math.PI);h.step();
- assert.equal(session.targetId,null);assert.equal(session.attackArmed,false);assert.equal(session.attackHeading,Math.PI);
+ assert.equal(session.targetId,outside.id);assert.equal(session.attackArmed,false);assert.equal(session.attackHeading,Math.PI);
  h.step(8);assertNear(hero.x,8);assertNear(hero.z,6);
  const arrival=h.enemy(77,8,5);state.enemies.push(arrival);h.step();
  assert.equal(session.targetId,arrival.id);
  a.requestFocusTarget(session,'manual',outside.id);
  assert.equal(session.targetId,outside.id);assert.equal(session.attackHeading,null);
+ h.step();assert.equal(session.targetId,outside.id,'a valid explicit selection wins');
+ a.requestFocusTarget(session,'tap');
+ for(const enemy of state.enemies)enemy.hp=0;
+ h.step();assert.equal(session.targetId,null);assert.equal(session.manualTargetId,null);
+ runInContext('syncFocusAttackHUD(viewerFocusSession())',h.ctx);
+ assert.equal(h.elements.get('focusTargetState').textContent,'Seeking');
+ state.enemies.push(h.enemy(78,9,6));h.step();assert.equal(session.targetId,78);
+ console.log('RC4 TOUCH TARGET TRACE '+JSON.stringify(plain(runInContext('focusAttackTraceReport()',h.ctx))));
+});
+
+test('RC4 PC basic attack respects mouse direction before falling back within the same attack range',()=>{
+ const h=pcFocusHarness(),{a,hero,state}=h;
+ const ahead=h.enemy(90,8,7.2),behind=h.enemy(91,8,5.2),far=h.enemy(92,8,8.5);
+ state.enemies=[ahead,behind,far];
+ a.enterViewerFocus();const session=a.viewerFocusSession();session.aim=0;
+ runInContext('startFocusAttackTrace()',h.ctx);
+ a.requestPCFocusAttack(session,'press');h.step();
+ assert.ok(ahead.hp<1000);assert.equal(behind.hp,1000);
+ ahead.x=10;h.step(41);
+ assert.ok(behind.hp<1000);assert.equal(far.hp,1000);
+ behind.hp=0;h.step(41);assert.equal(session.targetId,null);
+ const arrival=h.enemy(93,8.8,6);state.enemies.push(arrival);
+ h.step();assert.ok(arrival.hp<1000);
+ a.requestPCFocusAttack(session,'release');h.step(45);
+ assert.equal(hero.mainActionCount,3);
+ const trace=plain(runInContext('focusAttackTraceReport()',h.ctx));
+ const acquisitions=trace.events.filter(e=>e.event==='basic-target-acquired');
+ assert.deepEqual(acquisitions.slice(0,4).map(e=>[e.reason,e.targetId]),
+  [['direction',90],['automatic',91],['seeking',null],['automatic',93]]);
+ console.log('RC4 BASIC TARGET TRACE '+JSON.stringify(trace));
+});
+
+test('RC4 Wide Slash acquires only hittable cells, preserves explicit selection, and holds the cast heading',()=>{
+ const h=pcFocusHarness(),{a,hero,state}=h;
+ const sameTile=h.enemy(90,8.1,6.1),edge=h.enemy(91,10,6),opposite=h.enemy(92,8,5);
+ state.enemies=[sameTile,edge,opposite];hero.attack=100;
+ a.enterViewerFocus('touch');const session=a.viewerFocusSession();
+ runInContext('startFocusAttackTrace()',h.ctx);
+ assert.ok(a.requestFocusTarget(session,'manual',edge.id),'a legal sweep cell can be outside basic range');
+ a.requestFocusSkill(session,0,Math.PI);
+ const first=hero.skillCast,heading=first.heading;
+ assert.ok(a.wideSlashSweepCells(8,6,heading).some(({x,z})=>x===10&&z===6));
+ assert.equal(first.initialTargetId,null);assert.equal(hero.cooldown,8);
+ a.requestFocusTarget(session,'manual',opposite.id);h.step(7);
+ assert.equal(hero.skillCast.heading,heading);assert.equal(edge.hp,1000);
+ h.step(2);assert.ok(edge.hp<1000);assert.equal(opposite.hp,1000);
+ h.step(8);hero.cooldown=0;opposite.hp=0;
+ a.requestFocusTarget(session,'manual',sameTile.id);
+ a.requestFocusSkill(session,0,Math.PI);
+ assert.equal(hero.skillCast.heading,heading,'automatic selection skips the nearer enemy on the caster tile');
+ h.step(17);hero.cooldown=0;edge.x=15;
+ a.requestFocusSkill(session,0,Math.PI);
+ assert.equal(hero.skillCast,undefined);assert.equal(hero.cooldown,0);
+ const trace=plain(runInContext('focusAttackTraceReport()',h.ctx));
+ const acquisitions=trace.events.filter(e=>e.event==='skill-target-acquired');
+ assert.deepEqual(acquisitions.map(e=>[e.reason,e.targetId,e.started]),
+  [['explicit',91,true],['automatic',91,true],['no-target',null,false]]);
+ assert.equal(acquisitions[2].heading,Math.PI);
+ console.log('RC4 SKILL TARGET TRACE '+JSON.stringify(trace));
 });
 
 test('Touch skill hold renders the exact Wide Slash cells, suppresses basic attacks, and cancels without a cost',()=>{
@@ -7104,7 +7219,10 @@ test('Touch skill hold renders the exact Wide Slash cells, suppresses basic atta
  assert.equal(hero.skillCast,undefined);assert.equal(hero.cooldown,0);h.step(7);assert.equal(hero.mainActionCount,0);
  slash.onpointermove({...pointer,clientX:365,clientY:330});cells.length=0;a.drawHeroFocusAim();
  const aim=runInContext('focusView.skillDrag.heading',h.ctx);
+ assert.deepEqual(cells,plain(a.wideSlashSweepCells(8,6,0)).map(({x,z})=>({x,z})));
+ state.enemies=[];cells.length=0;a.drawHeroFocusAim();
  assert.deepEqual(cells,plain(a.wideSlashSweepCells(8,6,aim)).map(({x,z})=>({x,z})));
+ state.enemies=[h.enemy(91,8,7)];
  slash.onpointermove({...pointer,clientX:500,clientY:250});cells.length=0;a.drawHeroFocusAim();assert.equal(cells.length,0);
  slash.onpointerup({...pointer,clientX:500,clientY:250});
  assert.equal(hero.cooldown,0);assert.equal(hero.skillCast,undefined);
@@ -7129,7 +7247,7 @@ test('Touch radial previews project their exact radii and queued skills retain t
  h.step();assert.ok(hero.ordinaryBusyRemaining>0);
  const slash=elements.get('focusSkill0');slash.onpointerdown(pointer);slash.onpointerup(pointer);
  assert.equal(hero.skillCast,undefined);
- assert.equal(hero.skillRequested.which,0);assert.equal(hero.skillRequested.heading,0);
+ assert.equal(hero.skillRequested.which,0);assert.equal(hero.skillRequested.heading,null);
  assert.equal(hero.skillRequested.focusGeneration,session.generation);
  h.step(7);assert.equal(hero.skillCast.heading,0);assert.equal(hero.skillCast.elapsed,0);
  assert.equal(hero.mainActionCount,1);assert.ok(hero.ordinaryBusyRemaining===0);
@@ -7464,7 +7582,8 @@ function measureFocusGuestStop(profile,link){
   guest.api.requestPCFocusAttack(session,'press');h.toHost(guest.sent.at(-1).payload);
  }else session.touchMoving=true;
  guest.ctx.resize=()=>{};
- runInContext(renderer.slice(renderer.indexOf('const cameraFollow='),renderer.indexOf('function stepCameraFollow(')),guest.ctx);
+ runInContext(renderer.slice(renderer.indexOf('const FOCUS_CAMERA_DEFAULT_SPAN='),renderer.indexOf('const CAMERA_RADIUS='))+
+  renderer.slice(renderer.indexOf('const cameraFollow='),renderer.indexOf('function stepCameraFollow(')),guest.ctx);
  const queue=[];
  const send=(at,kind,payload)=>queue.push({at,kind,payload});
  const deliver=now=>{

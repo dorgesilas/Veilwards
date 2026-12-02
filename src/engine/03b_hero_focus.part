@@ -1,6 +1,7 @@
 // Focus sessions are transient battlefield input, outside saves and combat records.
 const heroFocusSessions=new Map();
-const focusView={session:null,keys:new Set(),pointer:null,lastMouse:null,attackPointer:null,attackDrag:null,stick:null,skillDrag:null};
+const focusView={session:null,keys:new Set(),pointer:null,lastMouse:null,attackPointer:null,attackDrag:null,stick:null,skillDrag:null,
+ canvasTouches:new Map(),canvasTap:null,pinchDistance:null};
 const FOCUS_MOVE_KEYS=new Set(['w','a','s','d']);
 const FOCUS_STICK_DEADZONE=.02;
 
@@ -23,7 +24,7 @@ function beginHeroFocus(s,owner,profile='pc'){
  delete s.selectedEnemyId;delete s.skillRequested;
  localMoveTargets.delete(s.id);
  const session={battlefield:state,squad:s,profile,wave:state.wave,runId:state.run?.id,encounter:state.run?.encounterIndex,
-  generation:++focusGeneration,inputSeq:0,dx:0,dz:0,aim:null,targetId:null,
+  generation:++focusGeneration,inputSeq:0,dx:0,dz:0,aim:null,targetId:null,manualTargetId:null,
   attackHeld:false,attackTap:false,attackArmed:false,attackHeading:null,touchMoving:false,skillAiming:false,inputSuspended:false};
  heroFocusSessions.set(owner,session);
  recordFocusAttackTrace('entry',s,session,'focus-entered');
@@ -39,7 +40,7 @@ function endHeroFocus(session,reason='explicit-exit',send=true){
  recordFocusAttackTrace('exit',session.squad,session,reason);
  heroFocusSessions.delete(session.squad.owner);
  if(send&&session.peerId)p2pSend('focus',{kind:'ended',epoch:session.epoch,beginSeq:session.beginSeq,generation:session.generation},session.peerId);
- clearHeroFocusInput(session);session.targetId=null;session.attackArmed=false;session.attackHeading=null;
+ clearHeroFocusInput(session);session.targetId=null;session.manualTargetId=null;session.attackArmed=false;session.attackHeading=null;
  if(session.battlefield===state){
   const s=session.squad;
   s.moveVelocity=0;s.turnTo=s.heading;s.combatFaceTime=0;delete s.skillRequested;
@@ -74,12 +75,20 @@ function viewerFocusSession(){
 }
 function resetViewerFocusInput(send=true){
  const session=focusView.session;
+ const captures=[
+  ['scene',focusView.attackPointer],['focusStick',focusView.stick?.id],
+  ['focusTarget',focusView.attackDrag?.id],['focusSkill'+focusView.skillDrag?.which,focusView.skillDrag?.id]
+ ];
  if(send&&(focusView.attackPointer!==null||session?.attackTap))requestPCFocusAttack(session,'cancel');
  if(focusView.skillDrag){if(send)setFocusSkillAiming(session,false);$('focusCancel').hidden=true;}
  if(send&&session?.profile==='touch'&&!session.touchDisarmPending&&(session.attackArmed||session.attackHeld||session.touchMoving||focusView.attackDrag||
     (session.touchArmSeq||0)>(session.touchDisarmSeq||0)))requestTouchFocusAttack(session,'reset');
  focusView.keys.clear();focusView.pointer=null;focusView.attackPointer=null;focusView.attackDrag=null;
  focusView.stick=null;focusView.skillDrag=null;
+ resetFocusCanvasTouches();
+ for(const [id,pointer] of captures){
+  if(pointer!=null){try{$(id).releasePointerCapture(pointer);}catch{}}
+ }
  if(session)clearHeroFocusInput(session);
 }
 function onFocusViewerVisibilityChange(){
@@ -94,7 +103,7 @@ function stopViewerFocus(send=true,restore=true,reason='explicit-exit'){
   recordFocusAttackTrace('viewer-exit',session.squad,session,reason);
   if(send)sendGuestFocus(session,'end',{beginSeq:session.beginSeq});
   if(restore)restoreGuestFocusPosition(session);
-  session.attackArmed=false;session.attackHeading=null;session.targetId=null;
+  session.attackArmed=false;session.attackHeading=null;session.targetId=null;session.manualTargetId=null;
  }else endHeroFocus(session,reason);
  dirty=true;
 }
@@ -200,11 +209,13 @@ function requestTouchFocusAttack(session,edge){
  return applied;
 }
 
-function applyPCFocusAttack(session,edge,heading){
+function applyPCFocusAttack(session,edge,heading,targetId=null){
  if(session?.profile!=='pc')return false;
  if(edge==='press'){
   if(state.paused||session.inputSuspended||session.attackHeld)return false;
   session.attackHeld=true;session.attackTap=true;
+  const target=Number.isSafeInteger(targetId)&&state.enemies.find(e=>e.id===targetId);
+  session.manualTargetId=validFocusTarget(session.squad,target)?target.id:null;
   if(heading!==null)session.aim=heading;
  }else{
   if(focusAttackTrace&&session.squad.ordinaryBusyRemaining>0)recordFocusAttackTrace(
@@ -214,45 +225,71 @@ function applyPCFocusAttack(session,edge,heading){
  }
  return true;
 }
-function requestPCFocusAttack(session,edge){
+function requestPCFocusAttack(session,edge,targetId=null){
  if(session?.profile!=='pc'||session.viewStale&&edge==='press')return false;
  if(net.mode==='guest'){
   if(session.generation===null)return false;
-  return !!sendGuestFocus(session,'pcAttack',{edge,heading:edge==='press'?session.aim:null});
+  return !!sendGuestFocus(session,'pcAttack',{edge,heading:edge==='press'?session.aim:null,
+   ...(edge==='press'&&targetId!==null?{targetId}:{})});
  }
- return applyPCFocusAttack(session,edge,session.aim);
+ return applyPCFocusAttack(session,edge,session.aim,targetId);
 }
 
 function validFocusTarget(s,target){return target?.hp>0&&dist(s,target)<=s.range+.001;}
+function validFocusSelection(s,target){
+ return target?.hp>0&&(validFocusTarget(s,target)||
+  FOCUS_SLASH_OCTANTS.some(heading=>wideSlashSweepStep(s.x,s.z,heading,target.x,target.z)!==null));
+}
 function lockedFocusTarget(s,session){
  return session.targetId===null?null:(state.enemies.find(e=>e.id===session.targetId&&validFocusTarget(s,e))||null);
 }
 function focusTargetInCone(s,target,heading){
  return Math.abs(angleDelta(heading,Math.atan2(target.x-s.x,target.z-s.z)))<=Math.PI/4+1e-9;
 }
-function compareFocusTargets(s,a,b){return a.hp-b.hp||dist(s,a)-dist(s,b)||a.id-b.id;}
+function compareFocusTargetDistance(s,a,b){return dist(s,a)-dist(s,b)||a.id-b.id;}
+function preferFocusTarget(s,candidate,current,retained,touch){
+ if(!current||candidate===retained)return true;
+ if(current===retained)return false;
+ return ((touch?candidate.hp-current.hp:0)||compareFocusTargetDistance(s,candidate,current))<0;
+}
 function acquireFocusTarget(s,session){
  const locked=lockedFocusTarget(s,session);
- if(locked)return locked;
- let best=null;
- if(session.attackArmed||session.attackTap||session.attackHeld&&session.touchMoving||session.attackHeading!==null||session.targetId!==null){
+ const touch=session.profile==='touch';
+ const selected=session.manualTargetId===null?null:state.enemies.find(e=>e.id===session.manualTargetId);
+ const manual=validFocusTarget(s,selected)?selected:null;
+ if(!manual&&(!touch||!validFocusSelection(s,selected)))session.manualTargetId=null;
+ const retained=touch?locked:null;
+ const heading=touch?session.attackHeading:session.aim;
+ let direction=null,automatic=null;
+ const seeking=touch?session.attackArmed||session.attackTap||session.attackHeld&&session.touchMoving||heading!==null||session.targetId!==null:
+  session.attackHeld||session.attackTap;
+ if(!manual&&seeking){
   for(const e of state.enemies){
-   if(validFocusTarget(s,e)&&(session.attackHeading===null||focusTargetInCone(s,e,session.attackHeading))&&
-      (!best||compareFocusTargets(s,e,best)<0))best=e;
+   if(!validFocusTarget(s,e))continue;
+   if(preferFocusTarget(s,e,automatic,retained,touch))automatic=e;
+   if(heading!==null&&focusTargetInCone(s,e,heading)&&preferFocusTarget(s,e,direction,retained,touch))direction=e;
   }
  }
- session.targetId=best?.id??null;
- return best;
+ const target=manual||direction||automatic;
+ const targetId=target?.id??null;
+ const source=manual?'explicit':direction?'direction':automatic?'automatic':'seeking';
+ if(focusAttackTrace&&(session.targetId!==targetId||session.targetSource!==source)){
+  recordFocusAttackTrace('basic-target-acquired',s,session,source,{targetId,previousTargetId:session.targetId,heading});
+ }
+ if(session.targetId!==targetId)dirty=true;
+ session.targetId=targetId;session.targetSource=source;
+ return target;
 }
 function applyFocusTarget(session,mode,value){
  if(session?.profile!=='touch'||state.paused)return false;
  const s=session.squad;
  if(mode==='manual'){
-  const target=state.enemies.find(e=>e.id===value&&validFocusTarget(s,e));
+  const target=state.enemies.find(e=>e.id===value&&validFocusSelection(s,e));
   if(!target)return false;
-  session.targetId=target.id;session.attackHeading=null;
+  session.manualTargetId=target.id;session.attackHeading=null;
+  acquireFocusTarget(s,session);
  }else if(mode==='cone'){
-  session.attackHeading=value;session.targetId=null;
+  session.attackHeading=value;session.targetId=null;session.manualTargetId=null;
   acquireFocusTarget(s,session);
  }else if(mode==='tap'||mode==='strike'){
   if(mode==='strike'||session.touchMoving)session.attackTap=true;
@@ -274,10 +311,38 @@ function requestFocusTarget(session,mode,value=null){
  syncFocusAttackHUD(session);
  return applied;
 }
-function focusWideSlashHeading(session){
- const s=session.squad,target=session.profile==='touch'?lockedFocusTarget(s,session):null;
- return target?Math.atan2(target.x-s.x,target.z-s.z):
-  (session.profile==='pc'?session.aim:null)??s.bodyHeading??s.heading;
+const FOCUS_SLASH_OCTANTS=Array.from({length:8},(_,i)=>(i-4)*Math.PI/4);
+function acquireFocusSlash(s,session,manualHeading){
+ const fallback=manualHeading??s.bodyHeading??s.heading;
+ const footprints=new Map();
+ for(const octant of FOCUS_SLASH_OCTANTS){
+  for(const {x,z} of wideSlashSweepCells(s.x,s.z,octant)){
+   const key=x+','+z,headings=footprints.get(key);
+   if(headings)headings.push(octant);else footprints.set(key,[octant]);
+  }
+ }
+ let automatic=null;
+ for(const e of state.enemies){
+  if(!(e.hp>0))continue;
+  const octants=footprints.get(Math.round(e.x)+','+Math.round(e.z));
+  if(!octants)continue;
+  const bearing=Math.atan2(e.x-s.x,e.z-s.z);
+  let heading,aimed=false;
+  if(manualHeading!=null&&wideSlashSweepStep(s.x,s.z,manualHeading,e.x,e.z)!==null){
+   heading=manualHeading;aimed=true;
+  }else if(wideSlashSweepStep(s.x,s.z,bearing,e.x,e.z)!==null)heading=bearing;
+  else{
+   // Near a rounded tile edge, aiming directly at a target can miss its tile.
+   for(const octant of octants){
+    if(heading===undefined||Math.abs(angleDelta(bearing,octant))<Math.abs(angleDelta(bearing,heading)))heading=octant;
+   }
+  }
+  if(e.id===session.manualTargetId)return {heading,targetId:e.id,source:'explicit'};
+  if(!automatic||aimed&&!automatic.aimed||aimed===automatic.aimed&&
+     compareFocusTargetDistance(s,e,automatic.target)<0)automatic={heading,target:e,aimed};
+ }
+ return automatic?{heading:automatic.heading,targetId:automatic.target.id,source:'automatic'}:
+  {heading:fallback,targetId:null,source:'no-target'};
 }
 function setFocusSkillAiming(session,active){
  if(session?.profile!=='touch'||active&&session.viewStale)return false;
@@ -290,7 +355,7 @@ function setFocusSkillAiming(session,active){
 }
 function requestFocusSkill(session,which,manualHeading){
  if(!session||state.paused||session.viewStale)return false;
- const heading=which===0?(manualHeading??focusWideSlashHeading(session)):null;
+ const heading=which===0?(manualHeading??(session.profile==='pc'?session.aim:null)):null;
  if(net.mode==='guest'){
   if(session.generation===null)return false;
   const sent=!!sendGuestFocus(session,'skill',{which,heading});
@@ -302,7 +367,7 @@ function requestFocusSkill(session,which,manualHeading){
 function performFocusSkill(session,which,heading){
  if(!session||state.paused||!Number.isInteger(which)||which<0||which>=session.squad.cost)return false;
  session.skillAiming=false;
- skill(session.squad.id,which,which===0?(heading??focusWideSlashHeading(session)):undefined,session.generation);
+ skill(session.squad.id,which,which===0?(heading??session.attackHeading):undefined,session.generation);
  return true;
 }
 
@@ -325,19 +390,16 @@ function stepFocusMovement(s,dt,input,stats=s){
   if(nz===z&&!blocked(x,z))s.z+=dz;
  }
 }
-function faceFocusedHero(s,dt,session,target){
+function faceFocusedHero(s,dt,session,target,committing=false){
  if(s.skillCast||s.ordinaryBusyRemaining>0||s.activeSkillBusyRemaining>0)return;
  const oldHeading=s.bodyHeading??s.heading;
- const heading=session.aim??(target?Math.atan2(target.x-s.x,target.z-s.z):
+ const targetHeading=target?Math.atan2(target.x-s.x,target.z-s.z):null;
+ const heading=(committing?targetHeading:null)??session.aim??targetHeading??(
   session.profile==='touch'&&touchMoveActive(session.dx,session.dz)?Math.atan2(session.dx,session.dz):null);
  if(!Number.isFinite(heading))return;
  s.heading=heading;s.aimHeading=heading;
  s.bodyHeading=stepAngle(oldHeading,heading,19*dt);
  s.combatFaceTime=0;
-}
-function focusBasicTargets(s,session,enemies){
- const heading=session.aim??s.bodyHeading??s.heading;
- return enemies.filter(e=>focusTargetInCone(s,e,heading));
 }
 // One reliable, ordered action carries every Focus transition and input. Its
 // version is negotiated in hello/welcome independently of legacy RTS commands.
@@ -363,6 +425,7 @@ function focusSnapshot(){
   focusById[s.id]={generation:session.generation,inputSeq:session.inputSeq,targetId:session.targetId,range:s.range,
    attackArmed:session.attackArmed,attackHeading:session.attackHeading,inputSuspended:session.inputSuspended,
    casting:!!s.skillCast,busy:!!s.skillCast||s.ordinaryBusyRemaining>0||s.activeSkillBusyRemaining>0};
+  if(session.manualTargetId!==null)focusById[s.id].manualTargetId=session.manualTargetId;
   if(session.ordinaryRevision)focusById[s.id].ordinaryRevision=session.ordinaryRevision;
   if(session.touchIntentSeq)focusById[s.id].touchIntentSeq=session.touchIntentSeq;
  }
@@ -416,7 +479,7 @@ function sendGuestFocus(session,kind,payload={}){
 }
 function beginGuestFocus(s,profile){
  const session={squad:s,profile,epoch:net.focusEpoch,generation:null,requestedAt:performance.now(),
-  targetId:null,dx:0,dz:0,aim:null,attackHeld:false,attackTap:false,attackArmed:false,attackHeading:null,touchMoving:false,
+  targetId:null,manualTargetId:null,dx:0,dz:0,aim:null,attackHeld:false,attackTap:false,attackArmed:false,attackHeading:null,touchMoving:false,
   skillAiming:false,lastSend:-Infinity,
   history:[],predicted:{x:s.x,z:s.z,moveVelocity:0},casting:false,busy:false};
  const beginSeq=sendGuestFocus(session,'begin',{id:s.id,profile,battle:focusBattleKey(),rtsSeq:net.nextMoveSeq});
@@ -424,8 +487,8 @@ function beginGuestFocus(s,profile){
  session.beginSeq=beginSeq;
  return session;
 }
-function focusRequestInput(session,now){
- if(session.generation===null||now-session.lastSend<FOCUS_INPUT_PERIOD)return;
+function focusRequestInput(session,now,immediate=false){
+ if(session.generation===null||!immediate&&now-session.lastSend<FOCUS_INPUT_PERIOD)return;
  const {dx,dz}=session;
  const seq=sendGuestFocus(session,'input',{dx,dz,aim:session.aim,aiming:session.skillAiming,receiving:!session.viewStale,
   disarm:session.touchDisarmPending||undefined});
@@ -526,7 +589,7 @@ function receiveHostFocus(msg,peerId){
   Object.assign(current,{dx,dz,aim:msg.aim,skillAiming:current.profile==='touch'&&msg.aiming});
  }else if(current.inputSuspended)return;
  else if(msg.kind==='pcAttack'&&msg.edge==='press'&&focusHeadingValid(msg.heading)){
-  applyPCFocusAttack(current,msg.edge,msg.heading);
+  applyPCFocusAttack(current,msg.edge,msg.heading,msg.targetId);
  }else if(msg.kind==='touchAttack'&&msg.edge==='press'){
   if(applyTouchFocusAttack(current,'press'))current.touchIntentSeq=msg.seq;
  }else if(msg.kind==='target'){
@@ -563,6 +626,7 @@ function acceptGuestFocusSnapshot(s,metadata,serial,sameBattle){
  }
  if(Number.isFinite(metadata.range))s.range=metadata.range;
  session.targetId=metadata.targetId??null;
+ session.manualTargetId=metadata.manualTargetId??null;
  session.attackArmed=metadata.attackArmed===true&&!session.touchMoving&&!session.touchDisarmPending&&!session.viewStale&&!metadata.inputSuspended&&
   (metadata.touchIntentSeq||0)>=(session.touchDisarmSeq||0);
  session.attackHeading=metadata.attackHeading??null;
@@ -642,7 +706,7 @@ function recordFocusAttackTrace(event,s,session,reason,details){
   profile:session?.profile??'none',generation:session?.generation??null,
   movement:session?[session.dx,session.dz]:null,attackHeld:session?.attackHeld??false,
   attackTap:session?.attackTap??false,attackArmed:session?.attackArmed??false,
-  targetLockId:session?.targetId??null,skillAiming:session?.skillAiming??false,
+  targetLockId:session?.targetId??null,manualTargetId:session?.manualTargetId??null,skillAiming:session?.skillAiming??false,
   inputSuspended:session?.inputSuspended??false,...details};
  trace.next=(slot+1)%FOCUS_ATTACK_TRACE_LIMIT;trace.total++;
 }

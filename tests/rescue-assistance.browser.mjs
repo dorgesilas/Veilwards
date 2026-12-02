@@ -101,7 +101,9 @@ test('desktop battlefield marker issues Assist for both helpers and exports the 
  assert.deepEqual((await helpers(page,0)).map(h=>[h.assigned,h.route]),[[target,0],[target,0]]);
  await page.evaluate(()=>window.rescueFixture.settle());
  assert.equal(await page.evaluate(id=>window.rescueFixture.count(id),target),2);
+ if(await page.locator('#recoverySummary').count())await page.locator('#recoverySummary').click();
  assert.ok(await page.getByRole('button',{name:'Assist with selected'}).isVisible());
+ if(await page.locator('#hudSettings').count())await page.locator('#hudSettings > summary').click();
  const download=page.waitForEvent('download');
  await page.getByRole('button',{name:'Export rescue log'}).click();
  const file=await download,report=JSON.parse(await readFile(await file.path(),'utf8'));
