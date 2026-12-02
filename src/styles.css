@@ -448,7 +448,7 @@
 #focusStick,#focusActions{position:absolute;z-index:12;bottom:calc(15px + var(--focus-rise) + env(safe-area-inset-bottom));user-select:none}
 #focusStick{left:calc(18px + var(--focus-inset) + env(safe-area-inset-left));width:var(--focus-stick-size);aspect-ratio:1;display:grid;place-items:center;border:2px solid #92bfbba0;border-radius:50%;background:#102739a8;touch-action:none}
 #focusThumb{width:42%;aspect-ratio:1;border-radius:50%;border:2px solid #a4e5d7;background:#3a7b83;pointer-events:none}
-#focusActions{right:calc(18px + var(--focus-inset) + env(safe-area-inset-right));display:grid;grid-template-columns:repeat(3,var(--focus-action-size));gap:5px;align-items:end}
+#focusActions{right:calc(26px + var(--focus-inset) + env(safe-area-inset-right));display:grid;grid-template-columns:repeat(3,var(--focus-action-size));gap:5px;align-items:end}
 #focusActions button{display:grid;align-content:center;justify-items:center;min-height:45px;aspect-ratio:1;padding:2px;border:1px solid #8dccc6;border-radius:50%;background:#173144ed;color:#effff9;font-size:clamp(8px,2.45dvh,13px);font-weight:800;touch-action:none;cursor:pointer}
 #focusActions button:disabled{opacity:.56}
 #focusActions small{font-size:9px;color:#ade4d2}
@@ -612,7 +612,8 @@
 }
 .hudLayout .bar .card:is(.warbandCard,.regimentCard){flex:0 0 var(--slot-width)!important}
 .hudLayout .bar .loneCard,.stage.training-active .hudLayout .bar .loneCard{
- flex:0 0 auto!important;min-width:180px!important;width:max-content
+ flex:0 0 calc(2 * var(--slot-width) + var(--roster-gap))!important;
+ min-width:0!important;max-width:none
 }
 .hudLayout .bar .emptyCard,.stage.training-active .hudLayout .bar .emptyCard{
  flex:0 0 auto!important;align-self:end;display:block;padding:4px 6px;color:var(--dim);
@@ -817,7 +818,7 @@
  .warbandActions .face,.warbandActions .currentForm{display:none}
  .warbandActions .soldierCount{grid-area:4 / 1;justify-self:center}
  .hudLayout .bar .loneCard,.stage.training-active .hudLayout .bar .loneCard{
-  grid-template-columns:50px 138px max-content;grid-template-rows:35px 1fr;column-gap:8px
+  grid-template-columns:50px 138px minmax(0,1fr);grid-template-rows:35px 1fr;column-gap:8px
  }
  .loneCard .desktopPortrait{grid-area:1 / 1 / 3 / 2;align-self:center}
  .loneCard .cardHeader{grid-area:1 / 2;align-self:start}
@@ -827,7 +828,7 @@
  .loneCard .desktopCardRole{grid-area:2 / 2;align-self:center}
  .loneCard .loneAbilityGrid{grid-area:1 / 3 / 3 / 4}
  .hudLayout .loneAbilityGrid,.stage.training-active .hudLayout .loneAbilityGrid{
-  grid-template-columns:repeat(var(--slots,2),116px);gap:6px
+  grid-template-columns:repeat(var(--slots,2),minmax(0,1fr));gap:4px
  }
  .hudLayout .loneSkill,.stage.training-active .hudLayout .loneSkill{min-height:86px;padding:6px;gap:5px}
  .compactSkillName{display:none}

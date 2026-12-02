@@ -687,14 +687,56 @@ function activateHeroFocus(profile='pc'){
  if(!enterViewerFocus(profile))return false;hover=null;syncHeroFocusHUD();
  return true;
 }
+function focusPinchDistance(){
+ if(focusView.canvasTouches.size<2)return null;
+ const [a,b]=focusView.canvasTouches.values();
+ return Math.max(1,Math.hypot(a.x-b.x,a.y-b.y));
+}
+function resetFocusCanvasTouches(){
+ const ids=[...focusView.canvasTouches.keys()];
+ focusView.canvasTouches.clear();focusView.canvasTap=null;focusView.pinchDistance=null;
+ for(const id of ids){try{canvas.releasePointerCapture(id);}catch{}}
+}
+function beginFocusCanvasTouch(e){
+ const point=canvasPos(e),id=e.pointerId;
+ focusView.canvasTouches.set(id,point);
+ if(focusView.canvasTouches.size===1)focusView.canvasTap={id,point,target:findEnemy(point)};
+ else focusView.canvasTap=null;
+ focusView.pinchDistance=focusPinchDistance();
+ try{canvas.setPointerCapture(id)}catch{}
+}
+function moveFocusCanvasTouch(session,e,point){
+ if(!focusView.canvasTouches.has(e.pointerId))return;
+ focusView.canvasTouches.set(e.pointerId,point);
+ const tap=focusView.canvasTap;
+ if(tap&&Math.hypot(tap.point.x-point.x,tap.point.y-point.y)>13)focusView.canvasTap=null;
+ const distance=focusPinchDistance();
+ if(distance!==null&&focusView.pinchDistance!==null)zoomHeroFocusCamera(session,focusView.pinchDistance/distance);
+ focusView.pinchDistance=distance;
+}
+function finishFocusCanvasTouch(e,cancelled){
+ if(!focusView.canvasTouches.delete(e.pointerId))return false;
+ const session=viewerFocusSession(),tap=focusView.canvasTap;
+ focusView.canvasTap=null;focusView.pinchDistance=focusPinchDistance();
+ if(session&&!cancelled&&tap?.id===e.pointerId&&tap.target){
+  const point=canvasPos(e);
+  if(Math.hypot(tap.point.x-point.x,tap.point.y-point.y)<=13)requestFocusTarget(session,'manual',tap.target.id);
+ }
+ return true;
+}
 canvas.addEventListener('pointerdown',e=>{
  if(net.frameFatal)return;
  const focus=viewerFocusSession();
  if(focus){
   if(state.paused)return;
   if(focus.profile==='touch'){
-   const target=e.button===0&&findEnemy(canvasPos(e));
-   if(target)requestFocusTarget(focus,'manual',target.id);
+   if(e.button===0&&e.pointerType==='touch'){
+    if(e.cancelable)e.preventDefault();
+    beginFocusCanvasTouch(e);
+   }else if(e.button===0){
+    const target=findEnemy(canvasPos(e));
+    if(target)requestFocusTarget(focus,'manual',target.id);
+   }
    return;
   }
   if(e.button===0&&e.pointerType==='mouse'&&(e.buttons&1)&&focusView.attackPointer===null){
@@ -728,8 +770,10 @@ canvas.addEventListener('pointermove',e=>{
  if(net.frameFatal)return;
  const p=canvasPos(e);
  if(e.pointerType!=='touch')focusView.lastMouse=p;
- if(viewerFocusSession()){
-  if(e.pointerType!=='touch')focusView.pointer=p;
+ const focus=viewerFocusSession();
+ if(focus){
+  if(e.pointerType==='touch')moveFocusCanvasTouch(focus,e,p);
+  else focusView.pointer=p;
   if(focusView.attackPointer===e.pointerId&&Number.isInteger(e.buttons)&&!(e.buttons&1))releaseFocusMouse('release');
   return;
  }
@@ -767,6 +811,7 @@ function releaseFocusMouse(edge){
 }
 function finishCanvasPointer(e,cancelled=false){
  if(net.frameFatal)return;
+ if(finishFocusCanvasTouch(e,cancelled))return;
  if(focusView.attackPointer===e.pointerId){
   releaseFocusMouse(cancelled?'cancel':'release');
   return;
@@ -794,8 +839,12 @@ window.addEventListener('pointercancel',e=>{if(e.pointerId===focusView.attackPoi
 canvas.addEventListener('pointerleave',()=>{hover=null});
 canvas.addEventListener('wheel',e=>{
  if(e.cancelable)e.preventDefault();
- if(viewerFocusSession())return;
- zoomCameraAt(Math.exp(clamp(e.deltaY,-260,260)*.0014),canvasPos(e));
+ const focus=viewerFocusSession();
+ if(focus?.profile==='touch')return;
+ const unit=focus?(e.deltaMode===1?16:e.deltaMode===2?canvas.clientHeight:1):1;
+ const factor=Math.exp(clamp(e.deltaY*unit,-260,260)*.0014);
+ if(focus){zoomHeroFocusCamera(focus,factor);return;}
+ zoomCameraAt(factor,canvasPos(e));
 },{passive:false});
 canvas.addEventListener('contextmenu',localMutationHandler('local-battlefield-pointer',e=>{e.preventDefault();commandAt(canvasPos(e),true);}));
 // A compact camera dock is easier to reach on Android than keyboard modifiers.

@@ -6935,6 +6935,29 @@ test('Hero Focus remote targeting and skills resolve from host range, cooldown a
  h.toHost({...target,seq:target.seq+1,mode:'manual',value:99999});
  assert.equal(remote.targetId,enemy.id);
 });
+test('RC4 Focus guest sends aim intent and only the host acquires the legal skill target',()=>{
+ const h=focusNetworkHarness(),{host,guest,unit,enemy}=h;
+ enemy.hp=0;unit.attack=100;host.hero.attack=100;
+ const near=host.enemy(504,8,6.1),edge=host.enemy(505,10,6);
+ host.state.enemies.push(near,edge);h.begin('touch');
+ const session=guest.api.viewerFocusSession(),remote=h.remote();
+ runInContext('startFocusAttackTrace()',host.ctx);
+ guest.api.requestFocusTarget(session,'manual',near.id);h.toHost(guest.sent.at(-1).payload);
+ assert.equal(remote.manualTargetId,near.id);
+ const packet=h.snapshot();
+ assert.equal(packet.focusById[unit.id].manualTargetId,near.id);
+ assert.equal(session.manualTargetId,near.id);
+ assert.ok(guest.api.requestFocusSkill(session,0,0));const cast=guest.sent.at(-1).payload;
+ assert.equal(cast.heading,0);assert.equal(guest.api.getUnit(unit.id).cooldown,0);
+ host.deliver('focus',cast,'impostor');assert.equal(unit.skillCast,undefined);
+ h.toHost(cast);assert.equal(unit.cooldown,8);
+ host.step(8);assert.ok(edge.hp<1000);assert.equal(near.hp,1000);
+ const trace=plain(runInContext('focusAttackTraceReport()',host.ctx));
+ const acquisition=trace.events.find(e=>e.event==='skill-target-acquired');
+ assert.equal(acquisition.reason,'automatic');assert.equal(acquisition.targetId,edge.id);
+ assert.equal(acquisition.authority,true);assert.equal(acquisition.role,'host');
+ console.log('RC4 HOST TARGET TRACE '+JSON.stringify(trace));
+});
 test('Hero Focus reconciles a guest moving with an acknowledged vector while keeping combat authoritative',()=>{
  const h=focusNetworkHarness(),{host,guest,unit}=h;h.begin();
  const session=guest.api.viewerFocusSession();
@@ -7073,24 +7096,84 @@ test('Touch Focus remains disarmed when the joystick enters range and when the p
  assert.ok(a.enterViewerFocus('touch'));assert.equal(a.viewerFocusSession().attackArmed,false);
 });
 
-test('Touch Focus direction gates acquisition, preserves valid locks outside the cone and waits in the same cone after loss',()=>{
+test('Touch Focus prefers its aim, falls back outside the cone, and seeks again when enemies leave',()=>{
  const h=pcFocusHarness(),{a,state,hero}=h;
  const nearer=h.enemy(71,8.25,6.75),stable=h.enemy(70,7.75,6.75),farther=h.enemy(50,8,7.25);
  const outside=h.enemy(49,9,6),high=h.enemy(40,8,6.5);
  Object.assign(nearer,{hp:20,maxHp:500});Object.assign(stable,{hp:20,maxHp:25});
  farther.hp=20;outside.hp=1;high.hp=21;state.enemies=[outside,farther,nearer,high,stable];
  a.enterViewerFocus('touch');hero.attack=100;
+ runInContext('startFocusAttackTrace()',h.ctx);
  const session=a.viewerFocusSession();a.requestFocusTarget(session,'cone',0);assert.equal(session.targetId,70);
  stable.x=9.25;stable.z=6;nearer.hp=2;h.step();
- assert.equal(session.targetId,70,'an existing in-range lock can leave the cone');
+ assert.equal(session.targetId,71,'a valid enemy in the aimed direction takes priority');
  stable.hp=0;h.step();assert.equal(session.targetId,71);
  a.requestFocusTarget(session,'cone',Math.PI);h.step();
- assert.equal(session.targetId,null);assert.equal(session.attackArmed,false);assert.equal(session.attackHeading,Math.PI);
+ assert.equal(session.targetId,outside.id);assert.equal(session.attackArmed,false);assert.equal(session.attackHeading,Math.PI);
  h.step(8);assertNear(hero.x,8);assertNear(hero.z,6);
  const arrival=h.enemy(77,8,5);state.enemies.push(arrival);h.step();
  assert.equal(session.targetId,arrival.id);
  a.requestFocusTarget(session,'manual',outside.id);
  assert.equal(session.targetId,outside.id);assert.equal(session.attackHeading,null);
+ h.step();assert.equal(session.targetId,outside.id,'a valid explicit selection wins');
+ a.requestFocusTarget(session,'tap');
+ for(const enemy of state.enemies)enemy.hp=0;
+ h.step();assert.equal(session.targetId,null);assert.equal(session.manualTargetId,null);
+ runInContext('syncFocusAttackHUD(viewerFocusSession())',h.ctx);
+ assert.equal(h.elements.get('focusTargetState').textContent,'Seeking');
+ state.enemies.push(h.enemy(78,9,6));h.step();assert.equal(session.targetId,78);
+ console.log('RC4 TOUCH TARGET TRACE '+JSON.stringify(plain(runInContext('focusAttackTraceReport()',h.ctx))));
+});
+
+test('RC4 PC basic attack respects mouse direction before falling back within the same attack range',()=>{
+ const h=pcFocusHarness(),{a,hero,state}=h;
+ const ahead=h.enemy(90,8,7.2),behind=h.enemy(91,8,5.2),far=h.enemy(92,8,8.5);
+ state.enemies=[ahead,behind,far];
+ a.enterViewerFocus();const session=a.viewerFocusSession();session.aim=0;
+ runInContext('startFocusAttackTrace()',h.ctx);
+ a.requestPCFocusAttack(session,'press');h.step();
+ assert.ok(ahead.hp<1000);assert.equal(behind.hp,1000);
+ ahead.x=10;h.step(41);
+ assert.ok(behind.hp<1000);assert.equal(far.hp,1000);
+ behind.hp=0;h.step(41);assert.equal(session.targetId,null);
+ const arrival=h.enemy(93,8.8,6);state.enemies.push(arrival);
+ h.step();assert.ok(arrival.hp<1000);
+ a.requestPCFocusAttack(session,'release');h.step(45);
+ assert.equal(hero.mainActionCount,3);
+ const trace=plain(runInContext('focusAttackTraceReport()',h.ctx));
+ const acquisitions=trace.events.filter(e=>e.event==='basic-target-acquired');
+ assert.deepEqual(acquisitions.slice(0,4).map(e=>[e.reason,e.targetId]),
+  [['direction',90],['automatic',91],['seeking',null],['automatic',93]]);
+ console.log('RC4 BASIC TARGET TRACE '+JSON.stringify(trace));
+});
+
+test('RC4 Wide Slash acquires only hittable cells, preserves explicit selection, and holds the cast heading',()=>{
+ const h=pcFocusHarness(),{a,hero,state}=h;
+ const sameTile=h.enemy(90,8.1,6.1),edge=h.enemy(91,10,6),opposite=h.enemy(92,8,5);
+ state.enemies=[sameTile,edge,opposite];hero.attack=100;
+ a.enterViewerFocus('touch');const session=a.viewerFocusSession();
+ runInContext('startFocusAttackTrace()',h.ctx);
+ assert.ok(a.requestFocusTarget(session,'manual',edge.id),'a legal sweep cell can be outside basic range');
+ a.requestFocusSkill(session,0,Math.PI);
+ const first=hero.skillCast,heading=first.heading;
+ assert.ok(a.wideSlashSweepCells(8,6,heading).some(({x,z})=>x===10&&z===6));
+ assert.equal(first.initialTargetId,null);assert.equal(hero.cooldown,8);
+ a.requestFocusTarget(session,'manual',opposite.id);h.step(7);
+ assert.equal(hero.skillCast.heading,heading);assert.equal(edge.hp,1000);
+ h.step(2);assert.ok(edge.hp<1000);assert.equal(opposite.hp,1000);
+ h.step(8);hero.cooldown=0;opposite.hp=0;
+ a.requestFocusTarget(session,'manual',sameTile.id);
+ a.requestFocusSkill(session,0,Math.PI);
+ assert.equal(hero.skillCast.heading,heading,'automatic selection skips the nearer enemy on the caster tile');
+ h.step(17);hero.cooldown=0;edge.x=15;
+ a.requestFocusSkill(session,0,Math.PI);
+ assert.equal(hero.skillCast,undefined);assert.equal(hero.cooldown,0);
+ const trace=plain(runInContext('focusAttackTraceReport()',h.ctx));
+ const acquisitions=trace.events.filter(e=>e.event==='skill-target-acquired');
+ assert.deepEqual(acquisitions.map(e=>[e.reason,e.targetId,e.started]),
+  [['explicit',91,true],['automatic',91,true],['no-target',null,false]]);
+ assert.equal(acquisitions[2].heading,Math.PI);
+ console.log('RC4 SKILL TARGET TRACE '+JSON.stringify(trace));
 });
 
 test('Touch skill hold renders the exact Wide Slash cells, suppresses basic attacks, and cancels without a cost',()=>{
@@ -7103,7 +7186,10 @@ test('Touch skill hold renders the exact Wide Slash cells, suppresses basic atta
  assert.equal(hero.skillCast,undefined);assert.equal(hero.cooldown,0);h.step(7);assert.equal(hero.mainActionCount,0);
  slash.onpointermove({...pointer,clientX:365,clientY:330});cells.length=0;a.drawHeroFocusAim();
  const aim=runInContext('focusView.skillDrag.heading',h.ctx);
+ assert.deepEqual(cells,plain(a.wideSlashSweepCells(8,6,0)).map(({x,z})=>({x,z})));
+ state.enemies=[];cells.length=0;a.drawHeroFocusAim();
  assert.deepEqual(cells,plain(a.wideSlashSweepCells(8,6,aim)).map(({x,z})=>({x,z})));
+ state.enemies=[h.enemy(91,8,7)];
  slash.onpointermove({...pointer,clientX:500,clientY:250});cells.length=0;a.drawHeroFocusAim();assert.equal(cells.length,0);
  slash.onpointerup({...pointer,clientX:500,clientY:250});
  assert.equal(hero.cooldown,0);assert.equal(hero.skillCast,undefined);
@@ -7128,7 +7214,7 @@ test('Touch radial previews project their exact radii and queued skills retain t
  h.step();assert.ok(hero.ordinaryBusyRemaining>0);
  const slash=elements.get('focusSkill0');slash.onpointerdown(pointer);slash.onpointerup(pointer);
  assert.equal(hero.skillCast,undefined);
- assert.equal(hero.skillRequested.which,0);assert.equal(hero.skillRequested.heading,0);
+ assert.equal(hero.skillRequested.which,0);assert.equal(hero.skillRequested.heading,null);
  assert.equal(hero.skillRequested.focusGeneration,session.generation);
  h.step(7);assert.equal(hero.skillCast.heading,0);assert.equal(hero.skillCast.elapsed,0);
  assert.equal(hero.mainActionCount,1);assert.ok(hero.ordinaryBusyRemaining===0);
@@ -7463,7 +7549,8 @@ function measureFocusGuestStop(profile,link){
   guest.api.requestPCFocusAttack(session,'press');h.toHost(guest.sent.at(-1).payload);
  }else session.touchMoving=true;
  guest.ctx.resize=()=>{};
- runInContext(renderer.slice(renderer.indexOf('const cameraFollow='),renderer.indexOf('function stepCameraFollow(')),guest.ctx);
+ runInContext(renderer.slice(renderer.indexOf('const FOCUS_CAMERA_DEFAULT_SPAN='),renderer.indexOf('const CAMERA_RADIUS='))+
+  renderer.slice(renderer.indexOf('const cameraFollow='),renderer.indexOf('function stepCameraFollow(')),guest.ctx);
  const queue=[];
  const send=(at,kind,payload)=>queue.push({at,kind,payload});
  const deliver=now=>{

@@ -7,7 +7,7 @@ import test from 'node:test';
 const require=createRequire(import.meta.url);
 const {chromium}=require('playwright-core');
 const three=process.env.THREE_BUILD_DIR||dirname(require.resolve('three'));
-const solo=await readFile(new URL('../dist/Veilwards_v4.49-rc3_Solo.html',import.meta.url),'utf8');
+const solo=await readFile(new URL('../dist/Veilwards_v4.49-rc4_Solo.html',import.meta.url),'utf8');
 const html=solo.replace('scheduleFrame();\n})();',`
  window.terrainTest={
   measure(){

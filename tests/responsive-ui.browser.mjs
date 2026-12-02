@@ -10,6 +10,8 @@ const origin='http://localhost:4177';
 const dist=process.env.RUI_DIST||new URL('../dist/',import.meta.url).pathname;
 const baseline=process.env.RUI_BASELINE_DIST,evidence=process.env.RUI_EVIDENCE_DIR;
 const rc2=process.env.RUI_RC2_DIST;
+const rc3=process.env.RUI_RC3_DIST;
+const rc4Evidence=process.env.RUI_RC4_EVIDENCE_DIR;
 const probe=`
  const commands=[], recipients=[], originalAction=action;
  action=(id,order)=>{commands.push({id,...order});return originalAction(id,order);};
@@ -39,6 +41,41 @@ const probe=`
   focusInput(){
    const session=viewerFocusSession();
    return {stick:!!focusView.stick,profile:session?.profile,dx:session?.dx,dz:session?.dz};
+  },
+  focusTouches:()=>[...focusView.canvasTouches.entries()],
+  focusScenario(){
+   mixedRui();state.paused=false;state.enemies=[];
+   const s=state.squads.find(u=>u.archetype==='lone');
+   s.attack=0;setSelected(s.id);drawRui();
+  },
+  focusEnemy(){
+   const s=state.squads.find(u=>u.archetype==='lone');
+   state.enemies=[];
+   spawn({kind:'grunt',side:0,trainingDummy:true,invulnerable:true,position:{x:s.x,z:s.z+1}});
+   const enemy=state.enemies.at(-1),rect=canvas.getBoundingClientRect();
+   const p=project(enemy.x,terrain(enemy.x,enemy.z)+.36,enemy.z);
+   drawRui();
+   return {id:enemy.id,x:p.x+rect.left,y:p.y+rect.top};
+  },
+  focusCamera(frames=0,simulate=false){
+   const session=viewerFocusSession(),s=state.squads.find(u=>u.archetype==='lone');
+   const sample=()=>({...cameraRig,projection:camera.top-camera.bottom,target:session?.zoomSpan??null,
+    hero:[s.x-MAP_CENTER.x,s.z-MAP_CENTER.z],manual:session?.manualTargetId??null,lock:session?.targetId??null,
+    attack:session?.attackArmed??null,aim:session?.aim??null,actions:s.mainActionCount});
+   const samples=[sample()];
+   for(let i=0;i<frames;i++){
+    if(simulate){updateViewerFocusInput();update(1/60);}
+    stepCameraFollow(1/60);samples.push(sample());
+   }
+   return samples;
+  },
+  rosterSkills(){
+   const heroes=state.squads.filter(s=>s.archetype==='lone');
+   for(const s of heroes){
+    for(let i=0;i<s.cost;i++)s[i===0?'cooldown':'cooldown'+(i+1)]=i+1;
+   }
+   drawRui();
+   return heroes.map(s=>({id:s.id,skills:s.cost}));
   },
   recovery(){
    const units=state.squads.filter(u=>u.owner===net.slot);
@@ -125,7 +162,8 @@ before(async()=>{browser=await chromium.launch(launchOptions);});
 after(()=>browser?.close());
 const touch=(width,height)=>({viewport:{width,height},deviceScaleFactor:2.75,hasTouch:true,isMobile:true});
 async function open(page,{directory=dist,online=false,embed=false,nested=false,deny=false,trace=false}={}){
- const soloName=directory===baseline?'Veilwards_v4.48_Solo.html':directory===rc2?'Veilwards_v4.49-rc2_Solo.html':buildName;
+ const soloName=directory===baseline?'Veilwards_v4.48_Solo.html':directory===rc2?'Veilwards_v4.49-rc2_Solo.html':
+  directory===rc3?'Veilwards_v4.49-rc3_Solo.html':buildName;
  const [index,engine,solo]=await Promise.all(['index.html','game3d.mjs',soloName].map(name=>readFile(join(directory,name),'utf8')));
  await page.addInitScript(()=>{requestAnimationFrame=()=>{};});
  await page.route(origin+'/**',async r=>{
@@ -535,6 +573,7 @@ for(const [width,height] of [[740,360],[844,390]])test('Lab and recorder preserv
    ['#card-3 .cardSelect',3,'cardSelect'],['#card-4 .cardSelect',4,'cardSelect'],
    ['#card-0 .cardSelect',0,'cardSelect'],['[data-half-id="1"]',1,'regHalf'],['[data-half-id="2"]',2,'regHalf']
   ]){
+   await page.locator(selector).scrollIntoViewIfNeeded();
    await hit(page,selector);
    const {roster,focus,progress,commands,recipients}=await read();
    assert.equal(focus,id);
@@ -547,6 +586,7 @@ for(const [width,height] of [[740,360],[844,390]])test('Lab and recorder preserv
   }
   await summary.tap({position:{x:14,y:16}});
   assert.equal(await panel.evaluate(el=>el.open),false);
+  await page.locator('#card-3 .cardSelect').scrollIntoViewIfNeeded();
   await hit(page,'#card-3 .cardSelect');
   assert.equal((await read()).focus,3);
   await summary.tap({position:{x:14,y:16}});
@@ -554,15 +594,22 @@ for(const [width,height] of [[740,360],[844,390]])test('Lab and recorder preserv
   await hit(page,'#trainingCollapse');
  }
  await captureLab(page,'rc3-'+label+'-open-after');
+ await page.locator('#card-0 .face').scrollIntoViewIfNeeded();
  await hit(page,'#card-0 .face');
  assert.deepEqual((await read()).commands,[{id:0,type:'skill',which:0}]);
  const touchSession=await page.context().newCDPSession(page);
  const finger=(type,x,y)=>touchSession.send('Input.dispatchTouchEvent',{type,touchPoints:type==='touchEnd'?[]:[{x,y}]});
- const bar=await page.locator('#bar').boundingBox(),y=bar.y+16;
+ const roster=page.locator('#bar');
+ await roster.evaluate(el=>{
+  el.scrollLeft=0;
+  el.dataset.swipeSettled='false';
+  el.addEventListener('scrollend',()=>{if(el.scrollLeft>0)el.dataset.swipeSettled='true';});
+ });
+ const bar=await roster.boundingBox(),y=bar.y+16;
  await finger('touchStart',bar.x+530,y);
  for(const x of [485,435,380,310,250])await finger('touchMove',bar.x+x,y);
  await finger('touchEnd');
- await page.waitForFunction(()=>document.getElementById('bar').scrollLeft>0,null,{polling:50});
+ await page.waitForFunction(()=>document.getElementById('bar').dataset.swipeSettled==='true',null,{polling:50});
  assert.deepEqual((await read()).roster,initial.roster);
  await page.locator('#benchmarkStart').tap();
  const started=await read();
@@ -694,7 +741,7 @@ test('compact mixed and Training rosters use one slot size and retain touch form
  }
 });
 
-test('compare reference desktop and RC2 touch geometry with RC3', {skip:!c02Evidence||!baseline||!rc2},async t=>{
+test('compare reference desktop and RC2 touch geometry with RC3', {skip:!c02Evidence||!baseline||!rc2||!rc3},async t=>{
  const desktop=await browser.newPage({viewport:{width:1366,height:768}});t.after(()=>desktop.close());
  await open(desktop,{directory:baseline});
  for(const [width,height] of desktopSizes){
@@ -703,7 +750,7 @@ test('compare reference desktop and RC2 touch geometry with RC3', {skip:!c02Evid
   await c02Screenshot(desktop,'v448-desktop-'+width+'x'+height);
  }
  const results=[];
- for(const [version,directory] of [['rc2',rc2],['rc3',dist]]){
+ for(const [version,directory] of [['rc2',rc2],['rc3',rc3]]){
   const page=await browser.newPage(touch(740,360));t.after(()=>page.close());
   await open(page,{directory});
   for(const [width,height] of mobileSizes){
@@ -757,4 +804,228 @@ test('relocated touch joystick clears a held drag on rotation and returns to RTS
  await hit(page,'#focusExit');
  await hit(page,'#cameraFollow');
  assert.equal(await page.evaluate(()=>window.__VEILWARDS_DEV__.cameraFollow().active),true);
+});
+
+async function rc4Capture(page,name){
+ if(rc4Evidence)await page.screenshot({path:join(rc4Evidence,name+'.png'),scale:'css',timeout:90000});
+}
+async function rc4EvidenceFile(name,report){
+ if(rc4Evidence)await writeFile(join(rc4Evidence,name+'.json'),JSON.stringify(report,null,2)+'\n');
+}
+const near=(a,b,tolerance=.02)=>assert.ok(Math.abs(a-b)<tolerance,`${a} vs ${b}`);
+const last=samples=>samples.at(-1);
+function checkZoom(samples,target){
+ const first=samples[0].span,direction=Math.sign(target-first);
+ assert.notEqual(direction,0);
+ assert.notEqual(samples[1].span,target,'first rendered step eases toward the requested span');
+ for(let i=1;i<samples.length;i++)assert.ok(direction*(samples[i].span-samples[i-1].span)>=0);
+ for(const frame of samples)near(frame.span,frame.projection);
+ near(last(samples).span,target);
+}
+function checkFollowing(samples,initialYaw){
+ assert.ok(samples.every(frame=>frame.yaw===initialYaw));
+ const frame=last(samples);
+ near(frame.x,frame.hero[0]);near(frame.z,frame.hero[1]);
+}
+
+test('RC4 roster renders two slot widths plus one gap and retains every skill and cooldown',async t=>{
+ if(rc4Evidence)await mkdir(rc4Evidence,{recursive:true});
+ const results=[];
+ const sizes=[[1366,768,false],[1200,640,false],[1199,650,false],[1120,600,false],
+  [1024,480,true],[960,540,true],[844,390,true],[740,360,true],[390,844,true],[320,568,true]];
+ for(const [version,directory] of [...(rc3?[['rc3',rc3]]:[]),['rc4',dist]]){
+  for(const isTouch of [false,true]){
+   const page=await browser.newPage(isTouch?touch(844,390):{viewport:{width:1366,height:768}});
+   try{
+    await open(page,{directory});
+    for(const [width,height,mobile] of sizes.filter(row=>row[2]===isTouch)){
+     await page.setViewportSize({width,height});
+     await page.waitForFunction(([w,h])=>innerWidth===w&&innerHeight===h,[width,height],{polling:50});
+     for(const mode of ['mixed','training']){
+      const heroes=await page.evaluate(mode=>{rui[mode]();return rui.rosterSkills();},mode);
+      const roster=await page.locator('#bar').evaluate(el=>{
+       const describe=card=>{
+        const {x,right,width,height,y}=card.getBoundingClientRect();
+        return {width,height,x,y,right};
+       };
+       return {gap:parseFloat(getComputedStyle(el).gap),width:el.clientWidth,scrollWidth:el.scrollWidth,
+        cards:[...el.querySelectorAll('.warbandCard,.regimentCard,.loneCard')].map(card=>({
+         ...describe(card),type:card.dataset.archetype,id:Number(card.id.slice(5)),
+         buttons:[...card.querySelectorAll('.loneSkill')].map(button=>({
+          ...describe(button),cooldown:button.querySelector('.loneSkillCD:not([hidden])')?.textContent,
+         }))
+        }))};
+      });
+      if(version==='rc4'){
+       const [standard,...rest]=roster.cards.filter(c=>c.type!=='lone');
+       for(const card of rest){
+        near(card.width,standard.width);near(card.height,standard.height);near(card.y,standard.y);
+       }
+       for(let i=1;i<roster.cards.length;i++)near(roster.cards[i].x-roster.cards[i-1].right,roster.gap);
+       assert.equal(heroes.length,mode==='training'?3:1);
+       for(const {id,skills} of heroes){
+        const card=roster.cards.find(c=>c.id===id);assert.ok(card);
+        near(card.width,2*standard.width+roster.gap);near(card.height,standard.height);near(card.y,standard.y);
+        assert.equal(card.buttons.length,skills);
+        for(const [i,button] of card.buttons.entries()){
+         assert.ok(button.x>=card.x&&button.right<=card.right);
+         assert.ok(button.width>=44&&button.height>=44);
+         assert.equal(button.cooldown,(i+1)+'s');
+        }
+       }
+      }
+      results.push({version,width,height,mobile,mode,roster});
+      if((width===1366||width===844||width===1199)&&mode==='mixed'){
+       await rc4Capture(page,`${version}-roster-${width}x${height}`);
+      }
+      if(width===1366&&mode==='training'){
+       await page.locator('#bar').evaluate(el=>{el.scrollLeft=el.scrollWidth;});
+       await rc4Capture(page,`${version}-roster-four-skills-desktop`);
+      }
+     }
+    }
+   }finally{await page.close();}
+  }
+ }
+ await rc4EvidenceFile('roster-measurements',results);
+});
+
+test('RC4 touch action centers receive real input and only the right cluster moves 8 CSS px', {skip:!rc3},async()=>{
+ if(rc4Evidence)await mkdir(rc4Evidence,{recursive:true});
+ const results=[];
+ for(const [width,height] of mobileSizes){
+  for(const [version,directory] of [['rc3',rc3],['rc4',dist]]){
+   const page=await browser.newPage(touch(width,height));
+   try{
+    await open(page,{directory});await page.evaluate(()=>rui.focusScenario());
+    await hit(page,'#focusEnter');await page.evaluate(()=>rui.focusCamera(100));
+    const stick=await bounds(page.locator('#focusStick')),actions=await bounds(page.locator('#focusActions'));
+    const exit=await bounds(page.locator('#focusExit'));
+    const attack=await hit(page,'#focusTarget'),skill=await hit(page,'#focusSkill0');
+    assert.ok(stick.right<actions.left&&exit.bottom<Math.min(stick.top,actions.top));
+    assert.equal(await page.evaluate(()=>rui.focusCamera()[0].attack),true);
+    const recipients=await page.evaluate(()=>rui.recipients());
+    assert.ok(recipients.includes('focusTarget')&&recipients.includes('focusSkill0'));
+    results.push({version,width,height,stick,actions,exit,attack,skill,recipients});
+    if(width===844)await rc4Capture(page,`${version}-touch-controls-844x390`);
+   }finally{await page.close();}
+  }
+  const [before,after]=results.filter(r=>r.width===width);
+  for(const key of ['stick','exit'])assert.deepEqual(after[key],before[key]);
+  for(const key of ['y','width','height'])assert.equal(after.actions[key],before.actions[key]);
+  near(after.actions.x,before.actions.x-8);
+  for(const key of ['attack','skill']){
+   near(after[key].x,before[key].x-8);near(after[key].y,before[key].y);
+  }
+ }
+ await rc4EvidenceFile('touch-control-coordinates',results);
+});
+
+test('RC4 a trusted compact roster swipe reaches overflow skills without casting',async t=>{
+ const page=await browser.newPage(touch(740,360));t.after(()=>page.close());
+ await open(page);await page.evaluate(()=>{rui.training();rui.commands();});
+ const bar=page.locator('#bar'),{right,y,height}=await bounds(bar);
+ const cdp=await page.context().newCDPSession(page),startX=right-80,startY=y+height/2;
+ const swipe=(type,x)=>cdp.send('Input.dispatchTouchEvent',{
+  type,touchPoints:x===undefined?[]:[{id:1,x,y:startY}],
+ });
+ await swipe('touchStart',startX);
+ for(const offset of [30,100,210,325,455,580])await swipe('touchMove',startX-offset);
+ await swipe('touchEnd');
+ await page.waitForFunction(()=>{
+  const roster=document.getElementById('bar');
+  return roster.scrollLeft>=roster.scrollWidth-roster.clientWidth-2;
+ },null,{polling:30,timeout:3000});
+ assert.deepEqual(await page.evaluate(()=>rui.commands()),[]);
+ const legend=page.locator('#card-5 .loneSkill').last();
+ const position=await hit(page,legend);
+ assert.deepEqual(await page.evaluate(()=>rui.commands()),[{id:5,type:'skill',which:3}]);
+ t.diagnostic(JSON.stringify({position,scrollLeft:await bar.evaluate(el=>el.scrollLeft)}));
+});
+
+test('RC4 desktop wheel eases between camera limits, follows movement, and restores the RTS view',async t=>{
+ if(rc4Evidence)await mkdir(rc4Evidence,{recursive:true});
+ const page=await browser.newPage({viewport:{width:1100,height:660}});t.after(()=>page.close());
+ await open(page);await page.evaluate(()=>rui.focusScenario());
+ await hit(page,'#cameraOut',{tap:false});
+ const read=()=>page.evaluate(()=>rui.focusCamera()[0]);
+ const rts=await read();
+ await hit(page,'#focusEnter',{tap:false});await page.evaluate(()=>rui.focusCamera(100));
+ const initial=await read();
+ await page.mouse.move(550,320);await page.mouse.wheel(0,-260);
+ await page.waitForFunction(()=>rui.focusCamera()[0].target===7.3,null,{polling:25});
+ const inSamples=await page.evaluate(()=>rui.focusCamera(100));
+ checkZoom(inSamples,7.3);checkFollowing(inSamples,rts.yaw);
+ for(let i=0;i<5;i++)await page.mouse.wheel(0,260);
+ await page.waitForFunction(()=>rui.focusCamera()[0].target===27,null,{polling:25});
+ const outSamples=await page.evaluate(()=>rui.focusCamera(100));
+ checkZoom(outSamples,27);checkFollowing(outSamples,rts.yaw);
+ await page.keyboard.down('d');
+ const moved=await page.evaluate(()=>rui.focusCamera(20,true));
+ await page.keyboard.up('d');
+ assert.ok(Math.hypot(last(moved).hero[0]-initial.hero[0],last(moved).hero[1]-initial.hero[1])>.1);
+ const followed=await page.evaluate(()=>rui.focusCamera(100));checkFollowing(followed,rts.yaw);
+ const enemy=await page.evaluate(()=>rui.focusEnemy());await page.mouse.click(enemy.x,enemy.y);
+ await page.evaluate(()=>rui.focusCamera(1,true));
+ assert.equal((await read()).actions,1);
+ await hit(page,'#focusExit',{tap:false});
+ const restored=await page.evaluate(()=>rui.focusCamera(120));
+ checkZoom(restored,rts.span);near(last(restored).x,rts.x);near(last(restored).z,rts.z);
+ await rc4EvidenceFile('desktop-wheel-camera',{rts,initial,inSamples,outSamples,moved,followed,restored,enemy});
+});
+
+test('RC4 pinch changes only zoom and preserves a separate joystick stream and a genuine target tap',async t=>{
+ if(rc4Evidence)await mkdir(rc4Evidence,{recursive:true});
+ const page=await browser.newPage(touch(844,390));t.after(()=>page.close());
+ await open(page);await page.evaluate(()=>rui.focusScenario());
+ await hit(page,'#cameraIn');
+ const read=()=>page.evaluate(()=>rui.focusCamera()[0]);
+ const rts=await read();
+ await hit(page,'#focusEnter');await page.evaluate(()=>rui.focusCamera(100));
+ const initial=await read();
+ const enemy=await page.evaluate(()=>rui.focusEnemy());
+ const cdp=await page.context().newCDPSession(page);
+ const send=(type,touchPoints)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints});
+ const point=(id,x,y)=>({id,x,y});
+ const first=point(1,enemy.x,enemy.y),second=point(2,enemy.x-35,enemy.y);
+ await send('touchStart',[first,second]);
+ await send('touchMove',[point(1,first.x+50,first.y+28),point(2,second.x-50,second.y-25)]);
+ await send('touchEnd',[]);
+ const inSamples=await page.evaluate(()=>rui.focusCamera(100));
+ checkZoom(inSamples,7.3);checkFollowing(inSamples,rts.yaw);
+ assert.equal(last(inSamples).lock,null,'starting a pinch over an enemy does not select it');
+ const follow=await page.evaluate(()=>rui.focusEnemy());
+ await send('touchStart',[point(3,follow.x,follow.y)]);
+ await send('touchMove',[point(3,follow.x+65,follow.y+20)]);await send('touchEnd',[]);
+ const oneFinger=await read();
+ near(oneFinger.span,7.3);near(oneFinger.x,initial.x);near(oneFinger.z,initial.z);
+ assert.equal(oneFinger.lock,null);
+ await page.touchscreen.tap(follow.x,follow.y);
+ assert.equal((await read()).manual,follow.id);
+ const stick=await bounds(page.locator('#focusStick'));
+ const x=stick.x+stick.width/2,y=stick.y+stick.height/2;
+ const thumb=point(4,x+25,y),far1=point(5,270,130),far2=point(6,565,160);
+ await send('touchStart',[point(4,x,y)]);await send('touchMove',[thumb]);
+ assert.deepEqual(await page.evaluate(points=>points.map(({x,y})=>document.elementFromPoint(x,y)?.id),[far1,far2]),['scene','scene']);
+ await send('touchStart',[thumb,far1,far2]);
+ const touching=await page.evaluate(()=>rui.focusTouches());
+ assert.equal(touching.length,2,JSON.stringify(touching));
+ await send('touchMove',[thumb,point(5,414,140),point(6,435,147)]);
+ await page.waitForFunction(()=>rui.focusCamera()[0].target===27,null,{polling:25,timeout:3000}).catch(async error=>{
+  throw new Error(JSON.stringify({before:touching,after:await page.evaluate(()=>rui.focusTouches()),
+   camera:await read()}),{cause:error});
+ });
+ const during=await page.evaluate(()=>rui.focusInput());
+ assert.ok(during.stick&&Math.hypot(during.dx,during.dz)>.1);
+ const outSamples=await page.evaluate(()=>rui.focusCamera(100));
+ checkZoom(outSamples,27);checkFollowing(outSamples,rts.yaw);
+ assert.equal(last(outSamples).manual,follow.id);
+ const moved=await page.evaluate(()=>rui.focusCamera(20,true));
+ assert.ok(Math.hypot(last(moved).hero[0]-initial.hero[0],last(moved).hero[1]-initial.hero[1])>.1);
+ await send('touchEnd',[]);assert.equal((await page.evaluate(()=>rui.focusInput())).stick,false);
+ const followed=await page.evaluate(()=>rui.focusCamera(100));checkFollowing(followed,rts.yaw);
+ await hit(page,'#focusExit');
+ const restored=await page.evaluate(()=>rui.focusCamera(120));
+ checkZoom(restored,rts.span);near(last(restored).x,rts.x);near(last(restored).z,rts.z);
+ await rc4EvidenceFile('mobile-pinch-camera',{rts,initial,inSamples,oneFinger,enemy,follow,during,outSamples,moved,followed,restored});
 });

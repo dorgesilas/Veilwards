@@ -2,6 +2,7 @@
 // Camera pose is presentation-only. All pathfinding, input orders and P2P
 // positions remain in the original map-tile coordinate system.
 const CAMERA_DEFAULT_SPAN=16.6,CAMERA_MIN_SPAN=7.3,CAMERA_MAX_SPAN=27;
+const FOCUS_CAMERA_DEFAULT_SPAN=9.2;
 const CAMERA_RADIUS=Math.hypot(16,20),CAMERA_HEIGHT=17;
 const cameraRig={x:0,z:0,yaw:Math.atan2(16,20),span:CAMERA_DEFAULT_SPAN};
 function clampCameraPose(){
@@ -58,6 +59,9 @@ function toggleCameraFollow(){
  cameraFollow.active=true;syncCameraFollowButton();
 }
 let focusCameraSaved=null;
+function zoomHeroFocusCamera(session,factor){
+ session.zoomSpan=clamp((session.zoomSpan??FOCUS_CAMERA_DEFAULT_SPAN)*factor,CAMERA_MIN_SPAN,CAMERA_MAX_SPAN);
+}
 function stepHeroFocusCamera(dt){
  const session=viewerFocusSession();
  if(!session){
@@ -69,7 +73,8 @@ function stepHeroFocusCamera(dt){
   cancelCameraCenter();stopCameraFollow(false);
  }
  const s=session.squad,mix=1-Math.exp(-10*dt);
- const dx=s.x-MAP_CENTER.x-cameraRig.x,dz=s.z-MAP_CENTER.z-cameraRig.z,ds=9.2-cameraRig.span;
+ const dx=s.x-MAP_CENTER.x-cameraRig.x,dz=s.z-MAP_CENTER.z-cameraRig.z;
+ const ds=(session.zoomSpan??FOCUS_CAMERA_DEFAULT_SPAN)-cameraRig.span;
  if(Math.abs(dx)+Math.abs(dz)+Math.abs(ds)<.001)return true;
  cameraRig.x+=dx*mix;cameraRig.z+=dz*mix;cameraRig.span+=ds*mix;
  resize();
@@ -1212,7 +1217,7 @@ function drawHeroFocusAim(){
  const attack=focusView.attackDrag,skill=focusView.skillDrag;
  if(Number.isFinite(attack?.heading))drawFocusGroundSector(s,s.range,attack.heading,'#f3d098');
  if(!skill||skill.cancelled)return;
- if(skill.which===0)drawFocusSlashPreview(s,skill.heading??focusWideSlashHeading(session));
+ if(skill.which===0)drawFocusSlashPreview(s,acquireFocusSlash(s,session,skill.heading??session.attackHeading).heading);
  else drawFocusGroundSector(s,LONE_RADIAL_SKILL_RADIUS[skill.which],null,'#a4e5d7');
 }
 // One transient 2D stroke per confirmed swing, following the posed blade tip.
