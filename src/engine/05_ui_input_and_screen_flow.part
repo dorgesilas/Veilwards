@@ -557,13 +557,28 @@ function spacedSquadDestinations(squads,destination){
   const end=s.tacticalOrder?.anchor||s.tacticalOrder?.destination||s.route?.at(-1)||s;
   reserved.push({x:end.x,z:end.z});
  }
- const tiles=[];
- for(let z=0;z<H;z++)for(let x=0;x<W;x++)if(!blocked(x,z))tiles.push({x,z});
- tiles.sort((a,b)=>dist(a,destination)-dist(b,destination)||a.z-b.z||a.x-b.x);
+ const collectRing=radius=>{
+  const tiles=[];
+  const minX=radius<Infinity?Math.max(0,Math.floor(destination.x-radius)):0;
+  const maxX=radius<Infinity?Math.min(W-1,Math.ceil(destination.x+radius)):W-1;
+  const minZ=radius<Infinity?Math.max(0,Math.floor(destination.z-radius)):0;
+  const maxZ=radius<Infinity?Math.min(H-1,Math.ceil(destination.z+radius)):H-1;
+  for(let z=minZ;z<=maxZ;z++)for(let x=minX;x<=maxX;x++)if(!blocked(x,z)&&(radius===Infinity||dist({x,z},destination)<=radius+.001))tiles.push({x,z});
+  tiles.sort((a,b)=>dist(a,destination)-dist(b,destination)||a.z-b.z||a.x-b.x);
+  return tiles;
+ };
+ const localRadius=Math.max(5,Math.ceil(Math.sqrt(order.length+reserved.length)*2.2)+2);
+ let tiles=localRadius*2<Math.max(W,H)?collectRing(localRadius):collectRing(Infinity);
+ let expanded=localRadius*2>=Math.max(W,H);
  const result=new Map();
  for(const s of order){
-  const tile=tiles.find(p=>reserved.every(q=>dist(p,q)>=GROUP_DESTINATION_GAP)&&
+  let tile=tiles.find(p=>reserved.every(q=>dist(p,q)>=GROUP_DESTINATION_GAP)&&
    (dist(s,p)<=.65||pf(s,p).length>0));
+  if(!tile&&!expanded){
+   tiles=collectRing(Infinity);expanded=true;
+   tile=tiles.find(p=>reserved.every(q=>dist(p,q)>=GROUP_DESTINATION_GAP)&&
+    (dist(s,p)<=.65||pf(s,p).length>0));
+  }
   if(tile){result.set(s.id,{...tile});reserved.push(tile);}
  }
  return result;

@@ -31,7 +31,7 @@ function buildStageHeights(width,height,obstacleSet,flatCenters=[],flatRadius=3.
 }
 
 function registerPointControlMap(spec){
- const obstacleSet=new Set(spec.obstacles||[]);
+ const obstacleSet=typeof ObstacleSet==='function'?new ObstacleSet(spec.obstacles||[]):new Set(spec.obstacles||[]);
  const flatCenters=[...(spec.flatZones||[])];
  if(spec.crystalTile)flatCenters.push({x:spec.crystalTile.x,z:spec.crystalTile.z,radius:3.5});
  const mapHeights=spec.heights||buildStageHeights(spec.width,spec.height,obstacleSet,flatCenters);

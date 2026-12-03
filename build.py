@@ -93,6 +93,8 @@ def render(source):
 
     data[f"Veilwards_{BUILD_ID}_Solo.html"] = solo.encode("utf-8")
     data[f"Veilwards_{BUILD_ID}_Itch_Multiplayer.zip"] = buffer.getvalue()
+    data["Veilwards_NAV01_Experimental_Solo.html"] = data[f"Veilwards_{BUILD_ID}_Solo.html"]
+    data["Veilwards_NAV01_Experimental_Itch_Multiplayer.zip"] = data[f"Veilwards_{BUILD_ID}_Itch_Multiplayer.zip"]
     return data
 
 

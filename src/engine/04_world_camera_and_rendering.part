@@ -956,6 +956,44 @@ function drawSelectedUnitCircle(){
  fxCtx.globalAlpha=.64;fxCtx.lineWidth=1.6;fxCtx.stroke();fxCtx.restore();
  }
 }
+// NAV-01B experimental visualization toggle: draws one logical collision footprint
+// per active operational entity (omits dead, DBNO, respawning, retired and dormant).
+function drawOccupancyFootprints(scale=1){
+ if(typeof navOccupancyVisualize==='undefined'||!navOccupancyVisualize||state?.phase!=='combat')return;
+ const drawRing=(entity,side)=>{
+  if(!navEntityActive(entity,side))return;
+  const r=navFootprintRadius(entity,side);
+  const y=terrain(entity.x,entity.z)-tileCompressionAt(Math.round(entity.x),Math.round(entity.z))+.082;
+  const mult=Number.isFinite(entity.navOccupancyMult)?entity.navOccupancyMult:navAlliedSpeedMultiplier(entity,entity.x,entity.z,entity.id,side);
+  const slowed=mult<.99,blockedHostile=!!entity.navHostileBlocked;
+  const color=blockedHostile?'#ff7d7d':slowed?(side==='ally'?'#f6b667':'#ffad78'):
+   side==='ally'?(entity.archetype==='lone'?'#ffe29a':'#7be3d2'):'#ef7988';
+  fxCtx.save();
+  fxCtx.strokeStyle=color;fxCtx.fillStyle=color;
+  fxCtx.beginPath();
+  for(let j=0;j<=24;j++){
+   const angle=j*Math.PI*2/24,p=project(entity.x+Math.cos(angle)*r,y,entity.z+Math.sin(angle)*r);
+   if(j===0)fxCtx.moveTo(p.x,p.y);else fxCtx.lineTo(p.x,p.y);
+  }
+  fxCtx.closePath();
+  fxCtx.globalAlpha=slowed||blockedHostile?.17:.08;fxCtx.fill();
+  if(slowed)fxCtx.setLineDash([4*scale,3*scale]);
+  fxCtx.globalAlpha=.84;fxCtx.lineWidth=Math.max(1.2,1.6*scale);fxCtx.stroke();
+  if(slowed||blockedHostile){
+   const label=blockedHostile?'STOP':`${Math.round(mult*100)}%`;
+   const pt=project(entity.x,y+.22,entity.z);
+   fxCtx.setLineDash([]);
+   fxCtx.font=`700 ${Math.max(9,Math.round(10*scale))}px system-ui, sans-serif`;
+   fxCtx.textAlign='center';fxCtx.textBaseline='middle';
+   fxCtx.globalAlpha=.92;fxCtx.fillStyle='#101e2b';
+   fxCtx.fillRect(pt.x-15,pt.y-7,30,14);
+   fxCtx.fillStyle=color;fxCtx.fillText(label,pt.x,pt.y+.5);
+  }
+  fxCtx.restore();
+ };
+ for(const s of state.squads||[])drawRing(s,'ally');
+ for(const e of state.enemies||[])drawRing(e,'enemy');
+}
 // Perimeter of the ACTUAL damage tiles. Filled cells stay soft; the external
 // outline is distinct but restrained so it does not overwhelm the hit footprint.
 // The geometry is projected in the current camera, with no gameplay mutation.
@@ -1287,6 +1325,7 @@ function renderVectorFX(){
  drawEnemyPaths(scale);
  drawOwnedPaths(scale);
  drawDefensiveAreas();
+ drawOccupancyFootprints(scale);
  drawSelectedUnitCircle();
  drawManualTargetOrder();
  drawHeroFocusAim();
