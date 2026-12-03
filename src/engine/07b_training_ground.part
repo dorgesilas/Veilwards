@@ -269,10 +269,6 @@ function advanceIndividualDemo(){
   applyLocalSquadAction(s.id,{type:'move',x,z});
  }
 }
-// Explicit developer opt-in also permits normal Solo/host/guest evaluation.
-// This affects presentation only and is never negotiated on the wire.
-const requestedIndividualAnimation=new URLSearchParams(window.location?.search||'').get('anim');
-if(requestedIndividualAnimation&&setIndividualAnimationMode(requestedIndividualAnimation))$('individualAnimationMode').value=individualAnimationMode;
 $('individualAnimationMode').onchange=()=>setIndividualAnimationMode($('individualAnimationMode').value);
 $('individualReactionStrength').oninput=()=>{setIndividualReactionStrength(Number($('individualReactionStrength').value)/100);$('individualReactionValue').textContent=$('individualReactionStrength').value+'%';};
 $('individualDemoLoad').onclick=()=>loadIndividualDemo($('individualDemo').value);
