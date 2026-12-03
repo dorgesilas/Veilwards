@@ -310,8 +310,7 @@ function occlusionSamples(){
   if(!s.alive||s.retired)continue;
   const h=terrain(s.x,s.z),layout=formationLayout(s);
   for(let i=0;i<s.soldiers;i++){
-   const off=formationMemberOffset(s,layout.soldiers[i%layout.soldiers.length],i,false);
-   const pose=individualSoldierPose(s,i);
+   const pose=individualSoldierPose(s,i),off=pose?.off??formationMemberOffset(s,layout.soldiers[i%layout.soldiers.length],i,false);
    samples.push([s.x+off.x+(pose?.x||0)-MAP_CENTER.x,h+.43+turnHopHeight(s,i,false),s.z+off.z+(pose?.z||0)-(H-1)/2]);
   }
   if(s.archetype!=='regiment'){
@@ -779,7 +778,7 @@ function prepareIndividualVisuals(t){
  if(individualVisualPhase!==state.phase||individualVisualTime!==null&&t<individualVisualTime)clearIndividualVisuals();
  const dt=individualVisualTime===null?1/60:clamp(t-individualVisualTime,0,.06);
  individualVisualTime=t;individualVisualPhase=state.phase;
- const seen=new Set();
+ const seen=new Set(),enemiesById=new Map(state.enemies.filter(e=>e.hp>0).map(e=>[e.id,e]));
  for(const s of state.squads){
   if(!s.alive||s.retired||s.archetype==='lone'||!s.soldiers)continue;
   seen.add(s.id);
@@ -787,8 +786,13 @@ function prepareIndividualVisuals(t){
   if(!group){group={next:-Infinity,candidates:[],members:new Map()};individualVisuals.set(s.id,group);}
   const layout=formationLayout(s),slots=individualSlots(s),body=s.bodyHeading??s.heading??0;
   const moving=(s.moveVelocity||0)>.09,turning=(s.turnProgress??1)<1||(s.stanceProgress??1)<1;
-  const stations=slots.map(i=>({i,...formationMemberOffset(s,layout.soldiers[i%layout.soldiers.length],i,false)}));
-  if(layout.hero)stations.push({i:4,...formationMemberOffset(s,layout.hero,5,true)});
+  // Reuse the exact existing station calculation, including its deterministic
+  // separation. Evaluate expensive formation transitions once per squad.
+  const separated=s.archetype==='hero'&&(s.turnProgress??1)<1?formationSeparatedOffsets(s):null;
+  const stance=!separated&&s.archetype==='hero'&&s.stanceStart&&(s.stanceProgress??1)<1?stanceSeparatedOffsets(s):null;
+  const station=(i,local,isHero=false)=>separated?separated[i]:stance?formationRawMemberOffset(s,i,stance[i]):formationMemberOffset(s,local,i,isHero);
+  const stations=slots.map(i=>({i,...station(i,layout.soldiers[i%layout.soldiers.length])}));
+  if(layout.hero)stations.push({i:4,...station(4,layout.hero,true)});
   const backup=phase2RegimentHasBackup(s);
   let strikeKind=null;
   if(backup&&(s.attackPulse||0)>0){const vd=s.strikeDir;for(let k=(state.strikes||[]).length-1;k>=0;k--){const f=state.strikes[k];if(Math.hypot(f.x-s.x,f.z-s.z)>.12)continue;const dx=f.tx-f.x,dz=f.tz-f.z,len=Math.hypot(dx,dz);if(vd&&len>.001&&(dx*vd.x+dz*vd.z)/len>.98){strikeKind=f.kind;break;}}}
@@ -796,14 +800,14 @@ function prepareIndividualVisuals(t){
   if(refresh){
    const radius=Math.max(1.4,s.range+.4)+.7;
    group.candidates=state.enemies.filter(e=>e.hp>0&&(e.x-s.x)**2+(e.z-s.z)**2<=radius*radius);
-   group.next=t+1/6;
+   group.next=t+1/6+(group.members.size===0?(s.id%7)/42:0);
   }
   for(const i of slots){
    const off=stations.find(p=>p.i===i);
    let m=group.members.get(i);
-   if(!m){m={heading:body,threat:null,x:0,z:0};group.members.set(i,m);}
-   if(refresh||!m.threat||m.threat.hp<=0)m.threat=individualThreat(s,s.x+off.x,s.z+off.z,group.candidates,m.threat);
-   const e=m.threat,vd=s.strikeDir;
+   if(!m){m={heading:body,threat:undefined,x:0,z:0};group.members.set(i,m);}
+   if(refresh||m.threat===undefined)m.threat=individualThreat(s,s.x+off.x,s.z+off.z,group.candidates,m.threat);
+   const e=m.threat?enemiesById.get(m.threat.id):null,vd=s.strikeDir;
    const isBackup=backup&&i===(s.regimentHalf===0?1:2);
    // Backup bow and melee strikes share a pulse. Do not invent a soldier attack
    // where the action cannot be attributed reliably from the existing snapshot.
@@ -819,8 +823,20 @@ function prepareIndividualVisuals(t){
    updateIndividualDisplacement(s,m,i,stations,dt,!!threat&&!moving&&!turning,participates);
   }
   for(const i of group.members.keys())if(!slots.includes(i))group.members.delete(i);
+  if(individualAnimationMode==='responsive')separateIndividualVisuals(group.members,s);
  }
  for(const id of individualVisuals.keys())if(!seen.has(id))individualVisuals.delete(id);
+}
+// Shrink extra motion if two displayed soldier centers would be closer than
+// their original stations. Never push another soldier out of its envelope.
+function separateIndividualVisuals(members,s){
+ const poses=[...members.values()];
+ for(let pass=0;pass<3;pass++)for(let i=0;i<poses.length;i++)for(let j=i+1;j<poses.length;j++){
+  const a=poses[i],b=poses[j],minimum=Math.min(.21,Math.hypot(a.off.x-b.off.x,a.off.z-b.off.z));
+  if(Math.hypot(a.off.x+a.x-b.off.x-b.x,a.off.z+a.z-b.off.z-b.z)<minimum){
+   a.x*=.5;a.z*=.5;b.x*=.5;b.z*=.5;
+  }
+ }
 }
 // Cosmetic movement only; never changes a station used by the combat simulation.
 function updateIndividualDisplacement(s,m,i,stations,dt,alert,attacking){
@@ -899,7 +915,7 @@ function drawSquad(s,t){
  for(let index=0;index<shown.length;index++){
   const i=shown[index],isArcher=backup&&i===backupSlot;
   const banner=i===0&&(s.archetype==='regiment'?true:s.archetype==='hero'&&(!showcase||appearance?.warbandEnabled)?'warband':false);
-  const individual=individualSoldierPose(s,i),off=formationMemberOffset(s,soldiers[i%soldiers.length],i,false),lunge=individual?individual.lunge:lungeWave(s.attackPulse||0,i*.04,.15,.34);
+  const individual=individualSoldierPose(s,i),off=individual?.off??formationMemberOffset(s,soldiers[i%soldiers.length],i,false),lunge=individual?individual.lunge:lungeWave(s.attackPulse||0,i*.04,.15,.34);
   const dx=individual?.x||0,dz=individual?.z||0;
   soldier(x+off.x+dx+vd.x*lunge,baseY-.85*tileCompressionAt(Math.round(s.x+off.x+dx),Math.round(s.z+off.z+dz),t),z+off.z+dz+vd.z*lunge,s.flash>0?'#f2ebd6':isArcher?colors.archer:co,individual?.heading??body,false,isArcher?'archer':s.archetype==='regiment'&&s.type==='knight'?'knight':s.type,t,moving||!!individual?.localMoving,false,s.archetype==='regiment'&&i===0?1.09:1,isSquadSelected(s.id)&&owns(s.id)?.82:0,banner,allyTint,turnHopHeight(s,i,false),walk.phase+i*1.1+(individual?.localPhase||0),appearance,s.id,s.archetype,s.flash>0);
  }

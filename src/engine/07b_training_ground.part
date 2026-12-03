@@ -226,7 +226,7 @@ $('trainingEnemyAttacks').onchange=()=>{if(!state.training)return;
 };
 $('trainingHeal').onclick=()=>{if(!state.training)return;for(const s of state.squads){if(s.retired)continue;
  cancelRespawnProtection(s,'training-fixture');s.lifecycle='active';s.dbnoRemaining=0;s.respawnRemaining=0;s.resurrectionProgress=0;s.rescueHelperIds=[];s.rescueHelperCount=0;delete s.pendingAssistTargetId;delete s.assistTargetId;delete s.rescueCanceledHelperIds;s.damageCompensation=0;s.hp=s.maxHp;s.alive=true;s.soldiers=s.soldiersMax;s.flash=0;}
- reconcileViewerControls();cardsStamp='';dirty=true;syncHUD();notify('All units healed and revived.',1.5);};
+ clearIndividualVisuals();reconcileViewerControls();cardsStamp='';dirty=true;syncHUD();notify('All units healed and revived.',1.5);};
 $('trainingClearEnemies').onclick=()=>{if(!state.training)return;state.enemies=[];dirty=true;syncHUD();notify('Dummies cleared.',1.2)};
 $('trainingClearAll').onclick=()=>{if(!state.training)return;state.pendingSecondaryArrows=[];state.squads=[];state.enemies=[];state.effects=[];state.strikes=[];state.terrainImpacts=[];state.skillAreas=[];state.nextId=0;clearViewerControls();clearWalkingVisuals();disarmTacticalCommand();localMoveTargets.clear();clearTrainingEventLog();cardsStamp='';dirty=true;makeCards();syncHUD();notify('Training field and log cleared.',1.4)};
 
@@ -269,6 +269,10 @@ function advanceIndividualDemo(){
   applyLocalSquadAction(s.id,{type:'move',x,z});
  }
 }
+// Explicit developer opt-in also permits normal Solo/host/guest evaluation.
+// This affects presentation only and is never negotiated on the wire.
+const requestedIndividualAnimation=new URLSearchParams(window.location?.search||'').get('anim');
+if(requestedIndividualAnimation&&setIndividualAnimationMode(requestedIndividualAnimation))$('individualAnimationMode').value=individualAnimationMode;
 $('individualAnimationMode').onchange=()=>setIndividualAnimationMode($('individualAnimationMode').value);
 $('individualReactionStrength').oninput=()=>{setIndividualReactionStrength(Number($('individualReactionStrength').value)/100);$('individualReactionValue').textContent=$('individualReactionStrength').value+'%';};
 $('individualDemoLoad').onclick=()=>loadIndividualDemo($('individualDemo').value);
