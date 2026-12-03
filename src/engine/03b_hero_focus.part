@@ -1,5 +1,5 @@
 // Focus sessions are transient battlefield input, outside saves and combat records.
-const heroFocusSessions=new Map();
+let heroFocusSessions=new Map();
 const focusView={session:null,keys:new Set(),pointer:null,lastMouse:null,attackPointer:null,attackDrag:null,stick:null,skillDrag:null,
  canvasTouches:new Map(),canvasTap:null,pinchDistance:null};
 const FOCUS_MOVE_KEYS=new Set(['w','a','s','d']);
@@ -61,7 +61,7 @@ function detachTouchFocus(session){
 function pruneHeroFocus(){
  for(const session of heroFocusSessions.values()){
   const s=session.squad;
-  if(state.squads[s.id]!==s||focusSessionFor(s)!==session){
+  if(squadById(s.id)!==s||focusSessionFor(s)!==session){
    endHeroFocus(session,s.alive?'battlefield-invalidated':'hero-inactive');
   }else if(session.peerId&&performance.now()-session.lastInputAt>FOCUS_INPUT_TIMEOUT)suspendFocusInput(session);
   else if(state.paused)clearHeroFocusInput(session);
@@ -70,7 +70,7 @@ function pruneHeroFocus(){
 function viewerFocusSession(){
  const session=focusView.session;
  if(!session||session.squad.owner!==net.slot)return null;
- if(net.mode==='guest')return session.epoch!==undefined&&session.epoch===net.focusEpoch&&focusEligible(state.squads[session.squad.id],net.slot)?session:null;
+ if(net.mode==='guest')return session.epoch!==undefined&&session.epoch===net.focusEpoch&&focusEligible(squadById(session.squad.id),net.slot)?session:null;
  return focusSessionFor(session.squad)===session?session:null;
 }
 function resetViewerFocusInput(send=true){
@@ -111,7 +111,7 @@ function canEnterViewerFocus(){
  return net.mode==='solo'||net.mode==='host'||net.mode==='guest'&&!!net.focusEpoch;
 }
 function enterViewerFocus(profile='pc'){
- const s=state.squads[selected],current=viewerFocusSession();
+ const s=squadById(selected),current=viewerFocusSession();
  if(!canEnterViewerFocus()||current||!focusEligible(s,net.slot)){
   recordFocusAttackTrace('viewer-entry-rejected',s,current,current?'session-already-active':'viewer-ineligible',{requestedProfile:profile});
   return false;
@@ -406,7 +406,8 @@ function faceFocusedHero(s,dt,session,target,committing=false){
 const HERO_FOCUS_VERSION=3,FOCUS_INPUT_PERIOD=50,FOCUS_INPUT_TIMEOUT=425,FOCUS_SNAPSHOT_TIMEOUT=2000;
 let focusGeneration=0,focusSnapshotSerial=0;
 function focusBattleKey(){
- return JSON.stringify([state.run?.id??null,state.run?.encounterIndex??null,state.wave]);
+ const base=[state.run?.id??null,state.run?.encounterIndex??null,state.wave];
+ return JSON.stringify(state.campaignNodeId?[...base,state.campaignNodeId]:base);
 }
 function focusWelcome(peerId,msg){
  if(msg.focusVersion!==HERO_FOCUS_VERSION)return {};
@@ -552,7 +553,7 @@ function receiveHostFocus(msg,peerId){
  auth.tokens--;
  if(msg.kind==='begin'){
   pruneHeroFocus();
-  const s=Number.isSafeInteger(msg.id)?state.squads[msg.id]:null;
+  const s=Number.isSafeInteger(msg.id)?squadById(msg.id):null;
   const valid=state.players.includes(owner)&&!state.paused&&['pc','touch'].includes(msg.profile)&&
    msg.battle===focusBattleKey()&&Number.isSafeInteger(msg.rtsSeq)&&msg.rtsSeq>=0;
   if(valid&&current?.detached&&focusEligible(s,owner))endHeroFocus(current,'peer-reentered-focus');
@@ -604,7 +605,7 @@ function receiveHostFocus(msg,peerId){
  }
 }
 function restoreGuestFocusPosition(session){
- const s=state.squads[session.squad.id],host=guestMoveAuthority.get(s?.id);
+ const s=squadById(session.squad.id),host=guestMoveAuthority.get(s?.id);
  if(!s||!host)return;
  s.route=host.route.map(p=>({...p}));
  for(const key of GUEST_MOVE_FIELDS)s[key]=host[key];

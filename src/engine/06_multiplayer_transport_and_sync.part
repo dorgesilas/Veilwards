@@ -115,7 +115,7 @@ function discardGuestMove(sid,seq,restore=true){
  if(!pending||pending.seq!==seq)return false; // An old result never erases a newer order.
  net.pendingMoves.delete(sid);
  if(localMoveTargets.get(sid)?.seq===seq)localMoveTargets.delete(sid);
- const squad=state.squads[sid],host=guestMoveAuthority.get(sid);
+ const squad=squadById(sid),host=guestMoveAuthority.get(sid);
  if(restore&&squad?.alive&&!squad.retired&&state.phase==='combat'){
   squad.route=(host?.route||[]).map(p=>({...p}));
   if(host){
@@ -166,7 +166,7 @@ function mergeGuestLoneCast(s,cast,previous){
 function receiveGuestLoneCast(msg,peerId){
  if(net.mode!=='guest'||peerId!==net.hostPeer||!net.focusEpoch||msg.epoch!==net.focusEpoch||
     state.phase!=='combat'||msg.battle!==focusBattleKey())return;
- const s=state.squads[msg.id],cast=msg.cast,old=s?.loneCastPose;
+ const s=squadById(msg.id),cast=msg.cast,old=s?.loneCastPose;
  if(!validLoneCastPose(s,cast)||
     (cast.serial!==old?.serial&&cast.serial<=Math.max(net.lastLoneCastSerial,s.loneCastSeen||0)))return;
  mergeGuestLoneCast(s,cast,old);
@@ -196,7 +196,8 @@ function useGuestState(packet){
  packet.squads=packet.squads.map(v=>{const u=unpackRecord(v,SQUAD_WIRE_KEYS);Object.assign(u,packet.recoveryById?.[u.id]||{});const cadence=packet.ordinaryById?.[u.id];if(cadence){u[ordinaryCountdownKey(u)]=cadence.remaining;u.attackSpeedBonus=cadence.attackSpeedBonus;u.ordinaryScheduledInterval=cadence.scheduledInterval;u.ordinaryBusyRemaining=cadence.ordinaryBusyRemaining;u.activeSkillBusyRemaining=cadence.activeSkillBusyRemaining;}return u;});
  packet.enemies=packet.enemies.map(v=>unpackRecord(v,ENEMY_WIRE_KEYS));
  const wasWaiting=state.phase==='lobby', sameBattle=state.phase==='combat'&&packet.phase==='combat'&&state.wave===packet.wave&&
-  state.run?.id===packet.run?.id&&state.run?.encounterIndex===packet.run?.encounterIndex;
+  state.run?.id===packet.run?.id&&state.run?.encounterIndex===packet.run?.encounterIndex&&
+  state.campaignNodeId===packet.campaignNodeId;
  if(typeof benchmarkWaveStart!=='undefined'&&!sameBattle&&packet.phase==='combat')
   benchmarkWaveStart={run:packet.run?.id??null,encounter:packet.run?.encounterIndex??null,wave:packet.wave,time:packet.time,source:'first guest snapshot'};
  if(!sameBattle){stopViewerFocus(true,true,'battlefield-transition');disarmTacticalCommand();net.pendingMoves.clear();net.pendingTargets.clear();localMoveTargets.clear();guestMoveAuthority.clear();}
@@ -213,7 +214,7 @@ function useGuestState(packet){
  state.skillAreas=visualGuestImpacts(state.phase==='combat'?state.skillAreas:[],state.time,guestAreaClock);
  const activeIds=new Set(state.squads.filter(s=>state.phase==='combat'&&s.alive&&!s.retired&&s.owner===net.slot).map(s=>s.id));
  for(const id of net.pendingMoves.keys())if(!activeIds.has(id))net.pendingMoves.delete(id);
- for(const [id,pending] of net.pendingTargets)if(!activeIds.has(id)||state.squads[id].lastMoveSeq>=pending.seq)net.pendingTargets.delete(id);
+ for(const [id,pending] of net.pendingTargets)if(!activeIds.has(id)||squadById(id).lastMoveSeq>=pending.seq)net.pendingTargets.delete(id);
  for(const id of localMoveTargets.keys())if(!activeIds.has(id))localMoveTargets.delete(id);
  for(const id of guestMoveAuthority.keys())if(!activeIds.has(id))guestMoveAuthority.delete(id);
  for(const s of state.squads){
@@ -280,7 +281,7 @@ function useGuestState(packet){
   }
   targets.set('s'+s.id,correctVisual(s,{x:s.x,z:s.z},previousSquads.get(s.id)));
  }
- if(focusView.session&&!state.squads[focusView.session.squad.id])stopViewerFocus(false,false,'squad-removed');
+ if(focusView.session&&!squadById(focusView.session.squad.id))stopViewerFocus(false,false,'squad-removed');
  for(const e of state.enemies){
   const previous=previousEnemies.get(e.id);
   e.targetHeading=e.heading;
@@ -316,20 +317,20 @@ function advanceRouteVisual(position,entity,dt){
 function updateGuestPresentation(dt){
  if(net.mode!=='guest')return;
  for(const [id,pending] of net.pendingTargets){
-  const s=state.squads[id];
+  const s=squadById(id);
   if(state.phase!=='combat'||!s?.alive||s.retired)net.pendingTargets.delete(id);
   else if(performance.now()-pending.issuedAt>2000){net.pendingTargets.delete(id);notify('Target confirmation delayed; using host orders.',1.5);}
  }
  // Wall-clock expiry also works when snapshots stop arriving or combat is paused.
  for(const [id,pending] of net.pendingMoves){
-  const squad=state.squads[id];
+  const squad=squadById(id);
   if(state.phase!=='combat'||!squad?.alive||squad.retired)discardGuestMove(id,pending.seq,false);
   else if(performance.now()-pending.issuedAt>2000){
    discardGuestMove(id,pending.seq);notify('Movement confirmation delayed; using host position.',1.5);
   }
  }
  for(const id of localMoveTargets.keys()){
-  const squad=state.squads[id];
+  const squad=squadById(id);
   if(state.phase!=='combat'||!squad?.alive||squad.retired)localMoveTargets.delete(id);
  }
  if(state.phase!=='combat'||battlefieldRecoveryPaused())return;
@@ -363,7 +364,7 @@ function updateGuestPresentation(dt){
  state.effects=state.effects.filter(e=>(e.life-=step)>0);
  state.strikes=state.strikes.filter(f=>(f.life-=step)>0);
  for(const [id,pending] of net.pendingMoves){
-  const s=state.squads[id];
+  const s=squadById(id);
   if(!s?.alive||s.retired){net.pendingMoves.delete(id);continue}
   // Local prediction uses the SAME march acceleration and turn pauses as host.
   const visual={...s,x:pending.x,z:pending.z,route:pending.route,
@@ -509,13 +510,13 @@ function configureActions(room){
   }else if(a.type==='continue'&&state.phase==='intermission'){
    // Only an authenticated member's command may advance their own vote.
    applyPlayerAction(owner,{type:'continue'});
-  }else if(['assist','skip-dbno'].includes(a.type)&&Number.isInteger(msg.squadId)&&state.squads[msg.squadId]?.owner===owner){
+  }else if(['assist','skip-dbno'].includes(a.type)&&Number.isInteger(msg.squadId)&&squadById(msg.squadId)?.owner===owner){
    if(a.type==='assist')commandArmyAssist(msg.squadId,a.targetId,owner);else skipArmyDBNO(msg.squadId,owner);
   }else if(a.type==='assist'&&rescueTrace){
    rescueTraceEvent('manual-assist',{owner,helperId:Number.isSafeInteger(msg.squadId)?msg.squadId:null,
     targetId:Number.isSafeInteger(a.targetId)?a.targetId:null,result:'ownership'});
-  }else if(['move','hold','attack','tactical','formation','skill'].includes(a.type)&&Number.isInteger(msg.squadId)&&state.squads[msg.squadId]?.owner===owner){
-   const s=state.squads[msg.squadId];
+  }else if(['move','hold','attack','tactical','formation','skill'].includes(a.type)&&Number.isInteger(msg.squadId)&&squadById(msg.squadId)?.owner===owner){
+   const s=squadById(msg.squadId);
    const focus=focusSessionFor(s);
    const moveOrder=['move','hold','attack','tactical'].includes(a.type);
    const seq=Number.isSafeInteger(msg.seq)&&msg.seq>0?msg.seq:null;

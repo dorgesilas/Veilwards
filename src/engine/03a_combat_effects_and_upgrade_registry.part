@@ -480,7 +480,7 @@ function applyDamageLifesteal(action,target,removed,damageInstance){
 registeredCombatEffect('kael-spear-coordination',{
  event:'damage',kinds:['main'],upgradeId:'kael-coordinated-attack',handle({action,target}){
   if(!action.kaelCoordinationReady)return;
-  const kael=state.squads[action.actorId];
+  const kael=squadById(action.actorId);
   if(!kael?.alive||kael.retired||kael.type!=='lancer'||kael.archetype!=='hero')return;
   if(target.hp<=0){kael.coordinationDue=state.time+5;return;}
   const allies=eligibleCoordinationAllies(kael,target);
@@ -499,7 +499,7 @@ registeredCombatEffect('kael-spear-coordination',{
 registeredCombatEffect('regiment-inspired-strike-effect',{
  event:'damage',kinds:['main'],upgradeId:'regiment-inspired-strike',handle({action,target}){
   if(action.inspiredResolved)return;
-  const squad=state.squads[action.actorId];
+  const squad=squadById(action.actorId);
   if(!squad?.alive||squad.retired||squad.archetype!=='regiment')return;
   if((squad.mainActionCount||0)%3!==0)return;
   action.inspiredResolved=true;
@@ -528,7 +528,7 @@ registeredCombatEffect('regiment-inspired-strike-effect',{
 registeredCombatEffect('mira-additional-heal-effect',{
  event:'heal',kinds:['skill'],upgradeId:'mira-additional-healing',handle({action,target}){
   if(action.extraHealingResolved||!['healer-basic','focused-mend'].includes(action.source))return;
-  const mira=state.squads[action.actorId];
+  const mira=squadById(action.actorId);
   if(!mira?.alive||mira.retired||mira.archetype!=='hero'||mira.type!=='healer')return;
   action.extraHealingResolved=true;
   const rank=upgradeLevel(mira.owner,'mira-additional-healing');
@@ -550,7 +550,7 @@ registeredCombatEffect('mira-additional-heal-effect',{
 registeredCombatEffect('regiment-veterancy-training-effect',{
  event:'damage',kinds:['main'],upgradeId:'regiment-veterancy-training',handle({action,target}){
   if(action.veterancyResolved)return;
-  const unit=state.squads[action.actorId];
+  const unit=squadById(action.actorId);
   if(!unit?.alive||unit.retired||unit.archetype!=='regiment')return;
   action.veterancyResolved=true;
   const rank=upgradeLevel(unit.owner,'regiment-veterancy-training');
@@ -768,7 +768,7 @@ function beginArmyRespawn(u,reason='dbno-expired'){
  lifecycleEvent('respawn-start',u,reason);return true;
 }
 function skipArmyDBNO(id,owner){
- const u=state.squads[id];if(net.mode==='guest'||battlefieldRecoveryPaused()||state.phase!=='combat'||state.ended||!u||u.owner!==owner||u.retired||armyLifecycle(u)!=='dbno')return false;
+ const u=squadById(id);if(net.mode==='guest'||battlefieldRecoveryPaused()||state.phase!=='combat'||state.ended||!u||u.owner!==owner||u.retired||armyLifecycle(u)!=='dbno')return false;
  lifecycleEvent('dbno-skip',u,'owner-command');return beginArmyRespawn(u,'voluntary-skip');
 }
 function armyAssistRequestBlock(h,t){
@@ -780,7 +780,7 @@ function canRequestArmyAssist(h,t){return armyAssistRequestBlock(h,t)===null;}
 function armyRescueExecutionFree(h){return !h.skillCast&&!(h.ordinaryBusyRemaining>0)&&!(h.activeSkillBusyRemaining>0);}
 function canAssistArmy(h,t){return canRequestArmyAssist(h,t)&&armyRescueExecutionFree(h);}
 function commandArmyAssist(id,targetId,owner){
- const h=state.squads[id],t=state.squads[targetId];
+ const h=squadById(id),t=squadById(targetId);
  const block=net.mode==='guest'?'non-authority':battlefieldRecoveryPaused()?'last-stand':
   state.phase!=='combat'||state.ended?'outside-combat':!h||h.owner!==owner?'ownership':
   focusSessionFor(h)?'hero-focus':armyAssistRequestBlock(h,t)||
@@ -812,7 +812,7 @@ function overrideArmyAssist(h){
  if(active===undefined&&pending===undefined)return;
  delete h.pendingAssistTargetId;delete h.assistTargetId;
  for(const id of new Set([active,pending])){
-  const target=state.squads[id];
+  const target=squadById(id);
   if(armyLifecycle(target)!=='dbno'||target.retired)continue;
   const canceled=target.rescueCanceledHelperIds||[];
   if(!canceled.includes(h.id))target.rescueCanceledHelperIds=[...canceled,h.id];
@@ -903,14 +903,14 @@ function updateArmyLifecycles(dt,executionDelays,frameStart,partyClock=false,fra
   if(partyClock){updatePartyWipe(0);if(state.ended||battlefieldRecoveryPaused())return;}
   const targets=armies.filter(u=>!u.retired&&armyLifecycle(u)==='dbno');
   for(const h of armies){
-   if(h.pendingAssistTargetId!==undefined){const pending=state.squads[h.pendingAssistTargetId];
+   if(h.pendingAssistTargetId!==undefined){const pending=squadById(h.pendingAssistTargetId);
     if(!canRequestArmyAssist(h,pending)){
      if(rescueTrace)rescueTraceEvent('pending-assist-cleared',{helperId:h.id,targetId:h.pendingAssistTargetId,reason:armyAssistRequestBlock(h,pending)});
      delete h.pendingAssistTargetId;
     }
     else if(eligible(h,pending)){h.assistTargetId=pending.id;delete h.pendingAssistTargetId;}
    }
-   const old=h.assistTargetId,t=state.squads[old];
+   const old=h.assistTargetId,t=squadById(old);
    if(old!==undefined&&!eligible(h,t))delete h.assistTargetId;
   }
   if(targets.length&&combatRecorderActive())for(const t of targets)recordAutomaticRescueEvaluation(t,armies,eligible,executionDelays,elapsed);

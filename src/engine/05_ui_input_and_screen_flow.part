@@ -13,7 +13,7 @@ const DOUBLE_SELECT_MS=340;
 let lastUnitActivation={source:'',id:-1,at:-Infinity};
 function activateUnitSelection(id,source,now=performance.now(),toggle=false){
  disarmTacticalCommand();
- const unit=state?.squads?.[id];
+ const unit=squadById(id);
  if(!unit?.alive||unit.retired||!owns(id))return false;
  const twice=lastUnitActivation.source===source&&lastUnitActivation.id===id&&
   now-lastUnitActivation.at>=0&&now-lastUnitActivation.at<=DOUBLE_SELECT_MS;
@@ -92,7 +92,7 @@ function rosterCardsStamp(){return JSON.stringify([rosterOrder,ownSquads().map(s
 function ensureCards(){const mark=rosterCardsStamp();if(mark!==cardsStamp)makeCards()}
 function refreshSelectionUI(){dirty=true;updateCards();updateTacticalDock();if(state?.training&&typeof trainingDamageFocusSelected==='function')trainingDamageFocusSelected();}
 function setSelected(id,toggle=false){
- if(!commandableSquad(state?.squads?.[id])){disarmTacticalCommand();return false;}
+ if(!commandableSquad(squadById(id))){disarmTacticalCommand();return false;}
  if(toggle){
   const ids=new Set(selectedSquadIds);if(ids.has(id))ids.delete(id);else ids.add(id);
   replaceViewerSelection(ids,ids.has(id)?id:null);
@@ -100,7 +100,7 @@ function setSelected(id,toggle=false){
  refreshSelectionUI();return true;
 }
 function focusSquad(id){
- if(!commandableSquad(state?.squads?.[id]))return false;
+ if(!commandableSquad(squadById(id)))return false;
  if(isSquadSelected(id)){selected=id;dirty=true;refreshSelectionUI();return true;}
  return setSelected(id);
 }
@@ -137,7 +137,7 @@ function useControlGroupButton(number){
 }
 function updateSelectionTools(){
  const tools=$('selectionTools');if(!tools)return;tools.hidden=state.phase!=='combat';
- const squads=selectedCommandableSquads(),focus=state.squads[selected];
+ const squads=selectedCommandableSquads(),focus=squadById(selected);
  const text=`${squads.length} selected${focus?' · '+focus.name:''}`;
  $('selectionSummary').textContent=text;
  $('selectionSummary').title=text+'. Skills and formations use the focused squad only.';
@@ -169,7 +169,7 @@ function syncHUD(){
 }
 function syncBattlefieldHUD(){if(!state||state.phase==='showcase')return;syncExpeditionRecoveryHUD();if(state.training){
  $('stageTitle').textContent='TRAINING GROUND';$('beaconText').textContent='FREE PLAY';$('beaconFill').style.width='100%';$('waveText').textContent='∞';$('enemyText').textContent=`${state.enemies.length} dummies`;$('scaleText').textContent=`${ownDeployments().length} squads`;$('pauseBtn').textContent=state.paused?'▶ Resume':'Ⅱ Pause';$('speedBtn').textContent=`${state.speed}× Speed`;$('endOverlay').hidden=true;ensureCards();updateCards();renderFlow();return;}
- if(state.pointControl&&typeof syncPointControlHUD==='function'){syncPointControlHUD();$('pauseBtn').textContent=state.paused?'▶ Resume':'Ⅱ Pause';$('speedBtn').textContent=`${state.speed}× Speed`;$('endOverlay').hidden=state.phase!=='ended';ensureCards();updateCards();renderFlow();return;}
+ if(state.pointControl&&typeof syncPointControlHUD==='function'){syncPointControlHUD();if(state.campaign&&typeof syncAct1CampaignHUD==='function')syncAct1CampaignHUD();$('pauseBtn').textContent=state.paused?'▶ Resume':'Ⅱ Pause';$('speedBtn').textContent=`${state.speed}× Speed`;$('endOverlay').hidden=state.phase!=='ended';ensureCards();updateCards();renderFlow();return;}
  $('beaconText').textContent=`${Math.ceil(state.beacon)} / ${state.maxBeacon}`;$('stageTitle').textContent=currentEncounter()?.name?.toUpperCase()||'OUTPOST 07';$('beaconFill').style.width=`${clamp(state.beacon/state.maxBeacon*100,0,100)}%`;
  $('waveText').textContent=state.run?`${state.run.encounterIndex+1}:${state.wave}/${encounterWaveLimit()}`:`${state.wave}/${MAX_WAVES}`;$('enemyText').textContent=`${state.enemies.length+state.queue.length} left`;
  const challenge=state.wavePlan||waveDifficulty(Math.max(1,state.wave),players().length);
@@ -184,7 +184,7 @@ function updateCards(){if(!state)return;renderArmyRecoveryControls();
   card.classList.toggle('active',family.some(t=>isSquadSelected(t.id)));
   card.classList.toggle('focused',family.some(t=>t.id===selected));
   const badge=card.querySelector('.slot b');if(badge)badge.textContent=[...new Set(family.map(t=>fieldSlotLabel(t)))].join('/');
-  card.querySelectorAll('.selectionCheck').forEach(input=>{const id=Number(input.dataset.selectId);input.checked=isSquadSelected(id);input.disabled=!commandableSquad(state.squads[id])||state.phase!=='combat';});
+  card.querySelectorAll('.selectionCheck').forEach(input=>{const id=Number(input.dataset.selectId);input.checked=isSquadSelected(id);input.disabled=!commandableSquad(squadById(id))||state.phase!=='combat';});
   card.classList.toggle('dead',family.every(t=>!t.alive));
   for(const button of card.querySelectorAll('.cardSelect,.desktopPortrait'))
    button.disabled=state.phase!=='combat'||!family.some(commandableSquad);
@@ -236,7 +236,7 @@ function updateCards(){if(!state)return;renderArmyRecoveryControls();
  if(hold&&!formationPressValid(hold))finishHold(null,false);
 }
 function syncDesktopSkill(){
- const dock=$('skillDock'),s=state.squads[selected];
+ const dock=$('skillDock'),s=squadById(selected);
  dock.hidden=state.phase!=='combat'||s?.archetype!=='hero'||!commandableSquad(s)||!!viewerFocusSession();
  if(dock.hidden)return;
  const button=$('desktopWarbandSkill'),cd=s.cooldown||0;
@@ -244,7 +244,7 @@ function syncDesktopSkill(){
  button.disabled=!canUseRosterSkill(s,cd);
 }
 $('desktopWarbandSkill').onclick=()=>{
- const s=state.squads[selected];
+ const s=squadById(selected);
  if(s?.archetype==='hero'&&canUseRosterSkill(s,s.cooldown||0))action(s.id,{type:'skill',which:0});
 };
 function canUseRosterSkill(s,cd){
@@ -260,16 +260,16 @@ function formationEligible(s){
   !battlefieldRecoveryPaused()&&!viewerFocusSession()&&!net.frameFatal;
 }
 function formationPressValid(press){
- return press.trigger.isConnected&&state.squads[press.id]===press.unit&&formationEligible(press.unit);
+ return press.trigger.isConnected&&squadById(press.id)===press.unit&&formationEligible(press.unit);
 }
 function commitFormation(id,key){
- if(formationEligible(state.squads[id])){focusSquad(id);action(id,{type:'formation',key});}
+ if(formationEligible(squadById(id))){focusSquad(id);action(id,{type:'formation',key});}
 }
 function setupHold(trigger,id){
  const ownsPointer=e=>hold?.trigger===trigger&&hold.pointer===e.pointerId;
- const start=(pointer=null,startX=0,startY=0)=>({id,unit:state.squads[id],trigger,pointer,startX,startY,open:false});
+ const start=(pointer=null,startX=0,startY=0)=>({id,unit:squadById(id),trigger,pointer,startX,startY,open:false});
  trigger.addEventListener('pointerdown',e=>{
-  if(e.button!==0||!formationEligible(state.squads[id])||hold)return;
+  if(e.button!==0||!formationEligible(squadById(id))||hold)return;
   e.stopPropagation();e.preventDefault();trigger.focus({preventScroll:true});
   const pending=hold=start(e.pointerId,e.clientX,e.clientY);
   pending.timer=setTimeout(()=>{if(hold===pending)openPopup();},FORMATION_HOLD_MS);
@@ -300,23 +300,23 @@ function setupHold(trigger,id){
   }
   const inRange=Math.hypot(e.clientX-hold.startX,e.clientY-hold.startY)<=FORMATION_SLOP;
   if(!inRange||!trigger.contains(document.elementFromPoint(e.clientX,e.clientY))){finishHold(null,false);return;}
-  finishHold(nextFormation[state.squads[id].formation],false);
+  finishHold(nextFormation[squadById(id).formation],false);
  });
  for(const type of ['pointercancel','lostpointercapture'])
   trigger.addEventListener(type,e=>{if(ownsPointer(e))finishHold(null,false);});
  trigger.addEventListener('click',e=>{
   e.stopPropagation();
   // Pointer sequences have already committed or terminated. Native keyboard and AT clicks have no pointer.
-  if(!e.detail&&!e.pointerType&&!hold)commitFormation(id,nextFormation[state.squads[id]?.formation]);
+  if(!e.detail&&!e.pointerType&&!hold)commitFormation(id,nextFormation[squadById(id)?.formation]);
  });
  trigger.addEventListener('keydown',e=>{
   if(e.key!=='ArrowDown')return;
   e.preventDefault();e.stopPropagation();
-  if(!hold&&formationEligible(state.squads[id])){hold=start();openPopup();}
+  if(!hold&&formationEligible(squadById(id))){hold=start();openPopup();}
  });
  trigger.addEventListener('contextmenu',e=>{
   e.preventDefault();e.stopPropagation();
-  if(e.pointerType==='mouse'&&e.button===2&&!hold&&formationEligible(state.squads[id])){
+  if(e.pointerType==='mouse'&&e.button===2&&!hold&&formationEligible(squadById(id))){
    hold=start();openPopup();
   }
  });
@@ -607,12 +607,12 @@ function commandAt(p,forced=false,pressedId=null,pressedEnemy=null,toggle=false,
  // Tapping a moving figure should select the unit beneath the original press,
  // even if it has marched away before pointerup. Right-click forces a ground
  // order (bypassing selection/targeting) using the one-shot armed mode.
- const pressed=pressedId===null?null:state.squads[pressedId];
+ const pressed=pressedId===null?null:squadById(pressedId);
  const tile=pickTile(p);
  const picked=!forced&&pressedDowned===null&&!(pressed?.alive&&!pressed.retired)?battlefieldPick(p,tile):null;
  const downedId=pressedDowned??(pressedEnemy===null?picked?.downed?.id:null);
  if(!forced&&downedId!=null){
-  const target=state.squads[downedId];
+  const target=squadById(downedId);
   if(armyLifecycle(target)==='dbno'&&!target.retired){
    const helpers=selectedCommandableSquads().filter(h=>canRequestArmyAssist(h,target));
    for(const h of helpers)action(h.id,{type:'assist',targetId:target.id});
@@ -672,7 +672,7 @@ function syncHeroFocusHUD(){
  $('focusTouch').hidden=!touch;
  $('focusExit').hidden=!session;
  $('focusSignal').hidden=!(session?.viewStale||session?.inputSuspended);
- $('focusEnter').hidden=!!session||!canEnterViewerFocus()||!focusEligible(state.squads[selected],net.slot);
+ $('focusEnter').hidden=!!session||!canEnterViewerFocus()||!focusEligible(squadById(selected),net.slot);
  if(!touch)return;
  syncFocusAttackHUD(session);
  for(let i=0;i<4;i++){
@@ -1078,7 +1078,7 @@ window.addEventListener('keydown',e=>{
  if(TACTICAL_KEYBINDS[k]){
   if(e.repeat||e.ctrlKey||e.metaKey||e.altKey)return;
   e.preventDefault();
-  if(e[FORMATION_KEY_MODIFIER]){if(state.squads[selected]?.archetype==='hero')action(selected,{type:'formation',key:fkeys[k]});}
+  if(e[FORMATION_KEY_MODIFIER]){if(squadById(selected)?.archetype==='hero')action(selected,{type:'formation',key:fkeys[k]});}
   else armTacticalMode(TACTICAL_KEYBINDS[k]);
   return;
  }
@@ -1109,13 +1109,13 @@ window.addEventListener('keydown',e=>{
   if(e.ctrlKey||e.shiftKey){assignControlGroup(number,!e.ctrlKey&&e.shiftKey);refreshSelectionUI();}
   else activateControlGroup(number);
  }
- else if(['q','e'].includes(k)&&state.squads[selected]?.archetype==='regiment'){
-  const target=regimentHalfForKey(state.squads[selected],k);
+ else if(['q','e'].includes(k)&&squadById(selected)?.archetype==='regiment'){
+  const target=regimentHalfForKey(squadById(selected),k);
   if(target?.alive&&!target.retired)setSelected(target.id);
  }
  else if(k==='f'){
   if(e.repeat)return;
-  if(e.shiftKey){const unit=state.squads[selected];if(unit?.archetype==='lone'&&unit.cost>=4)action(selected,{type:'skill',which:3});}
+  if(e.shiftKey){const unit=squadById(selected);if(unit?.archetype==='lone'&&unit.cost>=4)action(selected,{type:'skill',which:3});}
   else if(!activateHeroFocus())toggleCameraFollow();
  }
  else if(['q','e','r'].includes(k))action(selected,{type:'skill',which:['q','e','r'].indexOf(k)});
@@ -1304,6 +1304,7 @@ $('upgradeBagClose').onclick=()=>{$('upgradeLedger').hidden=true;};
 function renderFlow(){if(!state)return;syncPerformanceLabAccess();if(state.phase==='showcase')return;updateTacticalDock();
  if(typeof renderCombatRecorderControls==='function')renderCombatRecorderControls();
  if(typeof renderPointControlFlow==='function')renderPointControlFlow();
+ if(typeof renderAct1CampaignFlow==='function')renderAct1CampaignFlow();
  const me=net.slot;
  const mark=JSON.stringify([state.training,state.phase,state.run?.encounterIndex,state.run?.status,state.run?.completed.length,net.mode,net.slot,state.shopVersion,players().map(p=>[p,state.ready[p]]),state.ready[me],state.wallet[me],state.drafts[me],state.offers[me],state.shopUsed?.[me],state.shopRolls?.[me],state.shopConsolationClaimed?.[me],pendingShopPurchase,shopManagementOpen,state.upgradeOffers?.[me],state.rewardDone,state.rewardStage,state.upgradeLevels?.[me],ownSquads().map(s=>[s.id,s.name,s.cost,s.level,s.hp,s.retired]),net.members.map(m=>m.slot)]);
  if(mark===uiStamp)return;
@@ -1347,7 +1348,7 @@ function renderFlow(){if(!state)return;syncPerformanceLabAccess();if(state.phase
   const purchased=!!used[i],valid=shopOfferEligible(me,o),price=shopOfferPrice(o);
   const label=o.kind==='hero'?(specs.find(s=>s.type===o.type)||specs[0]).name+' + Squad':
    o.kind==='regiment'?KIND_NAMES[o.type]+' Regiment':
-   o.kind==='promote'?(state.squads[o.unitId]?.name||'Lone Hero')+' · Hero Slot':'+1 Supply';
+   o.kind==='promote'?(squadById(o.unitId)?.name||'Lone Hero')+' · Hero Slot':'+1 Supply';
   const desc=o.kind==='hero'?'Hero + four soldiers · 1 slot':o.kind==='regiment'?'Two five-soldier groups · 1 slot':
    o.kind==='promote'?'Promote Lone Hero · +1 slot and skill':'Claim once per wave shop';
   const b=document.createElement('button');b.type='button';b.className='offerBtn';b.disabled=purchased||!valid||cash<price;
@@ -1441,7 +1442,7 @@ function renderArmyRecoveryControls(){
   }
  }
  for(const el of rows.querySelectorAll('[data-recovery-id]')){
-  const text=label(state.squads[Number(el.dataset.recoveryId)]);
+  const text=label(squadById(Number(el.dataset.recoveryId)));
   if(el.textContent!==text)el.textContent=text;
  }
 }

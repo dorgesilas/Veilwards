@@ -24,7 +24,7 @@ const cameraFollow={active:false,saved:null,restore:null,span:null};
 const cameraCenter={target:null};
 function cancelCameraCenter(){cameraCenter.target=null;}
 function centerCameraOnSquad(id){
- const s=state?.squads?.[id];
+ const s=typeof squadById==='function'?squadById(id):state?.squads?.[id];
  if(viewerFocusSession()||state?.phase!=='combat'||!s?.alive||s.retired||!owns(id))return false;
  // Explicit recenter interrupts follow without jumping back or zooming out.
  cancelCameraCenter();stopCameraFollow(false);
@@ -52,7 +52,7 @@ function stopCameraFollow(restoreView=false){
  syncCameraFollowButton();
 }
 function cameraFollowTarget(){
- const s=state?.squads?.[selected];
+ const s=typeof squadById==='function'?squadById(selected):state?.squads?.[selected];
  return state?.phase==='combat'&&s?.alive&&!s.retired&&owns(s.id)?s:null;
 }
 function toggleCameraFollow(){
@@ -503,6 +503,7 @@ function drawTerrain(shadowVariant,layout=terrainRenderLayout(isFlatBattlefield(
  draw(ball,bx,crystalY+1.02,bz,.036,.036,.036,'#e2fff3');
  draw(ball,bx,crystalY-.87,bz,.032,.032,.032,'#b5f9df');
  if(state?.pointControl&&typeof drawPointControlMeshes==='function')drawPointControlMeshes();
+ if(state?.campaign&&typeof drawAct1CampaignMeshes==='function')drawAct1CampaignMeshes();
  if(hover && Number.isFinite(hover.x) && Number.isFinite(hover.z) && !blocked(hover.x,hover.z)){
   let [x,,z]=world(hover.x,0,hover.z);
   draw(cube,x,terrain(hover.x,hover.z)+.065,z,.9,.04,.9,'#d8d1ae');
@@ -903,7 +904,7 @@ function tintGroundTile(x,z,color,fillAlpha,edgeAlpha){
 // Reused 2D projected samples: no per-frame Three.js geometry/material creation.
 const DEFENSIVE_CIRCLE_SAMPLES=Array.from({length:65},(_,i)=>({x:Math.cos(i*Math.PI/32),z:Math.sin(i*Math.PI/32)}));
 function defensiveAreaIndicator(){
- const s=state?.squads?.[selected],o=commandableSquad(s)?s.tacticalOrder:null;
+ const s=squadById(selected),o=commandableSquad(s)?s.tacticalOrder:null;
  if(state?.phase!=='combat'||!o||squadTacticalMode(s)!=='defend'||net.pendingMoves.has(s.id))return null;
  return {anchor:{...(o.anchor||o.destination)},radius:defensiveConfig().defensivePursuitRadius,detectionRadius:Math.min(defensiveConfig().defensiveDetectionRadius,defensiveConfig().defensivePursuitRadius)};
 }
@@ -928,7 +929,7 @@ function drawDefensiveAreas(){
  if(preview&&(!assigned||dist(assigned.anchor,preview.anchor)>.01))drawDefensiveCircle(preview,true);
 }
 function drawManualTargetOrder(){
- const s=state.squads?.[selected],o=s?.tacticalOrder;
+ const s=squadById(selected),o=s?.tacticalOrder;
  if(state.phase!=='combat'||!s?.alive||s.retired||!owns(s.id)||!o||net.pendingMoves.has(s.id))return;
  const target=manualOrderTarget(s),point=target||o.destination;
  if(!point)return;
@@ -1282,6 +1283,7 @@ function renderVectorFX(){
  const scale=Math.min(1.2,Math.max(.55,w/1150));
  drawCrystalHealingZone();
  if(state?.pointControl&&typeof drawPointControlOverlay==='function')drawPointControlOverlay(scale);
+ if(state?.campaign&&typeof drawAct1CampaignOverlay==='function')drawAct1CampaignOverlay(scale);
  drawSkillAreaHighlights();
  drawBattlefieldControlCues(scale);
  drawEnemyPaths(scale);

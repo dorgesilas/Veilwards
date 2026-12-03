@@ -31,6 +31,7 @@ ENGINE_ORDER = (
     "07d_benchmark_scenarios.part",
     "07e_visual_showcase.part",
     "07f_showcase_editors.part",
+    "07g_act1_campaign.part",
     "08_game_loop_and_boot.part",
 )
 ZIP_TIMESTAMP = (2026, 11, 12, 0, 0, 0)

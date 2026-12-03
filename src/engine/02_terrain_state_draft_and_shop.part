@@ -41,10 +41,17 @@ const ENEMY_MARCH_PROFILES={
 function enemyMarchProfile(e){return ENEMY_MARCH_PROFILES[e.kind]||ENEMY_MARCH_PROFILES.grunt}
 function enemyMarchMaxSpeed(e){return Math.max(.18,(e.speed||1)*enemyMarchProfile(e).pace*(e.branSlowed?.35:e.intimidated?.5:1))}
 function marchProfile(s){return MARCH_PROFILES[s.archetype]||MARCH_PROFILES.hero}
+function squadById(id){
+ if(!Number.isInteger(id)||id<0||!state?.squads)return null;
+ const direct=state.squads[id];
+ if(direct&&direct.id===id)return direct;
+ return state.squads.find(u=>u&&u.id===id)||null;
+}
 function marchMaxSpeed(s){
  const p=marchProfile(s),horse=s.type==='knight'?1.7:1;
  const training=s.archetype==='lone'&&upgradeLevel(s.owner,'lone-movement-training')>0?1.10:1;
- return Math.max(.2,(s.speed||1)*p.pace*horse*(form[s.formation]?.speed||1)*training);
+ const campSpeed=state?.campaign&&typeof campaignMoveSpeedBonus==='function'?campaignMoveSpeedBonus(s):0;
+ return Math.max(.2,(s.speed||1)*p.pace*horse*(form[s.formation]?.speed||1)*training+campSpeed);
 }
 
 // Offense shares are distinct from the Batch 2A HP allocation.
@@ -136,14 +143,14 @@ function clearViewerControls(){
 }
 function squadControlGroup(id){const index=controlGroups.findIndex(group=>group.has(id));return index<0?null:index+1;}
 function controlGroupMembers(number){
- const group=controlGroups[number-1];return group?[...group].filter(id=>commandableSquad(state.squads[id])).sort((a,b)=>a-b):[];
+ const group=controlGroups[number-1];return group?[...group].filter(id=>commandableSquad(squadById(id))).sort((a,b)=>a-b):[];
 }
 function isSquadSelected(id){return selectedSquadIds.has(id);}
 function replaceViewerSelection(ids,focus=null){
  const locked=viewerFocusSession();
  if(locked){ids=[locked.squad.id];focus=locked.squad.id;}
  initialSelectionPending=false;
- const valid=[...new Set(ids)].filter(id=>commandableSquad(state?.squads?.[id])).sort((a,b)=>a-b);
+ const valid=[...new Set(ids)].filter(id=>commandableSquad(squadById(id))).sort((a,b)=>a-b);
  selectedSquadIds.clear();for(const id of valid)selectedSquadIds.add(id);
  selected=valid.includes(focus)?focus:valid.includes(selected)?selected:valid[0]??-1;
  disarmTacticalCommand();dirty=true;
@@ -158,7 +165,7 @@ function reconcileViewerControls(){
  // Assigned identities occupy their group even while dead. Only explicit Set
  // replacement, retirement or permanent removal releases that membership.
  for(const group of controlGroups)for(const id of group)if(!present.has(id))group.delete(id);
- for(const id of selectedSquadIds)if(!commandableSquad(state.squads[id]))selectedSquadIds.delete(id);
+ for(const id of selectedSquadIds)if(!commandableSquad(squadById(id)))selectedSquadIds.delete(id);
  if(!selectedSquadIds.has(selected))selected=[...selectedSquadIds][0]??-1;
  const additions=own.filter(s=>!knownControlSquads.has(s.id)).sort((a,b)=>a.id-b.id);
  for(const s of additions)knownControlSquads.add(s.id);
@@ -180,15 +187,15 @@ function assignControlGroup(number,add=false){
  disarmTacticalCommand();dirty=true;return true;
 }
 function selectedCommandableSquads(){
- return [...selectedSquadIds].sort((a,b)=>a-b).map(id=>state?.squads?.[id]).filter(commandableSquad);
+ return [...selectedSquadIds].sort((a,b)=>a-b).map(id=>squadById(id)).filter(commandableSquad);
 }
 
 function ownSquads(owner=net.slot){return state.squads.filter(s=>!s.retired&&s.owner===owner)}
 // A regiment consists of TWO independent detachments, but costs ONE deployment slot.
 function ownDeployments(owner=net.slot){return ownSquads(owner).filter(s=>s.cost>0)}
 function partnerOf(s){return s?.archetype==='regiment'?state.squads.find(t=>t!==s&&!t.retired&&t.groupId===s.groupId):null}
-function deploymentOf(s){return s?.archetype==='regiment'&&s.regimentHalf===1?state.squads[s.groupId]:s} 
-function owns(id){const s=state.squads[id];return !!s&&!s.retired&&s.owner===net.slot}
+function deploymentOf(s){return s?.archetype==='regiment'&&s.regimentHalf===1?squadById(s.groupId):s} 
+function owns(id){const s=squadById(id);return !!s&&!s.retired&&s.owner===net.slot}
 function usedSlots(owner){return ownSquads(owner).reduce((n,s)=>n+s.cost,0)}
 function freeSlots(owner){return isTrainingGround()?Infinity:Math.max(0,MAX_SLOTS-usedSlots(owner))}
 // Explicit viewer-local card order. Only newly discovered deployments insert;
@@ -203,7 +210,7 @@ function insertRosterDeployment(s){
  if(rosterOrder.includes(s.id))return;
  const reference=rosterGroupReference(s);
  if(!Number.isFinite(reference)){rosterOrder.push(s.id);return;}
- const references=rosterOrder.map(id=>rosterGroupReference(state.squads[id]));
+ const references=rosterOrder.map(id=>rosterGroupReference(squadById(id)));
  // Minimize numeric inversions without moving ANY existing card. Earliest
  // position wins ties. A numerically ordered roster gets its exact gap slot.
  let lowerRight=references.filter(n=>n<reference).length,higherLeft=0;
@@ -218,7 +225,7 @@ function insertRosterDeployment(s){
 }
 function deploymentRoster(owner=net.slot){
  if(owner!==net.slot)return ownDeployments(owner); // Other viewers' private layout is not shared.
- return rosterOrder.map(id=>state.squads[id]).filter(s=>s&&!s.retired&&s.owner===owner&&s.cost>0);
+ return rosterOrder.map(id=>squadById(id)).filter(s=>s&&!s.retired&&s.owner===owner&&s.cost>0);
 }
 // A 'slot' in the UI/hotkey sense is one selectable deployment, irrespective
 // of cost. Empty cards show only genuinely UNUSED capacity (not reserved cells).
@@ -255,23 +262,27 @@ function players(){return state.players||[0]}
 function roll(arr,rng=Math.random){return arr[Math.floor(rng()*arr.length)]}
 function randomDraft(rng){return{hero:roll(OFFENSIVE,rng),regiment:roll(REGIMENTS,rng)}}
 function makeState(){return{expeditionRecovery:newExpeditionRecovery(),training:false,trainingEnemyAttacks:false,trainingDummyInvincible:true,trainingFastActives:false,pendingSecondaryArrows:[],pointControl:null,run:null,phase:'menu',time:0,wave:0,beacon:220,maxBeacon:220,paused:false,speed:1,ended:false,win:false,squads:[],enemies:[],nextId:0,queue:[],defeated:0,effects:[],strikes:[],terrainImpacts:[],skillAreas:[],players:[0],drafts:{},ready:{},wallet:{},upgradeLevels:{},upgradeOffers:{},rewardDone:{},rewardStage:0,offers:{},shopUsed:{},shopRolls:{},shopConsolationClaimed:{},shopVersion:0,roundDoneAt:0,wavePlan:null,aiOwners:[],aiNextThink:0,controlNextThink:0}}
-function reset(){stopViewerFocus(false,false,'battlefield-replaced');if(state?.phase==='showcase')closeVisualShowcase();if(typeof stopCombatRecording==='function')stopCombatRecording('battlefield-replaced');if(typeof cleanupPointControl==='function')cleanupPointControl();clearViewerControls();clearWalkingVisuals();disarmTacticalCommand();resetCameraView();localMoveTargets.clear();net.pendingTargets.clear();state=makeState();selected=-1;uiStamp='';cardsStamp='';lastTime=performance.now();$('endOverlay').hidden=true;dirty=true;makeCards();syncHUD();renderFlow();net.frameRecovery=null;}
+function reset(){stopViewerFocus(false,false,'battlefield-replaced');if(state?.phase==='showcase')closeVisualShowcase();if(typeof stopCombatRecording==='function')stopCombatRecording('battlefield-replaced');if(typeof cleanupAct1Campaign==='function')cleanupAct1Campaign();if(typeof cleanupPointControl==='function')cleanupPointControl();clearViewerControls();clearWalkingVisuals();disarmTacticalCommand();resetCameraView();localMoveTargets.clear();net.pendingTargets.clear();state=makeState();selected=-1;uiStamp='';cardsStamp='';lastTime=performance.now();$('endOverlay').hidden=true;dirty=true;makeCards();syncHUD();renderFlow();net.frameRecovery=null;}
 function notify(str,sec=2){toastEl.textContent=str;toastEl.classList.add('show');toastTimeout=performance.now()+sec*1000}
 function spawnPoint(owner,idx){const starts=[{x:CRYSTAL_TILE.x-2,z:CRYSTAL_TILE.z},{x:CRYSTAL_TILE.x+1,z:CRYSTAL_TILE.z-1},{x:CRYSTAL_TILE.x-2,z:CRYSTAL_TILE.z+1},{x:CRYSTAL_TILE.x-1,z:CRYSTAL_TILE.z}];const p=starts[owner]||starts[0];const near=[[0,0],[1,0],[0,1],[-1,0],[0,-1],[1,1],[-1,-1]];for(let j=idx;j<near.length;j++){const x=p.x+near[j][0],z=p.z+near[j][1];if(!blocked(x,z)&&!state.squads.some(s=>!s.retired&&Math.hypot(s.x-x,s.z-z)<.55))return{x,z}}return p}
 function recruit(owner,archetype,type,options=null){const cost=archetype==='lone'?2:1;if(freeSlots(owner)<cost)return false;
  const base=specs.find(s=>s.type===type)||specs[0];const army=archetype==='regiment';const lone=archetype==='lone';const point=options?.position||spawnPoint(owner,ownDeployments(owner).length);
  const name=lone?'Lone Swordsman':army?`${KIND_NAMES[type]} Regiment`:base.name;
- const maxHp=lone?335:army?(type==='knight'?164:145):base.hp;
- const s={...base,lastCombatAt:state.time,regenTicksPaid:0,regenActive:false,id:state.squads.length,owner,archetype,cost,type,name,x:point.x,z:point.z,role:lone?'2-slot • two skills':army?'Two detachments · banner visual only':'Hero + soldiers',hp:maxHp,maxHp,cadenceStatVersion:1,attackSpeedBonus:0,ordinaryScheduledInterval:2,damage:lone?compensateAlliedBaseATK(49,.83):army?compensateAlliedBaseATK(type==='knight'?19:17,1.08):base.damage,range:army?(type==='archer'?3.4:type==='lancer'?1.9:1.45):base.range,rate:2,speed:lone?2.7:base.speed,cd:lone?8:base.cd,ability:lone?'Wide Slash':army?'Aura (passive)':base.ability,formation:'balanced',tacticalMode:'neutral',stanceFrom:null,stanceStart:null,stanceProgress:1,stanceDuration:.54,soldiers:lone?0:army?5:4,soldiersMax:lone?0:army?5:4,alive:true,retired:false,level:0,mutation:null,cooldown:0,cooldown2:0,cooldown3:0,cooldown4:0,attack:.15,heal:1,heading:0,bodyHeading:0,turnFrom:0,turnTo:0,turnProgress:1,turnDuration:.3,moveVelocity:0,combatFaceTime:0,aimHeading:0,route:[],motion:0,flash:0,attackPulse:0,strikeDir:{x:0,z:1},hitCount:0,mainActionCount:0,groupId:army?state.squads.length:null,regimentHalf:army?0:null};
+ const hpBonus=state?.campaign&&typeof campaignMaxHpBonus==='function'?campaignMaxHpBonus(owner):0;
+ const maxHp=(lone?335:army?(type==='knight'?164:145):base.hp)+hpBonus;
+ const nextSquadId=()=>state?.campaign&&typeof allocateCampaignSquadId==='function'?allocateCampaignSquadId():state.squads.length;
+ const squadId=nextSquadId();
+ const s={...base,lastCombatAt:state.time,regenTicksPaid:0,regenActive:false,id:squadId,owner,archetype,cost,type,name,x:point.x,z:point.z,role:lone?'2-slot • two skills':army?'Two detachments · banner visual only':'Hero + soldiers',hp:maxHp,maxHp,cadenceStatVersion:1,attackSpeedBonus:0,ordinaryScheduledInterval:2,damage:lone?compensateAlliedBaseATK(49,.83):army?compensateAlliedBaseATK(type==='knight'?19:17,1.08):base.damage,range:army?(type==='archer'?3.4:type==='lancer'?1.9:1.45):base.range,rate:2,speed:lone?2.7:base.speed,cd:lone?8:base.cd,ability:lone?'Wide Slash':army?'Aura (passive)':base.ability,formation:'balanced',tacticalMode:'neutral',stanceFrom:null,stanceStart:null,stanceProgress:1,stanceDuration:.54,soldiers:lone?0:army?5:4,soldiersMax:lone?0:army?5:4,alive:true,retired:false,level:0,mutation:null,cooldown:0,cooldown2:0,cooldown3:0,cooldown4:0,attack:.15,heal:1,heading:0,bodyHeading:0,turnFrom:0,turnTo:0,turnProgress:1,turnDuration:.3,moveVelocity:0,combatFaceTime:0,aimHeading:0,route:[],motion:0,flash:0,attackPulse:0,strikeDir:{x:0,z:1},hitCount:0,mainActionCount:0,groupId:army?squadId:null,regimentHalf:army?0:null};
  state.squads.push(s);
  if(army){
   const second=options?.position?{x:point.x<W-1?point.x+1:point.x-1,z:point.z}:spawnPoint(owner,ownDeployments(owner).length);
-  state.squads.push({...s,id:state.squads.length,cost:0,regimentHalf:1,x:second.x,z:second.z,
+  const secondId=nextSquadId();
+  state.squads.push({...s,id:secondId,cost:0,regimentHalf:1,x:second.x,z:second.z,
    hp:s.maxHp,maxHp:s.maxHp,route:[],strikeDir:{x:0,z:1},name:s.name+' · Bravo'});
  }
  reconcileViewerControls();
  if(owner===net.slot&&(selected<0||options?.select))replaceViewerSelection([s.id],s.id);cardsStamp='';dirty=true;return true}
-function startDraft(owners=[0],draftRandom){if(net.frameFatal)return;net.frameRecovery=null;net.disconnectedRunPeers.clear();if(typeof cleanupPointControl==='function')cleanupPointControl();clearViewerControls();clearWalkingVisuals();disarmTacticalCommand();localMoveTargets.clear();net.pendingTargets.clear();state=makeState();state.run=createRun(owners);state.phase='draft';state.players=[...owners];for(const owner of owners){state.drafts[owner]=randomDraft(draftRandom);state.ready[owner]=false;state.wallet[owner]=0;state.upgradeLevels[owner]={};}selected=-1;uiStamp='';cardsStamp='';$('lobby').hidden=true;dirty=true;makeCards();syncHUD();renderFlow();}
+function startDraft(owners=[0],draftRandom){if(net.frameFatal)return;net.frameRecovery=null;net.disconnectedRunPeers.clear();if(typeof cleanupAct1Campaign==='function')cleanupAct1Campaign();if(typeof cleanupPointControl==='function')cleanupPointControl();clearViewerControls();clearWalkingVisuals();disarmTacticalCommand();localMoveTargets.clear();net.pendingTargets.clear();state=makeState();state.run=createRun(owners);state.phase='draft';state.players=[...owners];for(const owner of owners){state.drafts[owner]=randomDraft(draftRandom);state.ready[owner]=false;state.wallet[owner]=0;state.upgradeLevels[owner]={};}selected=-1;uiStamp='';cardsStamp='';$('lobby').hidden=true;dirty=true;makeCards();syncHUD();renderFlow();}
 function beginWave(){suspendTacticalOrders();state.phase='combat';state.paused=false;state.wave++;state.queue=[];state.roundDoneAt=0;
  // Every wave gives solo companions an immediate fresh tactical update.
  state.aiNextThink=state.time;state.controlNextThink=state.time;
@@ -299,7 +310,7 @@ function shopOfferEligible(owner,offer){
  if(offer.kind==='supply')return !state.shopConsolationClaimed?.[owner];
  if(offer.kind==='hero'||offer.kind==='regiment')return freeSlots(owner)>=1;
  if(offer.kind==='promote'){
-  const u=state.squads[offer.unitId];
+  const u=squadById(offer.unitId);
   return !!u&&!u.retired&&u.alive&&u.owner===owner&&u.archetype==='lone'&&u.cost<4&&freeSlots(owner)>=1;
  }
  return false;
@@ -390,7 +401,7 @@ function processShop(owner,action){
    if(!recruit(owner,offer.kind,offer.type))return false;
    state.wallet[owner]-=price;
   }else if(offer.kind==='promote'){
-   const unit=state.squads[offer.unitId];
+   const unit=squadById(offer.unitId);
    if(!unit)return false;
    unit.cost++;changeAllyMaxHP(unit,Math.round(unit.maxHp*1.2));
    unit.damage*=1.16;
@@ -402,7 +413,7 @@ function processShop(owner,action){
  }else if(action.kind==='retire'){
   // Retirement is deliberately outside the three offers. Its transaction is
   // still confirmed by the client before this authoritative host operation.
-  const unit=state.squads[action.unitId];
+  const unit=squadById(action.unitId);
   if(!unit||unit.retired||unit.owner!==owner||unit.cost<=0||
      ownDeployments(owner).length<=1||wallet<SHOP_RETIRE_COST)return false;
   state.wallet[owner]-=SHOP_RETIRE_COST;

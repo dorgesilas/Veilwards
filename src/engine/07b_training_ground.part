@@ -33,7 +33,7 @@ function selectTrainingDamageTarget(kind,id){
 }
 function trainingDamageFocusSelected(){
  if(!trainingDamageAllowed())return;
- const unit=state.squads[selected];
+ const unit=squadById(selected);
  if(unit&&isSquadSelected(unit.id))selectTrainingDamageTarget('ally',unit.id);
  else{trainingDamageTarget=null;trainingDamageLastHit=null;renderTrainingDamageControls();}
 }
@@ -177,7 +177,7 @@ function trainingSpawnAt(x,z){
   if(archetype==='regiment'&&!REGIMENTS.includes(type))return false;
   if(archetype==='lone'&&type!=='vanguard')return false;
   if(!recruit(0,archetype,type,{position,select:true}))return false;
-  const unit=state.squads[selected];
+  const unit=squadById(selected);
   if(tier){
    const count=tier==='champion'?3:4;
    unit.cost=count;unit.maxHp=Math.round(unit.maxHp*(count===3?1.2:1.44));

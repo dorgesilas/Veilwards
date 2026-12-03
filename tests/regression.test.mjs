@@ -14,6 +14,7 @@ const read=number=>readFileSync(join(root,'src','engine',number),'utf8');
 const rules=read('02_terrain_state_draft_and_shop.part')+'\n'+read('03_pathfinding_ai_and_combat.part');
 const runRules=read('07_run_controller_and_encounters.part');
 const pointControlRules=read('07a_point_control_objectives.part');
+const act1CampaignRules=read('07g_act1_campaign.part');
 const upgrades=read('03a_combat_effects_and_upgrade_registry.part');
 const heroFocus=read('03b_hero_focus.part');
 const renderer=read('04_world_camera_and_rendering.part');
@@ -61,6 +62,7 @@ function makeHarness(){
  runInContext(heroFocus,ctx);
  runInContext(runRules,ctx);
  runInContext(pointControlRules,ctx);
+ runInContext(act1CampaignRules,ctx);
  const wireStart=network.indexOf('const SQUAD_WIRE_KEYS=');
  const wireEnd=network.indexOf('function correctVisual(',wireStart);
  assert.ok(wireStart>=0&&wireEnd>wireStart);
@@ -9038,6 +9040,267 @@ test('ACT-I-DEP-01 mount preserves campaign state and export/hydrate persists un
  assert.equal(plain(runInContext("claimPointControlReward('rew-camp-1')",h.ctx)).duplicate,true);
  assert.equal(plain(runInContext("claimPointControlReward('rew-chest-1')",h.ctx)).duplicate,true);
 });
+
+// ============================================================================
+// ACT-I-01A — Experimental Act I Campaign (Landing) & Multi-Node Boundaries
+// ============================================================================
+
+test('ACT-I-01A: synchronous exception-safe withCampaignNodeContext preserves viewer state and stable army IDs',()=>{
+ const h=makeHarness(),a=h.api;
+ const plain=v=>JSON.parse(JSON.stringify(v));
+ runInContext('startAct1Campaign({players:[0,1]})',h.ctx);
+ assert.equal(runInContext('act1Campaign.viewerNodeId',h.ctx),'beachhead');
+ assert.equal(runInContext('W',h.ctx),41);
+ // Campaign-wide stable monotonic squad IDs across two players (0,1 for P0; 2,3 for P1)
+ const bhIds=plain(runInContext('state.squads.map(s=>[s.owner,s.id])',h.ctx));
+ assert.deepEqual(bhIds,[[0,0],[0,1],[1,2],[1,3]]);
+
+ // Pre-create Wilderness node off-screen and verify viewer-local state is untouched
+ const beforeCam=plain(runInContext('cameraRig',h.ctx));
+ const beforeSel=plain(runInContext('[selected,[...selectedSquadIds]]',h.ctx));
+ runInContext("ensureCampaignNodeContext('wilderness')",h.ctx);
+ assert.equal(runInContext('act1Campaign.viewerNodeId',h.ctx),'beachhead');
+ assert.equal(runInContext('W',h.ctx),41,'creating off-screen node must not mutate active viewer map W');
+ assert.deepEqual(plain(runInContext('cameraRig',h.ctx)),beforeCam);
+ assert.deepEqual(plain(runInContext('[selected,[...selectedSquadIds]]',h.ctx)),beforeSel);
+
+ // Exception inside withCampaignNodeContext restores prior node globals synchronously
+ assert.throws(()=>{
+  runInContext("withCampaignNodeContext('wilderness',()=>{if(W!==55)throw Error('wrong-W');throw Error('boom');})",h.ctx);
+ },/boom/);
+ assert.equal(runInContext('W',h.ctx),41,'exception inside withCampaignNodeContext must restore Beachhead W=41');
+ assert.equal(runInContext('state.campaignNodeId',h.ctx),'beachhead');
+
+ // Unlock wilderness and transfer ONLY Player 1 (squads 2, 3) into Wilderness; verify squadById works with non-zero-based IDs
+ runInContext("act1Campaign.unlockedNodes.push('wilderness')",h.ctx);
+ const tr=plain(runInContext("travelCampaignOwner(1,'wilderness')",h.ctx));
+ assert.equal(tr.ok,true);
+ assert.deepEqual(tr.squadIds,[2,3]);
+ assert.equal(runInContext('act1Campaign.viewerNodeId',h.ctx),'beachhead','remote owner travel must not switch local viewer');
+ assert.equal(runInContext('W',h.ctx),41);
+
+ const remoteCmd=plain(runInContext(`
+  withCampaignNodeContext('wilderness',()=>{
+   const moved=applyAction(2,{type:'move',x:8,z:12},1);
+   const u=squadById(2);
+   return {w:W,moved,id:u?.id,routeLen:u?.route?.length||0,ids:state.squads.map(s=>s.id)};
+  })
+ `,h.ctx));
+ assert.equal(remoteCmd.w,55);
+ assert.equal(remoteCmd.moved,true,'applyAction(2) must resolve via squadById in non-zero-based node array');
+ assert.equal(remoteCmd.id,2);
+ assert.ok(remoteCmd.routeLen>0);
+ assert.deepEqual(remoteCmd.ids,[2,3]);
+ // Host viewer still on Beachhead with squads [0, 1]
+ assert.deepEqual(plain(runInContext('state.squads.map(s=>s.id)',h.ctx)),[0,1]);
+});
+
+test('ACT-I-01A: Beachhead safe landing, mandatory unlock, physical treasure & cross-node entitlement without duplicates',()=>{
+ const h=makeHarness(),a=h.api;
+ const plain=v=>JSON.parse(JSON.stringify(v));
+ runInContext('startAct1Campaign({players:[0,1],startingGold:10})',h.ctx);
+ // Move Player 1 to Wilderness once unlocked later; first verify Beachhead safe landing
+ const step=sec=>{for(let i=0;i<Math.round(sec*20);i++)a.update(.05);};
+ step(2);
+ const p0Squads=runInContext('state.squads.filter(s=>s.owner===0)',h.ctx);
+ assert.equal(p0Squads.every(s=>s.hp===s.maxHp),true,'Beachhead landing zone is safe');
+ assert.equal(runInContext('state.ended',h.ctx),false);
+
+ // Defeat mandatory ridge defenders & capture bh-ridge
+ const goldBefore=runInContext('act1Campaign.walletByOwner[0]',h.ctx);
+ runInContext(`
+  for(const e of state.enemies.filter(e=>e.pcObjectiveId==='bh-ridge'))hurt(e,9999);
+  const s0=squadById(0),s1=squadById(1);
+  s0.x=21;s0.z=10;s1.x=20.5;s1.z=10;
+ `,h.ctx);
+ step(10); // 2 armies = 2.0/s over 18 capacity => 9s to capture
+ assert.equal(runInContext('state.ended',h.ctx),false,'mandatory completion must not automatically terminate battlefield');
+ assert.equal(runInContext("act1Campaign.unlockedNodes.includes('wilderness')",h.ctx),true,'Wilderness unlocked');
+ // Enemy kill gold (2 wisp=2 + 1 swift=2 = 4) + mandatory bh-ridge gold (18) = +22 shared to BOTH P0 & P1!
+ assert.equal(runInContext('act1Campaign.walletByOwner[0]',h.ctx),goldBefore+22,'P0 receives enemy + mandatory gold');
+ assert.equal(runInContext('act1Campaign.walletByOwner[1]',h.ctx),goldBefore+22,'P1 automatically shares enemy + mandatory gold');
+
+ // Move P1 to Wilderness so P1 is in a different node when P0 clears Beachhead optional guarded treasure
+ assert.equal(plain(runInContext("travelCampaignOwner(1,'wilderness')",h.ctx)).ok,true);
+
+ // Clear optional guarded treasure (bh-cache, elimination-only); leaving area must NOT count as defeat
+ runInContext('squadById(0).x=24;squadById(0).z=17;squadById(1).x=24;squadById(1).z=16;',h.ctx);
+ step(.2); // activate site
+ assert.equal(runInContext("state.pointControl.sites.find(s=>s.id==='bh-cache').status",h.ctx),'active');
+ // Move one defender far away from marked area -> must NOT clear site!
+ runInContext(`
+  const defs=state.enemies.filter(e=>e.pcSiteId==='bh-cache'&&e.hp>0);
+  defs[0].x=3;defs[0].z=3;
+  for(const extra of defs.slice(1))hurt(extra,9999);
+ `,h.ctx);
+ step(.5);
+ assert.equal(runInContext("state.pointControl.sites.find(s=>s.id==='bh-cache').cleared",h.ctx),false,'defender leaving marked area must not count as defeat');
+
+ // Now defeat last defender -> elimination-only clears immediately and spawns physical treasure pickup!
+ runInContext(`
+  const last=state.enemies.find(e=>e.pcSiteId==='bh-cache'&&e.hp>0);
+  hurt(last,9999);
+ `,h.ctx);
+ step(.1);
+ assert.equal(runInContext("state.pointControl.sites.find(s=>s.id==='bh-cache').cleared",h.ctx),true);
+ const pickupCount=runInContext("act1Campaign.nodeContexts.get('beachhead').pickups.filter(p=>!p.collected).length",h.ctx);
+ assert.equal(pickupCount,1,'physical treasure pickup spawned on-site');
+
+ // Separate ledger: C01 claimedRewardIds marks objective secured, but P0 has NOT physically collected treasure yet!
+ assert.equal(runInContext("state.pointControl.claimedRewardIds.includes('act1:beachhead:cache')",h.ctx),true);
+ assert.equal(runInContext("act1Campaign.entitlementLedger.get('act1:beachhead:cache').claimedBy.has(0)",h.ctx),false);
+ const atkBefore=runInContext('evaluateUnitCombinedATK(squadById(0))',h.ctx);
+ const p0GoldBeforePickup=runInContext('act1Campaign.walletByOwner[0]',h.ctx);
+
+ // Walk P0 army physically onto treasure (28, 17)
+ runInContext('squadById(0).x=28;squadById(0).z=17;',h.ctx);
+ step(.1);
+ assert.equal(runInContext("act1Campaign.nodeContexts.get('beachhead').pickups[0].collected",h.ctx),true);
+ assert.equal(runInContext("act1Campaign.entitlementLedger.get('act1:beachhead:cache').claimedBy.has(0)",h.ctx),true);
+ assert.equal(runInContext('act1Campaign.walletByOwner[0]',h.ctx),p0GoldBeforePickup+10);
+ assert.ok(runInContext('evaluateUnitCombinedATK(squadById(0))',h.ctx)>atkBefore,'treasure +1 Field ATK applied');
+ // Duplicate claim for P0 rejected
+ assert.equal(plain(runInContext("claimCampaignEntitlement(0,'act1:beachhead:cache','physical')",h.ctx)).duplicate,true);
+
+ // P1 in Wilderness collects the SAME secured entitlement at Wilderness extraction point — once only!
+ const p1Claim=plain(runInContext("withCampaignNodeContext('wilderness',()=>claimCampaignEntitlement(1,'act1:beachhead:cache','extraction'))",h.ctx));
+ assert.equal(p1Claim.claimed,true,'other player can collect secured special entitlement at extraction in their own node');
+ const p1Dup=plain(runInContext("withCampaignNodeContext('wilderness',()=>claimCampaignEntitlement(1,'act1:beachhead:cache','extraction'))",h.ctx));
+ assert.equal(p1Dup.duplicate,true,'duplicate entitlement claim prevented');
+});
+
+test('ACT-I-01A: travel extraction rules (inner, rally, disengage), return & fast travel, persistence, and unfinished capture reset',()=>{
+ const h=makeHarness(),a=h.api;
+ const plain=v=>JSON.parse(JSON.stringify(v));
+ runInContext('startAct1Campaign({players:[0]})',h.ctx);
+ runInContext("act1Campaign.unlockedNodes.push('wilderness','outpost')",h.ctx);
+ const step=sec=>{for(let i=0;i<Math.round(sec*20);i++)a.update(.05);};
+
+ // 1) No army in inner zone -> rejected
+ runInContext('squadById(0).x=10;squadById(0).z=10;squadById(1).x=10;squadById(1).z=11;',h.ctx);
+ assert.equal(plain(runInContext("travelCampaignOwner(0,'wilderness')",h.ctx)).reason,'enter-inner-zone');
+
+ // 2) One army in inner zone of bh-east-extract (37,10), second army outside rally -> rejected
+ runInContext('squadById(0).x=37;squadById(0).z=10;squadById(1).x=20;squadById(1).z=10;',h.ctx);
+ assert.equal(plain(runInContext("travelCampaignOwner(0,'wilderness')",h.ctx)).reason,'rally-all-armies');
+
+ // 3) Both rallied, but recently in combat -> rejected with combat-disengaging
+ runInContext('squadById(1).x=35;squadById(1).z=10;squadById(0).lastCombatAt=state.time;',h.ctx);
+ assert.equal(plain(runInContext("travelCampaignOwner(0,'wilderness')",h.ctx)).reason,'combat-disengaging');
+
+ // 4) Start partial capture on bh-ridge AND injure a ridge defender before leaving Beachhead
+ runInContext(`
+  const ridge=state.pointControl.objectives.find(o=>o.id==='bh-ridge');
+  ridge.progress=9.5;
+  const e0=state.enemies.find(e=>e.pcEnemyKey==='bh-ridge-1');
+  const e1=state.enemies.find(e=>e.pcEnemyKey==='bh-ridge-2');
+  e0.hp=29;
+  hurt(e1,9999); // kill 1 defender
+ `,h.ctx);
+ step(3.2); // disengage timer elapses cleanly
+
+ // Travel to Wilderness -> transfers ALL armies together!
+ const toWl=plain(runInContext("travelCampaignOwner(0,'wilderness')",h.ctx));
+ assert.equal(toWl.ok,true);
+ assert.deepEqual(toWl.squadIds,[0,1]);
+ assert.equal(runInContext('state.campaignNodeId',h.ctx),'wilderness');
+ assert.equal(runInContext('W',h.ctx),55);
+
+ // Check Beachhead persistence while away: defeated enemy stayed dead, injured enemy kept HP=29, unfinished capture progress RESET to 0!
+ const bhPersisted=plain(runInContext(`
+  withCampaignNodeContext('beachhead',()=>{
+   const ridge=state.pointControl.objectives.find(o=>o.id==='bh-ridge');
+   const e0=state.enemies.find(e=>e.pcEnemyKey==='bh-ridge-1');
+   const e1=state.enemies.find(e=>e.pcEnemyKey==='bh-ridge-2');
+   return {progress:ridge.progress,owner:ridge.owner,e0Hp:e0?.hp??null,e1Alive:!!e1};
+  })
+ `,h.ctx));
+ assert.equal(bhPersisted.progress,0,'unfinished capture progress must reset on departure');
+ assert.equal(bhPersisted.e0Hp,29,'surviving enemy HP preserved without recovery');
+ assert.equal(bhPersisted.e1Alive,false,'defeated enemy remains defeated');
+
+ // Wilderness avoidable encounters: walking along central trail (z=12) past x=20..30 must NOT activate north/south optional camps!
+ runInContext('squadById(0).x=24;squadById(0).z=12;squadById(1).x=25;squadById(1).z=12;',h.ctx);
+ step(.5);
+ const wlSites=plain(runInContext('state.pointControl.sites.map(s=>[s.id,s.status])',h.ctx));
+ assert.deepEqual(wlSites,[['wl-raider-camp','dormant'],['wl-hollow-stash','dormant']],'optional Wilderness camps avoidable along central corridor');
+
+ // Return travel from Wilderness -> Beachhead & fast travel Beachhead -> Forward Outpost
+ runInContext('squadById(0).x=4;squadById(0).z=12;squadById(1).x=5;squadById(1).z=12;',h.ctx);
+ assert.equal(plain(runInContext("travelCampaignOwner(0,'beachhead')",h.ctx)).ok,true,'return travel to Beachhead');
+ assert.equal(runInContext('state.campaignNodeId',h.ctx),'beachhead');
+ assert.equal(plain(runInContext("travelCampaignOwner(0,'outpost')",h.ctx)).ok,true,'eligible fast travel to Forward Outpost');
+ assert.equal(runInContext('state.campaignNodeId',h.ctx),'outpost');
+ assert.equal(runInContext('W',h.ctx),51);
+});
+
+test('ACT-I-01A: logistics (medical heal, camp recruit), non-pausing field upgrades, and Forward Outpost departure boundary',()=>{
+ const h=makeHarness(),a=h.api;
+ const plain=v=>JSON.parse(JSON.stringify(v));
+ runInContext('startAct1Campaign({players:[0],startingGold:50})',h.ctx);
+ const step=sec=>{for(let i=0;i<Math.round(sec*20);i++)a.update(.05);};
+
+ // 1) Medical camp enhanced healing + soldier restoration (and default crystal heal disabled outside medical camp)
+ runInContext(`
+  const s0=squadById(0);
+  s0.x=2;s0.z=10; // inside crystalTile radius=2, outside medical camp (6,7)
+  s0.hp=80;s0.soldiers=2;s0.lastCombatAt=state.time;
+ `,h.ctx);
+ step(1.0);
+ assert.equal(runInContext('squadById(0).hp',h.ctx),80,'default legacy crystal heal disabled in campaign mode');
+ runInContext('squadById(0).x=6;squadById(0).z=7;',h.ctx); // Inside bh-med Medical Camp
+ step(4.0); // 1.25s OOC threshold + 2.75s enhanced Medical Camp heal & soldier restoration
+ assert.ok(runInContext('squadById(0).hp',h.ctx)>120,'Medical Camp provides enhanced healing');
+ assert.ok(runInContext('squadById(0).soldiers',h.ctx)>=3,'Medical Camp restores lost soldiers');
+
+ // 2) Non-pausing temporary field upgrades (+1 ATK, +1 HP, +0.1 move speed)
+ const atk0=runInContext('evaluateUnitCombinedATK(squadById(0))',h.ctx);
+ const maxHp0=runInContext('squadById(0).maxHp',h.ctx);
+ const spd0=runInContext('marchMaxSpeed(squadById(0))',h.ctx);
+ assert.equal(plain(runInContext("purchaseCampaignEffect(0,'atk')",h.ctx)).ok,true);
+ assert.equal(plain(runInContext("purchaseCampaignEffect(0,'hp')",h.ctx)).ok,true);
+ assert.equal(plain(runInContext("purchaseCampaignEffect(0,'speed')",h.ctx)).ok,true);
+ assert.equal(runInContext('state.paused',h.ctx),false,'field upgrades must never globally pause gameplay');
+ assert.ok(runInContext('evaluateUnitCombinedATK(squadById(0))',h.ctx)>atk0,'+1 ATK applied');
+ assert.equal(runInContext('squadById(0).maxHp',h.ctx),maxHp0+1,'+1 HP applied');
+ assertNear(runInContext('marchMaxSpeed(squadById(0))',h.ctx),spd0+0.1,'+0.1 move speed applied');
+
+ // 3) Camp recruitment: blocked away from camp, allowed at extraction/military camp, inherits HP bonus & monotonic ID
+ runInContext('squadById(0).x=18;squadById(0).z=4;squadById(1).x=19;squadById(1).z=4;',h.ctx);
+ assert.equal(plain(runInContext("campaignRecruit(0,'hero:healer')",h.ctx)).reason,'not-at-camp');
+ runInContext('squadById(0).x=4;squadById(0).z=10;',h.ctx);
+ const rec=plain(runInContext("campaignRecruit(0,'hero:healer')",h.ctx));
+ assert.equal(rec.ok,true);
+ assert.deepEqual(rec.squadIds,[2],'newly recruited army gets next monotonic campaign ID');
+ assert.equal(runInContext('squadById(2).maxHp',h.ctx),141,'newly recruited army inherits +1 Field HP');
+
+ // 4) Forward Outpost mandatory completion unlocks Act I departure WITHOUT ending battlefield, then departure ends Act I cleanly
+ runInContext("act1Campaign.unlockedNodes.push('wilderness','outpost')",h.ctx);
+ runInContext('for(const s of state.squads){s.x=4;s.z=10;}',h.ctx);
+ assert.equal(plain(runInContext("travelCampaignOwner(0,'outpost')",h.ctx)).ok,true);
+ // Cannot depart before mandatory completion
+ runInContext('for(const s of state.squads){s.x=47;s.z=12;}',h.ctx);
+ assert.equal(plain(runInContext('completeAct1Departure(0)',h.ctx)).reason,'act-incomplete');
+ // Clear defenders and capture BOTH fo-gate and fo-citadel
+ runInContext(`
+  for(const e of state.enemies.filter(e=>e.pcObjectiveId==='fo-gate'||e.pcObjectiveId==='fo-citadel'))hurt(e,9999);
+  const ss=state.squads;
+  ss[0].x=24;ss[0].z=14;ss[1].x=24.2;ss[1].z=14;ss[2].x=40;ss[2].z=12;
+ `,h.ctx);
+ step(16);
+ runInContext('for(const s of state.squads){s.x=40;s.z=12;}',h.ctx);
+ step(12);
+ assert.equal(runInContext('act1Campaign.actComplete',h.ctx),true,'securing Forward Outpost unlocks Act I departure');
+ assert.equal(runInContext('state.ended',h.ctx),false,'mandatory completion does NOT immediately end Forward Outpost');
+
+ // Rally at Act I Departure Boundary (47,12) & disengage -> cleanly concludes Act I
+ runInContext('for(const s of state.squads){s.x=47;s.z=12;s.lastCombatAt=-999;}',h.ctx);
+ const dep=plain(runInContext('completeAct1Departure(0)',h.ctx));
+ assert.equal(dep.ok,true);
+ assert.equal(runInContext('state.ended',h.ctx),true);
+ assert.equal(runInContext('state.win',h.ctx),true);
+});
+
 
 
 

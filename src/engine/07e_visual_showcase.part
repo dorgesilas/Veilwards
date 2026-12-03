@@ -270,9 +270,9 @@ function closeVisualShowcase(){
 function showcaseCommandAt(point,forced,pressedId){
  if(benchmarkRun)return false;
  const tile=pickTile(point);
- const unit=!forced&&(state.squads[pressedId]??findSquad(point)??squadOnOccupiedTile(tile,point));
+ const unit=!forced&&(squadById(pressedId)??findSquad(point)??squadOnOccupiedTile(tile,point));
  if(unit){selectShowcaseSquad(unit.id);return true;}
- const squad=state.squads[selected];
+ const squad=squadById(selected);
  if(!squad||!tile||blocked(tile.x,tile.z))return false;
  if(state.squads.some(other=>other!==squad&&(dist(other,tile)<.7||(other.route.length&&dist(other.route.at(-1),tile)<.7)))){
   notify('That tile is occupied.',1.2);return false;

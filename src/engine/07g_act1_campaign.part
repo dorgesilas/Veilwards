@@ -1,0 +1,1421 @@
+// ============================================================================
+// VEILWARDS — ACT-I-01A: Experimental Act I Campaign (Landing)
+// Isolated campaign module using Host-side Node Context Swapping
+// (withCampaignNodeContext) and a shared Campaign Expedition Ledger.
+// Multiplayer-compatible state boundaries; ACT-I-01B live multi-node sync
+// remains deferred to its own gate. NAV-01 is not incorporated.
+// ============================================================================
+
+const ACT1_CAMPAIGN_CONFIG=Object.freeze({
+ actId:'act-1',
+ actTitle:'Act I — Landing',
+ disengageSeconds:3.0,
+ combatThreatRadius:3.5,
+ innerExtractionRadius:2.2,
+ rallyExtractionRadius:5.5,
+ campInteractRadius:3.8,
+ medicalHealRadius:3.8,
+ medicalHealPerSecond:18,
+ medicalOutOfCombatSeconds:1.25,
+ medicalSoldierRestoreSeconds:2.5,
+ treasurePickupRadius:2.2,
+ startingGold:14,
+ startingRoster:Object.freeze([
+  Object.freeze({archetype:'hero',type:'vanguard'}),
+  Object.freeze({archetype:'hero',type:'archer'})
+ ]),
+ enemyKillGold:Object.freeze({wisp:1,swift:2,brute:4,default:1}),
+ mandatoryRewardGold:Object.freeze({
+  'bh-ridge':18,
+  'wl-crossing':24,
+  'fo-gate':15,
+  'fo-citadel':35
+ }),
+ recruitCatalog:Object.freeze([
+  Object.freeze({key:'hero:vanguard',label:'Bran (Vanguard)',archetype:'hero',type:'vanguard',cost:10,slots:1}),
+  Object.freeze({key:'hero:lancer',label:'Kael (Lancer)',archetype:'hero',type:'lancer',cost:12,slots:1}),
+  Object.freeze({key:'hero:archer',label:'Wren (Archer)',archetype:'hero',type:'archer',cost:12,slots:1}),
+  Object.freeze({key:'hero:healer',label:'Mira (Healer)',archetype:'hero',type:'healer',cost:11,slots:1}),
+  Object.freeze({key:'regiment:vanguard',label:'Vanguard Reg.',archetype:'regiment',type:'vanguard',cost:14,slots:1}),
+  Object.freeze({key:'regiment:archer',label:'Archer Reg.',archetype:'regiment',type:'archer',cost:15,slots:1}),
+  Object.freeze({key:'lone:vanguard',label:'Lone Hero',archetype:'lone',type:'vanguard',cost:20,slots:2})
+ ]),
+ progressionEffects:Object.freeze({
+  atk:Object.freeze({key:'atk',label:'Field Sharpening',stat:'atk',delta:1,cost:8,maxStacks:10,unit:'ATK'}),
+  hp:Object.freeze({key:'hp',label:'Reinforced Armor',stat:'hp',delta:1,cost:6,maxStacks:20,unit:'HP'}),
+  speed:Object.freeze({key:'speed',label:'Forced March',stat:'speed',delta:.1,cost:8,maxStacks:6,unit:'Speed'})
+ })
+});
+
+const ACT1_NODE_ORDER=Object.freeze(['beachhead','wilderness','outpost']);
+
+// Register dedicated Act I campaign battlefield maps via reusable 07a helper.
+if(typeof registerPointControlMap==='function'){
+ registerPointControlMap({
+  id:'act1-beachhead-41x21',
+  width:41,
+  height:21,
+  crystalTile:{x:4,z:10},
+  obstacles:['12,7','12,13','16,4','16,16','26,7','26,12','32,6','32,15'],
+  flatZones:[
+   {x:4,z:10,radius:4.5},{x:6,z:7,radius:3.5},{x:21,z:10,radius:4},
+   {x:28,z:17,radius:3.5},{x:37,z:10,radius:4.5}
+  ]
+ });
+ registerPointControlMap({
+  id:'act1-wilderness-55x25',
+  width:55,
+  height:25,
+  crystalTile:{x:4,z:12},
+  obstacles:['11,9','11,15','19,9','22,16','31,9','34,16','44,8','44,16'],
+  flatZones:[
+   {x:4,z:12,radius:4.5},{x:7,z:15,radius:3.5},{x:20,z:4,radius:3.5},
+   {x:25,z:12,radius:3.5},{x:29,z:21,radius:3.5},{x:40,z:12,radius:4},
+   {x:50,z:12,radius:4.5}
+  ]
+ });
+ registerPointControlMap({
+  id:'act1-outpost-51x25',
+  width:51,
+  height:25,
+  crystalTile:{x:4,z:12},
+  obstacles:['13,8','13,16','20,9','20,18','31,7','31,17','35,9','35,15'],
+  flatZones:[
+   {x:4,z:12,radius:4.5},{x:7,z:9,radius:3.5},{x:7,z:15,radius:3.5},
+   {x:24,z:4,radius:3.5},{x:24,z:14,radius:4},{x:40,z:12,radius:4.5},
+   {x:47,z:12,radius:4.5}
+  ]
+ });
+}
+
+const ACT1_TREASURE_REWARDS=Object.freeze({
+ 'act1:beachhead:cache':Object.freeze({
+  rewardId:'act1:beachhead:cache',
+  title:'Sunken Supply Cache',
+  sourceNode:'beachhead',
+  bonusGold:10,
+  bonusEffects:Object.freeze({atk:1}),
+  summary:'+10 Gold · +1 Field ATK'
+ }),
+ 'act1:wilderness:raider-camp':Object.freeze({
+  rewardId:'act1:wilderness:raider-camp',
+  title:'Raider Scout Provisions',
+  sourceNode:'wilderness',
+  bonusGold:12,
+  bonusEffects:Object.freeze({speed:1}),
+  summary:'+12 Gold · +0.1 Move Speed'
+ }),
+ 'act1:wilderness:hollow-stash':Object.freeze({
+  rewardId:'act1:wilderness:hollow-stash',
+  title:'Hollow Trail Stash',
+  sourceNode:'wilderness',
+  bonusGold:10,
+  bonusEffects:Object.freeze({hp:1}),
+  summary:'+10 Gold · +1 Field HP'
+ }),
+ 'act1:outpost:armory':Object.freeze({
+  rewardId:'act1:outpost:armory',
+  title:'Outpost Armory Crate',
+  sourceNode:'outpost',
+  bonusGold:15,
+  bonusEffects:Object.freeze({atk:1,hp:1}),
+  summary:'+15 Gold · +1 Field ATK · +1 Field HP'
+ })
+});
+
+const ACT1_NODE_SPECS=Object.freeze({
+ beachhead:Object.freeze({
+  nodeId:'beachhead',
+  name:'Beachhead',
+  subtitle:'Landing & Coastal Ridge',
+  mapId:'act1-beachhead-41x21',
+  unlocksNode:'wilderness',
+  defaultArrival:{x:4,z:10},
+  arrivalFrom:Object.freeze({wilderness:{x:36,z:10},outpost:{x:4,z:10}}),
+  extractions:Object.freeze([
+   Object.freeze({id:'bh-west-extract',label:'Landing Extraction',x:4,z:10,kind:'hub',links:['wilderness']}),
+   Object.freeze({id:'bh-east-extract',label:'East Trail → Wilderness',x:37,z:10,kind:'forward',links:['wilderness']})
+  ]),
+  camps:Object.freeze([
+   Object.freeze({id:'bh-med',kind:'medical',label:'Field Aid Tent',x:6,z:7}),
+   Object.freeze({id:'bh-mil',kind:'military',label:'Landing Camp',x:4,z:10})
+  ]),
+  battlefieldSpec:Object.freeze({
+   id:'act1-beachhead',
+   title:'Act I — Beachhead',
+   mapId:'act1-beachhead-41x21',
+   crystalTile:{x:4,z:10},
+   mode:'mixed',
+   autoEndOnComplete:false,
+   config:{captureRadius:3,mandatoryCapacity:18,friendlyCap:3,enemyCaptureRate:1,activationRadius:6,pursuitLimit:9,dormancyDelay:2},
+   objectives:[
+    {id:'bh-ridge',label:'R',name:'Landing Ridge',x:21,z:10,role:'mandatory',required:true,capacity:18,radius:3,rewardId:'act1:beachhead:ridge'}
+   ],
+   enemies:[
+    {key:'bh-ridge-1',kind:'wisp',x:21,z:9,pcRole:'defender',pcObjectiveId:'bh-ridge'},
+    {key:'bh-ridge-2',kind:'wisp',x:22,z:10,pcRole:'defender',pcObjectiveId:'bh-ridge'},
+    {key:'bh-ridge-3',kind:'swift',x:21,z:11,pcRole:'defender',pcObjectiveId:'bh-ridge'}
+   ],
+   sites:[
+    {
+     id:'bh-cache',objectiveId:'bh-cache',label:'T',name:'Sunken Cache (Opt)',
+     x:28,z:17,required:false,kind:'treasure',completionMode:'eliminate-only',
+     detectionRadius:6,pursuitLimit:9,rewardId:'act1:beachhead:cache',
+     defenders:[
+      {key:'bh-cache-1',kind:'wisp',x:27,z:17},
+      {key:'bh-cache-2',kind:'wisp',x:29,z:17},
+      {key:'bh-cache-3',kind:'brute',x:28,z:16}
+     ]
+    }
+   ]
+  })
+ }),
+ wilderness:Object.freeze({
+  nodeId:'wilderness',
+  name:'Wilderness',
+  subtitle:'Avoidable Camps & Woodland Crossing',
+  mapId:'act1-wilderness-55x25',
+  unlocksNode:'outpost',
+  defaultArrival:{x:4,z:12},
+  arrivalFrom:Object.freeze({beachhead:{x:4,z:12},outpost:{x:49,z:12}}),
+  extractions:Object.freeze([
+   Object.freeze({id:'wl-west-extract',label:'West Trail → Beachhead',x:4,z:12,kind:'return',links:['beachhead']}),
+   Object.freeze({id:'wl-east-extract',label:'East Trail → Outpost',x:50,z:12,kind:'forward',links:['outpost']})
+  ]),
+  camps:Object.freeze([
+   Object.freeze({id:'wl-med',kind:'medical',label:'Trail Aid Camp',x:7,z:15}),
+   Object.freeze({id:'wl-mil',kind:'military',label:'Forward Supply Post',x:25,z:12})
+  ]),
+  battlefieldSpec:Object.freeze({
+   id:'act1-wilderness',
+   title:'Act I — Wilderness',
+   mapId:'act1-wilderness-55x25',
+   crystalTile:{x:4,z:12},
+   mode:'mixed',
+   autoEndOnComplete:false,
+   config:{captureRadius:3,mandatoryCapacity:22,friendlyCap:3,enemyCaptureRate:1,activationRadius:6,pursuitLimit:9,dormancyDelay:2},
+   objectives:[
+    {id:'wl-crossing',label:'W',name:'Woodland Crossing',x:40,z:12,role:'mandatory',required:true,capacity:22,radius:3,rewardId:'act1:wilderness:crossing'}
+   ],
+   enemies:[
+    {key:'wl-cross-1',kind:'brute',x:40,z:11,pcRole:'defender',pcObjectiveId:'wl-crossing'},
+    {key:'wl-cross-2',kind:'wisp',x:41,z:12,pcRole:'defender',pcObjectiveId:'wl-crossing'},
+    {key:'wl-cross-3',kind:'wisp',x:39,z:13,pcRole:'defender',pcObjectiveId:'wl-crossing'},
+    {key:'wl-cross-4',kind:'swift',x:41,z:13,pcRole:'defender',pcObjectiveId:'wl-crossing'}
+   ],
+   sites:[
+    {
+     id:'wl-raider-camp',objectiveId:'wl-raider-camp',label:'C1',name:'Raider Camp (Opt)',
+     x:20,z:4,required:false,kind:'clearance',completionMode:'eliminate-only',
+     detectionRadius:6,pursuitLimit:9,rewardId:'act1:wilderness:raider-camp',
+     defenders:[
+      {key:'wl-rc-1',kind:'swift',x:19,z:4},
+      {key:'wl-rc-2',kind:'swift',x:21,z:4},
+      {key:'wl-rc-3',kind:'wisp',x:20,z:5}
+     ]
+    },
+    {
+     id:'wl-hollow-stash',objectiveId:'wl-hollow-stash',label:'T',name:'Hollow Stash (Opt)',
+     x:29,z:21,required:false,kind:'treasure',completionMode:'eliminate-only',
+     detectionRadius:6,pursuitLimit:9,rewardId:'act1:wilderness:hollow-stash',
+     defenders:[
+      {key:'wl-hs-1',kind:'brute',x:29,z:20},
+      {key:'wl-hs-2',kind:'wisp',x:28,z:21},
+      {key:'wl-hs-3',kind:'wisp',x:30,z:21}
+     ]
+    }
+   ]
+  })
+ }),
+ outpost:Object.freeze({
+  nodeId:'outpost',
+  name:'Forward Outpost',
+  subtitle:'Bastion Assault & Act I Departure',
+  mapId:'act1-outpost-51x25',
+  unlocksNode:null,
+  defaultArrival:{x:4,z:12},
+  arrivalFrom:Object.freeze({wilderness:{x:4,z:12},beachhead:{x:4,z:12}}),
+  extractions:Object.freeze([
+   Object.freeze({id:'fo-west-extract',label:'West Staging → Wilderness',x:4,z:12,kind:'return',links:['wilderness','beachhead']}),
+   Object.freeze({id:'fo-departure',label:'Act I Departure Boundary',x:47,z:12,kind:'act-departure',links:[]})
+  ]),
+  camps:Object.freeze([
+   Object.freeze({id:'fo-med',kind:'medical',label:'Outpost Aid Tent',x:7,z:9}),
+   Object.freeze({id:'fo-mil',kind:'military',label:'Staging Camp',x:7,z:15})
+  ]),
+  battlefieldSpec:Object.freeze({
+   id:'act1-outpost',
+   title:'Act I — Forward Outpost',
+   mapId:'act1-outpost-51x25',
+   crystalTile:{x:4,z:12},
+   mode:'mixed',
+   autoEndOnComplete:false,
+   config:{captureRadius:3,mandatoryCapacity:24,friendlyCap:3,enemyCaptureRate:1,activationRadius:6,pursuitLimit:9,dormancyDelay:2},
+   objectives:[
+    {id:'fo-gate',label:'G',name:'Outer Bastion Gate',x:24,z:14,role:'mandatory',required:true,capacity:20,radius:3,rewardId:'act1:outpost:gate'},
+    {id:'fo-citadel',label:'C',name:'Command Citadel',x:40,z:12,role:'mandatory',required:true,capacity:28,radius:3.2,rewardId:'act1:outpost:citadel'}
+   ],
+   enemies:[
+    {key:'fo-gate-1',kind:'brute',x:24,z:13,pcRole:'defender',pcObjectiveId:'fo-gate'},
+    {key:'fo-gate-2',kind:'wisp',x:25,z:14,pcRole:'defender',pcObjectiveId:'fo-gate'},
+    {key:'fo-gate-3',kind:'wisp',x:23,z:15,pcRole:'defender',pcObjectiveId:'fo-gate'},
+    {key:'fo-gate-4',kind:'swift',x:25,z:15,pcRole:'defender',pcObjectiveId:'fo-gate'},
+    {key:'fo-cit-1',kind:'brute',x:39,z:11,pcRole:'defender',pcObjectiveId:'fo-citadel'},
+    {key:'fo-cit-2',kind:'brute',x:41,z:13,pcRole:'defender',pcObjectiveId:'fo-citadel'},
+    {key:'fo-cit-3',kind:'swift',x:40,z:10,pcRole:'defender',pcObjectiveId:'fo-citadel'},
+    {key:'fo-cit-4',kind:'swift',x:41,z:12,pcRole:'defender',pcObjectiveId:'fo-citadel'},
+    {key:'fo-cit-5',kind:'wisp',x:39,z:13,pcRole:'defender',pcObjectiveId:'fo-citadel'},
+    {key:'fo-cit-6',kind:'wisp',x:40,z:14,pcRole:'defender',pcObjectiveId:'fo-citadel'},
+    {key:'fo-recap-1',kind:'swift',x:32,z:14,pcRole:'recapture',pcObjectiveId:'fo-gate'}
+   ],
+   sites:[
+    {
+     id:'fo-armory',objectiveId:'fo-armory',label:'A',name:'Outpost Armory (Opt)',
+     x:24,z:4,required:false,kind:'treasure',completionMode:'eliminate-only',
+     detectionRadius:6,pursuitLimit:9,rewardId:'act1:outpost:armory',
+     defenders:[
+      {key:'fo-arm-1',kind:'brute',x:24,z:5},
+      {key:'fo-arm-2',kind:'swift',x:23,z:4},
+      {key:'fo-arm-3',kind:'swift',x:25,z:4}
+     ]
+    }
+   ]
+  })
+ })
+});
+
+// Shared Host-authoritative campaign state + per-node context container.
+let act1Campaign=null;
+let act1ActiveContextNodeId=null;
+let act1PanelCollapsed=false;
+let act1PanelStamp='';
+
+function isAct1CampaignActive(){
+ return !!act1Campaign?.active;
+}
+
+function allocateCampaignSquadId(){
+ if(!act1Campaign)return state?.squads?.length||0;
+ return act1Campaign.nextSquadId++;
+}
+
+function campaignProgressionFor(owner){
+ if(!act1Campaign)return {atk:0,hp:0,speed:0};
+ if(!act1Campaign.progressionByOwner[owner])act1Campaign.progressionByOwner[owner]={atk:0,hp:0,speed:0};
+ return act1Campaign.progressionByOwner[owner];
+}
+
+function campaignFlatAtkBonus(s){
+ if(!act1Campaign||!s||!Number.isInteger(s.owner))return 0;
+ return (campaignProgressionFor(s.owner).atk||0)*ACT1_CAMPAIGN_CONFIG.progressionEffects.atk.delta;
+}
+
+function campaignMaxHpBonus(owner){
+ if(!act1Campaign||!Number.isInteger(owner))return 0;
+ return (campaignProgressionFor(owner).hp||0)*ACT1_CAMPAIGN_CONFIG.progressionEffects.hp.delta;
+}
+
+function campaignMoveSpeedBonus(s){
+ if(!act1Campaign||!s||!Number.isInteger(s.owner))return 0;
+ return (campaignProgressionFor(s.owner).speed||0)*ACT1_CAMPAIGN_CONFIG.progressionEffects.speed.delta;
+}
+
+function campaignRecordEvent(type,data={}){
+ if(!act1Campaign)return;
+ act1Campaign.eventLog.push({
+  seq:++act1Campaign.eventSeq,
+  nodeId:act1ActiveContextNodeId,
+  gameTime:Math.round((state?.time||0)*1000)/1000,
+  type,
+  ...data
+ });
+ if(act1Campaign.eventLog.length>500)act1Campaign.eventLog.shift();
+}
+
+function campaignCaptureSimGlobals(ctx){
+ ctx.state=state;
+ ctx.activeMapId=activeMapId;
+ ctx.W=W;
+ ctx.H=H;
+ ctx.MAP_CENTER=MAP_CENTER;
+ ctx.CRYSTAL_TILE=CRYSTAL_TILE;
+ ctx.obstacles=obstacles;
+ ctx.heights=heights;
+ ctx.heroFocusSessions=heroFocusSessions;
+}
+
+function campaignInstallSimGlobals(ctx){
+ state=ctx.state;
+ activeMapId=ctx.activeMapId;
+ W=ctx.W;
+ H=ctx.H;
+ MAP_CENTER=ctx.MAP_CENTER;
+ CRYSTAL_TILE=ctx.CRYSTAL_TILE;
+ obstacles=ctx.obstacles;
+ heights=ctx.heights;
+ heroFocusSessions=ctx.heroFocusSessions;
+ act1ActiveContextNodeId=ctx.nodeId;
+}
+
+// Synchronous, exception-safe Host-side Node Context Swapping.
+// Swaps ONLY the 9 simulation globals — never modifies viewer camera, selection, lighting, or DOM.
+function withCampaignNodeContext(nodeId,fn){
+ if(!act1Campaign)throw Error('Campaign is not active.');
+ const target=act1Campaign.nodeContexts.get(nodeId);
+ if(!target)throw Error(`Unknown campaign node context: ${nodeId}`);
+ if(act1ActiveContextNodeId===nodeId)return fn(target);
+ const prevId=act1ActiveContextNodeId;
+ const prev=prevId?act1Campaign.nodeContexts.get(prevId):null;
+ if(prev)campaignCaptureSimGlobals(prev);
+ campaignInstallSimGlobals(target);
+ try{
+  return fn(target);
+ }finally{
+  campaignCaptureSimGlobals(target);
+  if(prev)campaignInstallSimGlobals(prev);
+  else act1ActiveContextNodeId=prevId;
+ }
+}
+
+function campaignApplyHeadlessMap(mapId){
+ const map=POINT_CONTROL_MAPS[mapId];
+ if(!map)throw Error(`Unknown campaign map: ${mapId}`);
+ activeMapId=map.id;
+ W=map.width;
+ H=map.height;
+ MAP_CENTER=map.center;
+ CRYSTAL_TILE=map.crystalTile;
+ obstacles=map.obstacles;
+ heights=map.heights;
+ return map;
+}
+
+function ensureCampaignNodeContext(nodeId){
+ if(!act1Campaign)return null;
+ const existing=act1Campaign.nodeContexts.get(nodeId);
+ if(existing)return existing;
+ const spec=ACT1_NODE_SPECS[nodeId];
+ if(!spec)throw Error(`Unknown Act I node: ${nodeId}`);
+ const prevId=act1ActiveContextNodeId;
+ const prev=prevId?act1Campaign.nodeContexts.get(prevId):null;
+ if(prev)campaignCaptureSimGlobals(prev);
+ try{
+  heroFocusSessions=new Map();
+  state=makeState();
+  state.phase='combat';
+  state.players=[...act1Campaign.players];
+  state.campaign={actId:act1Campaign.actId,nodeId,nodeName:spec.name};
+  state.campaignNodeId=nodeId;
+  for(const owner of act1Campaign.players){
+   state.wallet[owner]=act1Campaign.walletByOwner[owner]||0;
+   state.upgradeLevels[owner]={};
+  }
+  campaignApplyHeadlessMap(spec.mapId);
+  mountPointControlBattlefield({...spec.battlefieldSpec,mapId:null},{autoEndOnComplete:false,repositionCamera:false,syncUI:false});
+  const ctx={
+   nodeId,
+   mapId:spec.mapId,
+   spec,
+   state,
+   activeMapId,
+   W,
+   H,
+   MAP_CENTER,
+   CRYSTAL_TILE,
+   obstacles,
+   heights,
+   heroFocusSessions,
+   extractions:spec.extractions.map(e=>({...e})),
+   camps:spec.camps.map(c=>({...c})),
+   pickups:[],
+   medicalRestoreTimers:new Map(),
+   visitCount:0
+  };
+  act1Campaign.nodeContexts.set(nodeId,ctx);
+  act1ActiveContextNodeId=nodeId;
+  return ctx;
+ }finally{
+  if(prev)campaignInstallSimGlobals(prev);
+  else if(act1Campaign.nodeContexts.has(nodeId)){
+   act1ActiveContextNodeId=nodeId;
+  }
+ }
+}
+
+function campaignSyncSharedWalletsToNode(){
+ if(!act1Campaign||!state)return;
+ for(const owner of act1Campaign.players){
+  state.wallet[owner]=act1Campaign.walletByOwner[owner]||0;
+ }
+}
+
+function campaignCreditAllPlayers(amount,reason='reward'){
+ if(!act1Campaign||!Number.isFinite(amount)||amount<=0)return;
+ for(const owner of act1Campaign.players){
+  act1Campaign.walletByOwner[owner]=(act1Campaign.walletByOwner[owner]||0)+amount;
+ }
+ campaignSyncSharedWalletsToNode();
+ campaignRecordEvent('shared-gold',{amount,reason});
+}
+
+function onCampaignEnemyDefeated(enemy){
+ if(!act1Campaign||!enemy)return;
+ const gold=ACT1_CAMPAIGN_CONFIG.enemyKillGold[enemy.kind]??ACT1_CAMPAIGN_CONFIG.enemyKillGold.default;
+ if(gold>0)campaignCreditAllPlayers(gold,`enemy:${enemy.kind||'unit'}`);
+ act1Campaign.totalEnemiesDefeated=(act1Campaign.totalEnemiesDefeated||0)+1;
+}
+
+function applyCampaignEffectStack(owner,effectKey,stacks=1){
+ if(!act1Campaign||!Number.isInteger(owner)||stacks<=0)return false;
+ const def=ACT1_CAMPAIGN_CONFIG.progressionEffects[effectKey];
+ if(!def)return false;
+ const prog=campaignProgressionFor(owner);
+ const before=prog[effectKey]||0;
+ const applied=Math.min(stacks,Math.max(0,def.maxStacks-before));
+ if(applied<=0)return false;
+ prog[effectKey]=before+applied;
+ if(effectKey==='hp'){
+  const delta=applied*def.delta;
+  const ownerNodeId=act1Campaign.ownerNode[owner];
+  if(ownerNodeId&&act1Campaign.nodeContexts.has(ownerNodeId)){
+   withCampaignNodeContext(ownerNodeId,()=>{
+    for(const s of state.squads){
+     if(s.owner===owner&&!s.retired){
+      s.maxHp+=delta;
+      if(s.alive&&s.hp>0)s.hp=Math.min(s.maxHp,s.hp+delta);
+     }
+    }
+   });
+  }
+ }
+ campaignRecordEvent('progression-effect',{owner,effectKey,applied,totalStacks:prog[effectKey]});
+ return true;
+}
+
+function purchaseCampaignEffect(owner,effectKey){
+ if(!act1Campaign||!state?.campaign||state.ended||net.mode==='guest')return {ok:false,reason:'inactive'};
+ const def=ACT1_CAMPAIGN_CONFIG.progressionEffects[effectKey];
+ if(!def)return {ok:false,reason:'unknown-effect'};
+ const prog=campaignProgressionFor(owner);
+ if((prog[effectKey]||0)>=def.maxStacks)return {ok:false,reason:'max-stacks'};
+ const wallet=act1Campaign.walletByOwner[owner]||0;
+ if(wallet<def.cost)return {ok:false,reason:'insufficient-gold'};
+ act1Campaign.walletByOwner[owner]=wallet-def.cost;
+ applyCampaignEffectStack(owner,effectKey,1);
+ campaignSyncSharedWalletsToNode();
+ act1PanelStamp='';dirty=true;
+ if(owner===net.slot)notify(`${def.label} (+${def.delta} ${def.unit}) applied.`,1.8);
+ return {ok:true,effectKey,stacks:prog[effectKey],wallet:act1Campaign.walletByOwner[owner]};
+}
+
+function ensureCampaignEntitlement(rewardId){
+ if(!act1Campaign||!rewardId)return null;
+ if(act1Campaign.entitlementLedger.has(rewardId))return act1Campaign.entitlementLedger.get(rewardId);
+ const reward=ACT1_TREASURE_REWARDS[rewardId];
+ if(!reward)return null;
+ const entry={
+  rewardId:reward.rewardId,
+  title:reward.title,
+  sourceNode:reward.sourceNode,
+  bonusGold:reward.bonusGold||0,
+  bonusEffects:{...(reward.bonusEffects||{})},
+  summary:reward.summary||'',
+  unlockedAt:Math.round((state?.time||0)*1000)/1000,
+  collectedPhysically:false,
+  claimedBy:new Set()
+ };
+ act1Campaign.entitlementLedger.set(rewardId,entry);
+ campaignRecordEvent('entitlement-unlocked',{rewardId,sourceNode:reward.sourceNode});
+ return entry;
+}
+
+function claimCampaignEntitlement(owner,rewardId,source='extraction'){
+ if(!act1Campaign||!Number.isInteger(owner)||!rewardId)return {claimed:false,duplicate:false,reason:'invalid'};
+ const entry=act1Campaign.entitlementLedger.get(rewardId);
+ if(!entry)return {claimed:false,duplicate:false,reason:'not-unlocked'};
+ if(entry.claimedBy.has(owner))return {claimed:false,duplicate:true,reason:'already-claimed',rewardId};
+ if(source==='extraction'){
+  const status=evaluateExtractionStatus(owner);
+  if(!status.inInner&&!isOwnerNearExtraction(owner))return {claimed:false,duplicate:false,reason:'not-at-extraction'};
+ }
+ entry.claimedBy.add(owner);
+ if(source==='physical')entry.collectedPhysically=true;
+ if(entry.bonusGold>0){
+  act1Campaign.walletByOwner[owner]=(act1Campaign.walletByOwner[owner]||0)+entry.bonusGold;
+ }
+ for(const [key,stacks] of Object.entries(entry.bonusEffects||{})){
+  applyCampaignEffectStack(owner,key,stacks);
+ }
+ campaignSyncSharedWalletsToNode();
+ campaignRecordEvent('entitlement-claimed',{owner,rewardId,source,bonusGold:entry.bonusGold});
+ act1PanelStamp='';dirty=true;
+ if(owner===net.slot)notify(`Collected ${entry.title}: ${entry.summary}`,2.6);
+ return {claimed:true,duplicate:false,rewardId,title:entry.title,summary:entry.summary};
+}
+
+function uncollectedEntitlementsFor(owner){
+ if(!act1Campaign)return [];
+ const list=[];
+ for(const entry of act1Campaign.entitlementLedger.values()){
+  if(!entry.claimedBy.has(owner))list.push(entry);
+ }
+ return list;
+}
+
+function spawnCampaignTreasurePickup(ctx,site){
+ if(!ctx||!site?.rewardId)return null;
+ if(ctx.pickups.some(p=>p.rewardId===site.rewardId))return null;
+ const reward=ACT1_TREASURE_REWARDS[site.rewardId];
+ if(!reward)return null;
+ ensureCampaignEntitlement(site.rewardId);
+ const pickup={
+  id:`pickup:${site.rewardId}`,
+  rewardId:site.rewardId,
+  siteId:site.id,
+  title:reward.title,
+  summary:reward.summary,
+  x:site.x,
+  z:site.z,
+  collected:false
+ };
+ ctx.pickups.push(pickup);
+ campaignRecordEvent('treasure-pickup-spawned',{rewardId:site.rewardId,x:site.x,z:site.z});
+ return pickup;
+}
+
+function handleCampaignPointControlEvents(ctx){
+ const pc=state?.pointControl;
+ if(!act1Campaign||!pc)return;
+ const events=drainPointControlCompletionEvents(pc);
+ for(const ev of events){
+  if(ev.kind==='objective-complete'&&ev.required){
+   const granted=ev.rewardGranted||(!ev.rewardId&&!act1Campaign.awardedMandatoryObjectives.has(ev.objectiveId));
+   if(granted&&!act1Campaign.awardedMandatoryObjectives.has(ev.objectiveId)){
+    act1Campaign.awardedMandatoryObjectives.add(ev.objectiveId);
+    const gold=ACT1_CAMPAIGN_CONFIG.mandatoryRewardGold[ev.objectiveId]||0;
+    if(gold>0)campaignCreditAllPlayers(gold,`mandatory:${ev.objectiveId}`);
+    if(ctx.nodeId===act1Campaign.viewerNodeId){
+     notify(`Objective secured! +${gold} Gold shared.`,2.6);
+    }
+   }
+  }else if(ev.kind==='site-cleared'&&ev.rewardId){
+   if(ev.rewardGranted){
+    const site=(pc.sites||[]).find(s=>s.id===ev.siteId);
+    if(site){
+     spawnCampaignTreasurePickup(ctx,site);
+     if(ctx.nodeId===act1Campaign.viewerNodeId){
+      notify(`${site.name} cleared! Walk onto the treasure chest to collect.`,2.8);
+     }
+    }
+   }
+  }else if(ev.kind==='battlefield-mandatory-complete'){
+   if(!act1Campaign.completedNodes.has(ctx.nodeId)){
+    act1Campaign.completedNodes.add(ctx.nodeId);
+    if(ctx.spec.unlocksNode&&!act1Campaign.unlockedNodes.includes(ctx.spec.unlocksNode)){
+     act1Campaign.unlockedNodes.push(ctx.spec.unlocksNode);
+     const nextName=ACT1_NODE_SPECS[ctx.spec.unlocksNode]?.name||ctx.spec.unlocksNode;
+     campaignRecordEvent('node-unlocked',{nodeId:ctx.spec.unlocksNode,fromNodeId:ctx.nodeId});
+     if(ctx.nodeId===act1Campaign.viewerNodeId){
+      notify(`${ctx.spec.name} secured! ${nextName} unlocked — rally at Extraction to advance.`,3.5);
+     }
+    }else if(ctx.nodeId==='outpost'&&!act1Campaign.actComplete){
+     act1Campaign.actComplete=true;
+     campaignRecordEvent('act1-departure-unlocked',{nodeId:'outpost'});
+     if(ctx.nodeId===act1Campaign.viewerNodeId){
+      notify('Forward Outpost secured! Act I Departure unlocked — explore or rally at Departure Boundary.',4.0);
+     }
+    }
+    act1PanelStamp='';
+   }
+  }
+ }
+}
+
+function updateCampaignTreasurePickups(ctx){
+ if(!ctx?.pickups?.length)return;
+ const radius=ACT1_CAMPAIGN_CONFIG.treasurePickupRadius;
+ for(const pickup of ctx.pickups){
+  if(pickup.collected)continue;
+  for(const s of state.squads){
+   if(!s.alive||s.retired||armyLifecycle(s)!=='active')continue;
+   if(Math.hypot(s.x-pickup.x,s.z-pickup.z)<=radius){
+    const res=claimCampaignEntitlement(s.owner,pickup.rewardId,'physical');
+    if(res.claimed||res.duplicate){
+     pickup.collected=true;
+     effect(pickup.x,pickup.z,'#f3d27a',.75,.95);
+     act1PanelStamp='';
+    }
+    break;
+   }
+  }
+ }
+}
+
+function updateCampaignMedicalCamps(ctx,dt){
+ if(!ctx?.camps?.length||!(dt>0))return;
+ const medCamps=ctx.camps.filter(c=>c.kind==='medical');
+ if(!medCamps.length)return;
+ const radius=ACT1_CAMPAIGN_CONFIG.medicalHealRadius;
+ const ooc=ACT1_CAMPAIGN_CONFIG.medicalOutOfCombatSeconds;
+ const healRate=ACT1_CAMPAIGN_CONFIG.medicalHealPerSecond;
+ const soldierDelay=ACT1_CAMPAIGN_CONFIG.medicalSoldierRestoreSeconds;
+ for(const s of state.squads){
+  if(!s.alive||s.retired||armyLifecycle(s)!=='active')continue;
+  const nearMed=medCamps.some(c=>Math.hypot(s.x-c.x,s.z-c.z)<=radius);
+  if(!nearMed){ctx.medicalRestoreTimers.delete(s.id);continue;}
+  const idleFor=state.time-(s.lastCombatAt??-999);
+  if(idleFor<ooc)continue;
+  if(s.hp<s.maxHp){
+   const before=s.hp;
+   recoverAllyHP(s,healRate*dt,ALLY_RECOVERY.DIRECT,{source:'medical-camp'});
+   if(s.hp>before&&Math.random()<.08)effect(s.x,s.z,'#86e0b3',.32,.48);
+  }
+  const limit=allySoldierLimit(s);
+  if(s.archetype!=='lone'&&s.soldiers<limit){
+   const acc=(ctx.medicalRestoreTimers.get(s.id)||0)+dt;
+   if(acc>=soldierDelay){
+    s.soldiers=Math.min(limit,s.soldiers+1);
+    ctx.medicalRestoreTimers.set(s.id,acc-soldierDelay);
+    effect(s.x,s.z,'#9cf0c8',.42,.55);
+   }else{
+    ctx.medicalRestoreTimers.set(s.id,acc);
+   }
+  }else{
+   ctx.medicalRestoreTimers.delete(s.id);
+  }
+ }
+}
+
+function updateAct1Campaign(dt){
+ if(!act1Campaign?.active||!state?.campaign)return;
+ const ctx=act1Campaign.nodeContexts.get(state.campaignNodeId);
+ if(!ctx)return;
+ handleCampaignPointControlEvents(ctx);
+ updateCampaignTreasurePickups(ctx);
+ updateCampaignMedicalCamps(ctx,dt);
+ campaignSyncSharedWalletsToNode();
+}
+
+function ownerDeployedSquadsInCurrentNode(owner){
+ return (state?.squads||[]).filter(s=>!s.retired&&s.owner===owner);
+}
+
+function evaluateCombatDisengagement(owner){
+ const squads=ownerDeployedSquadsInCurrentNode(owner);
+ const livingEnemies=(state?.enemies||[]).filter(e=>e.hp>0);
+ let maxCooldown=0;
+ let nearbyThreats=0;
+ for(const s of squads){
+  if(!s.alive||armyLifecycle(s)!=='active')return {disengaged:false,cooldownRemaining:0,nearbyThreats:0,downedCount:1};
+  const since=state.time-(s.lastCombatAt??-999);
+  const rem=Math.max(0,ACT1_CAMPAIGN_CONFIG.disengageSeconds-since);
+  if(rem>maxCooldown)maxCooldown=rem;
+  for(const e of livingEnemies){
+   if(Math.hypot(e.x-s.x,e.z-s.z)<=ACT1_CAMPAIGN_CONFIG.combatThreatRadius)nearbyThreats++;
+  }
+ }
+ return {
+  disengaged:maxCooldown<=1e-6&&nearbyThreats===0&&squads.length>0,
+  cooldownRemaining:Math.round(maxCooldown*10)/10,
+  nearbyThreats,
+  downedCount:0
+ };
+}
+
+function isOwnerNearExtraction(owner){
+ if(!act1Campaign||!state?.campaignNodeId)return false;
+ const ctx=act1Campaign.nodeContexts.get(state.campaignNodeId);
+ if(!ctx)return false;
+ const squads=ownerDeployedSquadsInCurrentNode(owner).filter(s=>s.alive&&armyLifecycle(s)==='active');
+ return ctx.extractions.some(ex=>squads.some(s=>Math.hypot(s.x-ex.x,s.z-ex.z)<=ACT1_CAMPAIGN_CONFIG.rallyExtractionRadius));
+}
+
+function isOwnerNearRecruitmentCamp(owner){
+ if(!act1Campaign||!state?.campaignNodeId)return null;
+ const ctx=act1Campaign.nodeContexts.get(state.campaignNodeId);
+ if(!ctx)return null;
+ const squads=ownerDeployedSquadsInCurrentNode(owner).filter(s=>s.alive&&armyLifecycle(s)==='active');
+ const radius=ACT1_CAMPAIGN_CONFIG.campInteractRadius;
+ for(const camp of ctx.camps){
+  if(camp.kind!=='military')continue;
+  if(squads.some(s=>Math.hypot(s.x-camp.x,s.z-camp.z)<=radius))return camp;
+ }
+ for(const ex of ctx.extractions){
+  if(squads.some(s=>Math.hypot(s.x-ex.x,s.z-ex.z)<=radius))return ex;
+ }
+ return null;
+}
+
+function evaluateExtractionStatus(owner,explicitExtractionId=null){
+ const empty={
+  ready:false,extraction:null,inInner:false,allRallied:false,
+  ralliedCount:0,totalCount:0,disengaged:false,cooldownRemaining:0,
+  nearbyThreats:0,reason:'no-campaign',destinations:[],canCompleteAct:false
+ };
+ if(!act1Campaign?.active||!state?.campaignNodeId)return empty;
+ const ctx=act1Campaign.nodeContexts.get(state.campaignNodeId);
+ if(!ctx)return empty;
+ const squads=ownerDeployedSquadsInCurrentNode(owner);
+ if(!squads.length)return {...empty,reason:'no-armies'};
+ const innerR=ACT1_CAMPAIGN_CONFIG.innerExtractionRadius;
+ const rallyR=ACT1_CAMPAIGN_CONFIG.rallyExtractionRadius;
+ let chosen=null;
+ if(explicitExtractionId){
+  chosen=ctx.extractions.find(ex=>ex.id===explicitExtractionId)||null;
+ }else{
+  // Any owned operational army entering the inner extraction zone initiates extraction.
+  chosen=ctx.extractions.find(ex=>squads.some(s=>s.alive&&armyLifecycle(s)==='active'&&Math.hypot(s.x-ex.x,s.z-ex.z)<=innerR))||null;
+  if(!chosen){
+   chosen=ctx.extractions.find(ex=>squads.some(s=>Math.hypot(s.x-ex.x,s.z-ex.z)<=rallyR))||ctx.extractions[0]||null;
+  }
+ }
+ if(!chosen)return {...empty,reason:'no-extraction'};
+ const inInner=squads.some(s=>s.alive&&armyLifecycle(s)==='active'&&Math.hypot(s.x-chosen.x,s.z-chosen.z)<=innerR);
+ const ralliedCount=squads.filter(s=>s.alive&&armyLifecycle(s)==='active'&&Math.hypot(s.x-chosen.x,s.z-chosen.z)<=rallyR).length;
+ const allRallied=ralliedCount===squads.length;
+ const combat=evaluateCombatDisengagement(owner);
+ const ready=inInner&&allRallied&&combat.disengaged;
+ let reason='ready';
+ if(!inInner)reason='enter-inner-zone';
+ else if(combat.downedCount>0)reason='army-downed';
+ else if(!allRallied)reason='rally-all-armies';
+ else if(combat.nearbyThreats>0)reason='enemies-nearby';
+ else if(combat.cooldownRemaining>0)reason='combat-disengaging';
+ const destinations=act1Campaign.unlockedNodes.filter(id=>id!==ctx.nodeId);
+ const canCompleteAct=ready&&ctx.nodeId==='outpost'&&act1Campaign.actComplete&&chosen.kind==='act-departure';
+ return {
+  ready,
+  extraction:chosen,
+  inInner,
+  allRallied,
+  ralliedCount,
+  totalCount:squads.length,
+  disengaged:combat.disengaged,
+  cooldownRemaining:combat.cooldownRemaining,
+  nearbyThreats:combat.nearbyThreats,
+  reason,
+  destinations,
+  canCompleteAct
+ };
+}
+
+function resetUnfinishedCaptureObjectivesOnDeparture(){
+ const pc=state?.pointControl;
+ if(!pc)return;
+ const siteObjIds=new Set((pc.sites||[]).map(s=>s.objectiveId));
+ for(const obj of pc.objectives||[]){
+  if(siteObjIds.has(obj.id))continue;
+  if(obj.owner!=='friendly'&&!obj.completed&&!obj.cleared){
+   obj.progress=0;
+   obj.owner='neutral';
+   obj.contested=false;
+   obj.friendlyPowerRaw=0;
+   obj.friendlyPowerEffective=0;
+   obj.enemyPowerEffective=0;
+  }
+ }
+ // Return surviving disengaged enemies to home anchors without restoring HP.
+ for(const e of state.enemies||[]){
+  if(e.hp>0&&e.pcHome){
+   e.x=e.pcHome.x;
+   e.z=e.pcHome.z;
+   e.route=[];
+   e.moveVelocity=0;
+   e.pcReturning=false;
+  }
+ }
+}
+
+function findCampaignArrivalSpot(origin,index,occupied){
+ const offsets=[[0,0],[1,0],[-1,0],[0,1],[0,-1],[1,1],[-1,1],[1,-1],[-1,-1],[2,0],[-2,0],[0,2],[0,-2]];
+ for(let k=0;k<offsets.length;k++){
+  const [dx,dz]=offsets[(index+k)%offsets.length];
+  const x=clamp(Math.round(origin.x+dx),1,W-2);
+  const z=clamp(Math.round(origin.z+dz),1,H-2);
+  if(blocked(x,z))continue;
+  if(occupied.some(p=>Math.hypot(p.x-x,p.z-z)<.65))continue;
+  return {x,z};
+ }
+ return {x:clamp(Math.round(origin.x),1,W-2),z:clamp(Math.round(origin.z),1,H-2)};
+}
+
+function activateViewerCampaignNode(nodeId,owner=net.slot){
+ if(!act1Campaign)return false;
+ const ctx=ensureCampaignNodeContext(nodeId);
+ if(!ctx)return false;
+ if(act1ActiveContextNodeId&&act1Campaign.nodeContexts.has(act1ActiveContextNodeId)){
+  campaignCaptureSimGlobals(act1Campaign.nodeContexts.get(act1ActiveContextNodeId));
+ }
+ campaignInstallSimGlobals(ctx);
+ act1Campaign.viewerNodeId=nodeId;
+ // Update viewer Three.js lighting, terrain batches, and camera ONLY for the locally rendered node.
+ if(typeof applyStageMap==='function')applyStageMap(ctx.mapId);
+ ctx.activeMapId=activeMapId;
+ ctx.W=W;ctx.H=H;ctx.MAP_CENTER=MAP_CENTER;ctx.CRYSTAL_TILE=CRYSTAL_TILE;
+ ctx.obstacles=obstacles;ctx.heights=heights;
+ stopViewerFocus(false,false,'campaign-node-change');
+ disarmTacticalCommand();
+ localMoveTargets.clear();
+ net.pendingTargets.clear();
+ clearViewerControls();
+ reconcileViewerControls();
+ const own=ownSquads(owner).filter(s=>s.alive);
+ if(own.length){
+  replaceViewerSelection(own.map(s=>s.id),own[0].id);
+  if(typeof centerCameraOnTile==='function')centerCameraOnTile(own[0].x,own[0].z);
+ }
+ pcTrackerStamp='';
+ act1PanelStamp='';
+ cardsStamp='';
+ uiStamp='';
+ dirty=true;
+ makeCards();
+ syncHUD();
+ renderFlow();
+ return true;
+}
+
+function travelCampaignOwner(owner,targetNodeId,options=null){
+ if(!act1Campaign?.active||net.mode==='guest')return {ok:false,reason:'not-authority'};
+ const fromNodeId=act1Campaign.ownerNode[owner];
+ if(!fromNodeId||fromNodeId===targetNodeId)return {ok:false,reason:'same-node'};
+ if(!act1Campaign.unlockedNodes.includes(targetNodeId))return {ok:false,reason:'node-locked'};
+ if(!ACT1_NODE_SPECS[targetNodeId])return {ok:false,reason:'unknown-node'};
+
+ let status=null;
+ let movingSquads=[];
+ withCampaignNodeContext(fromNodeId,()=>{
+  status=evaluateExtractionStatus(owner,options?.extractionId||null);
+  if(!status.ready)return;
+  movingSquads=state.squads.filter(s=>!s.retired&&s.owner===owner);
+  state.squads=state.squads.filter(s=>s.retired||s.owner!==owner);
+  for(const s of movingSquads){
+   overrideArmyAssist(s);
+   releaseRescueAssignments(s);
+   clearTacticalOrder(s);
+   s.route=[];
+   s.moveVelocity=0;
+   delete s.skillCast;
+   delete s.skillRequested;
+   s.ordinaryBusyRemaining=0;
+   s.activeSkillBusyRemaining=0;
+  }
+  const remainingOwners=new Set(state.squads.filter(s=>!s.retired).map(s=>s.owner));
+  if(remainingOwners.size===0){
+   resetUnfinishedCaptureObjectivesOnDeparture();
+  }
+ });
+
+ if(!status?.ready)return {ok:false,reason:status?.reason||'not-ready',status};
+
+ const destCtx=ensureCampaignNodeContext(targetNodeId);
+ act1Campaign.ownerNode[owner]=targetNodeId;
+ withCampaignNodeContext(targetNodeId,()=>{
+  const arrival=destCtx.spec.arrivalFrom?.[fromNodeId]||destCtx.spec.defaultArrival;
+  const occupied=state.squads.filter(s=>!s.retired).map(s=>({x:s.x,z:s.z}));
+  for(let i=0;i<movingSquads.length;i++){
+   const s=movingSquads[i];
+   const spot=findCampaignArrivalSpot(arrival,i,occupied);
+   occupied.push(spot);
+   s.x=spot.x;
+   s.z=spot.z;
+   s.lastCombatAt=-999; // Disengaged cleanly on arrival
+   state.squads.push(s);
+  }
+  destCtx.visitCount++;
+  campaignSyncSharedWalletsToNode();
+ });
+
+ campaignRecordEvent('node-travel',{owner,fromNodeId,targetNodeId,squadIds:movingSquads.map(s=>s.id)});
+ if(owner===net.slot){
+  activateViewerCampaignNode(targetNodeId,owner);
+  notify(`Arrived at ${destCtx.spec.name} (${destCtx.spec.subtitle}).`,2.4);
+ }
+ return {ok:true,fromNodeId,targetNodeId,squadIds:movingSquads.map(s=>s.id)};
+}
+
+function campaignRecruit(owner,catalogKey){
+ if(!act1Campaign?.active||state?.ended||net.mode==='guest')return {ok:false,reason:'inactive'};
+ const item=ACT1_CAMPAIGN_CONFIG.recruitCatalog.find(c=>c.key===catalogKey);
+ if(!item)return {ok:false,reason:'unknown-unit'};
+ const nodeId=act1Campaign.ownerNode[owner];
+ if(!nodeId)return {ok:false,reason:'no-node'};
+ let result={ok:false,reason:'failed'};
+ withCampaignNodeContext(nodeId,()=>{
+  const camp=isOwnerNearRecruitmentCamp(owner);
+  if(!camp){result={ok:false,reason:'not-at-camp'};return;}
+  const combat=evaluateCombatDisengagement(owner);
+  if(combat.nearbyThreats>0){result={ok:false,reason:'enemies-nearby'};return;}
+  if(freeSlots(owner)<item.slots){result={ok:false,reason:'no-supply-slots'};return;}
+  const wallet=act1Campaign.walletByOwner[owner]||0;
+  if(wallet<item.cost){result={ok:false,reason:'insufficient-gold'};return;}
+  const occupied=state.squads.filter(s=>!s.retired).map(s=>({x:s.x,z:s.z}));
+  const spot=findCampaignArrivalSpot(camp,0,occupied);
+  const beforeLen=state.squads.length;
+  if(!recruit(owner,item.archetype,item.type,{position:spot})){result={ok:false,reason:'recruit-rejected'};return;}
+  for(let i=beforeLen;i<state.squads.length;i++){
+   state.squads[i].lastCombatAt=-999;
+  }
+  act1Campaign.walletByOwner[owner]=wallet-item.cost;
+  campaignSyncSharedWalletsToNode();
+  const createdIds=state.squads.slice(beforeLen).map(s=>s.id);
+  campaignRecordEvent('camp-recruit',{owner,campId:camp.id,catalogKey,cost:item.cost,squadIds:createdIds});
+  result={ok:true,squadIds:createdIds,wallet:act1Campaign.walletByOwner[owner]};
+ });
+ if(result.ok){
+  act1PanelStamp='';cardsStamp='';dirty=true;
+  if(owner===net.slot){
+   makeCards();syncHUD();
+   notify(`Recruited ${item.label} at camp.`,2.0);
+  }
+ }
+ return result;
+}
+
+function completeAct1Departure(owner=net.slot){
+ if(!act1Campaign?.active||net.mode==='guest')return {ok:false,reason:'inactive'};
+ if(!act1Campaign.actComplete)return {ok:false,reason:'act-incomplete'};
+ const nodeId=act1Campaign.ownerNode[owner];
+ if(nodeId!=='outpost')return {ok:false,reason:'wrong-node'};
+ let result={ok:false,reason:'not-ready'};
+ withCampaignNodeContext('outpost',()=>{
+  const status=evaluateExtractionStatus(owner,'fo-departure');
+  if(!status.ready){result={ok:false,reason:status.reason,status};return;}
+  act1Campaign.departed=true;
+  campaignRecordEvent('act1-departed',{owner,wallet:act1Campaign.walletByOwner[owner],defeated:act1Campaign.totalEnemiesDefeated});
+  end(true);
+  result={ok:true};
+ });
+ return result;
+}
+
+function campaignEndCopy(win){
+ if(!act1Campaign){
+  return {title:win?'Act I Complete':'Expedition Failed',text:''};
+ }
+ const clearedSites=[];
+ for(const ctx of act1Campaign.nodeContexts.values()){
+  for(const s of ctx.state?.pointControl?.sites||[]){
+   if(s.cleared)clearedSites.push(s.id);
+  }
+ }
+ const gold=act1Campaign.walletByOwner[net.slot]||0;
+ const prog=campaignProgressionFor(net.slot);
+ if(win){
+  return {
+   title:'Act I — Landing Complete!',
+   text:`Forward Outpost secured and Act I departure reached. Defeated ${act1Campaign.totalEnemiesDefeated} enemies · Optional sites cleared: ${clearedSites.length}/4 · Gold: ${gold} · Field buffs: +${prog.atk} ATK, +${prog.hp} HP, +${(prog.speed*.1).toFixed(1)} SPD. (Act II is outside ACT-I-01A scope.)`
+  };
+ }
+ return {
+  title:'Act I Expedition Failed',
+  text:`Your force fell at ${ACT1_NODE_SPECS[act1Campaign.viewerNodeId]?.name||'the frontier'}. Defeated ${act1Campaign.totalEnemiesDefeated} enemies.`
+ };
+}
+
+function exportCampaignNodePersistence(nodeId){
+ if(!act1Campaign||!act1Campaign.nodeContexts.has(nodeId))return null;
+ return withCampaignNodeContext(nodeId,ctx=>({
+  nodeId,
+  mapId:ctx.mapId,
+  visitCount:ctx.visitCount,
+  pointControl:exportPointControlProgress(state.pointControl),
+  survivingEnemies:state.enemies.filter(e=>e.hp>0).map(e=>({
+   key:e.pcEnemyKey||null,kind:e.kind,hp:e.hp,maxHp:e.maxHp,x:e.x,z:e.z,pcObjectiveId:e.pcObjectiveId||null,pcSiteId:e.pcSiteId||null
+  })),
+  pickups:ctx.pickups.map(p=>({rewardId:p.rewardId,collected:p.collected,x:p.x,z:p.z}))
+ }));
+}
+
+function exportCampaignLedgerSnapshot(){
+ if(!act1Campaign)return null;
+ return {
+  actId:act1Campaign.actId,
+  players:[...act1Campaign.players],
+  ownerNode:{...act1Campaign.ownerNode},
+  viewerNodeId:act1Campaign.viewerNodeId,
+  nextSquadId:act1Campaign.nextSquadId,
+  unlockedNodes:[...act1Campaign.unlockedNodes],
+  completedNodes:[...act1Campaign.completedNodes],
+  actComplete:act1Campaign.actComplete,
+  departed:!!act1Campaign.departed,
+  walletByOwner:{...act1Campaign.walletByOwner},
+  progressionByOwner:Object.fromEntries(Object.entries(act1Campaign.progressionByOwner).map(([k,v])=>[k,{...v}])),
+  entitlements:[...act1Campaign.entitlementLedger.values()].map(e=>({
+   rewardId:e.rewardId,title:e.title,sourceNode:e.sourceNode,collectedPhysically:e.collectedPhysically,claimedBy:[...e.claimedBy]
+  })),
+  nodes:Object.fromEntries([...act1Campaign.nodeContexts.keys()].map(id=>[id,exportCampaignNodePersistence(id)]))
+ };
+}
+
+function startAct1Campaign(options=null){
+ if(net.frameFatal)return false;
+ if(net.mode!=='solo'&&!options?.allowHost){
+  notify('ACT-I-01A experimental campaign is local Solo only.',2.2);
+  return false;
+ }
+ reset();
+ const playersList=Array.isArray(options?.players)&&options.players.length?[...options.players]:[0];
+ const startGold=Number.isFinite(options?.startingGold)?options.startingGold:ACT1_CAMPAIGN_CONFIG.startingGold;
+ act1Campaign={
+  active:true,
+  actId:ACT1_CAMPAIGN_CONFIG.actId,
+  players:playersList,
+  ownerNode:Object.fromEntries(playersList.map(p=>[p,'beachhead'])),
+  viewerNodeId:'beachhead',
+  nextSquadId:0,
+  unlockedNodes:['beachhead'],
+  completedNodes:new Set(),
+  awardedMandatoryObjectives:new Set(),
+  actComplete:false,
+  departed:false,
+  totalEnemiesDefeated:0,
+  walletByOwner:Object.fromEntries(playersList.map(p=>[p,startGold])),
+  progressionByOwner:Object.fromEntries(playersList.map(p=>[p,{atk:0,hp:0,speed:0}])),
+  entitlementLedger:new Map(),
+  nodeContexts:new Map(),
+  eventLog:[],
+  eventSeq:0
+ };
+ act1ActiveContextNodeId=null;
+ act1PanelCollapsed=false;
+ act1PanelStamp='';
+
+ const bh=ensureCampaignNodeContext('beachhead');
+ bh.visitCount=1;
+ const roster=Array.isArray(options?.roster)&&options.roster.length?options.roster:ACT1_CAMPAIGN_CONFIG.startingRoster;
+ withCampaignNodeContext('beachhead',()=>{
+  const occupied=[];
+  for(const owner of playersList){
+   for(let i=0;i<roster.length;i++){
+    const u=roster[i];
+    const spot=findCampaignArrivalSpot(bh.spec.defaultArrival,occupied.length,occupied);
+    occupied.push(spot);
+    const before=state.squads.length;
+    recruit(owner,u.archetype,u.type,{position:spot,select:owner===net.slot&&i===0});
+    for(let j=before;j<state.squads.length;j++){
+     state.squads[j].lastCombatAt=-999; // Safe deployment starts disengaged
+    }
+   }
+  }
+ });
+
+ activateViewerCampaignNode('beachhead',net.slot);
+ notify('Act I — Beachhead: Secure Landing Ridge to unlock Wilderness.',3.2);
+ return true;
+}
+
+function cleanupAct1Campaign(){
+ act1Campaign=null;
+ act1ActiveContextNodeId=null;
+ act1PanelCollapsed=false;
+ act1PanelStamp='';
+ const panel=$('campaignPanel');
+ if(panel)panel.hidden=true;
+}
+
+// ============================================================================
+// 3D MARKERS & CANVAS OVERLAY (VIEWER-LOCAL ONLY — CURRENT RENDERED NODE)
+// ============================================================================
+function drawAct1CampaignMeshes(){
+ if(!act1Campaign?.active||!state?.campaignNodeId)return;
+ const ctx=act1Campaign.nodeContexts.get(state.campaignNodeId);
+ if(!ctx)return;
+ const t=state.time||0;
+ // Extraction beacon pylons
+ for(const ex of ctx.extractions){
+  const isDeparture=ex.kind==='act-departure';
+  const locked=isDeparture&&!act1Campaign.actComplete;
+  const col=locked?'#7a828f':isDeparture?'#f4d274':'#6fd6f0';
+  const [wx,,wz]=world(ex.x,0,ex.z);
+  const gy=terrain(ex.x,ex.z);
+  draw(cube,wx-.65,gy+.42,wz,.16,.84,.16,col);
+  draw(cube,wx+.65,gy+.42,wz,.16,.84,.16,col);
+  draw(cube,wx,gy+.88,wz,1.45,.12,.14,col);
+ }
+ // Field Medical & Military Camps
+ for(const c of ctx.camps){
+  const [wx,,wz]=world(c.x,0,c.z);
+  const gy=terrain(c.x,c.z);
+  if(c.kind==='medical'){
+   draw(cube,wx,gy+.28,wz,.78,.52,.64,'#e4f2eb');
+   draw(cube,wx,gy+.58,wz,.42,.08,.12,'#58cf93');
+   draw(cube,wx,gy+.58,wz,.12,.08,.42,'#58cf93');
+  }else{
+   draw(cube,wx,gy+.24,wz,.72,.44,.52,'#c79a5e');
+   draw(cube,wx-.45,gy+.55,wz,.08,1.1,.08,'#d6c4a0');
+   draw(cube,wx-.24,gy+.96,wz,.42,.24,.06,'#e5a657');
+  }
+ }
+ // Physical Treasure Pickups (golden bobbing crate)
+ for(const p of ctx.pickups){
+  if(p.collected)continue;
+  const [wx,,wz]=world(p.x,0,p.z);
+  const gy=terrain(p.x,p.z);
+  const bob=Math.sin(t*3.2)*.08;
+  draw(cube,wx,gy+.34+bob,wz,.58,.44,.44,'#f0c455');
+  draw(cube,wx,gy+.58+bob,wz,.62,.10,.48,'#fff0b5');
+ }
+}
+
+function drawCampaignGroundRing(cx,cz,radius,color,strokeAlpha,fillAlpha,dashed=false){
+ if(!fxCtx)return;
+ const segs=36;
+ fxCtx.save();
+ fxCtx.beginPath();
+ for(let i=0;i<=segs;i++){
+  const a=(i/segs)*Math.PI*2;
+  const gx=cx+Math.cos(a)*radius,gz=cz+Math.sin(a)*radius;
+  const p=project(gx,terrain(gx,gz)+.06,gz);
+  if(i===0)fxCtx.moveTo(p.x,p.y);else fxCtx.lineTo(p.x,p.y);
+ }
+ fxCtx.closePath();
+ if(fillAlpha>0){fxCtx.fillStyle=color;fxCtx.globalAlpha=fillAlpha;fxCtx.fill();}
+ fxCtx.strokeStyle=color;
+ fxCtx.globalAlpha=strokeAlpha;
+ fxCtx.lineWidth=dashed?1.4:2.0;
+ fxCtx.setLineDash(dashed?[6,5]:[]);
+ fxCtx.stroke();
+ fxCtx.restore();
+}
+
+function drawCampaignLabel(x,z,yOff,text,color,scale=1){
+ if(!fxCtx)return;
+ const p=project(x,terrain(x,z)+yOff,z);
+ fxCtx.save();
+ fxCtx.font=`700 ${Math.round(11*scale)}px system-ui,sans-serif`;
+ fxCtx.textAlign='center';
+ fxCtx.textBaseline='middle';
+ const w=fxCtx.measureText(text).width+12;
+ fxCtx.fillStyle='rgba(12,18,28,0.78)';
+ fxCtx.fillRect(p.x-w/2,p.y-9,w,18);
+ fxCtx.strokeStyle=color;
+ fxCtx.lineWidth=1;
+ fxCtx.strokeRect(p.x-w/2,p.y-9,w,18);
+ fxCtx.fillStyle=color;
+ fxCtx.fillText(text,p.x,p.y);
+ fxCtx.restore();
+}
+
+function drawAct1CampaignOverlay(scale=1){
+ if(!act1Campaign?.active||!state?.campaignNodeId)return;
+ const ctx=act1Campaign.nodeContexts.get(state.campaignNodeId);
+ if(!ctx)return;
+ const st=evaluateExtractionStatus(net.slot);
+ // Extraction inner + expanded rally rings
+ for(const ex of ctx.extractions){
+  const isDeparture=ex.kind==='act-departure';
+  const locked=isDeparture&&!act1Campaign.actComplete;
+  const activeReady=st.ready&&st.extraction?.id===ex.id;
+  const col=locked?'#8a95a6':activeReady?'#6df2a7':isDeparture?'#f5d26b':'#6cd6f5';
+  drawCampaignGroundRing(ex.x,ex.z,ACT1_CAMPAIGN_CONFIG.innerExtractionRadius,col,activeReady?.9:.72,.09,false);
+  drawCampaignGroundRing(ex.x,ex.z,ACT1_CAMPAIGN_CONFIG.rallyExtractionRadius,col,activeReady?.65:.35,.02,true);
+  const tag=locked?`${ex.label} (LOCKED)`:activeReady?`✓ ${ex.label} · READY`:ex.label;
+  drawCampaignLabel(ex.x,ex.z,1.35,tag,col,scale);
+ }
+ // Medical & Military camp rings
+ for(const c of ctx.camps){
+  const col=c.kind==='medical'?'#6be8a7':'#f0ba67';
+  const r=c.kind==='medical'?ACT1_CAMPAIGN_CONFIG.medicalHealRadius:ACT1_CAMPAIGN_CONFIG.campInteractRadius;
+  drawCampaignGroundRing(c.x,c.z,r,col,.48,.05,true);
+  drawCampaignLabel(c.x,c.z,1.05,c.kind==='medical'?`✚ ${c.label}`:`⚔ ${c.label}`,col,scale);
+ }
+ // Uncollected physical treasure pickups
+ for(const p of ctx.pickups){
+  if(p.collected)continue;
+  drawCampaignGroundRing(p.x,p.z,ACT1_CAMPAIGN_CONFIG.treasurePickupRadius,'#ffd86b',.88,.12,false);
+  drawCampaignLabel(p.x,p.z,1.15,`✦ ${p.title} (COLLECT)`,'#ffe184',scale);
+ }
+}
+
+// ============================================================================
+// NON-BLOCKING CAMPAIGN HUD PANEL (NEVER PAUSES GAMEPLAY)
+// ============================================================================
+function syncAct1CampaignHUD(){
+ if(!act1Campaign?.active||!state?.campaignNodeId)return;
+ const ctx=act1Campaign.nodeContexts.get(state.campaignNodeId);
+ if(!ctx)return;
+ const gold=act1Campaign.walletByOwner[net.slot]||0;
+ $('stageTitle').textContent=`ACT I · ${ctx.spec.name.toUpperCase()}`;
+ $('waveText').textContent=`${ACT1_NODE_ORDER.indexOf(ctx.nodeId)+1}/3`;
+ $('scaleText').textContent=`💰 ${gold}g · ${usedSlots(net.slot)}/${MAX_SLOTS} slots`;
+ renderAct1CampaignPanel();
+}
+
+function renderAct1CampaignFlow(){
+ const panel=$('campaignPanel');
+ if(!panel)return;
+ const show=!!act1Campaign?.active&&state?.phase==='combat'&&!state?.training;
+ panel.hidden=!show;
+ if(show)renderAct1CampaignPanel();
+}
+
+function renderAct1CampaignPanel(){
+ const panel=$('campaignPanel');
+ if(!panel||typeof document==='undefined'||typeof document.createElement!=='function')return;
+ if(!act1Campaign?.active||!state?.campaignNodeId){panel.hidden=true;return;}
+ const ctx=act1Campaign.nodeContexts.get(state.campaignNodeId);
+ if(!ctx)return;
+ const owner=net.slot;
+ const gold=act1Campaign.walletByOwner[owner]||0;
+ const prog=campaignProgressionFor(owner);
+ const ext=evaluateExtractionStatus(owner);
+ const nearCamp=isOwnerNearRecruitmentCamp(owner);
+ const entitlements=uncollectedEntitlementsFor(owner);
+ const slotsFree=freeSlots(owner);
+ const stamp=JSON.stringify([
+  ctx.nodeId,act1PanelCollapsed,gold,slotsFree,prog.atk,prog.hp,prog.speed,
+  act1Campaign.unlockedNodes,act1Campaign.actComplete,
+  ext.ready,ext.extraction?.id,ext.ralliedCount,ext.totalCount,ext.reason,ext.cooldownRemaining,ext.nearbyThreats,ext.canCompleteAct,
+  !!nearCamp,entitlements.map(e=>e.rewardId),ctx.pickups.filter(p=>!p.collected).map(p=>p.rewardId)
+ ]);
+ if(act1PanelStamp===stamp)return;
+ act1PanelStamp=stamp;
+ panel.replaceChildren();
+
+ const head=document.createElement('div');head.className='campHead';
+ const title=document.createElement('strong');title.textContent=`✦ ACT I · ${ctx.spec.name.toUpperCase()}`;
+ const colBtn=document.createElement('button');colBtn.type='button';colBtn.id='campCollapseBtn';
+ colBtn.textContent=act1PanelCollapsed?'+':'−';
+ colBtn.onclick=e=>{e.stopPropagation();act1PanelCollapsed=!act1PanelCollapsed;act1PanelStamp='';renderAct1CampaignPanel();};
+ head.append(title,colBtn);
+ panel.append(head);
+ if(act1PanelCollapsed)return;
+
+ // Breadcrumb & expedition summary
+ const crumbs=document.createElement('div');crumbs.className='campCrumbs';
+ for(const nid of ACT1_NODE_ORDER){
+  const span=document.createElement('span');
+  const unlocked=act1Campaign.unlockedNodes.includes(nid);
+  const done=act1Campaign.completedNodes.has(nid);
+  span.className='campNodePill'+(nid===ctx.nodeId?' current':unlocked?' unlocked':' locked')+(done?' done':'');
+  span.textContent=(done?'✓ ':'')+ACT1_NODE_SPECS[nid].name;
+  crumbs.append(span);
+ }
+ panel.append(crumbs);
+
+ const stats=document.createElement('div');stats.className='campStats';
+ stats.textContent=`Gold: ${gold}g · Slots: ${usedSlots(owner)}/${MAX_SLOTS} · Buffs: +${prog.atk} ATK, +${prog.hp} HP, +${(prog.speed*.1).toFixed(1)} SPD`;
+ panel.append(stats);
+
+ // Extraction & Travel section
+ const travelSec=document.createElement('div');travelSec.className='campSection';
+ const travelHead=document.createElement('div');travelHead.className='campSubHead';
+ travelHead.textContent='Extraction & Travel';
+ travelSec.append(travelHead);
+
+ const statusLine=document.createElement('div');statusLine.className='campStatus'+(ext.ready?' ready':'');
+ const reasonCopy={
+  'ready':`Ready at ${ext.extraction?.label} (${ext.ralliedCount}/${ext.totalCount} rallied, disengaged)`,
+  'enter-inner-zone':`Move an army into an inner extraction ring (${ext.ralliedCount}/${ext.totalCount} in rally)`,
+  'rally-all-armies':`Rally all armies into outer ring (${ext.ralliedCount}/${ext.totalCount})`,
+  'enemies-nearby':`Disengage combat (${ext.nearbyThreats} nearby threat${ext.nearbyThreats===1?'':'s'})`,
+  'combat-disengaging':`Disengaging combat (${ext.cooldownRemaining.toFixed(1)}s)...`,
+  'army-downed':'All deployed armies must be operational to extract'
+ }[ext.reason]||ext.reason;
+ statusLine.textContent=reasonCopy;
+ travelSec.append(statusLine);
+
+ // Quick camera focus buttons for Extraction / Medical / Active Pickups
+ const focusRow=document.createElement('div');focusRow.className='campBtnRow';
+ for(const ex of ctx.extractions){
+  const fb=document.createElement('button');fb.type='button';fb.className='campMiniBtn';
+  fb.textContent=`⌖ ${ex.kind==='act-departure'?'Departure':ex.kind==='forward'?'East Exit':'West Exit'}`;
+  fb.onclick=e=>{e.stopPropagation();if(typeof centerCameraOnTile==='function')centerCameraOnTile(ex.x,ex.z);};
+  focusRow.append(fb);
+ }
+ const med=ctx.camps.find(c=>c.kind==='medical');
+ if(med){
+  const mb=document.createElement('button');mb.type='button';mb.className='campMiniBtn';
+  mb.textContent='✚ Aid';
+  mb.onclick=e=>{e.stopPropagation();if(typeof centerCameraOnTile==='function')centerCameraOnTile(med.x,med.z);};
+  focusRow.append(mb);
+ }
+ travelSec.append(focusRow);
+
+ // Destination travel buttons (adjacent + eligible fast travel)
+ const destRow=document.createElement('div');destRow.className='campBtnRow';
+ for(const destId of ext.destinations){
+  const btn=document.createElement('button');btn.type='button';btn.className='campActionBtn';
+  btn.dataset.travelTarget=destId;
+  btn.disabled=!ext.ready;
+  btn.textContent=`→ ${ACT1_NODE_SPECS[destId].name}`;
+  btn.onclick=e=>{
+   e.stopPropagation();
+   const res=travelCampaignOwner(owner,destId,{extractionId:ext.extraction?.id});
+   if(!res.ok)notify(`Cannot travel: ${res.reason}`,1.8);
+  };
+  destRow.append(btn);
+ }
+ if(ctx.nodeId==='outpost'&&act1Campaign.actComplete){
+  const depBtn=document.createElement('button');depBtn.type='button';depBtn.className='campActionBtn primary';
+  depBtn.id='campCompleteActBtn';
+  depBtn.disabled=!ext.canCompleteAct;
+  depBtn.textContent='✦ Depart (Complete Act I)';
+  depBtn.title=ext.canCompleteAct?'Conclude Act I Expedition':'Rally all armies at the East Departure Boundary and disengage combat';
+  depBtn.onclick=e=>{e.stopPropagation();completeAct1Departure(owner);};
+  destRow.append(depBtn);
+ }
+ if(destRow.childElementCount)travelSec.append(destRow);
+ panel.append(travelSec);
+
+ // Uncollected Special Entitlements (collectible at Extraction)
+ if(entitlements.length){
+  const entSec=document.createElement('div');entSec.className='campSection';
+  const eh=document.createElement('div');eh.className='campSubHead';eh.textContent='Special Entitlements (Extraction)';
+  entSec.append(eh);
+  const atExt=isOwnerNearExtraction(owner);
+  for(const ent of entitlements){
+   const eb=document.createElement('button');eb.type='button';eb.className='campActionBtn';
+   eb.disabled=!atExt;
+   eb.textContent=`✦ Claim ${ent.title} (${ent.summary})`;
+   eb.onclick=e=>{e.stopPropagation();claimCampaignEntitlement(owner,ent.rewardId,'extraction');};
+   entSec.append(eb);
+  }
+  panel.append(entSec);
+ }
+
+ // Non-pausing Temporary Field Upgrades
+ const upgSec=document.createElement('div');upgSec.className='campSection';
+ const uh=document.createElement('div');uh.className='campSubHead';uh.textContent='Field Upgrades (No Pause)';
+ upgSec.append(uh);
+ const upgRow=document.createElement('div');upgRow.className='campBtnRow';
+ for(const def of Object.values(ACT1_CAMPAIGN_CONFIG.progressionEffects)){
+  const stacks=prog[def.key]||0;
+  const ub=document.createElement('button');ub.type='button';ub.className='campMiniBtn';
+  ub.dataset.campUpgrade=def.key;
+  ub.disabled=gold<def.cost||stacks>=def.maxStacks;
+  ub.textContent=`+${def.delta} ${def.unit} (${def.cost}g) [${stacks}/${def.maxStacks}]`;
+  ub.onclick=e=>{e.stopPropagation();purchaseCampaignEffect(owner,def.key);};
+  upgRow.append(ub);
+ }
+ upgSec.append(upgRow);
+ panel.append(upgSec);
+
+ // Recruitment at Extraction or Military Camp
+ const recSec=document.createElement('div');recSec.className='campSection';
+ const rh=document.createElement('div');rh.className='campSubHead';
+ rh.textContent=nearCamp?`Recruit · ${nearCamp.label}`:'Recruit (Move near Extraction / Military Camp)';
+ recSec.append(rh);
+ const recRow=document.createElement('div');recRow.className='campBtnRow';
+ for(const item of ACT1_CAMPAIGN_CONFIG.recruitCatalog){
+  const rb=document.createElement('button');rb.type='button';rb.className='campMiniBtn';
+  rb.dataset.campRecruit=item.key;
+  rb.disabled=!nearCamp||gold<item.cost||slotsFree<item.slots;
+  rb.textContent=`${item.label} (${item.cost}g)`;
+  rb.onclick=e=>{e.stopPropagation();campaignRecruit(owner,item.key);};
+  recRow.append(rb);
+ }
+ recSec.append(recRow);
+ panel.append(recSec);
+}
+
+// Contain pointer/touch events on #campaignPanel so clicking never issues canvas commands
+if($('campaignPanel')?.addEventListener){
+ for(const evt of ['pointerdown','pointerup','mousedown','touchstart','click']){
+  $('campaignPanel').addEventListener(evt,e=>e.stopPropagation(),{passive:evt==='touchstart'});
+ }
+}
+if($('startAct1Campaign')){
+ $('startAct1Campaign').onclick=localMutationHandler('local-act1-campaign',()=>startAct1Campaign());
+}
