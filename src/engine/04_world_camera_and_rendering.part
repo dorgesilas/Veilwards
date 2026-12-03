@@ -155,17 +155,30 @@ function turnCamera(delta){cancelCameraCenter();cameraRig.yaw+=delta;updateCamer
 // This function is safe on desktop and coarse-pointer devices.
 function moveCameraKeys(dx,dz){cancelCameraCenter();stopCameraFollow(false);cameraRig.x+=dx;cameraRig.z+=dz;updateCameraPose();}
 
-// C01-C — Configurable Desktop RTS Camera Navigation (viewport-relative, no pointer lock)
+// C01-C — Configurable Desktop RTS Camera Navigation (and C02 fullscreen cursor confinement)
 const DESKTOP_CAMERA_NAV_KEY='veilwards.desktopCameraNav.v1';
 const DESKTOP_CAMERA_NAV_DEFAULTS=Object.freeze({
  edgePanEnabled:true,
  edgePanMarginPx:28,
  edgePanSpeed:13.5,
  middleDragEnabled:true,
- middleDragSensitivity:1.0
+ dragSensitivity:1.0,
+ middleDragSensitivity:1.0,
+ fullscreenConfineEnabled:true
 });
 const desktopCameraNav={...DESKTOP_CAMERA_NAV_DEFAULTS};
 const desktopEdgePointer={inside:false,overCanvas:false,x:0,y:0};
+const virtualCursor={
+ active:false,
+ x:0,
+ y:0,
+ overHud:false,
+ hoverEl:null,
+ lockDenied:false,
+ userDismissed:false,
+ programmaticRelease:false,
+ lastUnlockAt:0
+};
 function loadDesktopCameraConfig(){
  try{
   const raw=typeof localStorage!=='undefined'?localStorage.getItem(DESKTOP_CAMERA_NAV_KEY):null;
@@ -179,13 +192,49 @@ function setDesktopCameraConfig(patch,persist=true){
  if(Number.isFinite(patch.edgePanMarginPx))desktopCameraNav.edgePanMarginPx=clamp(patch.edgePanMarginPx,4,96);
  if(Number.isFinite(patch.edgePanSpeed))desktopCameraNav.edgePanSpeed=clamp(patch.edgePanSpeed,2,40);
  if(typeof patch.middleDragEnabled==='boolean')desktopCameraNav.middleDragEnabled=patch.middleDragEnabled;
- if(Number.isFinite(patch.middleDragSensitivity))desktopCameraNav.middleDragSensitivity=clamp(patch.middleDragSensitivity,.25,3);
+ const sens=Number.isFinite(patch.dragSensitivity)?patch.dragSensitivity:Number.isFinite(patch.middleDragSensitivity)?patch.middleDragSensitivity:null;
+ if(sens!==null){
+  const clamped=clamp(sens,.25,3);
+  desktopCameraNav.dragSensitivity=clamped;
+  desktopCameraNav.middleDragSensitivity=clamped;
+ }
+ if(typeof patch.fullscreenConfineEnabled==='boolean'){
+  desktopCameraNav.fullscreenConfineEnabled=patch.fullscreenConfineEnabled;
+  if(!desktopCameraNav.fullscreenConfineEnabled){
+   if(typeof releaseFullscreenCursorConfinement==='function')releaseFullscreenCursorConfinement('setting-disabled');
+  }else{
+   virtualCursor.userDismissed=false;
+   virtualCursor.lockDenied=false;
+  }
+ }
  if(!desktopCameraNav.edgePanEnabled)cancelDesktopEdgePan();
  if(persist){
   try{if(typeof localStorage!=='undefined')localStorage.setItem(DESKTOP_CAMERA_NAV_KEY,JSON.stringify(desktopCameraNav));}catch{}
  }
  if(typeof syncDesktopCameraConfigUI==='function')syncDesktopCameraConfigUI();
  return getDesktopCameraConfig();
+}
+function syncVirtualCursorElement(){
+ const el=typeof $==='function'?$('virtualRtsCursor'):null;
+ if(!el)return;
+ el.hidden=!virtualCursor.active;
+ if(virtualCursor.active&&el.style){
+  el.style.transform=`translate3d(${Math.round(virtualCursor.x)}px,${Math.round(virtualCursor.y)}px,0)`;
+  el.classList?.toggle?.('over-hud',!!virtualCursor.overHud);
+ }
+}
+function setVirtualCursorPosition(x,y){
+ const w=Math.max(1,playableView.w||canvas?.clientWidth||1);
+ const h=Math.max(1,playableView.h||canvas?.clientHeight||1);
+ virtualCursor.x=clamp(Number.isFinite(x)?x:w/2,0,Math.max(0,w-1));
+ virtualCursor.y=clamp(Number.isFinite(y)?y:h/2,0,Math.max(0,h-1));
+ syncVirtualCursorElement();
+ return {x:virtualCursor.x,y:virtualCursor.y};
+}
+function moveVirtualCursorBy(dx,dy){
+ const cx=clamp(Number.isFinite(dx)?dx:0,-240,240);
+ const cy=clamp(Number.isFinite(dy)?dy:0,-240,240);
+ return setVirtualCursorPosition(virtualCursor.x+cx,virtualCursor.y+cy);
 }
 function cancelDesktopEdgePan(){
  desktopEdgePointer.inside=false;
@@ -255,6 +304,7 @@ function measurePlayableView(rect=canvas.getBoundingClientRect()){
  const {left,top}=rect;
  if(w!==playableView.w||h!==playableView.h||left!==playableView.left||top!==playableView.top){
   Object.assign(playableView,{w,h,left,top});
+  if(virtualCursor.active)setVirtualCursorPosition(virtualCursor.x,virtualCursor.y);
   cancelViewportGestures();
   syncMobileOrientation();
  }

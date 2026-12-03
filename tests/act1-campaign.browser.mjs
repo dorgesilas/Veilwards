@@ -20,6 +20,14 @@ const probe=`
   getCamera:()=>({...cameraRig,follow:cameraFollow.active,edgePointer:{...desktopEdgePointer}}),
   getDesktopCameraConfig:()=>getDesktopCameraConfig(),
   setDesktopCameraConfig:patch=>setDesktopCameraConfig(patch),
+  getVirtualCursor:()=>({...virtualCursor,hoverId:virtualCursor.hoverEl?.id||null,elHidden:$('virtualRtsCursor')?.hidden??true}),
+  setVirtualCursorPos:(x,y)=>setVirtualCursorPosition(x,y),
+  projectUnit:id=>{const s=squadById(id);if(!s)return null;const p=project(s.x,terrain(s.x,s.z)+.63,s.z);return {x:p.x,y:p.y};},
+  requestConfinement:(reason,clear)=>requestFullscreenCursorConfinement(reason,clear),
+  releaseConfinement:reason=>releaseFullscreenCursorConfinement(reason),
+  handlePointerLockChange:()=>handlePointerLockChange(),
+  getFocusState:()=>({active:!!viewerFocusSession(),keys:[...focusView.keys]}),
+  recruitLone:()=>{act1Campaign.walletByOwner[0]=Math.max(act1Campaign.walletByOwner[0]||0,30);campaignSyncSharedWalletsToNode();const r=campaignRecruit(0,'lone:vanguard');syncHUD();render();return r;},
   getControlGroups:()=>({
    g3:controlGroupMembers(3),
    g5:controlGroupMembers(5),
@@ -71,6 +79,7 @@ before(async()=>{
  const threeMod=await readFile(join(three,'three.module.js'));
  const threeCore=await readFile(join(three,'three.core.js'));
  const embedHtml=`<!doctype html><html><body style="margin:0;padding:40px;background:#111"><div id="outerPad" style="height:24px;color:#fff">Host Page</div><iframe id="gameFrame" src="/" width="860" height="500" style="border:0;display:block"></iframe></body></html>`;
+ const embedRestrictedHtml=`<!doctype html><html><body style="margin:0;padding:40px;background:#111"><div id="outerPad" style="height:24px;color:#fff">Sandboxed Host</div><iframe id="gameFrame" src="/" sandbox="allow-scripts allow-same-origin" width="860" height="500" style="border:0;display:block"></iframe></body></html>`;
  server=http.createServer((req,res)=>{
   if(req.url==='/'||req.url.startsWith('/?')){
    res.writeHead(200,{'content-type':'text/html; charset=utf-8'});
@@ -78,6 +87,9 @@ before(async()=>{
   }else if(req.url==='/embed'){
    res.writeHead(200,{'content-type':'text/html; charset=utf-8'});
    res.end(embedHtml);
+  }else if(req.url==='/embed-restricted'){
+   res.writeHead(200,{'content-type':'text/html; charset=utf-8'});
+   res.end(embedRestrictedHtml);
   }else if(req.url==='/three/three.module.js'){
    res.writeHead(200,{'content-type':'text/javascript; charset=utf-8'});
    res.end(threeMod);
@@ -348,3 +360,252 @@ test('ACT-I-01A-C01 browser: persistent control groups, connected east Beachhead
  assert.deepEqual(embedErrors,[],'zero embedded iframe console/page errors');
  await embedPage.close();
 });
+
+test('ACT-I-01A-C02 browser: Graphics & Camera persistence, independent drag sensitivity, virtual RTS cursor confinement (HUD/selection/commands/Escape/blur/exit), and sandboxed iframe fallback',async()=>{
+ const page=await browser.newPage({viewport:{width:1280,height:720}});
+ const errors=[];
+ page.on('pageerror',err=>errors.push(String(err)));
+ page.on('console',msg=>{if(msg.type()==='error')errors.push(msg.text());});
+ await page.goto(baseUrl,{waitUntil:'domcontentloaded'});
+ await page.waitForSelector('#startAct1Campaign',{state:'visible'});
+
+ // 1) Graphics & Camera settings UI defaults + real localStorage persistence across reload
+ await page.click('#graphicsSettings1');
+ await page.waitForSelector('#graphicsDialog[open]');
+ const initialUi=await page.evaluate(()=>({
+  confineChecked:document.getElementById('fullscreenConfineToggle').checked,
+  dragVal:document.getElementById('dragSensitivity').value,
+  edgeVal:document.getElementById('edgePanSpeed').value
+ }));
+ assert.equal(initialUi.confineChecked,true,'fullscreen cursor confinement enabled by default in UI');
+ assert.equal(initialUi.dragVal,'1','default drag sensitivity is 1.0x');
+ assert.equal(initialUi.edgeVal,'13.5','default edge pan speed retained');
+
+ await page.selectOption('#edgePanSpeed','18.5');
+ await page.selectOption('#dragSensitivity','1.9');
+ await page.uncheck('#fullscreenConfineToggle');
+ await page.click('#graphicsDialog button[type="submit"]');
+
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.waitForSelector('#startAct1Campaign',{state:'visible'});
+ await page.click('#graphicsSettings1');
+ await page.waitForSelector('#graphicsDialog[open]');
+ const persistedUi=await page.evaluate(()=>({
+  confineChecked:document.getElementById('fullscreenConfineToggle').checked,
+  dragVal:document.getElementById('dragSensitivity').value,
+  edgeVal:document.getElementById('edgePanSpeed').value
+ }));
+ assert.equal(persistedUi.confineChecked,false,'fullscreenConfineToggle persisted across reload');
+ assert.equal(persistedUi.dragVal,'1.9','dragSensitivity persisted across reload');
+ assert.equal(persistedUi.edgeVal,'18.5','edgePanSpeed persisted across reload');
+
+ // Restore confinement enabled and enter Act I Campaign
+ await page.check('#fullscreenConfineToggle');
+ await page.selectOption('#edgePanSpeed','13.5');
+ await page.click('#graphicsDialog button[type="submit"]');
+ await page.click('#startAct1Campaign');
+ await page.waitForSelector('#campaignPanel',{state:'visible'});
+ await page.evaluate(()=>window.__campProbe.setFreeze(true));
+
+ // 2) Independent dragSensitivity: compare middle-mouse drag distance at 0.65x vs 1.9x with constant edgePanSpeed
+ const measureDragAndEdge=async sens=>{
+  await page.evaluate(s=>window.__campProbe.setDesktopCameraConfig({dragSensitivity:s,edgePanSpeed:13.5}),sens);
+  await page.mouse.move(640,360);
+  const preDrag=await page.evaluate(()=>window.__campProbe.getCamera());
+  await page.mouse.down({button:'middle'});
+  await page.mouse.move(520,360,{steps:6});
+  await page.mouse.up({button:'middle'});
+  const postDrag=await page.evaluate(()=>window.__campProbe.getCamera());
+  const dragDist=Math.hypot(postDrag.x-preDrag.x,postDrag.z-preDrag.z);
+  await page.mouse.move(6,560);
+  const preEdge=await page.evaluate(()=>window.__campProbe.getCamera());
+  await page.evaluate(()=>window.__campProbe.stepCamera(8,.05));
+  const postEdge=await page.evaluate(()=>window.__campProbe.getCamera());
+  const edgeDist=Math.hypot(postEdge.x-preEdge.x,postEdge.z-preEdge.z);
+  return {dragDist,edgeDist};
+ };
+ const low=await measureDragAndEdge(0.65);
+ const high=await measureDragAndEdge(1.9);
+ assert.ok(high.dragDist>low.dragDist*2.2,'higher dragSensitivity moves camera proportionally farther on drag');
+ assert.ok(Math.abs(high.edgeDist-low.edgeDist)<0.05,'changing dragSensitivity leaves edgePanSpeed unchanged');
+
+ // 3) Bounded virtual RTS cursor under fullscreen Pointer Lock: selection, commands, HUD click, edge pan, Escape respect, blur & fullscreen exit
+ const vcResult=await page.evaluate(()=>{
+  const gameRoot=document.getElementById('gameRoot');
+  const canvas=document.getElementById('scene');
+  let mockFs=gameRoot,mockPl=null,lockCalls=0;
+  Object.defineProperty(document,'fullscreenElement',{configurable:true,get:()=>mockFs});
+  Object.defineProperty(document,'pointerLockElement',{configurable:true,get:()=>mockPl});
+  canvas.requestPointerLock=()=>{
+   lockCalls++;
+   mockPl=canvas;
+   document.dispatchEvent(new Event('pointerlockchange'));
+   return Promise.resolve();
+  };
+  document.exitPointerLock=()=>{
+   mockPl=null;
+   document.dispatchEvent(new Event('pointerlockchange'));
+  };
+
+  window.__campProbe.requestConfinement('fullscreen-enter',true);
+  const activeStart=window.__campProbe.getVirtualCursor();
+
+  // Bounded movement clamps cleanly inside viewport (with per-event spike protection)
+  for(let i=0;i<8;i++)canvas.dispatchEvent(new PointerEvent('pointermove',{pointerId:1,pointerType:'mouse',movementX:220,movementY:-220,bubbles:true}));
+  const clamped=window.__campProbe.getVirtualCursor();
+
+  // Virtual cursor over edge pans camera
+  const preEdgeX=window.__campProbe.getCamera().x;
+  window.__campProbe.stepCamera(6,.05);
+  const postEdgeX=window.__campProbe.getCamera().x;
+
+  // Accurate unit selection under virtual cursor: move virtual cursor onto squad 1 and left-click
+  const u1=window.__campProbe.projectUnit(1);
+  window.__campProbe.setVirtualCursorPos(u1.x,u1.y);
+  canvas.dispatchEvent(new PointerEvent('pointerdown',{pointerId:2,pointerType:'mouse',button:0,buttons:1,bubbles:true,cancelable:true}));
+  canvas.dispatchEvent(new PointerEvent('pointerup',{pointerId:2,pointerType:'mouse',button:0,buttons:0,bubbles:true,cancelable:true}));
+  const selectedAfterClick=window.__campProbe.getControlGroups().selected;
+
+  // HUD interaction under virtual cursor: move onto #pauseBtn, verify hover & click toggles pause cleanly!
+  const pauseRect=document.getElementById('pauseBtn').getBoundingClientRect();
+  const canvasRect=canvas.getBoundingClientRect();
+  const pauseX=pauseRect.left-canvasRect.left+pauseRect.width/2;
+  const pauseY=pauseRect.top-canvasRect.top+pauseRect.height/2;
+  window.__campProbe.setVirtualCursorPos(pauseX,pauseY);
+  canvas.dispatchEvent(new PointerEvent('pointermove',{pointerId:3,pointerType:'mouse',movementX:0,movementY:0,bubbles:true}));
+  const overPause=window.__campProbe.getVirtualCursor();
+  const pausedBefore=window.__campProbe.getState().paused;
+  canvas.dispatchEvent(new PointerEvent('pointerdown',{pointerId:3,pointerType:'mouse',button:0,buttons:1,bubbles:true,cancelable:true}));
+  canvas.dispatchEvent(new PointerEvent('pointerup',{pointerId:3,pointerType:'mouse',button:0,buttons:0,bubbles:true,cancelable:true}));
+  const pausedAfterHudClick=window.__campProbe.getState().paused;
+  // Unpause via HUD button again
+  canvas.dispatchEvent(new PointerEvent('pointerdown',{pointerId:4,pointerType:'mouse',button:0,buttons:1,bubbles:true,cancelable:true}));
+  canvas.dispatchEvent(new PointerEvent('pointerup',{pointerId:4,pointerType:'mouse',button:0,buttons:0,bubbles:true,cancelable:true}));
+
+  // Escape unlock respects user dismissal: deactivates virtual cursor, does NOT toggle pause, and click does NOT force recapture!
+  const pausedBeforeEsc=window.__campProbe.getState().paused;
+  mockPl=null;
+  document.dispatchEvent(new Event('pointerlockchange'));
+  window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
+  const afterEsc=window.__campProbe.getVirtualCursor();
+  const pausedAfterEsc=window.__campProbe.getState().paused;
+  const locksBeforeClick=lockCalls;
+  canvas.dispatchEvent(new PointerEvent('pointerdown',{pointerId:5,pointerType:'mouse',button:0,buttons:1,clientX:640,clientY:360,bubbles:true,cancelable:true}));
+  canvas.dispatchEvent(new PointerEvent('pointerup',{pointerId:5,pointerType:'mouse',button:0,buttons:0,clientX:640,clientY:360,bubbles:true,cancelable:true}));
+  const locksAfterClick=lockCalls;
+
+  // Re-engage via fullscreen re-entry, then verify blur releases confinement cleanly
+  window.__campProbe.requestConfinement('fullscreen-enter',true);
+  const activeBeforeBlur=window.__campProbe.getVirtualCursor().active;
+  window.dispatchEvent(new Event('blur'));
+  const afterBlur=window.__campProbe.getVirtualCursor();
+
+  // Re-engage then verify fullscreen exit releases confinement
+  window.__campProbe.requestConfinement('canvas-click');
+  const activeBeforeExit=window.__campProbe.getVirtualCursor().active;
+  mockFs=null;
+  document.dispatchEvent(new Event('fullscreenchange'));
+  const afterFsExit=window.__campProbe.getVirtualCursor();
+
+  return {
+   activeStart,clamped,preEdgeX,postEdgeX,selectedAfterClick,
+   overPause,pausedBefore,pausedAfterHudClick,
+   pausedBeforeEsc,pausedAfterEsc,afterEsc,locksBeforeClick,locksAfterClick,
+   activeBeforeBlur,afterBlur,activeBeforeExit,afterFsExit
+  };
+ });
+
+ assert.equal(vcResult.activeStart.active,true,'virtual cursor activates in fullscreen');
+ assert.equal(vcResult.activeStart.elHidden,false,'virtual cursor DOM indicator visible when confined');
+ assert.equal(vcResult.clamped.x,1279,'virtual cursor clamps to right viewport bound');
+ assert.equal(vcResult.clamped.y,0,'virtual cursor clamps to top viewport bound');
+ assert.ok(vcResult.postEdgeX>vcResult.preEdgeX,'virtual cursor at viewport edge pans camera');
+ assert.deepEqual(vcResult.selectedAfterClick,[1],'virtual cursor accurately selects squad 1');
+ assert.equal(vcResult.overPause.overHud,true,'virtual cursor detects HUD element via elementFromPoint');
+ assert.equal(vcResult.overPause.hoverId,'pauseBtn','virtual cursor highlights interactive HUD button');
+ assert.equal(vcResult.pausedAfterHudClick,!vcResult.pausedBefore,'virtual cursor click activates HUD button');
+ assert.equal(vcResult.afterEsc.active,false,'Escape releases virtual cursor');
+ assert.equal(vcResult.afterEsc.userDismissed,true,'Escape sets userDismissed');
+ assert.equal(vcResult.pausedAfterEsc,vcResult.pausedBeforeEsc,'Escape unlock does not spuriously toggle pause');
+ assert.equal(vcResult.locksAfterClick,vcResult.locksBeforeClick,'clicking after Escape does NOT force immediate recapture');
+ assert.equal(vcResult.activeBeforeBlur,true);
+ assert.equal(vcResult.afterBlur.active,false,'window blur releases confinement');
+ assert.equal(vcResult.activeBeforeExit,true);
+ assert.equal(vcResult.afterFsExit.active,false,'fullscreen exit releases confinement');
+
+ // 4) Preserve Camera Follow, Hero Focus, and WASD
+ await page.evaluate(()=>window.__campProbe.assignGroup(1,[0]));
+ await page.keyboard.press('f');
+ assert.equal(await page.evaluate(()=>window.__campProbe.getCamera().follow),true,'F toggles camera follow for non-lone squad');
+ await page.keyboard.press('f');
+ assert.equal(await page.evaluate(()=>window.__campProbe.getCamera().follow),false,'second F exits camera follow');
+ const loneRecruit=await page.evaluate(()=>{
+  const res=window.__campProbe.recruitLone();
+  const lone=window.__campProbe.getState().squads.find(s=>s.archetype==='lone');
+  if(lone)window.__campProbe.assignGroup(2,[lone.id]);
+  return {ok:!!res?.ok,loneId:lone?.id??null};
+ });
+ assert.equal(loneRecruit.ok,true,'recruited Lone Hero at Beachhead camp');
+ await page.keyboard.press('f');
+ const focusAfterF=await page.evaluate(()=>({
+  stageClass:document.getElementById('stage').classList.contains('hero-focus-active'),
+  focus:window.__campProbe.getFocusState()
+ }));
+ assert.equal(focusAfterF.stageClass,true,'Hero Focus entry preserved for Lone Hero');
+ assert.equal(focusAfterF.focus.active,true,'Hero Focus session active');
+ await page.keyboard.down('w');
+ const keysHeld=await page.evaluate(()=>window.__campProbe.getFocusState().keys);
+ assert.ok(keysHeld.includes('w'),'WASD movement key preserved in Hero Focus');
+ await page.keyboard.up('w');
+ await page.click('#focusExit');
+ assert.equal(await page.evaluate(()=>window.__campProbe.getFocusState().active),false,'Hero Focus exits cleanly');
+ assert.deepEqual(errors,[],'zero console/page errors during standalone C02 verification');
+ await page.close();
+
+ // 5) Embedded sandboxed iframe WITHOUT allow-pointer-lock -> graceful fallback with zero uncaught/app errors
+ const restrictedPage=await browser.newPage({viewport:{width:1280,height:720}});
+ const restrictedPageErrors=[];
+ const restrictedConsoleErrors=[];
+ restrictedPage.on('pageerror',err=>restrictedPageErrors.push(String(err)));
+ restrictedPage.on('console',msg=>{
+  if(msg.type()==='error'&&!/Blocked pointer lock/i.test(msg.text()))restrictedConsoleErrors.push(msg.text());
+ });
+ await restrictedPage.goto(`${baseUrl}/embed-restricted`,{waitUntil:'domcontentloaded'});
+ const rFrameLoc=restrictedPage.frameLocator('#gameFrame');
+ await rFrameLoc.locator('#startAct1Campaign').waitFor({state:'visible'});
+ await rFrameLoc.locator('#startAct1Campaign').click();
+ await rFrameLoc.locator('#campaignPanel').waitFor({state:'visible'});
+ const rFrame=restrictedPage.frames().find(f=>f.url().startsWith(`${baseUrl}/`)&&!f.url().includes('/embed'));
+ await rFrame.evaluate(()=>window.__campProbe.setFreeze(true));
+
+ // Attempt confinement inside sandboxed iframe lacking allow-pointer-lock (simulated fullscreenElement -> real browser rejects requestPointerLock)
+ const fallbackState=await rFrame.evaluate(async()=>{
+  const gameRoot=document.getElementById('gameRoot');
+  Object.defineProperty(document,'fullscreenElement',{configurable:true,get:()=>gameRoot});
+  window.__campProbe.requestConfinement('canvas-click',true);
+  await new Promise(r=>setTimeout(r,80));
+  return window.__campProbe.getVirtualCursor();
+ });
+ assert.equal(fallbackState.active,false,'virtual cursor stays inactive when sandboxed iframe denies Pointer Lock');
+ assert.equal(fallbackState.lockDenied,true,'Pointer Lock denial marks lockDenied for clean fallback');
+
+ // Standard edge panning and middle-mouse drag continue cleanly in sandboxed iframe!
+ const rBox=await restrictedPage.locator('#gameFrame').boundingBox();
+ const rStartX=await rFrame.evaluate(()=>window.__campProbe.getCamera().x);
+ await restrictedPage.mouse.move(rBox.x+rBox.width-6,rBox.y+rBox.height/2);
+ await rFrame.evaluate(()=>window.__campProbe.stepCamera(10,.05));
+ const rAfterEdge=await rFrame.evaluate(()=>window.__campProbe.getCamera().x);
+ assert.ok(rAfterEdge>rStartX+0.5,'standard viewport-relative edge pan still works after Pointer Lock denial');
+
+ await restrictedPage.mouse.move(rBox.x+430,rBox.y+250);
+ const rMidPre=await rFrame.evaluate(()=>window.__campProbe.getCamera());
+ await restrictedPage.mouse.down({button:'middle'});
+ await restrictedPage.mouse.move(rBox.x+320,rBox.y+220,{steps:6});
+ await restrictedPage.mouse.up({button:'middle'});
+ const rMidPost=await rFrame.evaluate(()=>window.__campProbe.getCamera());
+ assert.ok(Math.hypot(rMidPost.x-rMidPre.x,rMidPost.z-rMidPre.z)>0.5,'middle-mouse drag still works in sandboxed iframe fallback');
+ assert.deepEqual(restrictedPageErrors,[],'zero uncaught exceptions in sandboxed iframe Pointer Lock denial fallback');
+ assert.deepEqual(restrictedConsoleErrors,[],'zero application console errors in sandboxed iframe Pointer Lock denial fallback');
+ await restrictedPage.close();
+});
+

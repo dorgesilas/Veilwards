@@ -385,6 +385,9 @@ function canvasPos(e){
  const rect=canvas.getBoundingClientRect();
  if(viewportNeedsMeasure||Math.round(rect.width)!==playableView.w||Math.round(rect.height)!==playableView.h||
     rect.left!==playableView.left||rect.top!==playableView.top)resize(rect);
+ if(typeof virtualCursor!=='undefined'&&virtualCursor.active){
+  return {x:virtualCursor.x,y:virtualCursor.y};
+ }
  return {x:e.clientX-playableView.left,y:e.clientY-playableView.top};
 }
 // Select the *body*, not a tall weapon, overhead banner, or a whole vertical
@@ -728,10 +731,170 @@ function finishFocusCanvasTouch(e,cancelled){
  }
  return true;
 }
+let virtualHudPress=null,virtualRightDown=null,virtualRightHandledAt=0;
+function isFullscreenActive(){
+ if(typeof document==='undefined')return false;
+ const el=document.fullscreenElement||document.webkitFullscreenElement||null;
+ if(!el)return false;
+ return typeof gameRoot!=='undefined'&&gameRoot?(el===gameRoot||gameRoot.contains(el)):true;
+}
+function isDesktopFinePointer(){
+ if(typeof usesTouchOrientation==='function'&&usesTouchOrientation())return false;
+ return !window.matchMedia?.('(pointer: coarse)')?.matches;
+}
+function hasBlockingOverlayForConfinement(){
+ const openEl=id=>{
+  const el=$(id);
+  if(!el)return false;
+  return el.tagName==='DIALOG'?el.open===true:el.hidden===false;
+ };
+ if(openEl('graphicsDialog')||openEl('rotateDevice')||openEl('frameFailureDialog')||
+    openEl('lobby')||openEl('upgradeLedger')||openEl('endOverlay')||openEl('pointControlSetup')||
+    openEl('mainMenu')||openEl('draftScreen')||openEl('shopScreen')||openEl('intermissionScreen')||openEl('rewardScreen'))return true;
+ return false;
+}
+function canConfineFullscreenCursor(){
+ if(typeof desktopCameraNav==='undefined'||!desktopCameraNav.fullscreenConfineEnabled)return false;
+ if(typeof virtualCursor==='undefined'||virtualCursor.userDismissed||virtualCursor.lockDenied)return false;
+ if(!isDesktopFinePointer()||!isFullscreenActive())return false;
+ if(typeof canvas?.requestPointerLock!=='function')return false;
+ if(net.frameFatal||!state||state.phase!=='combat'||state.ended)return false;
+ if(typeof document!=='undefined'&&document.hidden)return false;
+ if(hasBlockingOverlayForConfinement())return false;
+ return true;
+}
+function clearVirtualCursorHover(){
+ if(typeof virtualCursor==='undefined')return;
+ if(virtualCursor.hoverEl){virtualCursor.hoverEl.classList?.remove?.('vcHover');virtualCursor.hoverEl=null;}
+ virtualCursor.overHud=false;
+}
+function virtualCursorHudElementAt(x,y){
+ if(typeof document?.elementFromPoint!=='function')return null;
+ const el=document.elementFromPoint(playableView.left+x,playableView.top+y);
+ if(!el||el===canvas||el===stage||(typeof gameRoot!=='undefined'&&el===gameRoot)||
+    el===document.body||el===document.documentElement)return null;
+ return el;
+}
+function virtualCursorClickableAt(x,y){
+ const el=virtualCursorHudElementAt(x,y);
+ if(!el)return null;
+ return el.closest?.('button,summary,a,[role="button"],input,select,label')||null;
+}
+function updateVirtualCursorHover(){
+ if(typeof virtualCursor==='undefined'||!virtualCursor.active){clearVirtualCursorHover();return;}
+ const hudEl=virtualCursorHudElementAt(virtualCursor.x,virtualCursor.y);
+ virtualCursor.overHud=!!hudEl;
+ const clickable=hudEl?hudEl.closest?.('button,summary,a,[role="button"],input,select,label'):null;
+ const nextHover=clickable&&!clickable.disabled?clickable:null;
+ if(virtualCursor.hoverEl!==nextHover){
+  virtualCursor.hoverEl?.classList?.remove?.('vcHover');
+  virtualCursor.hoverEl=nextHover;
+  virtualCursor.hoverEl?.classList?.add?.('vcHover');
+ }
+ syncVirtualCursorElement();
+}
+function handlePointerLockDenied(reason,err){
+ if(typeof virtualCursor==='undefined')return;
+ const permanent=reason!=='fullscreen-enter'||err==='pointerlockerror'||err?.name==='SecurityError';
+ const wasDenied=virtualCursor.lockDenied;
+ if(permanent)virtualCursor.lockDenied=true;
+ virtualCursor.active=false;
+ virtualCursor.programmaticRelease=false;
+ virtualHudPress=null;virtualRightDown=null;
+ clearVirtualCursorHover();
+ syncVirtualCursorElement();
+ if(permanent&&!wasDenied&&typeof notify==='function'){
+  notify('Cursor confinement unavailable in this browser/frame; using standard edge pan.',2.4);
+ }
+}
+function requestFullscreenCursorConfinement(reason='fullscreen',clearDismissed=false){
+ if(typeof virtualCursor==='undefined')return false;
+ if(clearDismissed){virtualCursor.userDismissed=false;virtualCursor.lockDenied=false;}
+ if(!canConfineFullscreenCursor())return false;
+ if(typeof document!=='undefined'&&document.pointerLockElement===canvas)return true;
+ try{
+  const result=canvas.requestPointerLock();
+  if(result&&typeof result.catch==='function'){
+   result.catch(err=>handlePointerLockDenied(reason,err));
+  }
+  return true;
+ }catch(err){
+  handlePointerLockDenied(reason,err);
+  return false;
+ }
+}
+function releaseFullscreenCursorConfinement(reason='release'){
+ if(typeof virtualCursor==='undefined')return;
+ const locked=typeof document!=='undefined'&&document.pointerLockElement===canvas;
+ virtualCursor.programmaticRelease=locked;
+ virtualCursor.active=false;
+ virtualHudPress=null;virtualRightDown=null;
+ clearVirtualCursorHover();
+ syncVirtualCursorElement();
+ if(typeof cancelDesktopEdgePan==='function')cancelDesktopEdgePan();
+ if(locked&&typeof document.exitPointerLock==='function'){
+  try{document.exitPointerLock();}catch{virtualCursor.programmaticRelease=false;}
+ }else{
+  virtualCursor.programmaticRelease=false;
+ }
+}
+function handlePointerLockChange(){
+ if(typeof virtualCursor==='undefined')return;
+ const locked=typeof document!=='undefined'&&document.pointerLockElement===canvas;
+ if(locked){
+  virtualCursor.active=true;
+  virtualCursor.lockDenied=false;
+  virtualCursor.programmaticRelease=false;
+  measurePlayableView();
+  const seed=focusView.lastMouse||{x:playableView.w/2,y:playableView.h/2};
+  setVirtualCursorPosition(seed.x,seed.y);
+  updateVirtualCursorHover();
+  if(typeof updateDesktopEdgePointer==='function')updateDesktopEdgePointer(virtualCursor.x,virtualCursor.y,!virtualCursor.overHud);
+  return;
+ }
+ const wasActive=virtualCursor.active;
+ const wasProgrammatic=virtualCursor.programmaticRelease;
+ virtualCursor.active=false;
+ virtualCursor.programmaticRelease=false;
+ virtualHudPress=null;virtualRightDown=null;
+ clearVirtualCursorHover();
+ syncVirtualCursorElement();
+ if(typeof cancelDesktopEdgePan==='function')cancelDesktopEdgePan();
+ if(wasActive&&!wasProgrammatic){
+  virtualCursor.userDismissed=true;
+  virtualCursor.lastUnlockAt=performance.now();
+  if(typeof notify==='function')notify('Cursor unlocked (Esc). Re-enter fullscreen or re-enable in Graphics & Camera to confine again.',2.2);
+ }
+}
+function scaledPanCameraDelta(from,dx,dy,useDragSensitivity){
+ const sens=useDragSensitivity&&typeof desktopCameraNav!=='undefined'&&Number.isFinite(desktopCameraNav.dragSensitivity)?desktopCameraNav.dragSensitivity:1;
+ panCameraPixels(from,{x:from.x+dx*sens,y:from.y+dy*sens});
+}
+if(typeof document!=='undefined'&&document.addEventListener){
+ document.addEventListener('pointerlockchange',handlePointerLockChange);
+ document.addEventListener('pointerlockerror',()=>handlePointerLockDenied('pointerlockerror','pointerlockerror'));
+}
 canvas.addEventListener('mousedown',e=>{if(e.button===1&&e.cancelable)e.preventDefault();});
 canvas.addEventListener('auxclick',e=>{if(e.button===1&&e.cancelable)e.preventDefault();});
 canvas.addEventListener('pointerdown',e=>{
  if(net.frameFatal)return;
+ const vcActive=typeof virtualCursor!=='undefined'&&virtualCursor.active;
+ if(!vcActive&&e.button===0&&e.pointerType==='mouse'&&canConfineFullscreenCursor()){
+  requestFullscreenCursorConfinement('canvas-click');
+ }
+ if(vcActive){
+  updateVirtualCursorHover();
+  if(e.button===0&&virtualCursor.overHud){
+   if(e.cancelable)e.preventDefault();
+   virtualHudPress={pid:e.pointerId,el:virtualCursorClickableAt(virtualCursor.x,virtualCursor.y)};
+   return;
+  }
+  if(e.button===2){
+   if(e.cancelable)e.preventDefault();
+   if(!virtualCursor.overHud)virtualRightDown={pid:e.pointerId,x:virtualCursor.x,y:virtualCursor.y};
+   return;
+  }
+ }
  const focus=viewerFocusSession();
  if(focus){
   if(state.paused)return;
@@ -766,7 +929,7 @@ canvas.addEventListener('pointerdown',e=>{
  if(activeCanvasPointers.size===1){
   const isMiddle=e.button===1;
   const {unit,enemy,downed}=isMiddle?{unit:null,enemy:null,downed:null}:battlefieldPick(p,hover);
-  cameraGesture={pid:e.pointerId,button:e.button,start:p,last:p,pressedId:unit?.id??null,
+  cameraGesture={pid:e.pointerId,button:e.button,start:p,last:p,dragDist:0,pressedId:unit?.id??null,
    pressedDowned:downed?.id??null,
    pressedEnemy:enemy?{id:enemy.id,destination:{x:Math.round(enemy.x),z:Math.round(enemy.z)}}:null,dragged:false,
    orbit:!!e.altKey,middlePan:isMiddle&&!e.altKey,multi:false,pair:null,toggle:!!e.shiftKey};
@@ -777,6 +940,44 @@ canvas.addEventListener('pointerdown',e=>{
 });
 canvas.addEventListener('pointermove',e=>{
  if(net.frameFatal)return;
+ const vcActive=typeof virtualCursor!=='undefined'&&virtualCursor.active;
+ if(vcActive){
+  const mx=Number.isFinite(e.movementX)?e.movementX:0,my=Number.isFinite(e.movementY)?e.movementY:0;
+  // Cancel middle-mouse drag safely if the button was released outside the window/iframe.
+  if(cameraGesture?.pid===e.pointerId&&cameraGesture.button===1&&Number.isInteger(e.buttons)&&!(e.buttons&4)){
+   finishCanvasPointer(e,true);
+   return;
+  }
+  if(cameraGesture&&cameraGesture.pid===e.pointerId&&!cameraGesture.multi&&activeCanvasPointers.has(e.pointerId)){
+   const dragThreshold=cameraGesture.middlePan?2:8;
+   cameraGesture.dragDist=(cameraGesture.dragDist||0)+Math.hypot(mx,my);
+   if(cameraGesture.dragDist>dragThreshold)cameraGesture.dragged=true;
+   if(cameraGesture.dragged){
+    if(cameraGesture.orbit)turnCamera(mx*.008);
+    else scaledPanCameraDelta({x:virtualCursor.x,y:virtualCursor.y},mx,my,e.pointerType!=='touch');
+    hover=null;
+    return;
+   }
+  }
+  const p=moveVirtualCursorBy(mx,my);
+  focusView.lastMouse=p;
+  updateVirtualCursorHover();
+  if(typeof updateDesktopEdgePointer==='function')updateDesktopEdgePointer(p.x,p.y,!virtualCursor.overHud);
+  const focus=viewerFocusSession();
+  if(focus){
+   focusView.pointer=p;
+   if(focusView.attackPointer===e.pointerId&&Number.isInteger(e.buttons)&&!(e.buttons&1))releaseFocusMouse('release');
+   return;
+  }
+  if(!activeCanvasPointers.has(e.pointerId)){
+   hover=virtualCursor.overHud?null:pickTile(p);
+   return;
+  }
+  activeCanvasPointers.set(e.pointerId,p);
+  if(cameraGesture?.pid===e.pointerId)cameraGesture.last=p;
+  hover=cameraGesture?.button===1||virtualCursor.overHud?null:pickTile(p);
+  return;
+ }
  const p=canvasPos(e);
  if(e.pointerType!=='touch'){
   focusView.lastMouse=p;
@@ -817,10 +1018,7 @@ canvas.addEventListener('pointermove',e=>{
  if(Math.hypot(p.x-start.x,p.y-start.y)>dragThreshold)cameraGesture.dragged=true;
  if(cameraGesture.dragged){
   if(cameraGesture.orbit){turnCamera((p.x-cameraGesture.last.x)*.008)}
-  else if(cameraGesture.middlePan&&typeof desktopCameraNav!=='undefined'&&desktopCameraNav.middleDragSensitivity!==1){
-   const sc=desktopCameraNav.middleDragSensitivity;
-   panCameraPixels(cameraGesture.last,{x:cameraGesture.last.x+(p.x-cameraGesture.last.x)*sc,y:cameraGesture.last.y+(p.y-cameraGesture.last.y)*sc});
-  }else panCameraPixels(cameraGesture.last,p);
+  else scaledPanCameraDelta(cameraGesture.last,p.x-cameraGesture.last.x,p.y-cameraGesture.last.y,e.pointerType!=='touch'&&(cameraGesture.middlePan||cameraGesture.button===0));
   hover=null;
  }else hover=cameraGesture.button===1?null:pickTile(p);
  cameraGesture.last=p;
@@ -832,6 +1030,29 @@ function releaseFocusMouse(edge){
 }
 function finishCanvasPointer(e,cancelled=false){
  if(net.frameFatal)return;
+ if(virtualHudPress&&virtualHudPress.pid===e.pointerId){
+  const target=virtualHudPress.el;
+  virtualHudPress=null;
+  if(!cancelled&&target&&!target.disabled&&typeof virtualCursor!=='undefined'&&virtualCursor.active){
+   const upTarget=virtualCursorClickableAt(virtualCursor.x,virtualCursor.y);
+   if(upTarget===target){
+    const opensModalOrNative=target.matches?.('select,input,[data-fullscreen]')||
+     ['graphicsSettings0','graphicsSettings1','graphicsSettings2','lobbyBtn','upgradeBagToggle'].includes(target.id);
+    if(opensModalOrNative)releaseFullscreenCursorConfinement('hud-control');
+    target.click();
+   }
+  }
+  return;
+ }
+ if(virtualRightDown&&virtualRightDown.pid===e.pointerId){
+  virtualRightDown=null;
+  if(!cancelled&&typeof virtualCursor!=='undefined'&&virtualCursor.active&&!virtualCursor.overHud&&
+     performance.now()-virtualRightHandledAt>=80){
+   virtualRightHandledAt=performance.now();
+   commandAt({x:virtualCursor.x,y:virtualCursor.y},true);
+  }
+  return;
+ }
  if(finishFocusCanvasTouch(e,cancelled))return;
  if(focusView.attackPointer===e.pointerId){
   releaseFocusMouse(cancelled?'cancel':'release');
@@ -857,29 +1078,50 @@ canvas.addEventListener('lostpointercapture',e=>finishCanvasPointer(e,true));
 // delivered when the final button in a mouse chord is released.
 window.addEventListener('mouseup',e=>{if(e.button===0)releaseFocusMouse('release');},true);
 window.addEventListener('pointercancel',e=>{if(e.pointerId===focusView.attackPointer)releaseFocusMouse('cancel');},true);
-canvas.addEventListener('pointerleave',()=>{hover=null;if(typeof cancelDesktopEdgePan==='function')cancelDesktopEdgePan();});
+canvas.addEventListener('pointerleave',()=>{
+ if(typeof virtualCursor!=='undefined'&&virtualCursor.active)return;
+ hover=null;if(typeof cancelDesktopEdgePan==='function')cancelDesktopEdgePan();
+});
 if(typeof document!=='undefined'&&document.addEventListener){
- document.addEventListener('mouseleave',()=>{hover=null;if(typeof cancelDesktopEdgePan==='function')cancelDesktopEdgePan();});
- document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelSessionInput();});
+ document.addEventListener('mouseleave',()=>{
+  if(typeof virtualCursor!=='undefined'&&virtualCursor.active)return;
+  hover=null;if(typeof cancelDesktopEdgePan==='function')cancelDesktopEdgePan();
+ });
+ document.addEventListener('visibilitychange',()=>{
+  if(document.hidden){
+   releaseFullscreenCursorConfinement('hidden');
+   cancelSessionInput();
+  }
+ });
 }
 if(typeof window!=='undefined'&&window.addEventListener){
  window.addEventListener('pointermove',e=>{
+  if(typeof virtualCursor!=='undefined'&&virtualCursor.active)return;
   if(e.pointerType!=='touch'&&e.target!==canvas&&typeof cancelDesktopEdgePan==='function')cancelDesktopEdgePan();
  },true);
 }
 function syncDesktopCameraConfigUI(){
  if(typeof desktopCameraNav==='undefined')return;
- const edge=$('edgePanToggle'),speed=$('edgePanSpeed'),mid=$('middleDragToggle');
+ const edge=$('edgePanToggle'),speed=$('edgePanSpeed'),mid=$('middleDragToggle'),
+  dragSens=$('dragSensitivity'),confine=$('fullscreenConfineToggle');
  if(edge)edge.checked=!!desktopCameraNav.edgePanEnabled;
  if(speed){
   speed.disabled=!desktopCameraNav.edgePanEnabled;
   speed.value=String(desktopCameraNav.edgePanSpeed<=10?9:desktopCameraNav.edgePanSpeed>=17?18.5:13.5);
  }
  if(mid)mid.checked=!!desktopCameraNav.middleDragEnabled;
+ if(dragSens){
+  const opts=[0.65,1,1.45,1.9];
+  const nearest=opts.reduce((a,b)=>Math.abs(b-desktopCameraNav.dragSensitivity)<Math.abs(a-desktopCameraNav.dragSensitivity)?b:a,1);
+  dragSens.value=String(nearest);
+ }
+ if(confine)confine.checked=!!desktopCameraNav.fullscreenConfineEnabled;
 }
 if($('edgePanToggle'))$('edgePanToggle').onchange=e=>{if(typeof setDesktopCameraConfig==='function')setDesktopCameraConfig({edgePanEnabled:!!e.target.checked});};
 if($('edgePanSpeed'))$('edgePanSpeed').onchange=e=>{const v=Number(e.target.value);if(Number.isFinite(v)&&typeof setDesktopCameraConfig==='function')setDesktopCameraConfig({edgePanSpeed:v});};
 if($('middleDragToggle'))$('middleDragToggle').onchange=e=>{if(typeof setDesktopCameraConfig==='function')setDesktopCameraConfig({middleDragEnabled:!!e.target.checked});};
+if($('dragSensitivity'))$('dragSensitivity').onchange=e=>{const v=Number(e.target.value);if(Number.isFinite(v)&&typeof setDesktopCameraConfig==='function')setDesktopCameraConfig({dragSensitivity:v});};
+if($('fullscreenConfineToggle'))$('fullscreenConfineToggle').onchange=e=>{if(typeof setDesktopCameraConfig==='function')setDesktopCameraConfig({fullscreenConfineEnabled:!!e.target.checked});};
 syncDesktopCameraConfigUI();
 canvas.addEventListener('wheel',e=>{
  if(e.cancelable)e.preventDefault();
@@ -890,7 +1132,14 @@ canvas.addEventListener('wheel',e=>{
  if(focus){zoomHeroFocusCamera(focus,factor);return;}
  zoomCameraAt(factor,canvasPos(e));
 },{passive:false});
-canvas.addEventListener('contextmenu',localMutationHandler('local-battlefield-pointer',e=>{e.preventDefault();commandAt(canvasPos(e),true);}));
+canvas.addEventListener('contextmenu',localMutationHandler('local-battlefield-pointer',e=>{
+ e.preventDefault();
+ if(typeof virtualCursor!=='undefined'&&virtualCursor.active){
+  if(virtualCursor.overHud||performance.now()-virtualRightHandledAt<80)return;
+  virtualRightHandledAt=performance.now();
+ }
+ commandAt(canvasPos(e),true);
+}));
 // A compact camera dock is easier to reach on Android than keyboard modifiers.
 $('cameraIn').onclick=()=>zoomCameraAt(.83,{x:canvas.clientWidth/2,y:canvas.clientHeight/2});
 $('cameraOut').onclick=()=>zoomCameraAt(1.2,{x:canvas.clientWidth/2,y:canvas.clientHeight/2});
@@ -1085,10 +1334,20 @@ $('resetBtn').onclick=$('playAgain').onclick=()=>{
  return runLocalMutation('local-return-to-menu',net.mode==='guest'||net.mode==='host'?leaveLocal:reset);
 };
 window.addEventListener('keyup',e=>focusView.keys.delete(e.key.toLowerCase()));
-window.addEventListener('blur',()=>{focusView.lastMouse=null;cancelViewportGestures();});
+window.addEventListener('blur',()=>{focusView.lastMouse=null;releaseFullscreenCursorConfinement('blur');cancelViewportGestures();});
 window.addEventListener('keydown',e=>{
  if(net.frameFatal)return;
  if(state.phase==='showcase'){showcaseKeyCommand(e);return;}
+ if(e.key.toLowerCase()==='escape'&&typeof virtualCursor!=='undefined'){
+  if(virtualCursor.active){
+   e.preventDefault();
+   virtualCursor.userDismissed=true;
+   virtualCursor.lastUnlockAt=performance.now();
+   releaseFullscreenCursorConfinement('escape');
+   return;
+  }
+  if(performance.now()-virtualCursor.lastUnlockAt<300){e.preventDefault();return;}
+ }
  if(e.key.toLowerCase()==='escape'&&state?.phase==='shop'&&pendingShopPurchase){e.preventDefault();cancelShopPurchase();return}
  const active=document.activeElement,choiceInput=active?.tagName==='INPUT'&&['checkbox','radio','button'].includes(active.type);
  if((['INPUT','TEXTAREA','SELECT'].includes(active?.tagName)&&!choiceInput)||active?.isContentEditable||e.isComposing||!$('upgradeLedger').hidden||!$('lobby').hidden||state.phase!=='combat'||state.ended)return;
@@ -1349,7 +1608,7 @@ function renderFlow(){if(!state)return;syncPerformanceLabAccess();if(state.phase
  const mark=JSON.stringify([state.training,state.phase,state.run?.encounterIndex,state.run?.status,state.run?.completed.length,net.mode,net.slot,state.shopVersion,players().map(p=>[p,state.ready[p]]),state.ready[me],state.wallet[me],state.drafts[me],state.offers[me],state.shopUsed?.[me],state.shopRolls?.[me],state.shopConsolationClaimed?.[me],pendingShopPurchase,shopManagementOpen,state.upgradeOffers?.[me],state.rewardDone,state.rewardStage,state.upgradeLevels?.[me],ownSquads().map(s=>[s.id,s.name,s.cost,s.level,s.hp,s.retired]),net.members.map(m=>m.slot)]);
  if(mark===uiStamp)return;
  uiStamp=mark;
- const phase=state.phase;if(phase!=='combat'&&hold)finishHold(null,false);const start=$('mainMenu'),draft=$('draftScreen'),shop=$('shopScreen'),intermission=$('intermissionScreen');
+ const phase=state.phase;if(phase!=='combat'&&hold)finishHold(null,false);if(phase!=='combat'||state.ended)releaseFullscreenCursorConfinement('phase');const start=$('mainMenu'),draft=$('draftScreen'),shop=$('shopScreen'),intermission=$('intermissionScreen');
  if(phase!=='shop')pendingShopPurchase=null;
  $('rewardScreen').hidden=phase!=='reward';if(phase==='reward')renderRewardScreen(me);else selectedRewardId=null;
  const bag=$('upgradeBagToggle');bag.hidden=state.training||!['combat','shop'].includes(phase);
@@ -1503,6 +1762,7 @@ function syncHUDDialog(){
  const next=[upgradePanel,roomPanel].find(panel=>!panel.hidden)||null;
  const flowOpen=screenPanels.some(panel=>!panel.hidden);
  const hudInert=!!next||flowOpen;
+ if(hudInert)releaseFullscreenCursorConfinement('hud-dialog');
  for(const id of ['focusTouch','focusExit'])$(id).inert=hudInert;
  $('hudLayout').inert=hudInert;
  canvas.inert=hudInert;
@@ -1542,6 +1802,8 @@ const graphicsDialog=$('graphicsDialog'),renderResolutionSelect=$('renderResolut
 addRenderResolutionOptions(renderResolutionSelect);
 for(const id of ['graphicsSettings0','graphicsSettings1','graphicsSettings2']){
  $(id).onclick=()=>{
+  releaseFullscreenCursorConfinement('dialog');
+  syncDesktopCameraConfigUI();
   renderResolutionSelect.value=renderResolutionPreference;
   renderResolutionSelect.disabled=!!benchmarkRun;
   $('resolutionLabNote').hidden=!benchmarkRun;
@@ -1573,6 +1835,7 @@ function syncMobileOrientation(){
  // An embedded player may keep a landscape viewport when the device turns.
  const embeddedPortrait=window.parent!==window&&deviceOrientation?.type?.startsWith('portrait');
  const blocked=mobile&&(portraitViewport.matches||!!embeddedPortrait);
+ if(blocked)releaseFullscreenCursorConfinement('orientation');
  if(turned||blocked!==rotateDevice.open){
   cancelViewportGestures();
   const session=viewerFocusSession();
@@ -1617,10 +1880,13 @@ function syncFullscreenControls(){
 gameRoot.addEventListener('click',async event=>{
  if(!event.target.closest('[data-fullscreen]'))return;
  try{
-  if(document.fullscreenElement===gameRoot)await document.exitFullscreen();
-  else{
+  if(document.fullscreenElement===gameRoot){
+   releaseFullscreenCursorConfinement('fullscreen-exit');
+   await document.exitFullscreen();
+  }else{
    await gameRoot.requestFullscreen();
    void lockMobileLandscape();
+   requestFullscreenCursorConfinement('fullscreen-enter',true);
   }
  }catch{
   const notice=$('fullscreenNotice');
@@ -1631,6 +1897,13 @@ gameRoot.addEventListener('click',async event=>{
 });
 document.addEventListener('fullscreenchange',()=>{
  if(document.fullscreenElement!==gameRoot)releaseLandscapeLock();
+ if(!isFullscreenActive()){
+  releaseFullscreenCursorConfinement('fullscreen-exit');
+  if(typeof virtualCursor!=='undefined'){virtualCursor.userDismissed=false;virtualCursor.lockDenied=false;}
+ }else if(typeof virtualCursor!=='undefined'){
+  virtualCursor.userDismissed=false;
+  virtualCursor.lockDenied=false;
+ }
  cancelViewportGestures();
  invalidatePlayableView();
  syncMobileOrientation();

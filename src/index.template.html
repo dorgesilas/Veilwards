@@ -138,6 +138,7 @@
  <div class="pcSetupActions"><button type="button" id="pcBeginScenario" class="primary">Begin scenario</button></div>
 </div></div>
 <div class="modalBG" id="endOverlay" hidden><div class="modal"><div style="font-size:35px">◇</div><h2 id="endTitle">Outpost secure</h2><p id="endText"></p><button id="playAgain">Play again</button></div></div>
+<div id="virtualRtsCursor" class="virtualRtsCursor" aria-hidden="true" hidden><svg viewBox="0 0 24 24" width="22" height="22"><path d="M3 2l16 11-7 1.5L9 21z" fill="#f7f4ea" stroke="#0d1723" stroke-width="2" stroke-linejoin="round"/></svg></div>
 </main>
 <dialog id="rotateDevice" aria-labelledby="rotateTitle" aria-describedby="rotateMessage">
  <h2 id="rotateTitle">◇ VEILWARDS</h2>
@@ -159,6 +160,15 @@
    <option value="18.5">Fast</option>
   </select>
   <label style="display:flex;align-items:center;gap:8px;cursor:pointer;margin-top:6px"><input type="checkbox" id="middleDragToggle" checked> Middle-mouse camera drag (Alt+drag to rotate)</label>
+  <label for="dragSensitivity">Camera drag sensitivity</label>
+  <select id="dragSensitivity">
+   <option value="0.65">Low (0.65×)</option>
+   <option value="1" selected>Normal (1.0×)</option>
+   <option value="1.45">High (1.45×)</option>
+   <option value="1.9">Very High (1.9×)</option>
+  </select>
+  <label style="display:flex;align-items:center;gap:8px;cursor:pointer;margin-top:6px"><input type="checkbox" id="fullscreenConfineToggle" checked> Fullscreen cursor confinement (virtual RTS cursor)</label>
+  <p class="smallPrint" id="confinementHelp" style="margin:4px 0 8px">Confines mouse inside fullscreen using a bounded virtual cursor. Press Escape to unlock; falls back gracefully if blocked.</p>
   <button type="submit">Done</button>
  </form>
 </dialog>

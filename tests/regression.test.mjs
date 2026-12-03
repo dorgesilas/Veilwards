@@ -9511,6 +9511,150 @@ test('ACT-I-01A-C01 C01-C: desktop mouse edge pan, middle-mouse camera drag, bou
  assert.equal(plain(runInContext('cameraOperations',h.ctx)).length,0,'disabled middleDragEnabled ignores middle drag');
 });
 
+test('ACT-I-01A-C02: fullscreen cursor confinement, bounded virtual RTS cursor, independent drag sensitivity, Escape respect, denial fallback, and persistence',()=>{
+ const h=makeHarness();
+ const plain=v=>JSON.parse(JSON.stringify(v));
+ // Load real C01-C/C02 desktop camera nav + virtualCursor helpers from Part 04 into harness context
+ const navStart=renderer.indexOf('// C01-C — Configurable Desktop RTS Camera Navigation');
+ const navEnd=renderer.indexOf('const playableView=',navStart);
+ assert.ok(navStart>=0&&navEnd>navStart,'C01-C/C02 block exists in part 04');
+ runInContext(`
+  const memStore=new Map();
+  globalThis.localStorage={
+   getItem:k=>memStore.has(k)?memStore.get(k):null,
+   setItem:(k,v)=>memStore.set(k,String(v)),
+   removeItem:k=>memStore.delete(k)
+  };
+  globalThis.CAMERA_DEFAULT_SPAN=16.6;
+  globalThis.cameraFollow={active:false,saved:null,restore:null,span:null};
+  globalThis.cameraCenter={target:null};
+  globalThis.framePhase='camera';
+  globalThis.moveCameraKeys=(dx,dz)=>{
+   cameraRig.x=clamp(cameraRig.x+dx,-(W-1)/2-1.2,(W-1)/2+1.2);
+   cameraRig.z=clamp(cameraRig.z+dz,-(H-1)/2-1.2,(H-1)/2+1.2);
+   cameraOperations.push(['keys',dx,dz]);
+  };
+ `,h.ctx);
+ runInContext(renderer.slice(navStart,navEnd),h.ctx);
+ runInContext('startAct1Campaign({players:[0]});cameraRig.x=0;cameraRig.z=0;cameraRig.yaw=0;playableView.w=800;playableView.h=500;',h.ctx);
+
+ // 1) Defaults & localStorage persistence round-trip
+ const defaults=plain(runInContext('getDesktopCameraConfig()',h.ctx));
+ assert.equal(defaults.fullscreenConfineEnabled,true,'fullscreen cursor confinement enabled by default');
+ assert.equal(defaults.dragSensitivity,1.0,'default dragSensitivity is 1.0');
+ assert.equal(defaults.edgePanSpeed,13.5,'default edgePanSpeed retained');
+
+ runInContext('setDesktopCameraConfig({edgePanSpeed:18.5,dragSensitivity:1.9,fullscreenConfineEnabled:false})',h.ctx);
+ // Reset in-memory config then reload from localStorage
+ runInContext('Object.assign(desktopCameraNav,DESKTOP_CAMERA_NAV_DEFAULTS);loadDesktopCameraConfig();',h.ctx);
+ const reloaded=plain(runInContext('getDesktopCameraConfig()',h.ctx));
+ assert.equal(reloaded.edgePanSpeed,18.5,'edgePanSpeed persisted across reload');
+ assert.equal(reloaded.dragSensitivity,1.9,'dragSensitivity persisted across reload');
+ assert.equal(reloaded.fullscreenConfineEnabled,false,'fullscreenConfineEnabled persisted across reload');
+
+ // Re-enable confinement for confinement tests
+ runInContext('setDesktopCameraConfig({edgePanSpeed:13.5,dragSensitivity:1.0,fullscreenConfineEnabled:true})',h.ctx);
+
+ // 2) Independent dragSensitivity scales middle-mouse & left-mouse drag without changing edgePanSpeed
+ const pDown=h.pointerHandlers.get('pointerdown');
+ const pMove=h.pointerHandlers.get('pointermove');
+ const pUp=h.pointerHandlers.get('pointerup');
+ const mkMid=(x,y,extra={})=>({pointerId:88,pointerType:'mouse',button:1,buttons:4,clientX:x,clientY:y,altKey:false,shiftKey:false,cancelable:true,preventDefault(){},...extra});
+ runInContext('cameraOperations.length=0;setDesktopCameraConfig({dragSensitivity:0.65,edgePanSpeed:13.5});',h.ctx);
+ pDown(mkMid(300,200));pMove(mkMid(340,200));pUp(mkMid(340,200,{buttons:0}));
+ const lowDragOp=plain(runInContext('cameraOperations.find(op=>op[0]==="pan")',h.ctx));
+ runInContext('cameraOperations.length=0;setDesktopCameraConfig({dragSensitivity:1.9,edgePanSpeed:13.5});',h.ctx);
+ pDown(mkMid(300,200));pMove(mkMid(340,200));pUp(mkMid(340,200,{buttons:0}));
+ const highDragOp=plain(runInContext('cameraOperations.find(op=>op[0]==="pan")',h.ctx));
+ const lowDx=Math.abs(lowDragOp[3]-lowDragOp[1]);
+ const highDx=Math.abs(highDragOp[3]-highDragOp[1]);
+ assertNear(lowDx,40*0.65,'0.65x dragSensitivity scales camera drag');
+ assertNear(highDx,40*1.9,'1.9x dragSensitivity scales camera drag');
+ assert.equal(runInContext('desktopCameraNav.edgePanSpeed',h.ctx),13.5,'changing dragSensitivity leaves edgePanSpeed untouched');
+
+ // Touch drag must NOT be altered by desktop dragSensitivity
+ runInContext('cameraOperations.length=0;',h.ctx);
+ const mkTouch=(x,y,extra={})=>({pointerId:91,pointerType:'touch',button:0,buttons:1,clientX:x,clientY:y,altKey:false,shiftKey:false,cancelable:true,preventDefault(){},...extra});
+ pDown(mkTouch(300,200));pMove(mkTouch(340,200));pUp(mkTouch(340,200,{buttons:0}));
+ const touchDragOp=plain(runInContext('cameraOperations.find(op=>op[0]==="pan")',h.ctx));
+ assertNear(Math.abs(touchDragOp[3]-touchDragOp[1]),40,'touch drag keeps 1.0x sensitivity');
+
+ // 3) Pointer Lock & bounded virtual RTS cursor lifecycle
+ runInContext(`
+  let lockRequests=0,exitRequests=0,denyMode=false;
+  globalThis.gameRoot=$('gameRoot');
+  globalThis.measurePlayableView=()=>{};
+  document.fullscreenElement=gameRoot;
+  document.pointerLockElement=null;
+  canvas.requestPointerLock=()=>{
+   lockRequests++;
+   if(denyMode){
+    const err=new Error('Blocked by iframe policy');err.name='SecurityError';
+    return Promise.reject(err);
+   }
+   document.pointerLockElement=canvas;
+   handlePointerLockChange();
+   return Promise.resolve();
+  };
+  document.exitPointerLock=()=>{
+   exitRequests++;
+   document.pointerLockElement=null;
+   handlePointerLockChange();
+  };
+  globalThis.__lockStats=()=>({lockRequests,exitRequests});
+  globalThis.__setDenyMode=v=>{denyMode=!!v;};
+ `,h.ctx);
+
+ assert.equal(runInContext('requestFullscreenCursorConfinement("fullscreen-enter",true)',h.ctx),true,'confinement activates in fullscreen combat');
+ assert.equal(runInContext('virtualCursor.active',h.ctx),true,'virtualCursor is active under Pointer Lock');
+
+ // Bounded clamping inside playableView (800x500) + single-event spike protection
+ runInContext('for(let i=0;i<6;i++)moveVirtualCursorBy(5000,-5000)',h.ctx);
+ const clamped=plain(runInContext('({x:virtualCursor.x,y:virtualCursor.y})',h.ctx));
+ assert.deepEqual(clamped,{x:799,y:0},'virtual cursor clamps strictly within playable viewport bounds');
+ // canvasPos routes through virtualCursor while active
+ const routed=plain(runInContext('canvasPos({clientX:12,clientY:34})',h.ctx));
+ assert.deepEqual(routed,{x:799,y:0},'canvasPos returns bounded virtualCursor coordinates when active');
+
+ // Edge panning works at bounded right edge under virtual cursor
+ runInContext('cameraRig.x=0;updateDesktopEdgePointer(virtualCursor.x,virtualCursor.y,true);',h.ctx);
+ assert.equal(runInContext('stepDesktopEdgePan(0.05)',h.ctx),true,'edge panning works under virtual cursor');
+ assert.ok(runInContext('cameraRig.x',h.ctx)>0,'camera pans right from virtual cursor edge');
+
+ // Browser Escape / unlock gesture sets userDismissed=true and does NOT force immediate recapture on canvas click
+ runInContext('document.pointerLockElement=null;handlePointerLockChange();',h.ctx);
+ assert.equal(runInContext('virtualCursor.active',h.ctx),false,'unlock deactivates virtualCursor');
+ assert.equal(runInContext('virtualCursor.userDismissed',h.ctx),true,'browser unlock marks userDismissed');
+ const reqBeforeClick=runInContext('__lockStats().lockRequests',h.ctx);
+ pDown({pointerId:92,pointerType:'mouse',button:0,buttons:1,clientX:400,clientY:250,altKey:false,shiftKey:false,cancelable:true,preventDefault(){}});
+ pUp({pointerId:92,pointerType:'mouse',button:0,buttons:0,clientX:400,clientY:250,altKey:false,shiftKey:false,cancelable:true,preventDefault(){}});
+ assert.equal(runInContext('__lockStats().lockRequests',h.ctx),reqBeforeClick,'subsequent canvas click does NOT force immediate recapture after Escape');
+
+ // Re-entering fullscreen clears userDismissed; blur releases programmatically WITHOUT setting userDismissed
+ runInContext('requestFullscreenCursorConfinement("fullscreen-enter",true);',h.ctx);
+ assert.equal(runInContext('virtualCursor.active',h.ctx),true,'re-entering fullscreen re-enables confinement');
+ runInContext('releaseFullscreenCursorConfinement("blur");',h.ctx);
+ assert.equal(runInContext('virtualCursor.active',h.ctx),false,'blur releases confinement');
+ assert.equal(runInContext('virtualCursor.userDismissed',h.ctx),false,'programmatic release on blur does not permanently dismiss');
+
+ // Disabling setting releases active confinement immediately
+ runInContext('requestFullscreenCursorConfinement("canvas-click");',h.ctx);
+ assert.equal(runInContext('virtualCursor.active',h.ctx),true);
+ runInContext('setDesktopCameraConfig({fullscreenConfineEnabled:false});',h.ctx);
+ assert.equal(runInContext('virtualCursor.active',h.ctx),false,'disabling fullscreenConfineEnabled immediately releases confinement');
+ assert.equal(runInContext('canConfineFullscreenCursor()',h.ctx),false,'confinement blocked while setting disabled');
+
+ // Graceful fallback when Pointer Lock is denied (SecurityError / pointerlockerror)
+ runInContext('setDesktopCameraConfig({fullscreenConfineEnabled:true});__setDenyMode(true);',h.ctx);
+ runInContext('handlePointerLockDenied("pointerlockerror","pointerlockerror");',h.ctx);
+ assert.equal(runInContext('virtualCursor.lockDenied',h.ctx),true,'denial marks lockDenied for graceful fallback');
+ assert.equal(runInContext('virtualCursor.active',h.ctx),false,'virtualCursor remains inactive on denial');
+ // Standard edge panning continues working cleanly in fallback mode
+ runInContext('cameraRig.x=0;updateDesktopEdgePointer(798,250,true);',h.ctx);
+ assert.equal(runInContext('stepDesktopEdgePan(0.05)',h.ctx),true,'standard edge panning works in Pointer Lock denial fallback');
+});
+
+
 
 
 
