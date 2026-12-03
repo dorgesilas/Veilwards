@@ -228,12 +228,13 @@ function resolveBeaconHit(action){
 }
 function healTarget(s){return state.squads.filter(t=>t.alive&&!t.retired&&t.hp>0&&t.hp<t.maxHp&&dist(s,t)<=3).sort((a,b)=>a.hp/a.maxHp-b.hp/b.maxHp||a.id-b.id)[0]}
 // Purely visual attack feedback. Combat stays resolved by the original squad simulation.
-function strike(from,to,kind){
+function strike(from,to,kind,visualTarget=null,backup=false){
  if(!from||!to)return;
  let dx=to.x-from.x,dz=to.z-from.z,len=Math.hypot(dx,dz)||1;
  from.attackPulse=.34;from.strikeDir={x:dx/len,z:dz/len};
  if(!state.strikes)state.strikes=[];
  state.strikes.push({x:from.x,z:from.z,tx:to.x,tz:to.z,kind,life:['bow','piercing'].includes(kind)?.58:.35,max:['bow','piercing'].includes(kind)?.58:.35});
+ if(visualTarget&&typeof rememberIndividualAttack==='function')rememberIndividualAttack(from,visualTarget,kind,backup);
 }
 // v4.18: A three-beat cosmetic skill timeline. The attack still applies damage
 // immediately; the client plays a short upward flash, holds the sweep VFX for
@@ -604,7 +605,7 @@ function coordinateSingleAttack(s,target,parent,kael){
  if(amount<=0)return false;
  const action=beginCombatAction(s,'secondary',{source:'kael-coordinated-attack',parent,offense});
  if(!action)return false;
- strike(s,target,s.type==='archer'?'bow':'stab');
+ strike(s,target,s.type==='archer'?'bow':'stab',target);
  // Tactical pulse, same lightweight strikes array already sent to guests.
  state.strikes.push({kind:'coord',x:kael.x,z:kael.z,tx:s.x,tz:s.z,life:.32,max:.32});
  if(s.type==='archer'){
@@ -634,7 +635,7 @@ function phase2WrenPiercingStrike(s,target,action){
   return along>=-.01&&along<=5+.01&&across<=.52;
  });
  for(const e of hits)resolveCombatEnemyHit(action,e,amount);
- strike(s,{x:s.x+ux*5,z:s.z+uz*5},'piercing');
+ strike(s,{x:s.x+ux*5,z:s.z+uz*5},'piercing',target);
  pushCombatEvent({event:'trigger',kind:'main',actionId:action.id,actorId:s.id,
   source:'wren-piercing-strike',targetId:target.id,targets:hits.map(e=>e.id),amount});
  return hits.length;
@@ -652,7 +653,7 @@ function phase2UpdateBackupArcher(s,dt){
  s.backupAttack=1.08;
  const action=beginCombatAction(s,'secondary',{source:'regiment-archer-backup'});
  resolveCombatEnemyHit(action,target,action.offense.combinedATK*.5);
- strike(s,target,'bow');
+ strike(s,target,'bow',target,true);
 }
 
 function skill(id,which=0,directedHeading,focusGeneration){
@@ -1036,7 +1037,7 @@ function updateOrdinarySquadAction(s,dt,marked,focus,focusTarget){
  if(!ordinaryActionEligible(s)){deferOrdinaryAction(s,s.skillCast||s.activeSkillBusyRemaining>0?'active-skill':'ordinary-action-executing');return;}
  if(s.type==='healer'){if(s.heal<=0){const t=healTarget(s);if(t){
   const heal=beginCombatAction(s,'skill',{source:'healer-basic'});scheduleOrdinaryAction(s,heal);heal.primaryHealPower=heal.offense.combinedATK;
-  recordCombatHeal(heal,t,heal.primaryHealPower);strike(s,t,'heal');effect(t.x,t.z,'#99d6bf',.35,.65);
+  recordCombatHeal(heal,t,heal.primaryHealPower);strike(s,t,'heal',t);effect(t.x,t.z,'#99d6bf',.35,.65);
  }else deferOrdinaryAction(s,'no-healing-target');}return}
  if(!attackReason){deferOrdinaryAction(s,'focus-manual-input');return;}
  if(s.attack<=0&&!s.skillCast&&hasOffensiveAttackCapability(s)&&!(phase2RegimentHasBackup(s)&&s.soldiers<=1)){
@@ -1065,10 +1066,10 @@ function updateOrdinarySquadAction(s,dt,marked,focus,focusTarget){
      // Lone Hero starts with a SINGLE-TARGET basic attack; its AoE belongs
      // exclusively to manually cast skills. Legacy cleave remains mutation-only.
      const sweep=s.mutation==='cleave'&&s.hitCount%3===0;
-     (sweep?enemies:enemies.slice(0,1)).forEach(e=>resolveCombatEnemyHit(basicAction,e,power));strike(s,enemies[0],sweep?'slash':'stab');
+     (sweep?enemies:enemies.slice(0,1)).forEach(e=>resolveCombatEnemyHit(basicAction,e,power));strike(s,enemies[0],sweep?'slash':'stab',enemies[0]);
    }else{resolveCombatEnemyHit(basicAction,enemies[0],power);if(s.mutation==='double'&&s.type==='lancer')resolveCombatEnemyHit(beginCombatAction(s,'secondary',{source:'legacy-double',parent:basicAction,offense:basicAction.offense}),enemies[0],power*.55);
      if(s.mutation==='pierce'&&s.type==='archer'&&enemies[1])resolveCombatEnemyHit(beginCombatAction(s,'secondary',{source:'legacy-pierce',parent:basicAction,offense:basicAction.offense}),enemies[1],power*.6);
-     strike(s,enemies[0],s.type==='archer'?'bow':'stab');if(s.type==='archer')effect(enemies[0].x,enemies[0].z,'#f1ce9d',.5,.6)}
+     strike(s,enemies[0],s.type==='archer'?'bow':'stab',enemies[0]);if(s.type==='archer')effect(enemies[0].x,enemies[0].z,'#f1ce9d',.5,.6)}
   }else deferOrdinaryAction(s,'no-attack-target');}else if(s.attack<=0)deferOrdinaryAction(s,'no-ordinary-offense');
 }
 function updateCombatInterval(dt,uncappedDelta=dt,frameRespawns){if(net.mode==='guest')return;if(state.phase!=='combat'||state.ended){

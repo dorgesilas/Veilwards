@@ -247,6 +247,15 @@ function loadIndividualDemo(kind){
    const layout=benchmarkTrainingLayout(19,true);
    for(const [x,z] of layout.allies)ok=ally('regiment:vanguard',x,z)&&ok;
    for(const [x,z] of layout.enemies)ok=enemy(x,z)&&ok;
+  }else if(kind==='front'||kind==='flank'){
+   ok=ally('regiment:vanguard',7,7)&&ok;
+   for(const [x,z] of kind==='front'?[[7,8],[8,8]]:[[6,7],[9,7]])ok=enemy(x,z)&&ok;
+  }else if(kind==='warband'){
+   ok=ally('hero:vanguard',7,7)&&ok;
+   for(const [x,z] of [[7,8],[8,7]])ok=enemy(x,z)&&ok;
+  }else if(kind==='volley'){
+   ok=ally('hero:archer',7,6)&&ok;ok=ally('regiment:archer',11,6)&&ok;
+   for(const [x,z] of [[7,9],[11,9],[12,9]])ok=enemy(x,z)&&ok;
   }else if(kind==='ambush'||kind==='crowd'){
    ok=ally('hero:vanguard',7,7)&&ok;ok=ally('regiment:knight',11,7)&&ok;
    for(const [x,z] of [[6,7],[7,6],[8,7],[11,6],[13,7],[11,8]])ok=enemy(x,z)&&ok;
@@ -271,8 +280,14 @@ function advanceIndividualDemo(){
 }
 $('individualAnimationMode').onchange=()=>setIndividualAnimationMode($('individualAnimationMode').value);
 $('individualReactionStrength').oninput=()=>{setIndividualReactionStrength(Number($('individualReactionStrength').value)/100);$('individualReactionValue').textContent=$('individualReactionStrength').value+'%';};
+$('individualSequenceStrength').oninput=()=>{setIndividualSequenceStrength(Number($('individualSequenceStrength').value)/100);$('individualSequenceValue').textContent=$('individualSequenceStrength').value+'%';};
 $('individualDemoLoad').onclick=()=>loadIndividualDemo($('individualDemo').value);
 $('individualDemoMove').onclick=advanceIndividualDemo;
+$('individualDemoFormation').onclick=()=>{
+ if(!state.training||net.mode!=='solo')return;
+ const next={balanced:'shield',shield:'spear',spear:'balanced'};
+ for(const s of state.squads)if(s.alive&&!s.retired&&s.archetype==='hero')applyLocalSquadAction(s.id,{type:'formation',key:next[s.formation]});
+};
 
 // Phase 2: training-only upgrade allocation. Campaign claims are never bypassed.
 const PHASE2_TRAINING_LABELS={

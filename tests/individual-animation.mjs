@@ -10,6 +10,7 @@ function runIndividualChecks(){
  const easeTurn=t=>{const p=clamp(t,0,1);return p*p*(3-2*p)};
  const phase2RegimentHasBackup=s=>!!s.backup;
  const blocked=(x,z)=>x<0||z<0||x>=19||z>=15;
+ const terrain=()=>0,net={mode:'solo'};
  let dirty=false,state={phase:'combat',squads:[],enemies:[],strikes:[]};
  /* CONTROLLER */
  const checks=[];
@@ -49,6 +50,117 @@ function runIndividualChecks(){
  check('zero strength removes extra movement',[...individualVisuals.values()].every(g=>[...g.members.values()].every(m=>m.x===0&&m.z===0)));
  setIndividualAnimationMode('original');prepareIndividualVisuals(202/60);
  check('original disables and clears controller',individualVisuals.size===0&&individualSoldierPose(s,0)===null);
+ setIndividualAnimationMode('occupation');setIndividualReactionStrength(1);
+ const detachment=squad(0,'vanguard','regiment'),target={id:15,hp:20,x:5,z:6},decoy={id:16,hp:20,x:5.15,z:5};
+ state.squads=[detachment];state.enemies=[target,decoy];state.strikes=[];state.time=0;
+ rememberIndividualAttack(detachment,target,'stab');
+ const settled=new Map(),attackPeaks=new Map();
+ for(let i=0;i<=110;i++){
+  prepareIndividualVisuals(i/60);
+  for(const [slot,m] of individualVisuals.get(0).members){
+   if(m.gesture.swing>.15&&!attackPeaks.has(slot))attackPeaks.set(slot,i);
+   if(i===83)settled.set(slot,{...m.off});
+  }
+ }
+ const occupied=[...individualVisuals.get(0).members.values()];
+ check('P02 faces the committed target instead of the nearer decoy',occupied.every(m=>
+  Math.abs(angleDelta(m.heading,Math.atan2(target.x-detachment.x-m.off.x,target.z-detachment.z-m.off.z)))<.01));
+ check('P02 front and rear ranks occupy distinct combat space',Math.max(...occupied.map(m=>m.off.z))>.71&&
+  Math.min(...occupied.map(m=>m.off.z))>-.25&&occupied.every((m,i)=>occupied.slice(i+1).every(p=>Math.hypot(m.off.x-p.off.x,m.off.z-p.off.z)>=.205)));
+ check('P02 holds the same stations between swings',occupied.every(m=>Math.hypot(m.off.x-settled.get(m.slot).x,m.off.z-settled.get(m.slot).z)<.008));
+ check('P02 melee phases differ between soldiers',attackPeaks.size===5&&new Set(attackPeaks.values()).size>=3);
+ target.hp=0;advance(111,168);
+ check('P02 invalid target drops the cue and settles at the formation',!occupationAttacks.has(0)&&occupied.every(m=>
+  Math.hypot(m.off.x-m.home.x,m.off.z-m.home.z)<.01&&Math.abs(m.gesture.swing)<.001));
+
+ const warband=squad(0,'vanguard','hero');state.squads=[warband];state.enemies=[];clearIndividualVisuals();
+ advance(0,6);
+ const layoutChange=key=>{
+  warband.stanceStart=Array.from({length:5},(_,i)=>stanceLocalOffset(warband,i,i===4));
+  warband.formation=key;warband.stanceProgress=0;
+ };
+ layoutChange('shield');
+ let authorMax=0,visualMax=0,previous=null;
+ for(let i=0;i<130;i++){
+  if(i===20){layoutChange('spear');warband.turnFrom=0;warband.turnTo=Math.PI;warband.turnProgress=0;}
+  const authoritative=formationLayout(warband).soldiers.map((local,j)=>formationMemberOffset(warband,local,j));
+  prepareIndividualVisuals((i+7)/60);
+  const display=[0,1,2,3].map(j=>({...individualSoldierPose(warband,j).off}));
+  if(previous)for(let j=0;j<4;j++){
+   authorMax=Math.max(authorMax,Math.hypot(authoritative[j].x-previous.authoritative[j].x,authoritative[j].z-previous.authoritative[j].z));
+   visualMax=Math.max(visualMax,Math.hypot(display[j].x-previous.display[j].x,display[j].z-previous.display[j].z));
+  }
+  previous={authoritative,display};
+  warband.stanceProgress=Math.min(1,warband.stanceProgress+1/(60*.56));
+  if(warband.turnProgress<1){warband.turnProgress=Math.min(1,warband.turnProgress+1/(60*.55));warband.heading=Math.PI*easeTurn(warband.turnProgress);}
+ }
+ check('P02 bounds displayed movement during a reproduced Warband station jump',authorMax>.35&&visualMax<.039);
+ check('P02 interrupted turn and stance settle at the final formation',previous.display.every((p,i)=>Math.hypot(p.x-previous.authoritative[i].x,p.z-previous.authoritative[i].z)<.01));
+
+ const archers=squad(0,'archer','regiment'),ranged={id:17,hp:20,x:5,z:8};
+ archers.range=3.4;
+ state.squads=[archers];state.enemies=[ranged];clearIndividualVisuals();
+ rememberIndividualAttack(archers,ranged,'bow');
+ const releases=new Map();
+ for(let i=0;i<=50;i++){
+  prepareIndividualVisuals(i/60);
+  for(const [slot,m] of individualVisuals.get(0).members)if(m.arrow&&!releases.has(slot))releases.set(slot,m.arrow.at);
+ }
+ const spread=Math.max(...releases.values())-Math.min(...releases.values());
+ check('P02 archers release a concentrated asynchronous cosmetic volley',releases.size===5&&spread>=.25&&spread<=.4&&state.strikes.length===0);
+ archers.soldiers=2;prepareIndividualVisuals(.86);
+ check('P02 casualty drops associated animation entries',individualVisuals.get(0).members.size===2);
+ archers.alive=false;prepareIndividualVisuals(.88);
+ check('P02 defeat discards the volley and stations',!individualVisuals.has(0)&&!occupationAttacks.has(0));
+ archers.alive=true;archers.soldiers=5;prepareIndividualVisuals(.90);
+ check('P02 restoration starts with clean animation state',individualVisuals.get(0).members.size===5&&
+  [...individualVisuals.get(0).members.values()].every(m=>!m.arrow&&m.gesture.draw===0));
+
+ const backupDetachment=squad(0,'knight','regiment');backupDetachment.backup=true;backupDetachment.regimentHalf=0;
+ state.squads=[backupDetachment];state.enemies=[ranged];clearIndividualVisuals();
+ rememberIndividualAttack(backupDetachment,ranged,'bow',true);
+ advance(0,14);
+ check('P02 Archer Backup only sequences its designated soldier',individualSoldierPose(backupDetachment,1).arrow&&
+  [...individualVisuals.get(0).members.values()].every(m=>m.slot===1||!m.arrow&&m.gesture.swing===0));
+
+ const fastVolley=()=>{
+  archers.ordinaryScheduledInterval=.5;
+  state.squads=[archers];state.enemies=[ranged];clearIndividualVisuals();
+  rememberIndividualAttack(archers,ranged,'bow');
+  const fast=new Map();
+  for(let i=0;i<30;i++){
+   prepareIndividualVisuals(i/60);
+   for(const [slot,m] of individualVisuals.get(0).members)if(m.arrow&&!fast.has(slot))fast.set(slot,m.arrow.at);
+  }
+  return [...fast.values()];
+ };
+ const faster=fastVolley();
+ check('P02 volley compresses deterministically at the minimum attack interval',faster.length===5&&
+  Math.max(...faster)-Math.min(...faster)<spread&&JSON.stringify(faster)===JSON.stringify(fastVolley()));
+
+ const healer=squad(0,'healer'),ally=squad(1);ally.x=6;ally.hp=15;
+ state.squads=[healer,ally];state.enemies=[];clearIndividualVisuals();
+ rememberIndividualAttack(healer,ally,'heal');
+ let raised=false;
+ for(let i=0;i<90;i++){
+  prepareIndividualVisuals(i/60);
+  raised||=[...individualVisuals.get(0).members.values()].some(m=>m.gesture.cast>.2);
+ }
+ check('P02 casting gestures leave the ally HP and simulation strike list unchanged',raised&&ally.hp===15&&state.strikes.length===0);
+
+ const guestArcher={...archers,range:undefined,attackPulse:.28,strikeDir:{x:0,z:1}};
+ const guestStrike=()=>({kind:'bow',x:5,z:5,tx:5,tz:8,max:.58,life:.52});
+ net.mode='guest';state.squads=[guestArcher];state.enemies=[ranged];state.strikes=[guestStrike()];clearIndividualVisuals();
+ prepareIndividualVisuals(.07);
+ const cue=occupationAttacks.get(0)?.main;
+ check('P02 guest can use an existing unambiguous ranged strike without extra fields',cue?.target.id===ranged.id);
+ state.strikes=[guestStrike()];prepareIndividualVisuals(.25);
+ check('P02 guest redraws the same published strike without restarting its volley',occupationAttacks.get(0)?.main===cue);
+ clearIndividualVisuals();state.enemies=[ranged,{...ranged,id:19,x:5.05}];state.strikes=[guestStrike()];
+ prepareIndividualVisuals(.07);
+ check('P02 guest ignores ambiguous strike destinations',!occupationAttacks.has(0));
+ net.mode='solo';
+ setIndividualAnimationMode('original');
  // CPU-only microbenchmark: 40 regiment detachments, 200 soldier stations,
  // 100 enemy candidates, changing route direction and threat positions.
  state.squads=Array.from({length:40},(_,i)=>{const u=squad(i,'vanguard','regiment');u.x=2+(i%8)*2;u.z=2+Math.floor(i/8)*2;return u;});
@@ -68,7 +180,7 @@ function runIndividualChecks(){
   }
   bench.push({mode,frames:1800,totalMs:measured,msPerFrame:measured/1800});
  }
- return {checks,maxOffset,bench};
+ return {checks,maxOffset,occupation:{authorMax,visualMax,volleySpread:spread},bench};
 }
 const result=new Function('return ('+runIndividualChecks.toString().replace('/* CONTROLLER */',controller)+')()')();
 console.log(JSON.stringify(result,null,2));

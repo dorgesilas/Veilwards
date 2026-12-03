@@ -143,6 +143,7 @@ function releaseShowcaseRenderResources(){
  figureSphereInstanceCapacity=0;
  for(const mask of selectedOutlineMaskMeshes)selectedOutlineMaskScene.remove(mask);
  selectedOutlineMaskMeshes.length=0;
+ releaseSelectedOutlineBatches();
  resetSelectedOutline();
  const customGeometryIds=[coloredLanceShaft?.id,productionLanceShaft?.id,...[...swordShapes.values()].map(shape=>shape.id)].filter(Boolean);
  for(const [key,geometry] of paintedUnitGeometryCache){
