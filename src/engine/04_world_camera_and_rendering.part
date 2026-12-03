@@ -15,6 +15,7 @@ function updateCameraPose(){
  camera.position.set(cameraRig.x+Math.sin(cameraRig.yaw)*CAMERA_RADIUS,CAMERA_HEIGHT,cameraRig.z+Math.cos(cameraRig.yaw)*CAMERA_RADIUS);
  camera.lookAt(cameraRig.x,0,cameraRig.z);
  camera.updateMatrixWorld();
+ if(typeof syncPointControlSunShadow==='function')syncPointControlSunShadow();
 }
 // Viewer-local cinematic follow and one-shot tactical center: neither is
 // authoritative, serialized, or allowed to issue a movement command.
@@ -29,6 +30,13 @@ function centerCameraOnSquad(id){
  cancelCameraCenter();stopCameraFollow(false);
  cameraCenter.target={x:clamp(s.x-MAP_CENTER.x,-(W-1)/2-1.2,(W-1)/2+1.2),
   z:clamp(s.z-(H-1)/2,-(H-1)/2-1.2,(H-1)/2+1.2)};
+ return true;
+}
+function centerCameraOnTile(x,z){
+ if(viewerFocusSession()||state?.phase!=='combat'||!Number.isFinite(x)||!Number.isFinite(z))return false;
+ cancelCameraCenter();stopCameraFollow(false);
+ cameraCenter.target={x:clamp(x-MAP_CENTER.x,-(W-1)/2-1.2,(W-1)/2+1.2),
+  z:clamp(z-(H-1)/2,-(H-1)/2-1.2,(H-1)/2+1.2)};
  return true;
 }
 function syncCameraFollowButton(){
@@ -368,11 +376,12 @@ function buildTerrainRenderLayout({width,height,heightAt,isRaised,positionAt,tra
  return {tiles,ordinary:tiles.filter(tile=>tile.batchable),details:tiles.filter(tile=>!tile.batchable||tile.detail)};
 }
 function terrainRenderLayout(training){
- if(!terrainRenderLayouts.has(training)){
-  terrainRenderLayouts.set(training,buildTerrainRenderLayout({width:W,height:H,heightAt:terrain,
+ const key=`${activeMapId}:${training?1:0}`;
+ if(!terrainRenderLayouts.has(key)){
+  terrainRenderLayouts.set(key,buildTerrainRenderLayout({width:W,height:H,heightAt:terrain,
    isRaised:(x,z)=>obstacles.has(`${x},${z}`),positionAt:world,training}));
  }
- return terrainRenderLayouts.get(training);
+ return terrainRenderLayouts.get(key);
 }
 function createOrdinaryTerrainBatches(tiles){
  const byColor=new Map(),batches=[],matrix=new THREE.Matrix4();
@@ -493,6 +502,7 @@ function drawTerrain(shadowVariant,layout=terrainRenderLayout(isFlatBattlefield(
  // Tiny sparks just above and below the hovering crystal.
  draw(ball,bx,crystalY+1.02,bz,.036,.036,.036,'#e2fff3');
  draw(ball,bx,crystalY-.87,bz,.032,.032,.032,'#b5f9df');
+ if(state?.pointControl&&typeof drawPointControlMeshes==='function')drawPointControlMeshes();
  if(hover && Number.isFinite(hover.x) && Number.isFinite(hover.z) && !blocked(hover.x,hover.z)){
   let [x,,z]=world(hover.x,0,hover.z);
   draw(cube,x,terrain(hover.x,hover.z)+.065,z,.9,.04,.9,'#d8d1ae');
@@ -1271,6 +1281,7 @@ function renderVectorFX(){
  fxCtx.fillStyle=wash;fxCtx.fillRect(0,0,w,h);
  const scale=Math.min(1.2,Math.max(.55,w/1150));
  drawCrystalHealingZone();
+ if(state?.pointControl&&typeof drawPointControlOverlay==='function')drawPointControlOverlay(scale);
  drawSkillAreaHighlights();
  drawBattlefieldControlCues(scale);
  drawEnemyPaths(scale);
@@ -1398,6 +1409,7 @@ function render(capture=null){
  if(outlined)selectedOutlineColor=colors[outlined.type]||'#a9e7f1';
  const pieces=[...state.enemies.map(e=>({d:e.x+e.z,e,type:'enemy'})),...state.squads.map(s=>({d:s.x+s.z,e:s,type:'squad'}))];
  for(const p of pieces){p.type==='squad'?drawSquad(p.e,state.time):drawEnemy(p.e,state.time)}
+ if(state?.pointControl&&typeof drawPointControlDormantEnemies==='function')drawPointControlDormantEnemies(state.time);
  finishBannerFrame();
  if(capture){capture.stat('animatedBannerCloths',bannerUploads);capture.stat('appearanceBannerCpuMs',bannerCpuMs);}
  for(const cache of WALK_VISUAL_CACHES)for(const [id,v] of cache)if(v.frame!==walkVisualFrame)cache.delete(id);

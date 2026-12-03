@@ -25,6 +25,7 @@ ENGINE_ORDER = (
     "05_ui_input_and_screen_flow.part",
     "06_multiplayer_transport_and_sync.part",
     "07_run_controller_and_encounters.part",
+    "07a_point_control_objectives.part",
     "07b_training_ground.part",
     "07c_benchmark_capture.part",
     "07d_benchmark_scenarios.part",

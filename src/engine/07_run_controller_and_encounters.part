@@ -5,7 +5,9 @@
 const RUN_SCHEMA_VERSION=2;
 const ENCOUNTER_REGISTRY=Object.freeze({
  'outpost-07':Object.freeze({id:'outpost-07',name:'Outpost 07',mapId:'outpost-07',objective:'defend-beacon',waves:MAX_WAVES,threat:1,beaconHp:220}),
- 'outpost-07-return':Object.freeze({id:'outpost-07-return',name:'Outpost 07 · Second Stand',mapId:'outpost-07',objective:'defend-beacon',waves:MAX_WAVES,threat:1.15,beaconHp:220})
+ 'outpost-07-return':Object.freeze({id:'outpost-07-return',name:'Outpost 07 · Second Stand',mapId:'outpost-07',objective:'defend-beacon',waves:MAX_WAVES,threat:1.15,beaconHp:220}),
+ 'exp-pc-territorial-assault':Object.freeze({id:'exp-pc-territorial-assault',name:'Territorial Assault (Exp)',mapId:'ta-41x21',objective:'point-control-assault',waves:1,threat:1,beaconHp:220}),
+ 'exp-pc-site-clearance':Object.freeze({id:'exp-pc-site-clearance',name:'Site Clearance (Exp)',mapId:'sc-55x25',objective:'point-control-clearance',waves:1,threat:1,beaconHp:220})
 });
 // Encounter objective rules live behind this dispatch point. Future escort/siege
 // handlers implement the same failed()/waveClear() interface; rendering and
@@ -14,6 +16,14 @@ const ENCOUNTER_OBJECTIVES=Object.freeze({
  'defend-beacon':Object.freeze({
   failureCritical:true,failed:s=>s.beacon<=0,
   waveClear:s=>!s.queue.length&&!s.enemies.length&&s.time>2
+ }),
+ 'point-control-assault':Object.freeze({
+  failureCritical:false,failed:()=>false,
+  waveClear:s=>!!s?.pointControl?.objectives?.some(o=>o.role==='mandatory'&&o.owner==='friendly')
+ }),
+ 'point-control-clearance':Object.freeze({
+  failureCritical:false,failed:()=>false,
+  waveClear:s=>!!s?.pointControl?.sites?.length&&s.pointControl.sites.every(site=>site.cleared)
  })
 });
 function activeObjective(s=state){
@@ -185,6 +195,7 @@ function restoreRunCheckpoint(checkpoint){
  saved.squads=restoreRescueCancellations(saved.squads.map(restoreCadenceStats));
  if(saved.combatLedger)saved.combatLedger.activeTriggers=new Set(saved.combatLedger.activeTriggers||[]);
  state={...makeState(),...saved};
+ if(typeof syncActiveStageMap==='function')syncActiveStageMap(state);
  localMoveTargets.clear();net.pendingMoves.clear();net.pendingTargets.clear();net.remoteTargets.clear();
  clearViewerControls();dirty=true;uiStamp='';cardsStamp='';return true;
 }

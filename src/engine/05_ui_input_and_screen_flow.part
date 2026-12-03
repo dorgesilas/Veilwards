@@ -168,7 +168,9 @@ function syncHUD(){
  try{return syncBattlefieldHUD();}finally{capture.add('hud',performance.now()-started);}
 }
 function syncBattlefieldHUD(){if(!state||state.phase==='showcase')return;syncExpeditionRecoveryHUD();if(state.training){
- $('stageTitle').textContent='TRAINING GROUND';$('beaconText').textContent='FREE PLAY';$('beaconFill').style.width='100%';$('waveText').textContent='∞';$('enemyText').textContent=`${state.enemies.length} dummies`;$('scaleText').textContent=`${ownDeployments().length} squads`;$('pauseBtn').textContent=state.paused?'▶ Resume':'Ⅱ Pause';$('speedBtn').textContent=`${state.speed}× Speed`;$('endOverlay').hidden=true;ensureCards();updateCards();renderFlow();return;}$('beaconText').textContent=`${Math.ceil(state.beacon)} / ${state.maxBeacon}`;$('stageTitle').textContent=currentEncounter()?.name?.toUpperCase()||'OUTPOST 07';$('beaconFill').style.width=`${clamp(state.beacon/state.maxBeacon*100,0,100)}%`;
+ $('stageTitle').textContent='TRAINING GROUND';$('beaconText').textContent='FREE PLAY';$('beaconFill').style.width='100%';$('waveText').textContent='∞';$('enemyText').textContent=`${state.enemies.length} dummies`;$('scaleText').textContent=`${ownDeployments().length} squads`;$('pauseBtn').textContent=state.paused?'▶ Resume':'Ⅱ Pause';$('speedBtn').textContent=`${state.speed}× Speed`;$('endOverlay').hidden=true;ensureCards();updateCards();renderFlow();return;}
+ if(state.pointControl&&typeof syncPointControlHUD==='function'){syncPointControlHUD();$('pauseBtn').textContent=state.paused?'▶ Resume':'Ⅱ Pause';$('speedBtn').textContent=`${state.speed}× Speed`;$('endOverlay').hidden=state.phase!=='ended';ensureCards();updateCards();renderFlow();return;}
+ $('beaconText').textContent=`${Math.ceil(state.beacon)} / ${state.maxBeacon}`;$('stageTitle').textContent=currentEncounter()?.name?.toUpperCase()||'OUTPOST 07';$('beaconFill').style.width=`${clamp(state.beacon/state.maxBeacon*100,0,100)}%`;
  $('waveText').textContent=state.run?`${state.run.encounterIndex+1}:${state.wave}/${encounterWaveLimit()}`:`${state.wave}/${MAX_WAVES}`;$('enemyText').textContent=`${state.enemies.length+state.queue.length} left`;
  const challenge=state.wavePlan||waveDifficulty(Math.max(1,state.wave),players().length);
  $('scaleText').textContent=`${challenge.players}P · ${Math.round(challenge.multiplier*(challenge.encounterMultiplier||1)*100)}%`;
@@ -1301,6 +1303,7 @@ for(const id of ['upgradeBagToggle','shopUpgradeBag']){
 $('upgradeBagClose').onclick=()=>{$('upgradeLedger').hidden=true;};
 function renderFlow(){if(!state)return;syncPerformanceLabAccess();if(state.phase==='showcase')return;updateTacticalDock();
  if(typeof renderCombatRecorderControls==='function')renderCombatRecorderControls();
+ if(typeof renderPointControlFlow==='function')renderPointControlFlow();
  const me=net.slot;
  const mark=JSON.stringify([state.training,state.phase,state.run?.encounterIndex,state.run?.status,state.run?.completed.length,net.mode,net.slot,state.shopVersion,players().map(p=>[p,state.ready[p]]),state.ready[me],state.wallet[me],state.drafts[me],state.offers[me],state.shopUsed?.[me],state.shopRolls?.[me],state.shopConsolationClaimed?.[me],pendingShopPurchase,shopManagementOpen,state.upgradeOffers?.[me],state.rewardDone,state.rewardStage,state.upgradeLevels?.[me],ownSquads().map(s=>[s.id,s.name,s.cost,s.level,s.hp,s.retired]),net.members.map(m=>m.slot)]);
  if(mark===uiStamp)return;
@@ -1310,7 +1313,7 @@ function renderFlow(){if(!state)return;syncPerformanceLabAccess();if(state.phase
  $('rewardScreen').hidden=phase!=='reward';if(phase==='reward')renderRewardScreen(me);else selectedRewardId=null;
  const bag=$('upgradeBagToggle');bag.hidden=state.training||!['combat','shop'].includes(phase);
  if(bag.hidden)$('upgradeLedger').hidden=true;else if(!$('upgradeLedger').hidden)renderAcquiredUpgrades(me);
- start.hidden=phase!=='menu'||!$('lobby').hidden;draft.hidden=phase!=='draft';shop.hidden=phase!=='shop';intermission.hidden=phase!=='intermission';
+ start.hidden=phase!=='menu'||!$('lobby').hidden||!!$('pointControlSetup')&&!$('pointControlSetup').hidden;draft.hidden=phase!=='draft';shop.hidden=phase!=='shop';intermission.hidden=phase!=='intermission';
  $('trainingPanel').hidden=!state.training;stage.classList.toggle('training-active',!!state.training);
  $('lobbyBtn').hidden=!!state.training||BUILD_MODE==='solo';
  $('notice').hidden=!!state.training;

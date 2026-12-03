@@ -84,6 +84,7 @@ function packState(){
   players:state.players,drafts:state.drafts,ready:state.ready,wallet:state.wallet,
   offers:state.offers,shopUsed:state.shopUsed,shopRolls:state.shopRolls,shopConsolationClaimed:state.shopConsolationClaimed,upgradeLevels:state.upgradeLevels,upgradeOffers:state.upgradeOffers,rewardDone:state.rewardDone,rewardStage:state.rewardStage,
   coordinationDueById:Object.fromEntries(state.squads.filter(s=>s.archetype==='hero'&&s.type==='lancer'&&Number.isFinite(s.coordinationDue)).map(s=>[s.id,s.coordinationDue])),
+  ...(state.pointControl&&typeof packPointControlSnapshot==='function'?{pointControl:packPointControlSnapshot(state.pointControl)}:{}),
   shopVersion:state.shopVersion,wavePlan:state.wavePlan};
 }
 // Very short (105ms) flashes could finish before a guest's first 260ms
@@ -207,7 +208,7 @@ function useGuestState(packet){
  const now=performance.now();
  // A momentary delayed packet should not visibly rewind the local animation clock.
  if(sameBattle&&!packet.expeditionRecovery?.pauseRemaining&&Number.isFinite(state.time))packet.time=Math.max(packet.time,Math.min(state.time,packet.time+.30));
- state=packet;state.strikes=state.strikes||[];state.effects=state.effects||[];
+ state=packet;if(typeof syncPointControlGuestMap==='function')syncPointControlGuestMap(state);state.strikes=state.strikes||[];state.effects=state.effects||[];
  state.terrainImpacts=visualGuestImpacts(state.phase==='combat'?state.terrainImpacts:[],state.time);
  state.skillAreas=visualGuestImpacts(state.phase==='combat'?state.skillAreas:[],state.time,guestAreaClock);
  const activeIds=new Set(state.squads.filter(s=>state.phase==='combat'&&s.alive&&!s.retired&&s.owner===net.slot).map(s=>s.id));

@@ -13,6 +13,7 @@ const root=join(dirname(fileURLToPath(import.meta.url)),'..');
 const read=number=>readFileSync(join(root,'src','engine',number),'utf8');
 const rules=read('02_terrain_state_draft_and_shop.part')+'\n'+read('03_pathfinding_ai_and_combat.part');
 const runRules=read('07_run_controller_and_encounters.part');
+const pointControlRules=read('07a_point_control_objectives.part');
 const upgrades=read('03a_combat_effects_and_upgrade_registry.part');
 const heroFocus=read('03b_hero_focus.part');
 const renderer=read('04_world_camera_and_rendering.part');
@@ -59,6 +60,7 @@ function makeHarness(){
  runInContext(upgrades,ctx);
  runInContext(heroFocus,ctx);
  runInContext(runRules,ctx);
+ runInContext(pointControlRules,ctx);
  const wireStart=network.indexOf('const SQUAD_WIRE_KEYS=');
  const wireEnd=network.indexOf('function correctVisual(',wireStart);
  assert.ok(wireStart>=0&&wireEnd>wireStart);
@@ -8159,3 +8161,572 @@ test('RES-01 opt-in trace logs changing blockers and bounds the retained evidenc
  const capped=report();assert.equal(capped.events.length,512);assert.ok(capped.dropped>=88);
  assert.equal(capped.events.at(-1).i,599);
 });
+
+// -------- OBJ-01A Core Point Control Capture Foundation (AC-01) --------
+function makePointControlFixture(spec){
+ const h=makeHarness(),a=h.api;
+ a.reset([0]);
+ const s=a.getState();
+ s.phase='combat';s.wave=1;s.queue=[];s.enemies=[];s.squads=[];
+ s.pointControl=runInContext(`createPointControlState(${JSON.stringify(spec)})`,h.ctx);
+ return {h,a,s,step(seconds,dt=.05){let rem=seconds;while(rem>1e-9){const d=Math.min(dt,rem);a.update(d);rem-=d;}}};
+}
+
+test('OBJ-01A AC-01 army contribution values, Regiment deduplication, split occupation and 3x friendly cap',()=>{
+ const f=makePointControlFixture({
+  mode:'custom',
+  objectives:[
+   {id:'A',x:6,z:7,radius:3,role:'optional',capacity:10},
+   {id:'B',x:14,z:7,radius:3,role:'optional',capacity:10}
+  ]
+ });
+ const {h,a,s}=f;
+ // 1. Single Warband -> 1x (even with reduced surviving soldiers: PC-06)
+ a.recruit(0,'hero','vanguard',{position:{x:6,z:7}});
+ const wb=a.getUnit(0);wb.soldiers=1;
+ f.step(1);
+ assertNear(s.pointControl.objectives[0].friendlyPowerRaw,1);
+ assertNear(s.pointControl.objectives[0].friendlyPowerEffective,1);
+ assertNear(s.pointControl.objectives[0].progress,1);
+ assert.equal(s.pointControl.objectives[0].owner,'enemy','ownership unchanged mid-bar');
+
+ // 2. Regiment Alpha alone -> 1x; Alpha + Bravo in same zone -> still 1x; split across A & B -> 1x each
+ wb.x=1;wb.z=1;
+ s.pointControl.objectives[0].progress=0;
+ a.recruit(0,'regiment','vanguard',{position:{x:6,z:7}});
+ const alpha=a.getUnit(1),bravo=a.getUnit(2);
+ alpha.x=6;alpha.z=7;bravo.x=1;bravo.z=1;
+ f.step(1);
+ assertNear(s.pointControl.objectives[0].friendlyPowerRaw,1);
+ assertNear(s.pointControl.objectives[0].progress,1);
+ bravo.x=7;bravo.z=7; // Same Regiment in same zone -> deduplicated to 1x
+ f.step(1);
+ assertNear(s.pointControl.objectives[0].friendlyPowerRaw,1);
+ assertNear(s.pointControl.objectives[0].friendlyPowerEffective,1);
+ assertNear(s.pointControl.objectives[0].progress,2);
+ bravo.x=14;bravo.z=7; // Split detachments occupy A and B independently -> 1x each
+ f.step(1);
+ assertNear(s.pointControl.objectives[0].friendlyPowerEffective,1);
+ assertNear(s.pointControl.objectives[1].friendlyPowerEffective,1);
+ assertNear(s.pointControl.objectives[0].progress,3);
+ assertNear(s.pointControl.objectives[1].progress,1);
+
+ // 3. Two distinct Regiments stack (1x + 1x = 2x), not deduplicated by archetype
+ a.recruit(0,'regiment','vanguard',{position:{x:6,z:7}});
+ const alpha2=a.getUnit(3),bravo2=a.getUnit(4);
+ alpha2.x=6;alpha2.z=7;bravo2.x=6;bravo2.z=7;
+ f.step(1);
+ assertNear(s.pointControl.objectives[0].friendlyPowerRaw,2);
+ assertNear(s.pointControl.objectives[0].friendlyPowerEffective,2);
+ assertNear(s.pointControl.objectives[0].progress,5);
+
+ // 4. Lone Hero contributes 2x; Lone Hero (2x) + Warband (1x) + Regiment (1x) = 4x raw, capped at 3x effective
+ const f2=makePointControlFixture({
+  mode:'custom',objectives:[{id:'A',x:9,z:7,radius:3,role:'optional',capacity:10}]
+ });
+ f2.a.recruit(0,'lone','vanguard',{position:{x:9,z:7}});
+ f2.step(1);
+ assertNear(f2.s.pointControl.objectives[0].friendlyPowerRaw,2);
+ assertNear(f2.s.pointControl.objectives[0].friendlyPowerEffective,2);
+ assertNear(f2.s.pointControl.objectives[0].progress,2);
+ f2.a.recruit(0,'hero','vanguard',{position:{x:9,z:7}});
+ f2.a.recruit(0,'hero','lancer',{position:{x:9,z:7}});
+ f2.step(1);
+ assertNear(f2.s.pointControl.objectives[0].friendlyPowerRaw,4);
+ assertNear(f2.s.pointControl.objectives[0].friendlyPowerEffective,3);
+ assertNear(f2.s.pointControl.objectives[0].progress,5);
+});
+
+test('OBJ-01A AC-01 contesting pause, empty persistence, enemy 1x fixed rate, endpoint ownership and simulation timing',()=>{
+ const f=makePointControlFixture({
+  mode:'custom',
+  objectives:[{id:'A',x:9,z:7,radius:3,role:'optional',capacity:10}]
+ });
+ const {a,s}=f,pt=s.pointControl.objectives[0];
+ a.recruit(0,'lone','vanguard',{position:{x:9,z:7}});
+ a.recruit(0,'hero','vanguard',{position:{x:9,z:7}});
+ // Advance 2s at 3x -> progress = 6, still enemy-owned
+ f.step(2);
+ assertNear(pt.progress,6);
+ assert.equal(pt.owner,'enemy');
+
+ // Single enemy contests against 3x friendly -> progress pauses completely (PC-02)
+ s.enemies=[{id:500,kind:'wisp',x:10,z:7,hp:5000,maxHp:5000,damage:0,speed:0,rate:99,attack:99,route:[],flash:0,motion:0,heading:0,turnTo:0,turnProgress:1,moveVelocity:0,attackPulse:0,strikeDir:{x:0,z:1}}];
+ f.step(2);
+ assert.equal(pt.contested,true);
+ assertNear(pt.progress,6);
+ assert.equal(pt.owner,'enemy');
+
+ // Empty zone retains progress and ownership (PC-04)
+ s.enemies=[];
+ a.getUnit(0).x=1;a.getUnit(0).z=1;a.getUnit(1).x=1;a.getUnit(1).z=1;
+ f.step(3);
+ assert.equal(pt.contested,false);
+ assertNear(pt.progress,6);
+ assert.equal(pt.owner,'enemy');
+
+ // Re-enter and reach capacity -> ownership flips to friendly at endpoint
+ a.getUnit(0).x=9;a.getUnit(0).z=7; // Lone Hero = 2x -> 2s more reaches 10
+ f.step(2);
+ assertNear(pt.progress,10);
+ assert.equal(pt.owner,'friendly');
+
+ // Withdraw -> friendly ownership and progress persist (PC-04)
+ a.getUnit(0).x=1;a.getUnit(0).z=1;
+ f.step(2);
+ assertNear(pt.progress,10);
+ assert.equal(pt.owner,'friendly');
+
+ // Multiple enemies occupy -> combined enemy capture rate remains fixed 1x (PC-05, PC-12)
+ s.enemies=[
+  {id:501,kind:'wisp',x:9,z:7,hp:500,maxHp:500,damage:0,speed:0,rate:99,attack:99,route:[],flash:0,motion:0,heading:0,turnTo:0,turnProgress:1,moveVelocity:0,attackPulse:0,strikeDir:{x:0,z:1}},
+  {id:502,kind:'wisp',x:10,z:7,hp:500,maxHp:500,damage:0,speed:0,rate:99,attack:99,route:[],flash:0,motion:0,heading:0,turnTo:0,turnProgress:1,moveVelocity:0,attackPulse:0,strikeDir:{x:0,z:1}},
+  {id:503,kind:'brute',x:8,z:7,hp:500,maxHp:500,damage:0,speed:0,rate:99,attack:99,route:[],flash:0,motion:0,heading:0,turnTo:0,turnProgress:1,moveVelocity:0,attackPulse:0,strikeDir:{x:0,z:1}}
+ ];
+ f.step(4);
+ assertNear(pt.enemyPowerEffective,1);
+ assertNear(pt.progress,6);
+ assert.equal(pt.owner,'friendly','still friendly until progress hits 0');
+ // Speed-scaled simulation time (2x speed for 3s real = 6s sim -> reaches 0)
+ s.speed=2;
+ f.step(3);
+ assertNear(pt.progress,0);
+ assert.equal(pt.owner,'enemy');
+ // Manual pause freezes capture
+ s.speed=1;s.enemies=[];a.getUnit(0).x=9;a.getUnit(0).z=7;s.paused=true;
+ f.step(2);
+ assertNear(pt.progress,0);
+});
+
+test('OBJ-01A AC-01 lifecycle eligibility excludes dead, DBNO and respawning armies and restores after recovery',()=>{
+ const f=makePointControlFixture({
+  mode:'custom',
+  objectives:[{id:'A',x:9,z:7,radius:3,role:'optional',capacity:10}]
+ });
+ const {h,a,s}=f,pt=s.pointControl.objectives[0];
+ a.recruit(0,'hero','vanguard',{position:{x:9,z:7}});
+ a.recruit(0,'hero','lancer',{position:{x:1,z:1}}); // Keep party active so grace does not trigger
+ const u=a.getUnit(0);
+
+ // Active -> captures at 1x
+ f.step(1);
+ assertNear(pt.progress,1);
+
+ // DBNO -> excluded from capture (PC-22)
+ runInContext('enterArmyDBNO(state.squads[0])',h.ctx);
+ assert.equal(u.lifecycle,'dbno');
+ f.step(1);
+ assertNear(pt.progress,1);
+ assert.equal(pt.friendlyPowerEffective,0);
+
+ // Respawning -> excluded from capture (PC-22)
+ runInContext('beginArmyRespawn(state.squads[0])',h.ctx);
+ assert.equal(u.lifecycle,'respawning');
+ f.step(1);
+ assertNear(pt.progress,1);
+ assert.equal(pt.friendlyPowerEffective,0);
+
+ // Recovered operational army -> eligible again (PC-22)
+ runInContext('completeArmyRecovery(state.squads[0],true)',h.ctx);
+ u.x=9;u.z=7;
+ assert.equal(u.lifecycle,'active');
+ f.step(1);
+ assertNear(pt.progress,2);
+ assert.equal(pt.friendlyPowerEffective,1);
+});
+
+test('OBJ-01A AC-01 multi-owner stacking respects 3x cap across player counts and cleared points are immutable',()=>{
+ const f=makePointControlFixture({
+  mode:'custom',
+  objectives:[
+   {id:'A',x:9,z:7,radius:3,role:'optional',capacity:10},
+   {id:'B',x:15,z:7,radius:3,role:'site',capacity:5,owner:'friendly',cleared:true}
+  ]
+ });
+ const {a,s}=f;
+ s.players=[0,1,2,3];
+ a.recruit(0,'lone','vanguard',{position:{x:9,z:7}});
+ a.recruit(1,'hero','vanguard',{position:{x:9,z:7}});
+ a.recruit(2,'regiment','lancer',{position:{x:9,z:7}});
+ f.step(1);
+ // 2 + 1 + 1 = 4x raw, capped at 3x regardless of 4P count (PC-18)
+ assertNear(s.pointControl.objectives[0].friendlyPowerRaw,4);
+ assertNear(s.pointControl.objectives[0].friendlyPowerEffective,3);
+ assertNear(s.pointControl.objectives[0].progress,3);
+
+ // Permanently cleared site ignores enemies (PC-05)
+ s.enemies=[{id:600,kind:'wisp',x:15,z:7,hp:500,maxHp:500,damage:0,speed:0,rate:99,attack:99,route:[],flash:0,motion:0,heading:0,turnTo:0,turnProgress:1,moveVelocity:0,attackPulse:0,strikeDir:{x:0,z:1}}];
+ f.step(3);
+ assert.equal(s.pointControl.objectives[1].cleared,true);
+ assert.equal(s.pointControl.objectives[1].owner,'friendly');
+ assertNear(s.pointControl.objectives[1].progress,5);
+ assert.equal(s.pointControl.objectives[1].contested,false);
+});
+
+// -------- OBJ-01B Territorial Assault (AC-02, AC-04) --------
+test('OBJ-01B AC-02 Territorial Assault full assault, persistence, dedicated enemy recapture, player recapture and recorder validation',()=>{
+ const h=makeHarness(),a=h.api;
+ const step=(sec,dt=.05)=>{let r=sec;while(r>1e-9){const d=Math.min(dt,r);a.update(d);r-=d;}};
+ assert.equal(runInContext("startPointControlScenario('exp-pc-territorial-assault',{roster:POINT_CONTROL_ROSTER_PRESETS.regiments,record:true})",h.ctx),true);
+ const s=a.getState(),pc=s.pointControl;
+ assert.equal(runInContext('[W,H]',h.ctx).join('x'),'41x21');
+ assert.equal(pc.objectives.length,3);
+ assert.equal(s.enemies.length,8);
+ const [ptA,ptB,ptC]=pc.objectives;
+ assert.deepEqual([ptA.x,ptA.z,ptA.role,ptA.capacity],[15,4,'optional',10]);
+ assert.deepEqual([ptB.x,ptB.z,ptB.role,ptB.capacity],[15,16,'optional',10]);
+ assert.deepEqual([ptC.x,ptC.z,ptC.role,ptC.capacity],[35,10,'mandatory',30]);
+
+ // Clear A defenders & A recapper so A stays friendly after withdrawal
+ s.enemies.filter(e=>e.pcObjectiveId==='A').forEach(e=>{e.hp=0;});
+ // Move 2 distinct Regiments onto A (2x) -> captures A in 5s
+ const sq=a.squads();
+ sq[0].x=15;sq[0].z=4;sq[2].x=15;sq[2].z=4;
+ step(5);
+ assert.equal(ptA.owner,'friendly');
+ assertNear(ptA.progress,10);
+ assert.equal(s.ended,false,'capturing optional A does not end stage');
+
+ // Withdraw from A -> friendly ownership persists while unoccupied
+ sq[0].x=3;sq[0].z=10;sq[2].x=3;sq[2].z=10;
+ step(3);
+ assert.equal(ptA.owner,'friendly');
+ assertNear(ptA.progress,10);
+
+ // Clear ONLY B's two defenders, leave B's dedicated recapture force alive at (24,16)
+ s.enemies.filter(e=>e.pcObjectiveId==='B'&&e.pcRole==='defender').forEach(e=>{e.hp=0;});
+ sq[0].x=15;sq[0].z=16;sq[2].x=15;sq[2].z=16;sq[4].x=15;sq[4].z=16; // 3x -> captures B in 3.34s
+ step(3.5);
+ assert.equal(ptB.owner,'friendly');
+ assertNear(ptB.progress,10);
+
+ // Withdraw from B -> dedicated recapture enemy autonomously moves into B and returns it to enemy ownership!
+ sq[0].x=3;sq[0].z=10;sq[2].x=3;sq[2].z=10;sq[4].x=3;sq[4].z=10;
+ const recapperB=s.enemies.find(e=>e.pcObjectiveId==='B'&&e.pcRole==='recapture');
+ assert.ok(recapperB,'dedicated recapture enemy for B exists');
+ step(22); // travel ~9 tiles + 10s recapture at 1x
+ assert.equal(ptB.owner,'enemy','dedicated recapture force recovered optional point B');
+ assertNear(ptB.progress,0);
+
+ // Player defeats B's recapper and recaptures B
+ recapperB.hp=0;
+ sq[0].x=15;sq[0].z=16;sq[2].x=15;sq[2].z=16;
+ step(5);
+ assert.equal(ptB.owner,'friendly','player recaptured optional point B');
+
+ // Contest C while C defenders are alive -> progress pauses
+ sq[0].x=35;sq[0].z=10;sq[2].x=35;sq[2].z=10;sq[4].x=35;sq[4].z=10;
+ step(2);
+ assert.equal(ptC.contested,true);
+ assertNear(ptC.progress,0);
+
+ // Defeat C defenders and capture C at 3x (10s) -> immediate victory exactly once
+ s.enemies.filter(e=>e.pcObjectiveId==='C').forEach(e=>{e.hp=0;});
+ step(10);
+ assert.equal(ptC.owner,'friendly');
+ assert.equal(s.ended,true);
+ assert.equal(s.win,true);
+ assert.equal(pc.victoryTriggered,true);
+ // Additional update calls do not double-trigger victory or alter state
+ const winTime=s.time;
+ step(2);
+ assert.equal(s.time,winTime);
+
+ // Mathematical validation of diagnostic recording intervals
+ const report=plain(runInContext('pointControlReport()',h.ctx));
+ assert.equal(report.schema,'veilwards-point-control-observation/1.0');
+ assert.ok(report.intervals.length>=4,'recorded capture intervals');
+ assert.ok(report.summary.maxIntervalDeltaError<1e-4,`maxIntervalDeltaError=${report.summary.maxIntervalDeltaError}`);
+ assert.ok(report.events.some(e=>e.type==='stage-victory'&&e.objectiveId==='C'));
+});
+
+test('OBJ-01B AC-02 Territorial Assault direct assault bypasses optional A & B with 6 of 8 enemies surviving',()=>{
+ const h=makeHarness(),a=h.api;
+ const step=(sec,dt=.05)=>{let r=sec;while(r>1e-9){const d=Math.min(dt,r);a.update(d);r-=d;}};
+ assert.equal(runInContext("startPointControlScenario('exp-pc-territorial-assault',{roster:POINT_CONTROL_ROSTER_PRESETS.direct,record:true})",h.ctx),true);
+ const s=a.getState(),pc=s.pointControl;
+ const [ptA,ptB,ptC]=pc.objectives;
+ // Place Lone Hero (2x) + 2 Warbands (1x + 1x) directly at C after clearing C's 2 defenders only
+ s.enemies.filter(e=>e.pcObjectiveId==='C').forEach(e=>{e.hp=0;});
+ for(const u of a.squads()){u.x=35;u.z=10;}
+ step(1);
+ assertNear(ptC.friendlyPowerRaw,4,'Lone Hero 2x + 2 Warbands = 4x raw');
+ assertNear(ptC.friendlyPowerEffective,3,'capped at 3x effective');
+ assertNear(ptC.progress,3);
+ step(9);
+ assert.equal(ptA.owner,'enemy','optional A remained enemy-owned');
+ assert.equal(ptB.owner,'enemy','optional B remained enemy-owned');
+ assert.equal(ptC.owner,'friendly','mandatory C captured');
+ assert.equal(s.enemies.filter(e=>e.hp>0).length,6,'6 of 8 original enemies still alive at victory');
+ assert.equal(s.ended,true);
+ assert.equal(s.win,true);
+});
+
+test('OBJ-01B AC-04 objective tracker centers camera without deselecting army or issuing commands, and reset restores Outpost 07',()=>{
+ const h=makeHarness(),a=h.api;
+ runInContext("globalThis.centerCameraOnTile=(x,z)=>{cameraOperations.push(['center-tile',x,z]);return true;};",h.ctx);
+ assert.equal(runInContext("startPointControlScenario('exp-pc-territorial-assault',{roster:POINT_CONTROL_ROSTER_PRESETS.direct})",h.ctx),true);
+ const s=a.getState(),hero=a.squads()[0];
+ a.replaceViewerSelection([hero.id],hero.id);
+ runInContext("armedTacticalMode='attackMove'",h.ctx);
+ const routeBefore=JSON.stringify(hero.route);
+ const selBefore=JSON.stringify(a.selectedIds());
+ assert.equal(runInContext("centerCameraOnPointControlObjective('C')",h.ctx),true);
+ assert.deepEqual(plain(runInContext('cameraOperations.at(-1)',h.ctx)),['center-tile',35,10]);
+ assert.equal(JSON.stringify(a.selectedIds()),selBefore,'army selection preserved');
+ assert.equal(runInContext('armedTacticalMode',h.ctx),'attackMove','armed tactical mode preserved');
+ assert.equal(JSON.stringify(hero.route),routeBefore,'no movement command issued');
+ assert.equal(hero.tacticalOrder,undefined,'no tactical order issued');
+
+ // Render hooks draw ground rings and meshes cleanly
+ const drawCountBefore=h.draws.length;
+ runInContext('drawPointControlMeshes();drawPointControlOverlay(1);',h.ctx);
+ assert.ok(h.draws.length>drawCountBefore,'point control meshes and overlay rendered');
+
+ // Cleanup on engine reset() restores exact Outpost 07 map (19x15)
+ runInContext('reset()',h.ctx);
+ assert.equal(runInContext('activeMapId',h.ctx),'outpost-07');
+ assert.equal(runInContext('[W,H,CRYSTAL_TILE.x,CRYSTAL_TILE.z]',h.ctx).join(','),'19,15,9,7');
+ assert.equal(a.getState().pointControl,null);
+});
+
+// -------- OBJ-01C Site Clearance (AC-03) & Authority/Checkpoint (AC-05, AC-06) --------
+test('OBJ-01C AC-03 Site Clearance initializes 5 dormant sites with non-overlapping detection rings, activates independently and concurrently, enforces 12-tile pursuit return without HP regen',()=>{
+ const h=makeHarness(),a=h.api;
+ const step=(sec,dt=.05)=>{let r=sec;while(r>1e-9){const d=Math.min(dt,r);a.update(d);r-=d;}};
+ assert.equal(runInContext("startPointControlScenario('exp-pc-site-clearance',{roster:POINT_CONTROL_ROSTER_PRESETS.direct,record:true})",h.ctx),true);
+ const s=a.getState(),pc=s.pointControl;
+ assert.equal(runInContext('[W,H]',h.ctx).join('x'),'55x25');
+ assert.equal(pc.objectives.length,5);
+ assert.equal(pc.sites.length,5);
+ assert.equal(s.enemies.length,0,'all 5 sites start dormant with zero active enemies');
+ assert.ok(pc.sites.every(site=>site.status==='dormant'&&site.assignedEnemyIds.length===2&&site.dormantEnemies.length===2));
+ // Verify zero pairwise overlap of 8.5-tile activation detection rings across all 5 sites
+ for(let i=0;i<pc.sites.length;i++){
+  for(let j=i+1;j<pc.sites.length;j++){
+   const d=Math.hypot(pc.sites[i].x-pc.sites[j].x,pc.sites[i].z-pc.sites[j].z);
+   assert.ok(d>pc.sites[i].activationRadius+pc.sites[j].activationRadius,
+    `${pc.sites[i].id} and ${pc.sites[j].id} activation rings must not overlap (dist=${d.toFixed(2)})`);
+  }
+ }
+
+ // Move squad 0 within 8.5 tiles of S1 (14,5) -> ONLY S1 activates
+ const [u0,u1,u2]=a.squads();
+ u0.x=7;u0.z=5; // dist to S1(14,5)=7.0 <= 8.5
+ step(.1);
+ assert.equal(pc.sites[0].status,'active','S1 activated by proximity <= 8.5');
+ assert.equal(pc.sites[1].status,'dormant','S2 remains dormant');
+ assert.equal(pc.sites[2].status,'dormant','S3 remains dormant');
+ assert.equal(s.enemies.length,2,'S1 defenders spawned into active list');
+
+ // Move u1 within 8.5 tiles of S2 (23,20) -> S1 and S2 are active concurrently (PC-15)
+ u1.x=16;u1.z=20;
+ step(.1);
+ assert.equal(pc.sites[0].status,'active');
+ assert.equal(pc.sites[1].status,'active','multiple encounters active simultaneously');
+ assert.equal(s.enemies.length,4);
+
+ // Damage S1 defender 0 and kite beyond 12-tile pursuit limit -> returns home without HP regen (PC-16)
+ const s1Def=s.enemies.find(e=>e.pcSiteId==='site-1');
+ s1Def.hp=23;
+ s1Def.x=3;s1Def.z=5; // dist from S1(14,5)=11
+ u0.x=0;u0.z=5; // dist from S1(14,5)=14 > 12 pursuit limit!
+ u1.x=3;u1.z=12; // withdraw u1 away from S2 as well
+ step(.2);
+ assert.equal(s1Def.pcReturning,true,'defender enters return state when target exceeds 12-tile pursuit limit');
+ step(15);
+ // After returning home and passing 2s dormancy, S1 enters dormancy with exact damaged HP preserved!
+ assert.equal(pc.sites[0].status,'dormant','S1 returned to dormancy after defender returned and delay passed');
+ const archived=pc.sites[0].dormantEnemies.find(e=>e.id===s1Def.id);
+ assert.ok(archived,'damaged defender archived in dormant state');
+ assert.equal(archived.hp,23,'returning defender did NOT regenerate HP');
+});
+
+test('OBJ-01C AC-03 Site Clearance 2s safe dormancy delay, re-entry cancellation, pending-action protection, and full state persistence on reactivation',()=>{
+ const h=makeHarness(),a=h.api;
+ const step=(sec,dt=.05)=>{let r=sec;while(r>1e-9){const d=Math.min(dt,r);a.update(d);r-=d;}};
+ assert.equal(runInContext("startPointControlScenario('exp-pc-site-clearance',{roster:POINT_CONTROL_ROSTER_PRESETS.direct,record:true})",h.ctx),true);
+ const s=a.getState(),pc=s.pointControl;
+ const site1=pc.sites[0],pt1=pc.objectives[0];
+ const [u0,u1,u2]=a.squads();
+
+ // Activate S1 (14,5), kill 1 of 2 defenders, damage the 2nd to 31 HP, partially capture point to 2/5
+ u0.x=14;u0.z=5;
+ step(.05);
+ assert.equal(site1.status,'active');
+ const defs=s.enemies.filter(e=>e.pcSiteId==='site-1');
+ assert.equal(defs.length,2);
+ const killedId=defs[0].id,survivor=defs[1];
+ defs[0].hp=0;
+ survivor.hp=31;
+ // Move survivor outside capture zone briefly so u0 (Lone Hero 2x) can build progress to 2/5, then put survivor back at home
+ survivor.x=18;survivor.z=5;
+ step(1); // 2x * 1s = 2.0 progress
+ assertNear(pt1.progress,2);
+ assert.equal(pt1.owner,'enemy');
+ assert.equal(site1.defeatedEnemyIds.includes(killedId),true,'casualty tracked');
+ survivor.x=survivor.pcHome.x;survivor.z=survivor.pcHome.z;survivor.route=[];survivor.pcReturning=false;survivor.flash=0;survivor.attackPulse=0;
+
+ // Protect pending authoritative combat action (pendingSecondaryArrows) from dormancy (PC-25)
+ u0.x=3;u0.z=12; // outside 8.5 activation radius
+ s.pendingSecondaryArrows.push({action:{id:99,kind:'secondary',source:'regiment-archer-backup',offense:{combinedATK:1,defenseIgnore:0}},targetId:survivor.id,amount:0,at:s.time+5});
+ step(2.5);
+ assert.equal(site1.status,'active','pending arrow blocks dormancy');
+ assert.equal(site1.dormancyBlocker,'pending-secondary-arrow');
+ assert.equal(s.pendingSecondaryArrows.length,1,'pending arrow not discarded');
+ // Clear pending arrow -> now 2-second countdown begins
+ s.pendingSecondaryArrows=[];
+ step(1.5);
+ assert.equal(site1.status,'active','still active before full 2.0s delay');
+ assert.ok(site1.dormancyRemaining>0&&site1.dormancyRemaining<.6);
+
+ // Re-entry inside 8.5 tiles cancels and resets countdown (PC-25) without activating any other site
+ u0.x=14;u0.z=13; // dist to S1(14,5)=8 <= 8.5; dist to S2(23,20)=11.4 > 8.5
+ step(.05);
+ assert.equal(site1.status,'active');
+ assert.equal(pc.sites[1].status,'dormant','non-overlapping S2 stayed dormant');
+ assert.equal(site1.dormancyRemaining,null,'re-entry canceled and reset dormancy countdown');
+
+ // Withdraw again -> must wait FULL 2.0s (not the remaining 0.5s!)
+ u0.x=3;u0.z=12;
+ step(1.9);
+ assert.equal(site1.status,'active','full 2s countdown respected after reset');
+ step(.15);
+ assert.equal(site1.status,'dormant','entered dormancy after full 2s');
+ assert.equal(s.enemies.filter(e=>e.pcSiteId==='site-1').length,0,'archived from active enemy list');
+
+ // Reactivate S1 -> exact HP, casualties, progress and ownership preserved; defeated enemy NEVER respawns (PC-15.1)
+ const progressBefore=pt1.progress;
+ u0.x=7;u0.z=5;
+ step(.05);
+ assert.equal(site1.status,'active','reactivated on re-entry');
+ const activeAfter=s.enemies.filter(e=>e.pcSiteId==='site-1');
+ assert.equal(activeAfter.length,1,'defeated defender did NOT respawn');
+ assert.equal(activeAfter[0].id,survivor.id,'surviving defender identity preserved');
+ assert.equal(activeAfter[0].hp,31,'surviving defender HP preserved');
+ assertNear(pt1.progress,progressBefore,'capture progress preserved across dormancy');
+ assert.equal(pt1.owner,'enemy','ownership preserved across dormancy');
+
+ const report=plain(runInContext('pointControlReport()',h.ctx));
+ assert.ok(report.events.some(e=>e.type==='site-dormancy-countdown-cancel'&&e.reason==='friendly-in-activation-radius'));
+ assert.ok(report.events.some(e=>e.type==='site-dormant'));
+ assert.ok(report.events.some(e=>e.type==='site-reactivated'));
+});
+
+test('OBJ-01C AC-03 Site Clearance requires BOTH friendly ownership and assigned enemy clearance (including outside-zone kills), arbitrary order, 4/5 not victory, 5/5 victory once',()=>{
+ const h=makeHarness(),a=h.api;
+ const step=(sec,dt=.05)=>{let r=sec;while(r>1e-9){const d=Math.min(dt,r);a.update(d);r-=d;}};
+ assert.equal(runInContext("startPointControlScenario('exp-pc-site-clearance',{roster:POINT_CONTROL_ROSTER_PRESETS.direct,record:true})",h.ctx),true);
+ const s=a.getState(),pc=s.pointControl;
+ const [u0]=a.squads();
+
+ // Clear in non-sequential order: S5 -> S3 -> S1 -> S4 -> S2
+ // First on S5: prove friendly ownership ALONE is insufficient, and outside-zone kill completes clearance (PC-14)
+ const s5=pc.sites[4],pt5=pc.objectives[4];
+ u0.x=pt5.x;u0.z=pt5.z;
+ step(.05);
+ const s5Defs=s.enemies.filter(e=>e.pcSiteId==='site-5');
+ // Move both S5 defenders 10 tiles outside the capture zone (dist=10 > 3)
+ s5Defs[0].x=pt5.x-10;s5Defs[0].z=pt5.z;
+ s5Defs[1].x=pt5.x-10;s5Defs[1].z=pt5.z;
+ step(2.6); // Lone Hero 2x * 2.5s = 5/5 -> friendly ownership achieved
+ assert.equal(pt5.owner,'friendly');
+ assert.equal(s5.cleared,false,'friendly ownership alone is insufficient while assigned enemies live');
+ // Kill both S5 defenders OUTSIDE the capture zone -> permanently clears S5!
+ s5Defs[0].hp=0;s5Defs[1].hp=0;
+ step(.05);
+ assert.equal(s5.cleared,true,'killing assigned enemies outside capture zone counts toward clearance');
+ assert.equal(pt5.cleared,true);
+
+ // Cleared site cannot be recaptured or reactivated
+ s.enemies.push({id:9999,kind:'wisp',x:pt5.x,z:pt5.z,hp:100,maxHp:100,damage:0,speed:0,rate:99,attack:99,route:[],flash:0,motion:0,heading:0,turnTo:0,turnProgress:1,moveVelocity:0,attackPulse:0,strikeDir:{x:0,z:1}});
+ u0.x=3;u0.z=12;
+ step(3);
+ assert.equal(s5.status,'cleared');
+ assert.equal(pt5.owner,'friendly');
+ assertNear(pt5.progress,5);
+ s.enemies=s.enemies.filter(e=>e.id!==9999);
+
+ // Next on S3: prove defeating all assigned enemies ALONE is insufficient until captured
+ const s3=pc.sites[2],pt3=pc.objectives[2];
+ u0.x=pt3.x-7;u0.z=pt3.z; // activate without entering capture ring (dist=7 <= 8.5, > 3)
+ step(.05);
+ s.enemies.filter(e=>e.pcSiteId==='site-3').forEach(e=>{e.hp=0;});
+ step(.1);
+ assert.equal(s3.defeatedEnemyIds.length,2);
+ assert.equal(s3.cleared,false,'eliminating all defenders alone is insufficient without friendly ownership');
+ u0.x=pt3.x;u0.z=pt3.z;
+ step(2.5);
+ assert.equal(s3.cleared,true);
+
+ // Clear S1 and S4 -> 4/5 cleared is still NOT victory
+ for(const idx of [0,3]){
+  const site=pc.sites[idx],pt=pc.objectives[idx];
+  u0.x=pt.x;u0.z=pt.z;
+  step(.05);
+  s.enemies.filter(e=>e.pcSiteId===site.id).forEach(e=>{e.hp=0;});
+  step(2.5);
+  assert.equal(site.cleared,true);
+ }
+ assert.equal(pc.sites.filter(site=>site.cleared).length,4);
+ assert.equal(s.ended,false,'four cleared sites are insufficient for victory');
+
+ // Clear final site S2 -> 5th clearance triggers victory exactly once!
+ const s2=pc.sites[1],pt2=pc.objectives[1];
+ u0.x=pt2.x;u0.z=pt2.z;
+ step(.05);
+ s.enemies.filter(e=>e.pcSiteId==='site-2').forEach(e=>{e.hp=0;});
+ step(2.5);
+ assert.equal(s2.cleared,true);
+ assert.equal(s.ended,true);
+ assert.equal(s.win,true);
+ assert.equal(pc.victoryTriggered,true);
+ const endTime=s.time;
+ step(2);
+ assert.equal(s.time,endTime,'victory occurred exactly once');
+});
+
+test('OBJ-01C AC-06 authority, additive guest snapshot without wire break, checkpoint restore and party-wipe preservation',()=>{
+ // 1. Outpost 07 snapshots emit NO pointControl key and keep wireVersion 10 / 44 squad keys / PROTOCOL 438
+ const hStd=makeHarness();
+ hStd.api.reset([0]);hStd.api.recruit(0,'hero','vanguard');
+ const stdPacket=hStd.api.packState();
+ assert.equal(stdPacket.wireVersion,10);
+ assert.equal(hStd.api.squadWireKeys().length,44);
+ assert.equal(Object.hasOwn(stdPacket,'pointControl'),false,'standard Outpost 07 snapshot omits pointControl');
+
+ // 2. Host Point Control snapshot presents to guest without guest simulation or leaking dormantEnemies
+ const h=groupNetwork();
+ runInContext("startPointControlScenario('exp-pc-site-clearance',{roster:POINT_CONTROL_ROSTER_PRESETS.direct,allowHost:true,owners:[0,1]})",h.host.ctx);
+ runInContext('state.squads[0].x=14;state.squads[0].z=5;update(.05)',h.host.ctx);
+ const hostPacket=h.ha.packState();
+ assert.equal(hostPacket.wireVersion,10);
+ assert.equal(hostPacket.pointControl.mapId,'sc-55x25');
+ assert.equal(hostPacket.pointControl.sites[0].status,'active');
+ assert.equal(Object.hasOwn(hostPacket.pointControl.sites[0],'dormantEnemies'),false,'host-only dormant archive not sent on wire');
+ h.guest.deliver('state',hostPacket);
+ assert.equal(runInContext('[activeMapId,W,H]',h.guest.ctx).join(','),'sc-55x25,55,25');
+ const guestProgressBefore=h.guest.api.getState().pointControl.objectives[0].progress;
+ h.guest.api.update(2);
+ assert.equal(h.guest.api.getState().pointControl.objectives[0].progress,guestProgressBefore,'guest cannot advance objective progress');
+
+ // 2b. Returning guest to an Outpost 07 snapshot restores 19x15 map cleanly
+ h.guest.deliver('state',stdPacket);
+ assert.equal(runInContext('[activeMapId,W,H]',h.guest.ctx).join(','),'outpost-07,19,15');
+
+ // 3. CF2D live battlefield checkpoint restores exact Point Control state & map during grace without schema migration
+ runInContext('for(const u of state.squads)enterArmyDBNO(u);updatePartyWipe(2)',h.host.ctx);
+ const cp=plain(h.ha.captureRunCheckpoint());
+ assert.equal(cp.schema,2,'RUN_SCHEMA_VERSION unchanged');
+ runInContext('reset()',h.host.ctx);
+ assert.equal(runInContext('activeMapId',h.host.ctx),'outpost-07');
+ h.host.ctx.__pcCp=cp;
+ assert.equal(runInContext('restoreRunCheckpoint(__pcCp)',h.host.ctx),true);
+ delete h.host.ctx.__pcCp;
+ assert.equal(runInContext('[activeMapId,W,H]',h.host.ctx).join(','),'sc-55x25,55,25');
+ assert.equal(h.ha.getState().pointControl.sites[0].status,'active');
+ assert.equal(h.ha.getState().expeditionRecovery.phase,'grace');
+});
+
+
+

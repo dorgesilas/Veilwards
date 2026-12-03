@@ -1,12 +1,15 @@
 // v4.13 map: wider authored arena; preserve the original central obstacle pattern
 // while adding navigable outer approaches. Shared grid data is host-authoritative.
-const W=19,H=15,MAP_CENTER={x:(W-1)/2,z:(H-1)/2};
-const CRYSTAL_TILE={x:MAP_CENTER.x,z:MAP_CENTER.z};
+const OUTPOST_07_W=19,OUTPOST_07_H=15,OUTPOST_07_MAP_CENTER=Object.freeze({x:(OUTPOST_07_W-1)/2,z:(OUTPOST_07_H-1)/2});
+const OUTPOST_07_CRYSTAL_TILE=Object.freeze({x:OUTPOST_07_MAP_CENTER.x,z:OUTPOST_07_MAP_CENTER.z});
 const INNER_OBSTACLES=['2,2','2,3','3,2','9,1','10,1','10,2','1,7','2,7','9,7','10,7','8,8','4,1','5,1','11,5'];
 const OUTER_OBSTACLES=['1,2','2,2','16,2','17,3','1,11','2,12','16,11','17,12','7,1','12,13','1,6','17,8'];
-const obstacles=new Set([...INNER_OBSTACLES.map(s=>{const [x,z]=s.split(',').map(Number);return `${x+3},${z+2}`;}),...OUTER_OBSTACLES]);
-
-const heights=Array.from({length:H},(_,j)=>Array.from({length:W},(_,i)=>{if(obstacles.has(`${i},${j}`))return 1.25+((i+j)%3)*.38;return ((i*19+j*13)%11<3)? .34:((i*7+j*3)%19===0?.58:0)}));
+const OUTPOST_07_OBSTACLES=new Set([...INNER_OBSTACLES.map(s=>{const [x,z]=s.split(',').map(Number);return `${x+3},${z+2}`;}),...OUTER_OBSTACLES]);
+const OUTPOST_07_HEIGHTS=Array.from({length:OUTPOST_07_H},(_,j)=>Array.from({length:OUTPOST_07_W},(_,i)=>{if(OUTPOST_07_OBSTACLES.has(`${i},${j}`))return 1.25+((i+j)%3)*.38;return ((i*19+j*13)%11<3)? .34:((i*7+j*3)%19===0?.58:0)}));
+let activeMapId='outpost-07',W=OUTPOST_07_W,H=OUTPOST_07_H;
+let MAP_CENTER={x:OUTPOST_07_MAP_CENTER.x,z:OUTPOST_07_MAP_CENTER.z};
+let CRYSTAL_TILE={x:OUTPOST_07_CRYSTAL_TILE.x,z:OUTPOST_07_CRYSTAL_TILE.z};
+let obstacles=OUTPOST_07_OBSTACLES,heights=OUTPOST_07_HEIGHTS;
 // Training Ground overrides ONLY the presentation/navigation terrain. The normal map
 // remains unchanged and instantly returns when a regular run begins.
 function isTrainingGround(){return !!state?.training;}
@@ -251,8 +254,8 @@ function shouldDrawOwnedPath(s,viewer=net.slot){return state.phase==='combat'&&!
 function players(){return state.players||[0]}
 function roll(arr,rng=Math.random){return arr[Math.floor(rng()*arr.length)]}
 function randomDraft(rng){return{hero:roll(OFFENSIVE,rng),regiment:roll(REGIMENTS,rng)}}
-function makeState(){return{expeditionRecovery:newExpeditionRecovery(),training:false,trainingEnemyAttacks:false,trainingDummyInvincible:true,trainingFastActives:false,pendingSecondaryArrows:[],run:null,phase:'menu',time:0,wave:0,beacon:220,maxBeacon:220,paused:false,speed:1,ended:false,win:false,squads:[],enemies:[],nextId:0,queue:[],defeated:0,effects:[],strikes:[],terrainImpacts:[],skillAreas:[],players:[0],drafts:{},ready:{},wallet:{},upgradeLevels:{},upgradeOffers:{},rewardDone:{},rewardStage:0,offers:{},shopUsed:{},shopRolls:{},shopConsolationClaimed:{},shopVersion:0,roundDoneAt:0,wavePlan:null,aiOwners:[],aiNextThink:0,controlNextThink:0}}
-function reset(){stopViewerFocus(false,false,'battlefield-replaced');if(state?.phase==='showcase')closeVisualShowcase();if(typeof stopCombatRecording==='function')stopCombatRecording('battlefield-replaced');clearViewerControls();clearWalkingVisuals();disarmTacticalCommand();resetCameraView();localMoveTargets.clear();net.pendingTargets.clear();state=makeState();selected=-1;uiStamp='';cardsStamp='';lastTime=performance.now();$('endOverlay').hidden=true;dirty=true;makeCards();syncHUD();renderFlow();net.frameRecovery=null;}
+function makeState(){return{expeditionRecovery:newExpeditionRecovery(),training:false,trainingEnemyAttacks:false,trainingDummyInvincible:true,trainingFastActives:false,pendingSecondaryArrows:[],pointControl:null,run:null,phase:'menu',time:0,wave:0,beacon:220,maxBeacon:220,paused:false,speed:1,ended:false,win:false,squads:[],enemies:[],nextId:0,queue:[],defeated:0,effects:[],strikes:[],terrainImpacts:[],skillAreas:[],players:[0],drafts:{},ready:{},wallet:{},upgradeLevels:{},upgradeOffers:{},rewardDone:{},rewardStage:0,offers:{},shopUsed:{},shopRolls:{},shopConsolationClaimed:{},shopVersion:0,roundDoneAt:0,wavePlan:null,aiOwners:[],aiNextThink:0,controlNextThink:0}}
+function reset(){stopViewerFocus(false,false,'battlefield-replaced');if(state?.phase==='showcase')closeVisualShowcase();if(typeof stopCombatRecording==='function')stopCombatRecording('battlefield-replaced');if(typeof cleanupPointControl==='function')cleanupPointControl();clearViewerControls();clearWalkingVisuals();disarmTacticalCommand();resetCameraView();localMoveTargets.clear();net.pendingTargets.clear();state=makeState();selected=-1;uiStamp='';cardsStamp='';lastTime=performance.now();$('endOverlay').hidden=true;dirty=true;makeCards();syncHUD();renderFlow();net.frameRecovery=null;}
 function notify(str,sec=2){toastEl.textContent=str;toastEl.classList.add('show');toastTimeout=performance.now()+sec*1000}
 function spawnPoint(owner,idx){const starts=[{x:CRYSTAL_TILE.x-2,z:CRYSTAL_TILE.z},{x:CRYSTAL_TILE.x+1,z:CRYSTAL_TILE.z-1},{x:CRYSTAL_TILE.x-2,z:CRYSTAL_TILE.z+1},{x:CRYSTAL_TILE.x-1,z:CRYSTAL_TILE.z}];const p=starts[owner]||starts[0];const near=[[0,0],[1,0],[0,1],[-1,0],[0,-1],[1,1],[-1,-1]];for(let j=idx;j<near.length;j++){const x=p.x+near[j][0],z=p.z+near[j][1];if(!blocked(x,z)&&!state.squads.some(s=>!s.retired&&Math.hypot(s.x-x,s.z-z)<.55))return{x,z}}return p}
 function recruit(owner,archetype,type,options=null){const cost=archetype==='lone'?2:1;if(freeSlots(owner)<cost)return false;
@@ -268,7 +271,7 @@ function recruit(owner,archetype,type,options=null){const cost=archetype==='lone
  }
  reconcileViewerControls();
  if(owner===net.slot&&(selected<0||options?.select))replaceViewerSelection([s.id],s.id);cardsStamp='';dirty=true;return true}
-function startDraft(owners=[0],draftRandom){if(net.frameFatal)return;net.frameRecovery=null;net.disconnectedRunPeers.clear();clearViewerControls();clearWalkingVisuals();disarmTacticalCommand();localMoveTargets.clear();net.pendingTargets.clear();state=makeState();state.run=createRun(owners);state.phase='draft';state.players=[...owners];for(const owner of owners){state.drafts[owner]=randomDraft(draftRandom);state.ready[owner]=false;state.wallet[owner]=0;state.upgradeLevels[owner]={};}selected=-1;uiStamp='';cardsStamp='';$('lobby').hidden=true;dirty=true;makeCards();syncHUD();renderFlow();}
+function startDraft(owners=[0],draftRandom){if(net.frameFatal)return;net.frameRecovery=null;net.disconnectedRunPeers.clear();if(typeof cleanupPointControl==='function')cleanupPointControl();clearViewerControls();clearWalkingVisuals();disarmTacticalCommand();localMoveTargets.clear();net.pendingTargets.clear();state=makeState();state.run=createRun(owners);state.phase='draft';state.players=[...owners];for(const owner of owners){state.drafts[owner]=randomDraft(draftRandom);state.ready[owner]=false;state.wallet[owner]=0;state.upgradeLevels[owner]={};}selected=-1;uiStamp='';cardsStamp='';$('lobby').hidden=true;dirty=true;makeCards();syncHUD();renderFlow();}
 function beginWave(){suspendTacticalOrders();state.phase='combat';state.paused=false;state.wave++;state.queue=[];state.roundDoneAt=0;
  // Every wave gives solo companions an immediate fresh tactical update.
  state.aiNextThink=state.time;state.controlNextThink=state.time;

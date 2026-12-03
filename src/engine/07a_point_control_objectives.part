@@ -1,0 +1,1660 @@
+// Veilwards OBJ-01 — Point Control Objective Mechanics Foundation.
+// Isolated objective engine shared by Territorial Assault and Site Clearance.
+// Preserves Outpost 07, Combat Foundations, lifecycle/recovery, appearance,
+// optimization, and wire/checkpoint compatibility contracts.
+
+const POINT_CONTROL_DEFAULTS=Object.freeze({
+ captureRadius:3,
+ activationRadius:8.5,
+ pursuitLimit:12,
+ dormancyDelay:2,
+ friendlyCap:3,
+ enemyCaptureRate:1,
+ optionalCapacity:10,
+ mandatoryCapacity:30,
+ siteCapacity:5
+});
+
+const POINT_CONTROL_EPSILON=1e-9;
+const POINT_CONTROL_RECORDER_EVENT_LIMIT=4000;
+const POINT_CONTROL_MAPS=Object.create(null);
+
+function buildStageHeights(width,height,obstacleSet,flatCenters=[],flatRadius=3.5){
+ return Array.from({length:height},(_,j)=>Array.from({length:width},(_,i)=>{
+  if(obstacleSet.has(`${i},${j}`))return 1.25+((i+j)%3)*.38;
+  for(const c of flatCenters){
+   const r=Number.isFinite(c.radius)?c.radius:flatRadius;
+   if(Math.hypot(i-c.x,j-c.z)<=r)return 0;
+  }
+  return ((i*19+j*13)%11<3)?.34:((i*7+j*3)%19===0?.58:0);
+ }));
+}
+
+function registerPointControlMap(spec){
+ const obstacleSet=new Set(spec.obstacles||[]);
+ const flatCenters=[...(spec.flatZones||[])];
+ if(spec.crystalTile)flatCenters.push({x:spec.crystalTile.x,z:spec.crystalTile.z,radius:3.5});
+ const mapHeights=spec.heights||buildStageHeights(spec.width,spec.height,obstacleSet,flatCenters);
+ const entry=Object.freeze({
+  id:spec.id,
+  width:spec.width,
+  height:spec.height,
+  center:Object.freeze({x:(spec.width-1)/2,z:(spec.height-1)/2}),
+  crystalTile:Object.freeze({...(spec.crystalTile||{x:Math.floor(spec.width/2),z:Math.floor(spec.height/2)})}),
+  obstacles:obstacleSet,
+  heights:mapHeights
+ });
+ POINT_CONTROL_MAPS[spec.id]=entry;
+ return entry;
+}
+
+// EXP-PC-002 — Territorial Assault legacy compact map (27 x 21, preserved for checkpoint compatibility)
+registerPointControlMap({
+ id:'ta-27x21',
+ width:27,
+ height:21,
+ crystalTile:{x:3,z:10},
+ obstacles:['10,9','10,11','13,7','13,13','17,7','17,13','5,2','5,18','24,3','24,17'],
+ flatZones:[{x:9,z:4,radius:3.5},{x:9,z:16,radius:3.5},{x:22,z:10,radius:3.5}]
+});
+
+// EXP-PC-002 — Elongated Territorial Assault (41 x 21, ~1.5x length, 861 total tiles)
+registerPointControlMap({
+ id:'ta-41x21',
+ width:41,
+ height:21,
+ crystalTile:{x:3,z:10},
+ obstacles:['10,8','10,12','19,8','19,12','27,7','27,13','31,4','31,16','6,2','6,18'],
+ flatZones:[{x:15,z:4,radius:3.5},{x:15,z:16,radius:3.5},{x:35,z:10,radius:3.5}]
+});
+
+// EXP-PC-003 — Site Clearance legacy compact map (35 x 23, preserved for checkpoint compatibility)
+registerPointControlMap({
+ id:'sc-35x23',
+ width:35,
+ height:23,
+ crystalTile:{x:3,z:11},
+ obstacles:['9,9','9,13','17,6','17,16','25,8','25,14','25,3','25,19','6,3','6,19'],
+ flatZones:[
+  {x:13,z:4,radius:3.5},{x:13,z:18,radius:3.5},{x:21,z:11,radius:3.5},
+  {x:30,z:5,radius:3.5},{x:30,z:17,radius:3.5}
+ ]
+});
+
+// EXP-PC-003 — Elongated Site Clearance (55 x 25, ~1.57x length, 1,375 tiles; pairwise site spacing >= 17.49 > 2*8.5)
+registerPointControlMap({
+ id:'sc-55x25',
+ width:55,
+ height:25,
+ crystalTile:{x:3,z:12},
+ obstacles:['9,10','9,14','18,12','27,12','36,12','45,12','14,19','32,19','7,3','7,21'],
+ flatZones:[
+  {x:14,z:5,radius:3.5},{x:23,z:20,radius:3.5},{x:32,z:5,radius:3.5},
+  {x:41,z:20,radius:3.5},{x:50,z:5,radius:3.5}
+ ]
+});
+
+const POINT_CONTROL_SCENARIOS=Object.freeze({
+ 'exp-pc-territorial-assault':Object.freeze({
+  id:'exp-pc-territorial-assault',
+  mode:'territorial-assault',
+  title:'Territorial Assault',
+  mapId:'ta-41x21',
+  crystalTile:{x:3,z:10},
+  config:{
+   captureRadius:3,
+   optionalCapacity:10,
+   mandatoryCapacity:30,
+   friendlyCap:3,
+   enemyCaptureRate:1
+  },
+  objectives:[
+   {id:'A',label:'A',name:'North Flank (A)',x:15,z:4,role:'optional',capacity:10,radius:3},
+   {id:'B',label:'B',name:'South Flank (B)',x:15,z:16,role:'optional',capacity:10,radius:3},
+   {id:'C',label:'C',name:'Citadel Point (C)',x:35,z:10,role:'mandatory',capacity:30,radius:3}
+  ],
+  enemies:[
+   {kind:'wisp',x:15,z:3,pcRole:'defender',pcObjectiveId:'A'},
+   {kind:'wisp',x:16,z:4,pcRole:'defender',pcObjectiveId:'A'},
+   {kind:'wisp',x:15,z:17,pcRole:'defender',pcObjectiveId:'B'},
+   {kind:'wisp',x:16,z:16,pcRole:'defender',pcObjectiveId:'B'},
+   {kind:'brute',x:35,z:9,pcRole:'defender',pcObjectiveId:'C'},
+   {kind:'wisp',x:36,z:10,pcRole:'defender',pcObjectiveId:'C'},
+   {kind:'swift',x:24,z:4,pcRole:'recapture',pcObjectiveId:'A'},
+   {kind:'swift',x:24,z:16,pcRole:'recapture',pcObjectiveId:'B'}
+  ]
+ }),
+ 'exp-pc-site-clearance':Object.freeze({
+  id:'exp-pc-site-clearance',
+  mode:'site-clearance',
+  title:'Site Clearance',
+  mapId:'sc-55x25',
+  crystalTile:{x:3,z:12},
+  config:{
+   captureRadius:3,
+   siteCapacity:5,
+   activationRadius:8.5,
+   pursuitLimit:12,
+   dormancyDelay:2,
+   friendlyCap:3,
+   enemyCaptureRate:1
+  },
+  objectives:[
+   {id:'S1',label:'S1',name:'NW Outpost (S1)',x:14,z:5,role:'site',capacity:5,radius:3},
+   {id:'S2',label:'S2',name:'SW Outpost (S2)',x:23,z:20,role:'site',capacity:5,radius:3},
+   {id:'S3',label:'S3',name:'North Keep (S3)',x:32,z:5,role:'site',capacity:5,radius:3},
+   {id:'S4',label:'S4',name:'South Bastion (S4)',x:41,z:20,role:'site',capacity:5,radius:3},
+   {id:'S5',label:'S5',name:'NE Citadel (S5)',x:50,z:5,role:'site',capacity:5,radius:3}
+  ],
+  sites:[
+   {id:'site-1',objectiveId:'S1',defenders:[{kind:'wisp',x:13,z:5},{kind:'wisp',x:15,z:5}]},
+   {id:'site-2',objectiveId:'S2',defenders:[{kind:'wisp',x:22,z:20},{kind:'wisp',x:24,z:20}]},
+   {id:'site-3',objectiveId:'S3',defenders:[{kind:'brute',x:32,z:4},{kind:'wisp',x:33,z:5}]},
+   {id:'site-4',objectiveId:'S4',defenders:[{kind:'wisp',x:40,z:20},{kind:'swift',x:42,z:20}]},
+   {id:'site-5',objectiveId:'S5',defenders:[{kind:'wisp',x:49,z:5},{kind:'swift',x:51,z:5}]}
+  ]
+ })
+});
+
+const POINT_CONTROL_ROSTER_PRESETS=Object.freeze({
+ regiments:[
+  {archetype:'regiment',type:'vanguard'},
+  {archetype:'regiment',type:'lancer'},
+  {archetype:'regiment',type:'archer'},
+  {archetype:'regiment',type:'knight'}
+ ],
+ direct:[
+  {archetype:'lone',type:'vanguard'},
+  {archetype:'hero',type:'vanguard'},
+  {archetype:'hero',type:'archer'}
+ ],
+ mixed:[
+  {archetype:'hero',type:'vanguard'},
+  {archetype:'hero',type:'archer'},
+  {archetype:'regiment',type:'lancer'},
+  {archetype:'regiment',type:'knight'}
+ ]
+});
+
+const PC_DEFAULT_SUN_OFFSET=Object.freeze({x:9,y:15,z:-10});
+
+// On maps exceeding the default 35-tile shadow frustum, anchor the directional sun target
+// to cameraRig (snapped to 0.5-tile increments to avoid shadow-texel crawl). All maps <= 35x35
+// keep the exact v4.49 sun position (9,15,-10) -> (0,0,0).
+function syncPointControlSunShadow(){
+ if(typeof sun==='undefined'||!sun?.target)return;
+ if(W<=35&&H<=35){
+  if(sun.target.position.x!==0||sun.target.position.z!==0){
+   sun.target.position.set(0,0,0);
+   sun.position.set(PC_DEFAULT_SUN_OFFSET.x,PC_DEFAULT_SUN_OFFSET.y,PC_DEFAULT_SUN_OFFSET.z);
+   sun.target.updateMatrixWorld?.();
+   sun.updateMatrixWorld?.();
+  }
+  return;
+ }
+ const snap=.5;
+ const tx=Math.round((typeof cameraRig!=='undefined'?cameraRig.x:0)/snap)*snap;
+ const tz=Math.round((typeof cameraRig!=='undefined'?cameraRig.z:0)/snap)*snap;
+ if(sun.target.position.x===tx&&sun.target.position.z===tz)return;
+ sun.target.position.set(tx,0,tz);
+ sun.position.set(tx+PC_DEFAULT_SUN_OFFSET.x,PC_DEFAULT_SUN_OFFSET.y,tz+PC_DEFAULT_SUN_OFFSET.z);
+ sun.target.updateMatrixWorld?.();
+ sun.updateMatrixWorld?.();
+}
+
+function applyStageMap(mapId){
+ if(!mapId||mapId==='outpost-07')return restoreDefaultStageMap();
+ const map=POINT_CONTROL_MAPS[mapId];
+ if(!map)throw Error('Unknown stage map: '+mapId);
+ activeMapId=map.id;
+ W=map.width;H=map.height;
+ MAP_CENTER={x:map.center.x,z:map.center.z};
+ CRYSTAL_TILE={x:map.crystalTile.x,z:map.crystalTile.z};
+ obstacles=map.obstacles;
+ heights=map.heights;
+ if(typeof occluderOpacity!=='undefined')occluderOpacity.clear();
+ if(typeof occluderTargets!=='undefined')occluderTargets=new Set();
+ syncPointControlSunShadow();
+ return map;
+}
+
+function restoreDefaultStageMap(){
+ activeMapId='outpost-07';
+ W=OUTPOST_07_W;H=OUTPOST_07_H;
+ MAP_CENTER={x:OUTPOST_07_MAP_CENTER.x,z:OUTPOST_07_MAP_CENTER.z};
+ CRYSTAL_TILE={x:OUTPOST_07_CRYSTAL_TILE.x,z:OUTPOST_07_CRYSTAL_TILE.z};
+ obstacles=OUTPOST_07_OBSTACLES;
+ heights=OUTPOST_07_HEIGHTS;
+ if(typeof occluderOpacity!=='undefined')occluderOpacity.clear();
+ if(typeof occluderTargets!=='undefined')occluderTargets=new Set();
+ syncPointControlSunShadow();
+ return null;
+}
+
+function syncActiveStageMap(s=state){
+ const mapId=s?.pointControl?.mapId||null;
+ if(mapId&&POINT_CONTROL_MAPS[mapId]){
+  if(activeMapId!==mapId)applyStageMap(mapId);
+ }else if(activeMapId!=='outpost-07'){
+  restoreDefaultStageMap();
+ }
+}
+
+function snapshotPointControlConfig(overrides=null){
+ const cfg={...POINT_CONTROL_DEFAULTS};
+ if(overrides&&typeof overrides==='object'){
+  for(const key of Object.keys(POINT_CONTROL_DEFAULTS)){
+   if(Number.isFinite(overrides[key])&&overrides[key]>=0)cfg[key]=overrides[key];
+  }
+ }
+ return cfg;
+}
+
+// PC-22: Operational armies are eligible to capture; dead, DBNO, respawning,
+// and retired armies are excluded using authoritative lifecycle state.
+function armyEligibleForCapture(u){
+ return !!u&&!u.retired&&!!u.alive&&Number.isFinite(u.hp)&&u.hp>0&&armyLifecycle(u)==='active';
+}
+
+// PC-10..PC-12: Warband=1x, Regiment=1x, Lone Hero=2x.
+function armyCaptureContribution(u){
+ if(!armyEligibleForCapture(u))return 0;
+ if(u.archetype==='lone')return 2;
+ if(u.archetype==='hero'||u.archetype==='regiment')return 1;
+ return 1;
+}
+
+// PC-03: Stable army identity per zone. Same-Regiment detachments share
+// (owner, groupId) and deduplicate within one zone while still contributing
+// independently across separate zones.
+function armyCaptureDedupeKey(u){
+ if(u.archetype==='regiment'&&u.groupId!==null&&u.groupId!==undefined)
+  return `regiment:${u.owner}:${u.groupId}`;
+ return `army:${u.owner}:${u.id}`;
+}
+
+function enemyEligibleForCapture(e){
+ return !!e&&Number.isFinite(e.hp)&&e.hp>0&&!e.dormant&&!e.trainingDummy;
+}
+
+function createCapturePoint(spec,config=POINT_CONTROL_DEFAULTS){
+ const capacity=Number.isFinite(spec.capacity)&&spec.capacity>0?spec.capacity:
+  spec.role==='mandatory'?config.mandatoryCapacity:spec.role==='site'?config.siteCapacity:config.optionalCapacity;
+ const owner=spec.owner==='friendly'?'friendly':'enemy';
+ const radius=Number.isFinite(spec.radius)&&spec.radius>0?spec.radius:config.captureRadius;
+ return {
+  id:String(spec.id),
+  label:String(spec.label||spec.id),
+  name:String(spec.name||spec.label||spec.id),
+  x:spec.x,
+  z:spec.z,
+  radius,
+  role:spec.role||'optional',
+  capacity,
+  owner,
+  progress:Number.isFinite(spec.progress)?clamp(spec.progress,0,capacity):(owner==='friendly'?capacity:0),
+  contested:false,
+  cleared:!!spec.cleared,
+  failureCritical:false,
+  friendlyPowerRaw:0,
+  friendlyPowerEffective:0,
+  enemyPowerEffective:0,
+  friendlyOccupantIds:[],
+  enemyOccupantIds:[]
+ };
+}
+
+// PC-02, PC-03, PC-06, PC-07, PC-10..12, PC-18, PC-22:
+// Pure zone occupation and effective capture power evaluation.
+function evaluateCapturePoint(point,squads=state.squads,enemies=state.enemies,config=POINT_CONTROL_DEFAULTS){
+ if(!point||point.cleared){
+  return {
+   friendlyPowerRaw:0,friendlyPowerEffective:0,enemyPowerEffective:0,
+   contested:false,friendlyOccupantIds:[],friendlyKeys:[],enemyOccupantIds:[]
+  };
+ }
+ const radius=Number.isFinite(point.radius)?point.radius:config.captureRadius;
+ const friendlyCap=Number.isFinite(config.friendlyCap)?config.friendlyCap:POINT_CONTROL_DEFAULTS.friendlyCap;
+ const enemyRate=Number.isFinite(config.enemyCaptureRate)?config.enemyCaptureRate:POINT_CONTROL_DEFAULTS.enemyCaptureRate;
+ const seenKeys=new Set();
+ const friendlyOccupantIds=[],friendlyKeys=[],enemyOccupantIds=[];
+ let friendlyPowerRaw=0;
+ for(const u of squads||[]){
+  if(!armyEligibleForCapture(u))continue;
+  if(Math.hypot(u.x-point.x,u.z-point.z)>radius+POINT_CONTROL_EPSILON)continue;
+  friendlyOccupantIds.push(u.id);
+  const key=armyCaptureDedupeKey(u);
+  if(!seenKeys.has(key)){
+   seenKeys.add(key);
+   friendlyKeys.push(key);
+   friendlyPowerRaw+=armyCaptureContribution(u);
+  }
+ }
+ for(const e of enemies||[]){
+  if(!enemyEligibleForCapture(e))continue;
+  if(Math.hypot(e.x-point.x,e.z-point.z)>radius+POINT_CONTROL_EPSILON)continue;
+  enemyOccupantIds.push(e.id);
+ }
+ const friendlyPowerEffective=Math.min(friendlyCap,friendlyPowerRaw);
+ const enemyPowerEffective=enemyOccupantIds.length>0?enemyRate:0;
+ const contested=friendlyPowerEffective>0&&enemyPowerEffective>0;
+ return {
+  friendlyPowerRaw,friendlyPowerEffective,enemyPowerEffective,
+  contested,friendlyOccupantIds,friendlyKeys,enemyOccupantIds
+ };
+}
+
+// PC-04, PC-05, PC-13: Unified simulation-time capture step shared by all modes.
+function stepCapturePoint(point,dt,squads=state.squads,enemies=state.enemies,config=POINT_CONTROL_DEFAULTS){
+ const previousOwner=point.owner,previousProgress=point.progress,previousContested=!!point.contested;
+ const prevRaw=point.friendlyPowerRaw||0,prevEff=point.friendlyPowerEffective||0,prevEnemy=point.enemyPowerEffective||0;
+ const evalResult=evaluateCapturePoint(point,squads,enemies,config);
+ point.friendlyPowerRaw=evalResult.friendlyPowerRaw;
+ point.friendlyPowerEffective=evalResult.friendlyPowerEffective;
+ point.enemyPowerEffective=evalResult.enemyPowerEffective;
+ point.contested=evalResult.contested;
+ point.friendlyOccupantIds=evalResult.friendlyOccupantIds;
+ point.enemyOccupantIds=evalResult.enemyOccupantIds;
+ if(point.cleared||!Number.isFinite(dt)||dt<=0){
+  return {
+   previousOwner,previousProgress,previousContested,
+   previousFriendlyPowerRaw:prevRaw,previousFriendlyPowerEffective:prevEff,previousEnemyPowerEffective:prevEnemy,
+   ownerChanged:false,progressChanged:false,contestedChanged:previousContested!==point.contested,
+   evaluation:evalResult
+  };
+ }
+ const eps=POINT_CONTROL_EPSILON*Math.max(1,point.capacity);
+ if(!point.contested){
+  if(point.friendlyPowerEffective>0){
+   let next=Math.min(point.capacity,point.progress+point.friendlyPowerEffective*dt);
+   if(point.capacity-next<=eps)next=point.capacity;
+   point.progress=next;
+   if(point.progress>=point.capacity){
+    point.progress=point.capacity;
+    point.owner='friendly';
+   }
+  }else if(point.enemyPowerEffective>0){
+   let next=Math.max(0,point.progress-point.enemyPowerEffective*dt);
+   if(next<=eps)next=0;
+   point.progress=next;
+   if(point.progress<=0){
+    point.progress=0;
+    point.owner='enemy';
+   }
+  }
+ }
+ return {
+  previousOwner,previousProgress,previousContested,
+  previousFriendlyPowerRaw:prevRaw,previousFriendlyPowerEffective:prevEff,previousEnemyPowerEffective:prevEnemy,
+  ownerChanged:point.owner!==previousOwner,
+  progressChanged:Math.abs(point.progress-previousProgress)>0,
+  contestedChanged:previousContested!==point.contested,
+  evaluation:evalResult
+ };
+}
+
+function createPointControlState(spec){
+ const config=snapshotPointControlConfig(spec?.config);
+ const objectives=(spec?.objectives||[]).map(o=>createCapturePoint(o,config));
+ return {
+  version:1,
+  mode:spec?.mode||'territorial-assault',
+  scenarioId:spec?.scenarioId||spec?.id||'custom',
+  title:spec?.title||'Point Control',
+  mapId:spec?.mapId||activeMapId||'outpost-07',
+  crystalTile:spec?.crystalTile?{...spec.crystalTile}:{...CRYSTAL_TILE},
+  config,
+  objectives,
+  sites:spec?.sites||null,
+  victoryTriggered:false
+ };
+}
+
+// -------- Opt-in bounded Point Control Diagnostic Recorder --------
+let pointControlRecording=null;
+
+function pointControlRecorderActive(){
+ return !!pointControlRecording&&pointControlRecording.status==='recording';
+}
+
+function pcIntervalSignature(point){
+ return JSON.stringify([
+  point.cleared?1:0,
+  point.contested?1:0,
+  point.friendlyPowerRaw||0,
+  point.friendlyPowerEffective||0,
+  point.enemyPowerEffective||0,
+  point.owner
+ ]);
+}
+
+function pcExpectedIntervalRate(point){
+ if(point.cleared||point.contested)return 0;
+ if(point.friendlyPowerEffective>0)return point.friendlyPowerEffective;
+ if(point.enemyPowerEffective>0)return -point.enemyPowerEffective;
+ return 0;
+}
+
+function pcRecordEvent(type,data={}){
+ if(!pointControlRecorderActive())return false;
+ const r=pointControlRecording;
+ if(r.events.length>=POINT_CONTROL_RECORDER_EVENT_LIMIT){
+  r.truncated=true;
+  return false;
+ }
+ r.events.push({
+  eventId:r.events.length+1,
+  type,
+  gameTime:Math.round((state?.time||0)*10000)/10000,
+  ...data
+ });
+ return true;
+}
+
+function pcCloseInterval(pointId,endTime,endProgress,endOwner,reason){
+ const r=pointControlRecording;if(!r)return;
+ const open=r.openIntervals[pointId];
+ if(!open)return;
+ const duration=Math.max(0,endTime-open.startTime);
+ const rawExpected=open.startProgress+open.rate*duration;
+ const expectedEndProgress=clamp(rawExpected,0,open.capacity);
+ const expectedDelta=expectedEndProgress-open.startProgress;
+ const actualDelta=endProgress-open.startProgress;
+ r.intervals.push({
+  objectiveId:pointId,
+  startTime:Math.round(open.startTime*10000)/10000,
+  endTime:Math.round(endTime*10000)/10000,
+  duration:Math.round(duration*10000)/10000,
+  startProgress:Math.round(open.startProgress*10000)/10000,
+  endProgress:Math.round(endProgress*10000)/10000,
+  capacity:open.capacity,
+  startOwner:open.startOwner,
+  endOwner,
+  friendlyPowerRaw:open.friendlyPowerRaw,
+  friendlyPowerEffective:open.friendlyPowerEffective,
+  enemyPowerEffective:open.enemyPowerEffective,
+  contested:open.contested,
+  cleared:open.cleared,
+  rate:open.rate,
+  expectedDelta:Math.round(expectedDelta*10000)/10000,
+  actualDelta:Math.round(actualDelta*10000)/10000,
+  deltaError:Math.round(Math.abs(actualDelta-expectedDelta)*1000000)/1000000,
+  closedReason:reason
+ });
+ delete r.openIntervals[pointId];
+}
+
+function pcTrackCaptureInterval(point,stepInfo,stepStartTime,stepEndTime){
+ if(!pointControlRecorderActive())return;
+ const r=pointControlRecording;
+ const sig=pcIntervalSignature(point);
+ const open=r.openIntervals[point.id];
+ if(open&&open.signature!==sig){
+  pcCloseInterval(point.id,stepStartTime,stepInfo.previousProgress,stepInfo.previousOwner,'state-change');
+ }
+ if(!r.openIntervals[point.id]&&(point.friendlyPowerEffective>0||point.enemyPowerEffective>0||point.contested)){
+  r.openIntervals[point.id]={
+   signature:sig,
+   objectiveId:point.id,
+   startTime:stepStartTime,
+   startProgress:stepInfo.previousProgress,
+   capacity:point.capacity,
+   startOwner:stepInfo.previousOwner,
+   friendlyPowerRaw:point.friendlyPowerRaw,
+   friendlyPowerEffective:point.friendlyPowerEffective,
+   enemyPowerEffective:point.enemyPowerEffective,
+   contested:point.contested,
+   cleared:point.cleared,
+   rate:pcExpectedIntervalRate(point)
+  };
+ }
+ if(stepInfo.ownerChanged){
+  pcRecordEvent('ownership-change',{
+   objectiveId:point.id,
+   from:stepInfo.previousOwner,
+   to:point.owner,
+   progress:point.progress,
+   capacity:point.capacity
+  });
+  pcCloseInterval(point.id,stepEndTime,point.progress,point.owner,'ownership-change');
+ }
+ if(stepInfo.contestedChanged){
+  pcRecordEvent(point.contested?'contested-start':'contested-end',{
+   objectiveId:point.id,
+   progress:point.progress,
+   friendlyPowerRaw:point.friendlyPowerRaw,
+   friendlyPowerEffective:point.friendlyPowerEffective,
+   enemyPowerEffective:point.enemyPowerEffective
+  });
+ }else if(
+  stepInfo.previousFriendlyPowerRaw!==point.friendlyPowerRaw||
+  stepInfo.previousFriendlyPowerEffective!==point.friendlyPowerEffective||
+  stepInfo.previousEnemyPowerEffective!==point.enemyPowerEffective
+ ){
+  pcRecordEvent('occupation-change',{
+   objectiveId:point.id,
+   friendlyPowerRaw:point.friendlyPowerRaw,
+   friendlyPowerEffective:point.friendlyPowerEffective,
+   enemyPowerEffective:point.enemyPowerEffective,
+   friendlyOccupantIds:[...point.friendlyOccupantIds],
+   enemyOccupantIds:[...point.enemyOccupantIds],
+   progress:point.progress
+  });
+ }
+}
+
+function startPointControlRecording(){
+ if(!state?.pointControl)return false;
+ const pc=state.pointControl;
+ pointControlRecording={
+  schema:'veilwards-point-control-observation/1.0',
+  status:'recording',
+  startedAt:new Date().toISOString(),
+  stoppedAt:null,
+  scenarioId:pc.scenarioId,
+  mode:pc.mode,
+  mapId:pc.mapId,
+  build:typeof BENCHMARK_BUILD!=='undefined'?BENCHMARK_BUILD:{commit:null,dirty:null},
+  config:{...pc.config},
+  initialObjectives:pc.objectives.map(o=>({id:o.id,x:o.x,z:o.z,role:o.role,radius:o.radius,capacity:o.capacity,owner:o.owner,progress:o.progress})),
+  events:[],
+  intervals:[],
+  openIntervals:{},
+  truncated:false,
+  stopReason:null
+ };
+ pcRecordEvent('session-start',{scenarioId:pc.scenarioId,mode:pc.mode,mapId:pc.mapId});
+ return true;
+}
+
+function stopPointControlRecording(reason='user'){
+ const r=pointControlRecording;
+ if(!r||r.status!=='recording')return false;
+ const nowTime=state?.time||0;
+ const objectives=state?.pointControl?.objectives||[];
+ for(const id of Object.keys(r.openIntervals)){
+  const pt=objectives.find(o=>o.id===id);
+  pcCloseInterval(id,nowTime,pt?pt.progress:r.openIntervals[id].startProgress,pt?pt.owner:r.openIntervals[id].startOwner,reason);
+ }
+ pcRecordEvent('session-stop',{reason});
+ r.status='stopped';
+ r.stopReason=reason;
+ r.stoppedAt=new Date().toISOString();
+ r.durationSimSec=Math.round(nowTime*10000)/10000;
+ r.finalState=state?.pointControl?packPointControlSnapshot(state.pointControl):null;
+ r.alliedModelsLost=(state?.squads||[]).filter(u=>!u.retired&&!u.alive).length;
+ r.enemiesDefeated=state?.defeated||0;
+ const dormantCount=(state?.pointControl?.sites||[]).reduce((n,site)=>n+(site.dormantEnemies?.filter(e=>e.hp>0).length||0),0);
+ r.enemiesRemaining=(state?.enemies||[]).filter(e=>e.hp>0).length+dormantCount;
+ return true;
+}
+
+function pointControlReport(){
+ const r=pointControlRecording;
+ if(!r)return null;
+ const liveDormant=(state?.pointControl?.sites||[]).reduce((n,site)=>n+(site.dormantEnemies?.filter(e=>e.hp>0).length||0),0);
+ return JSON.parse(JSON.stringify({
+  schema:r.schema,
+  metadata:{
+   build:r.build,
+   scenarioId:r.scenarioId,
+   mode:r.mode,
+   mapId:r.mapId,
+   status:r.status,
+   startedAt:r.startedAt,
+   stoppedAt:r.stoppedAt,
+   stopReason:r.stopReason,
+   durationSimSec:r.durationSimSec??(Math.round((state?.time||0)*10000)/10000),
+   truncated:r.truncated,
+   eventCount:r.events.length,
+   intervalCount:r.intervals.length
+  },
+  config:r.config,
+  initialObjectives:r.initialObjectives,
+  intervals:r.intervals,
+  events:r.events,
+  finalState:r.finalState||(state?.pointControl?packPointControlSnapshot(state.pointControl):null),
+  summary:{
+   alliedModelsLost:r.alliedModelsLost??0,
+   enemiesDefeated:r.enemiesDefeated??(state?.defeated||0),
+   enemiesRemaining:r.enemiesRemaining??((state?.enemies||[]).filter(e=>e.hp>0).length+liveDormant),
+   maxIntervalDeltaError:r.intervals.reduce((m,iv)=>Math.max(m,iv.deltaError||0),0)
+  }
+ }));
+}
+
+function exportPointControlRecording(){
+ if(!pointControlRecording)return false;
+ if(pointControlRecording.status==='recording')stopPointControlRecording('export');
+ const report=pointControlReport();if(!report)return false;
+ if(typeof Blob==='undefined'||typeof URL==='undefined'||typeof document==='undefined')return report;
+ const stamp=new Date().toISOString().replace(/[-:]/g,'').replace(/\..+/,'').replace('T','_');
+ const blob=new Blob([JSON.stringify(report,null,2)],{type:'application/json'});
+ const url=URL.createObjectURL(blob);
+ const a=document.createElement('a');
+ a.href=url;a.download=`Veilwards_Point_Control_Report_${stamp}.json`;
+ a.click();
+ setTimeout(()=>URL.revokeObjectURL(url),1000);
+ return true;
+}
+
+// -------- Stage-specific Enemy AI (uses existing movement & combat systems) --------
+function pointControlEnemyMelee(e,target,dt){
+ e.route=[];
+ e.moveVelocity=Math.max(0,(e.moveVelocity||0)-enemyMarchProfile(e).brake*dt);
+ e.heading=stepAngle(e.heading||0,Math.atan2(target.x-e.x,target.z-e.z),19*dt);
+ if(e.attack<=0){
+  e.attack=e.rate;e.attackPulse=.23;
+  const enemyAction=beginCombatAction(e,'enemy',{source:'enemy-basic'});
+  const dx=target.x-e.x,dz=target.z-e.z,dl=Math.hypot(dx,dz)||1;
+  e.strikeDir={x:dx/dl,z:dz/dl};
+  resolveIncomingAllyDamage(enemyAction,target,enemyAction.offense.combinedATK,e);
+ }
+}
+
+function pointControlEnemyHold(e,dt){
+ e.route=[];
+ e.moveVelocity=Math.max(0,(e.moveVelocity||0)-enemyMarchProfile(e).brake*dt);
+}
+
+function pointControlFindTargetInLeash(e,anchor,detectRadius,leashRadius){
+ let best=null,bestDist=Infinity;
+ for(const s of state.squads){
+  if(!armyEligibleForCapture(s))continue;
+  const dFromEnemy=dist(e,s);
+  const dFromAnchor=dist(s,anchor);
+  if(dFromAnchor<=leashRadius+POINT_CONTROL_EPSILON&&(dFromEnemy<=detectRadius+POINT_CONTROL_EPSILON||dFromAnchor<=detectRadius+POINT_CONTROL_EPSILON)){
+   if(dFromEnemy<bestDist){best=s;bestDist=dFromEnemy;}
+  }
+ }
+ return best;
+}
+
+function pointControlStepTerritorialEnemy(e,dt,pc){
+ const obj=pc.objectives.find(o=>o.id===e.pcObjectiveId)||null;
+ const home=e.pcHome||(obj?{x:obj.x,z:obj.z}:{x:e.x,z:e.z});
+ if(e.pcRole==='recapture'&&obj){
+  if(obj.cleared)e.pcRecapturing=false;
+  else if(obj.owner==='friendly')e.pcRecapturing=true;
+  else if(obj.owner==='enemy'&&obj.progress<=POINT_CONTROL_EPSILON)e.pcRecapturing=false;
+  const needsRecapture=!!e.pcRecapturing&&!obj.cleared;
+  const closeThreat=closestActiveAlly(e,2.5-1e-7);
+  if(closeThreat&&dist(closeThreat,needsRecapture?obj:home)<=6.5){
+   if(dist(e,closeThreat)<1.1)pointControlEnemyMelee(e,closeThreat,dt);
+   else travel(e,closeThreat,dt);
+   return true;
+  }
+  if(needsRecapture){
+   if(dist(e,obj)>.65)travel(e,obj,dt);
+   else pointControlEnemyHold(e,dt);
+   return true;
+  }
+  if(dist(e,home)>.45)travel(e,home,dt);
+  else pointControlEnemyHold(e,dt);
+  return true;
+ }
+ // Defender or local guard around assigned objective
+ const anchor=obj?{x:obj.x,z:obj.z}:home;
+ const detectRadius=obj?Math.max(4.5,obj.radius+1.2):4;
+ const leashRadius=obj?Math.max(6.5,obj.radius+3.5):6;
+ if(e.pcReturning){
+  if(dist(e,home)<=.55){e.pcReturning=false;pointControlEnemyHold(e,dt);}
+  else travel(e,home,dt);
+  return true;
+ }
+ if(dist(e,anchor)>leashRadius){
+  e.pcReturning=true;
+  travel(e,home,dt);
+  return true;
+ }
+ const target=pointControlFindTargetInLeash(e,anchor,detectRadius,leashRadius);
+ if(target){
+  if(dist(e,target)<1.1)pointControlEnemyMelee(e,target,dt);
+  else travel(e,target,dt);
+  return true;
+ }
+ if(dist(e,home)>.5)travel(e,home,dt);
+ else pointControlEnemyHold(e,dt);
+ return true;
+}
+
+// -------- Site Clearance Encounter Lifecycle (PC-14..PC-16, PC-24, PC-25) --------
+function archiveDormantEnemy(e){
+ return {
+  ...e,
+  route:[],
+  moveVelocity:0,
+  pcReturning:false,
+  flash:0,
+  attackPulse:0
+ };
+}
+
+function syncSiteClearanceCasualties(pc){
+ if(!pc?.sites?.length)return;
+ const livingIds=new Set();
+ for(const e of state.enemies)if(e&&e.hp>0)livingIds.add(e.id);
+ for(const site of pc.sites){
+  for(const e of site.dormantEnemies||[])if(e&&e.hp>0)livingIds.add(e.id);
+ }
+ for(const site of pc.sites){
+  if(site.cleared)continue;
+  for(const id of site.assignedEnemyIds){
+   if(!livingIds.has(id)&&!site.defeatedEnemyIds.includes(id)){
+    site.defeatedEnemyIds.push(id);
+    pcRecordEvent('defender-defeated',{
+     siteId:site.id,
+     objectiveId:site.objectiveId,
+     enemyId:id,
+     defeatedCount:site.defeatedEnemyIds.length,
+     remainingDefenders:Math.max(0,site.assignedEnemyIds.length-site.defeatedEnemyIds.length)
+    });
+   }
+  }
+ }
+}
+
+function activateSiteEncounter(site,point){
+ if(!site||site.cleared||site.status==='active')return false;
+ const reactivation=site.activationCount>0;
+ site.status='active';
+ site.activationCount++;
+ site.dormancyRemaining=null;
+ site.dormancyBlocker=null;
+ const restored=[];
+ const defeatedSet=new Set(site.defeatedEnemyIds);
+ for(const saved of site.dormantEnemies||[]){
+  if(!saved||saved.hp<=0||defeatedSet.has(saved.id))continue;
+  if(!state.enemies.some(e=>e.id===saved.id)){
+   const enemy={...saved,route:[],moveVelocity:0,pcReturning:false};
+   state.enemies.push(enemy);
+   restored.push({id:enemy.id,hp:enemy.hp,maxHp:enemy.maxHp});
+  }
+ }
+ site.dormantEnemies=[];
+ pcRecordEvent(reactivation?'site-reactivated':'site-activated',{
+  siteId:site.id,
+  objectiveId:site.objectiveId,
+  activationCount:site.activationCount,
+  restoredDefenders:restored,
+  defeatedEnemyIds:[...site.defeatedEnemyIds],
+  owner:point?.owner??'enemy',
+  progress:point?.progress??0
+ });
+ return true;
+}
+
+function siteDormancyBlockerReason(site,point){
+ const actR=Math.max(site.activationRadius,point?.radius||0);
+ // 1. Any operational or DBNO ally inside activation radius prevents dormancy (PC-15, PC-25)
+ for(const s of state.squads){
+  if(s.retired)continue;
+  const lc=armyLifecycle(s);
+  if((lc==='active'||lc==='dbno')&&Math.hypot(s.x-site.x,s.z-site.z)<=actR+POINT_CONTROL_EPSILON){
+   return lc==='dbno'?'friendly-recovery-in-zone':'friendly-in-activation-radius';
+  }
+ }
+ // 2. All surviving assigned enemies must have returned home and be out of combat
+ const enemyIds=new Set(site.assignedEnemyIds);
+ const living=state.enemies.filter(e=>e.pcSiteId===site.id&&e.hp>0);
+ const encounterRadius=Math.max(point?.radius||3,1.5);
+ for(const e of living){
+  const home=e.pcHome||{x:site.x,z:site.z};
+  if(e.pcReturning||dist(e,home)>.65||dist(e,site)>encounterRadius+POINT_CONTROL_EPSILON)return 'defender-returning';
+  if((e.attackPulse||0)>0||(e.flash||0)>0)return 'defender-in-combat';
+  if(closestActiveAlly(e,2.5-1e-7))return 'defender-engaged';
+ }
+ // 3. Unresolved authoritative combat actions referencing site enemies (PC-25)
+ if((state.pendingSecondaryArrows||[]).some(a=>enemyIds.has(a.targetId)))return 'pending-secondary-arrow';
+ for(const s of state.squads){
+  if(s.retired||!s.alive)continue;
+  if(s.skillCast&&(enemyIds.has(s.skillCast.initialTargetId)||living.some(e=>dist(s,e)<=5)))return 'pending-skill-cast';
+  if(s.tacticalOrder&&(enemyIds.has(s.tacticalOrder.targetId)||enemyIds.has(s.tacticalOrder.engagementTargetId)))return 'pending-target-order';
+  if(((s.ordinaryBusyRemaining||0)>0||(s.activeSkillBusyRemaining||0)>0||s.skillRequested!==undefined)&&
+     living.some(e=>dist(s,e)<=Math.max(s.range||1.5,4.5)+1))return 'pending-combat-action';
+ }
+ if(typeof heroFocusSessions!=='undefined'){
+  for(const session of heroFocusSessions.values()){
+   if(enemyIds.has(session.targetId)||enemyIds.has(session.manualTargetId))return 'hero-focus-target';
+  }
+ }
+ return null;
+}
+
+function enterSiteDormancy(site,point){
+ if(!site||site.cleared||site.status!=='active')return false;
+ const archived=[];
+ const remainingEnemies=[];
+ for(const e of state.enemies){
+  if(e.pcSiteId===site.id){
+   if(e.hp>0)archived.push(archiveDormantEnemy(e));
+  }else{
+   remainingEnemies.push(e);
+  }
+ }
+ state.enemies=remainingEnemies;
+ site.dormantEnemies=archived;
+ site.status='dormant';
+ site.dormancyRemaining=null;
+ site.dormancyBlocker=null;
+ if(pointControlRecorderActive()&&point){
+  pcCloseInterval(point.id,state.time,point.progress,point.owner,'site-dormant');
+ }
+ pcRecordEvent('site-dormant',{
+  siteId:site.id,
+  objectiveId:site.objectiveId,
+  archivedDefenders:archived.map(e=>({id:e.id,hp:e.hp,maxHp:e.maxHp})),
+  defeatedEnemyIds:[...site.defeatedEnemyIds],
+  owner:point?.owner??'enemy',
+  progress:point?.progress??0
+ });
+ return true;
+}
+
+function pointControlStepSiteDefender(e,dt,pc){
+ const site=(pc.sites||[]).find(s=>s.id===e.pcSiteId)||null;
+ if(!site||site.cleared||site.status!=='active'){pointControlEnemyHold(e,dt);return true;}
+ const home=e.pcHome||{x:site.x,z:site.z};
+ const dFromSite=dist(e,site),dFromHome=dist(e,home);
+ const pursuitLimit=site.pursuitLimit;
+ if(e.pcReturning){
+  // Re-engage only if an operational ally re-entered the site's activation zone inside pursuit limit
+  const reengage=pointControlFindTargetInLeash(e,site,site.activationRadius,site.activationRadius);
+  if(reengage&&dFromSite<=pursuitLimit-.5){
+   e.pcReturning=false;
+   if(dist(e,reengage)<1.1)pointControlEnemyMelee(e,reengage,dt);
+   else travel(e,reengage,dt);
+   return true;
+  }
+  if(dFromHome<=.55){
+   e.pcReturning=false;
+   pointControlEnemyHold(e,dt);
+   pcRecordEvent('defender-returned',{siteId:site.id,enemyId:e.id,hp:e.hp,maxHp:e.maxHp});
+  }else{
+   travel(e,home,dt);
+  }
+  return true;
+ }
+ if(dFromSite>pursuitLimit+POINT_CONTROL_EPSILON){
+  e.pcReturning=true;
+  pcRecordEvent('defender-return-start',{siteId:site.id,enemyId:e.id,reason:'pursuit-limit',distanceFromSite:Math.round(dFromSite*100)/100,hp:e.hp});
+  travel(e,home,dt);
+  return true;
+ }
+ // Pursue closest eligible operational ally within site pursuit limit (PC-16)
+ let target=null,bestDist=Infinity;
+ for(const s of state.squads){
+  if(!armyEligibleForCapture(s))continue;
+  if(Math.hypot(s.x-site.x,s.z-site.z)>pursuitLimit+POINT_CONTROL_EPSILON)continue;
+  const d=dist(e,s);
+  if(d<bestDist){target=s;bestDist=d;}
+ }
+ if(target){
+  if(dist(e,target)<1.1){
+   pointControlEnemyMelee(e,target,dt);
+  }else{
+   travel(e,target,dt);
+   if(dist(e,site)>pursuitLimit+POINT_CONTROL_EPSILON){
+    e.pcReturning=true;
+    pcRecordEvent('defender-return-start',{siteId:site.id,enemyId:e.id,reason:'pursuit-limit',distanceFromSite:Math.round(dist(e,site)*100)/100,hp:e.hp});
+   }
+  }
+  return true;
+ }
+ if(dFromHome>.55){
+  e.pcReturning=true;
+  pcRecordEvent('defender-return-start',{siteId:site.id,enemyId:e.id,reason:'target-beyond-pursuit',hp:e.hp});
+  travel(e,home,dt);
+ }else{
+  pointControlEnemyHold(e,dt);
+ }
+ return true;
+}
+
+function pointControlEnemyStep(e,dt){
+ const pc=state?.pointControl;
+ if(!pc)return false;
+ if(pc.mode==='territorial-assault')return pointControlStepTerritorialEnemy(e,dt,pc);
+ if(pc.mode==='site-clearance')return pointControlStepSiteDefender(e,dt,pc);
+ // Fallback guard for custom Point Control fixtures (prevents attacking recovery crystal)
+ const home=e.pcHome||{x:e.x,z:e.z};
+ const near=pointControlFindTargetInLeash(e,home,4,6);
+ if(near){
+  if(dist(e,near)<1.1)pointControlEnemyMelee(e,near,dt);
+  else travel(e,near,dt);
+ }else if(dist(e,home)>.5)travel(e,home,dt);
+ else pointControlEnemyHold(e,dt);
+ return true;
+}
+
+function updatePointControl(dt){
+ if(net.mode==='guest'||!state?.pointControl||state.phase!=='combat'||state.ended)return;
+ const pc=state.pointControl;
+ const stepEndTime=state.time;
+ const stepStartTime=Math.max(0,stepEndTime-dt);
+
+ // 1. Site Clearance casualty tracking and independent proximity activation BEFORE capture
+ if(pc.mode==='site-clearance'&&pc.sites?.length){
+  syncSiteClearanceCasualties(pc);
+  for(const site of pc.sites){
+   if(site.cleared||site.status!=='dormant')continue;
+   const point=pc.objectives.find(o=>o.id===site.objectiveId);
+   const actR=Math.max(site.activationRadius,point?.radius||0);
+   if(state.squads.some(s=>armyEligibleForCapture(s)&&Math.hypot(s.x-site.x,s.z-site.z)<=actR+POINT_CONTROL_EPSILON)){
+    activateSiteEncounter(site,point);
+   }
+  }
+ }
+
+ // 2. Unified capture mathematics shared by Territorial Assault and Site Clearance
+ for(const point of pc.objectives||[]){
+  const info=stepCapturePoint(point,dt,state.squads,state.enemies,pc.config);
+  if(pointControlRecorderActive())pcTrackCaptureInterval(point,info,stepStartTime,stepEndTime);
+ }
+
+ // 3. Mode-specific permanent clearance, safe dormancy, and victory
+ if(pc.mode==='territorial-assault'){
+  const main=pc.objectives.find(o=>o.role==='mandatory');
+  if(main&&main.owner==='friendly'&&!pc.victoryTriggered){
+   pc.victoryTriggered=true;
+   pcRecordEvent('stage-victory',{mode:pc.mode,objectiveId:main.id,enemiesRemaining:state.enemies.filter(e=>e.hp>0).length});
+   if(pointControlRecorderActive())stopPointControlRecording('stage-victory');
+   end(true);
+  }
+ }else if(pc.mode==='site-clearance'&&pc.sites?.length){
+  // 3a. Permanent clearance requires BOTH friendly ownership AND all assigned enemies defeated (PC-14)
+  for(const site of pc.sites){
+   if(site.cleared)continue;
+   const point=pc.objectives.find(o=>o.id===site.objectiveId);
+   const allDefeated=site.assignedEnemyIds.every(id=>site.defeatedEnemyIds.includes(id));
+   const friendlyOwned=!!point&&point.owner==='friendly'&&point.progress>=point.capacity-POINT_CONTROL_EPSILON;
+   if(allDefeated&&friendlyOwned){
+    site.cleared=true;
+    site.status='cleared';
+    site.dormancyRemaining=null;
+    site.dormancyBlocker=null;
+    site.dormantEnemies=[];
+    point.cleared=true;
+    point.contested=false;
+    point.friendlyPowerRaw=0;
+    point.friendlyPowerEffective=0;
+    point.enemyPowerEffective=0;
+    point.friendlyOccupantIds=[];
+    point.enemyOccupantIds=[];
+    if(pointControlRecorderActive())pcCloseInterval(point.id,stepEndTime,point.progress,point.owner,'site-cleared');
+    const clearedCount=pc.sites.filter(s=>s.cleared).length;
+    pcRecordEvent('site-cleared',{siteId:site.id,objectiveId:point.id,clearedCount,totalSites:pc.sites.length});
+    notify(`${point.name} permanently cleared (${clearedCount}/${pc.sites.length})`,2.2);
+   }
+  }
+  // 3b. Victory when every required site has been permanently cleared (PC-24)
+  if(pc.sites.every(s=>s.cleared)&&!pc.victoryTriggered){
+   pc.victoryTriggered=true;
+   pcRecordEvent('stage-victory',{mode:pc.mode,clearedSites:pc.sites.length,enemiesDefeated:state.defeated});
+   if(pointControlRecorderActive())stopPointControlRecording('stage-victory');
+   end(true);
+   return;
+  }
+  // 3c. Safe dormancy countdown & cancellation on uncleared active sites (PC-15.1, PC-25)
+  for(const site of pc.sites){
+   if(site.cleared||site.status!=='active')continue;
+   const point=pc.objectives.find(o=>o.id===site.objectiveId);
+   const blocker=siteDormancyBlockerReason(site,point);
+   if(blocker!==null){
+    if(site.dormancyRemaining!==null){
+     pcRecordEvent('site-dormancy-countdown-cancel',{
+      siteId:site.id,
+      objectiveId:site.objectiveId,
+      reason:blocker,
+      remainingBeforeCancel:Math.round(site.dormancyRemaining*10000)/10000
+     });
+     site.dormancyRemaining=null;
+    }
+    site.dormancyBlocker=blocker;
+   }else{
+    site.dormancyBlocker=null;
+    if(site.dormancyRemaining===null){
+     site.dormancyRemaining=site.dormancyDelay;
+     pcRecordEvent('site-dormancy-countdown-start',{
+      siteId:site.id,
+      objectiveId:site.objectiveId,
+      delay:site.dormancyDelay
+     });
+    }
+    let next=Math.max(0,site.dormancyRemaining-dt);
+    if(next<=POINT_CONTROL_EPSILON*Math.max(1,site.dormancyDelay))next=0;
+    site.dormancyRemaining=next;
+    if(site.dormancyRemaining<=0){
+     enterSiteDormancy(site,point);
+    }
+   }
+  }
+ }
+}
+
+function pointControlEndCopy(win){
+ const pc=state?.pointControl;
+ if(!pc)return {title:win?'Victory':'Defeat',text:''};
+ const isSC=pc.mode==='site-clearance';
+ if(win){
+  if(isSC){
+   const total=pc.sites?.length||pc.objectives.length;
+   return {
+    title:'All sites permanently cleared!',
+    text:`Site Clearance complete: ${total}/${total} encounter sites secured in ${state.time.toFixed(1)}s (${state.defeated} enemies defeated).`
+   };
+  }
+  const capturedOpt=pc.objectives.filter(o=>o.role==='optional'&&o.owner==='friendly').length;
+  const totalOpt=pc.objectives.filter(o=>o.role==='optional').length;
+  return {
+   title:'Main objective captured!',
+   text:`Territorial Assault victory in ${state.time.toFixed(1)}s · Optional points held: ${capturedOpt}/${totalOpt} · Enemies defeated: ${state.defeated}.`
+  };
+ }
+ return {
+  title:state.expeditionRecovery?.failureReason==='party-wipe'?'Expedition failed — party wiped':'Scenario failed',
+  text:`${pc.title} ended after ${state.time.toFixed(1)}s. ${state.defeated} enemies defeated.`
+ };
+}
+
+function packPointControlSnapshot(pc){
+ if(!pc)return null;
+ return {
+  version:pc.version||1,
+  mode:pc.mode,
+  scenarioId:pc.scenarioId,
+  title:pc.title,
+  mapId:pc.mapId,
+  crystalTile:pc.crystalTile?{x:pc.crystalTile.x,z:pc.crystalTile.z}:null,
+  config:{...pc.config},
+  objectives:(pc.objectives||[]).map(o=>({
+   id:o.id,label:o.label,name:o.name,x:o.x,z:o.z,radius:o.radius,role:o.role,
+   capacity:o.capacity,owner:o.owner,progress:Math.round(o.progress*1000)/1000,
+   contested:!!o.contested,cleared:!!o.cleared,failureCritical:false,
+   friendlyPowerRaw:o.friendlyPowerRaw||0,friendlyPowerEffective:o.friendlyPowerEffective||0,
+   enemyPowerEffective:o.enemyPowerEffective||0
+  })),
+  sites:pc.sites?pc.sites.map(site=>({
+   id:site.id,objectiveId:site.objectiveId,status:site.status,cleared:!!site.cleared,
+   totalDefenders:site.assignedEnemyIds?.length||0,
+   remainingDefenders:Math.max(0,(site.assignedEnemyIds?.length||0)-(site.defeatedEnemyIds?.length||0)),
+   dormancyRemaining:Number.isFinite(site.dormancyRemaining)?Math.round(site.dormancyRemaining*100)/100:null
+  })):null
+ };
+}
+
+function syncPointControlGuestMap(s=state){
+ syncActiveStageMap(s);
+}
+
+// -------- Scenario Startup --------
+function startPointControlScenario(scenarioId='exp-pc-territorial-assault',options=null){
+ if(net.frameFatal)return false;
+ const scenario=POINT_CONTROL_SCENARIOS[scenarioId];
+ if(!scenario)throw Error('Unknown Point Control scenario: '+scenarioId);
+ if(net.mode!=='solo'&&!options?.allowHost){
+  notify('Experimental Point Control runs locally in Solo mode.',2);
+  return false;
+ }
+ reset();
+ applyStageMap(scenario.mapId);
+ state.run=createRun(options?.owners||[0],[scenario.id]);
+ state.players=[...(options?.owners||[0])];
+ state.phase='combat';
+ state.wave=1;
+ state.queue=[];
+ state.enemies=[];
+ state.respawnLocation={...scenario.crystalTile};
+ const cfg=snapshotPointControlConfig({...scenario.config,...(options?.config||{})});
+ state.pointControl=createPointControlState({
+  mode:scenario.mode,
+  scenarioId:scenario.id,
+  title:scenario.title,
+  mapId:scenario.mapId,
+  crystalTile:scenario.crystalTile,
+  config:cfg,
+  objectives:scenario.objectives
+ });
+ // Spawn scenario enemies via existing spawn() pipeline to preserve enemy stats
+ if(scenario.enemies){
+  for(const spec of scenario.enemies){
+   spawn({kind:spec.kind,position:{x:spec.x,z:spec.z}});
+   const enemy=state.enemies.at(-1);
+   enemy.pcRole=spec.pcRole||'defender';
+   enemy.pcObjectiveId=spec.pcObjectiveId||null;
+   enemy.pcHome={x:spec.x,z:spec.z};
+   enemy.pcReturning=false;
+  }
+ }
+ // Initialize Site Clearance encounter sites in Dormant state with archived defenders
+ if(scenario.sites){
+  state.pointControl.sites=scenario.sites.map(siteSpec=>{
+   const obj=state.pointControl.objectives.find(o=>o.id===siteSpec.objectiveId);
+   const assignedEnemyIds=[],dormantEnemies=[];
+   for(const def of siteSpec.defenders||[]){
+    spawn({kind:def.kind,position:{x:def.x,z:def.z}});
+    const enemy=state.enemies.pop();
+    enemy.pcRole='site-defender';
+    enemy.pcSiteId=siteSpec.id;
+    enemy.pcObjectiveId=siteSpec.objectiveId;
+    enemy.pcHome={x:def.x,z:def.z};
+    enemy.pcReturning=false;
+    assignedEnemyIds.push(enemy.id);
+    dormantEnemies.push(archiveDormantEnemy(enemy));
+   }
+   return {
+    id:siteSpec.id,
+    objectiveId:siteSpec.objectiveId,
+    label:obj?.label||siteSpec.objectiveId,
+    name:obj?.name||siteSpec.id,
+    x:obj?.x??0,
+    z:obj?.z??0,
+    activationRadius:Number.isFinite(siteSpec.activationRadius)?siteSpec.activationRadius:cfg.activationRadius,
+    pursuitLimit:Number.isFinite(siteSpec.pursuitLimit)?siteSpec.pursuitLimit:cfg.pursuitLimit,
+    dormancyDelay:Number.isFinite(siteSpec.dormancyDelay)?siteSpec.dormancyDelay:cfg.dormancyDelay,
+    status:'dormant',
+    cleared:false,
+    activationCount:0,
+    dormancyRemaining:null,
+    dormancyBlocker:null,
+    assignedEnemyIds,
+    defeatedEnemyIds:[],
+    dormantEnemies
+   };
+  });
+ }
+ // Deploy requested starting roster (respecting MAX_SLOTS=4 via standard recruit())
+ const roster=options?.roster?.length?options.roster:POINT_CONTROL_ROSTER_PRESETS.regiments;
+ for(const unit of roster){
+  const owner=Number.isInteger(unit.owner)?unit.owner:0;
+  recruit(owner,unit.archetype,unit.type,unit.position?{position:unit.position}:null);
+ }
+ if(options?.record)startPointControlRecording();
+ if(typeof cameraRig!=='undefined'){
+  cameraRig.x=clamp(scenario.crystalTile.x+4-MAP_CENTER.x,-(W-1)/2-1.2,(W-1)/2+1.2);
+  cameraRig.z=clamp(scenario.crystalTile.z-(H-1)/2,-(H-1)/2-1.2,(H-1)/2+1.2);
+  if(typeof updateCameraPose==='function')updateCameraPose();
+ }
+ pcSetupOpen=false;
+ uiStamp='';cardsStamp='';pcTrackerStamp='';dirty=true;
+ makeCards();syncHUD();renderFlow();
+ notify(`${scenario.title} · Capture ${scenario.mode==='territorial-assault'?'mandatory Point C':'all 5 sites'}`,3);
+ return true;
+}
+
+// -------- Battlefield Presentation (PC-19.1) --------
+function pointControlVisualPalette(point,site=null){
+ if(point.cleared)return {ring:'#7cc9b8',fill:'rgba(124,201,184,0.09)',crest:'#84d2c5',badge:'CLEARED ✓',dashed:false};
+ if(point.contested)return {ring:'#ffd166',fill:'rgba(255,209,102,0.16)',crest:'#ffd166',badge:'CONTESTED',dashed:true};
+ if(site&&site.status==='dormant'){
+  return point.owner==='friendly'
+   ?{ring:'#66c7ad',fill:'rgba(102,199,173,0.11)',crest:'#66c7ad',badge:'DORMANT',dashed:true}
+   :{ring:'#c97a7e',fill:'rgba(201,122,126,0.08)',crest:'#c97a7e',badge:'DORMANT',dashed:true};
+ }
+ if(point.owner==='friendly')return {ring:'#63e6be',fill:'rgba(99,230,190,0.15)',crest:'#63e6be',badge:'FRIENDLY',dashed:false};
+ return {ring:'#e56b6f',fill:'rgba(229,107,111,0.12)',crest:'#e56b6f',badge:'ENEMY',dashed:false};
+}
+
+function pointControlSiteForPoint(pc,point){
+ if(!pc?.sites)return null;
+ return pc.sites.find(s=>s.objectiveId===point.id)||null;
+}
+
+// Production pooled meshes only (cube/cone/ball); zero new geometries or renderer modifications.
+function drawPointControlMeshes(){
+ const pc=state?.pointControl;
+ if(!pc||!pc.objectives?.length||typeof draw!=='function'||typeof cube==='undefined')return;
+ for(const o of pc.objectives){
+  const site=pointControlSiteForPoint(pc,o);
+  const pal=pointControlVisualPalette(o,site);
+  const [px,,pz]=world(o.x,0,o.z);
+  const y=terrain(o.x,o.z);
+  const poleH=o.role==='mandatory'?1.65:1.28;
+  draw(cube,px,y+.06,pz,.72,.12,.72,'#5d717c');
+  draw(cube,px,y+poleH/2+.08,pz,.08,poleH,.08,'#d7d2c6');
+  const bob=o.cleared?0:Math.sin((state.time||0)*2.2+o.x)*.04;
+  draw(cube,px+.22,y+poleH-.10+bob,pz,.44,.26,.06,pal.crest);
+  if(typeof ball!=='undefined'){
+   draw(ball,px,y+poleH+.16,pz,.12,.12,.12,o.role==='mandatory'?'#ffe599':pal.crest);
+  }
+ }
+}
+
+// Render full 3D enemy models standing guard at dormant Site Clearance sites without
+// moving them into state.enemies (preserves PC-15.1 dormancy, targeting, AI, and capture math).
+function drawPointControlDormantEnemies(time){
+ const pc=state?.pointControl;
+ if(!pc||pc.mode!=='site-clearance'||!pc.sites?.length||typeof drawEnemy!=='function')return;
+ for(const site of pc.sites){
+  if(site.cleared||site.status!=='dormant')continue;
+  for(const d of site.dormantEnemies||[]){
+   if(d&&d.hp>0)drawEnemy(d,time);
+  }
+ }
+}
+
+// Helper: clamp an off-screen projected point onto a ray from viewport center to safe bounds.
+function pcClampEdgeIndicator(pt,w,h,padX,minY,maxY){
+ const cx=w*.5,cy=(minY+maxY)*.5;
+ const dx=pt.x-cx,dy=pt.y-cy;
+ const ang=Math.atan2(dy,dx);
+ const halfW=Math.max(1,w*.5-padX),halfH=Math.max(1,(maxY-minY)*.5);
+ const tx=Math.abs(dx)>1e-4?halfW/Math.abs(dx):Infinity;
+ const ty=Math.abs(dy)>1e-4?halfH/Math.abs(dy):Infinity;
+ const t=Math.min(tx,ty,1);
+ return {x:cx+dx*t,y:cy+dy*t,ang};
+}
+
+// Persistent ground rings, dormant activation perimeter, contextual progress arcs, overhead labels, and off-screen indicators.
+function drawPointControlOverlay(scale=1){
+ const pc=state?.pointControl;
+ if(!pc||!pc.objectives?.length||typeof fxCtx==='undefined')return;
+ const segments=40;
+ for(const o of pc.objectives){
+  const site=pointControlSiteForPoint(pc,o);
+  const pal=pointControlVisualPalette(o,site);
+  const ratio=o.capacity>0?clamp(o.progress/o.capacity,0,1):0;
+  const r=o.radius||pc.config?.captureRadius||3;
+
+  // 0. Site Clearance dormant activation perimeter (PC-15.1 presentation; 3D defenders render via drawPointControlDormantEnemies)
+  if(site&&!site.cleared&&site.status==='dormant'){
+   const actR=Math.max(r,site.activationRadius||pc.config?.activationRadius||8.5);
+   const actSegs=56;
+   fxCtx.save();
+   fxCtx.beginPath();
+   for(let i=0;i<=actSegs;i++){
+    const ang=i/actSegs*Math.PI*2;
+    const gx=site.x+Math.cos(ang)*actR,gz=site.z+Math.sin(ang)*actR;
+    const pt=project(gx,terrain(gx,gz)+.05,gz);
+    if(i===0)fxCtx.moveTo(pt.x,pt.y);else fxCtx.lineTo(pt.x,pt.y);
+   }
+   fxCtx.closePath();
+   fxCtx.strokeStyle='rgba(229, 107, 111, 0.34)';
+   fxCtx.lineWidth=1.5*scale;
+   fxCtx.setLineDash([5*scale,6*scale]);
+   fxCtx.stroke();
+   fxCtx.restore();
+  }
+
+  // 1. Ground ring fill & perimeter
+  fxCtx.save();
+  fxCtx.beginPath();
+  for(let i=0;i<=segments;i++){
+   const ang=i/segments*Math.PI*2;
+   const gx=o.x+Math.cos(ang)*r,gz=o.z+Math.sin(ang)*r;
+   const pt=project(gx,terrain(gx,gz)+.08,gz);
+   if(i===0)fxCtx.moveTo(pt.x,pt.y);else fxCtx.lineTo(pt.x,pt.y);
+  }
+  fxCtx.closePath();
+  fxCtx.fillStyle=pal.fill;
+  fxCtx.fill();
+  fxCtx.strokeStyle=pal.ring;
+  fxCtx.lineWidth=(o.role==='mandatory'?2.8:2.1)*scale;
+  fxCtx.globalAlpha=o.cleared?.48:o.contested?.95:.85;
+  if(pal.dashed)fxCtx.setLineDash([7*scale,5*scale]);
+  fxCtx.stroke();
+  fxCtx.restore();
+
+  // 2. Contextual progress arc whenever capturing, partially captured, or contested
+  const showProgress=!o.cleared&&((ratio>0&&ratio<1)||o.contested||o.friendlyPowerEffective>0||o.enemyPowerEffective>0);
+  if(showProgress&&ratio>0){
+   const arcSegs=Math.max(4,Math.round(segments*ratio));
+   const innerR=r*.90;
+   fxCtx.save();
+   fxCtx.beginPath();
+   for(let i=0;i<=arcSegs;i++){
+    const ang=-Math.PI/2+(i/arcSegs)*ratio*Math.PI*2;
+    const gx=o.x+Math.cos(ang)*innerR,gz=o.z+Math.sin(ang)*innerR;
+    const pt=project(gx,terrain(gx,gz)+.10,gz);
+    if(i===0)fxCtx.moveTo(pt.x,pt.y);else fxCtx.lineTo(pt.x,pt.y);
+   }
+   fxCtx.strokeStyle=o.contested?'#ffd166':'#7cf5d4';
+   fxCtx.lineWidth=3.4*scale;
+   fxCtx.lineCap='round';
+   fxCtx.globalAlpha=.96;
+   fxCtx.stroke();
+   fxCtx.restore();
+  }
+
+  // 3. Contextual label pill above pylon
+  const anchorY=terrain(o.x,o.z)+(o.role==='mandatory'?2.15:1.78);
+  const at=project(o.x,anchorY,o.z);
+  const pct=Math.round(ratio*100);
+  const parts=[o.role==='mandatory'?`${o.label} ★`:o.label];
+  if(o.cleared)parts.push('CLEARED ✓');
+  else if(o.contested)parts.push(`CONTESTED ${pct}%`);
+  else if(site){
+   const rem=site.remainingDefenders??Math.max(0,(site.assignedEnemyIds?.length||0)-(site.defeatedEnemyIds?.length||0));
+   if(site.status==='dormant')parts.push(`DORMANT · ${rem}F`);
+   else parts.push(`${pct}% · ${rem}F`);
+  }else if(o.friendlyPowerEffective>0)parts.push(`${pct}% · ${o.friendlyPowerEffective}×`);
+  else if(o.enemyPowerEffective>0&&o.progress>0)parts.push(`${pct}% · −1×`);
+  else parts.push(o.owner==='friendly'?'HELD':o.role==='mandatory'?'MAIN':'OPT');
+  const label=parts.join(' · ');
+  fxCtx.save();
+  const font=Math.max(10,Math.round(11*scale));
+  fxCtx.font=`800 ${font}px system-ui, sans-serif`;
+  fxCtx.textAlign='center';fxCtx.textBaseline='middle';
+  const w=Math.ceil(fxCtx.measureText(label).width)+12,h=font+7;
+  fxCtx.globalAlpha=.92;
+  fxCtx.fillStyle='#102231';
+  fxCtx.strokeStyle=pal.ring;
+  fxCtx.lineWidth=1.5;
+  fxCtx.beginPath();fxCtx.roundRect(at.x-w/2,at.y-h/2,w,h,5);fxCtx.fill();fxCtx.stroke();
+  fxCtx.fillStyle=o.cleared?'#a8e6d8':o.contested?'#ffe596':'#f5ede0';
+  fxCtx.fillText(label,at.x,at.y+.3);
+  fxCtx.restore();
+ }
+
+ // 4. Off-screen viewport edge directional indicators for active enemies & uncaptured objectives
+ const viewW=typeof playableView!=='undefined'?playableView.w:(fxCtx.canvas?.width||1280);
+ const viewH=typeof playableView!=='undefined'?playableView.h:(fxCtx.canvas?.height||720);
+ const padX=22*scale,minY=62*scale,maxY=Math.max(minY+40,viewH-118*scale);
+ for(const e of state.enemies||[]){
+  if(e.hp<=0)continue;
+  const pt=project(e.x,terrain(e.x,e.z)+.45,e.z);
+  if(pt.x>=10&&pt.x<=viewW-10&&pt.y>=10&&pt.y<=viewH-10)continue;
+  const edge=pcClampEdgeIndicator(pt,viewW,viewH,padX,minY,maxY);
+  const sz=6.5*scale,ca=Math.cos(edge.ang),sa=Math.sin(edge.ang);
+  const rot=(lx,ly)=>[edge.x+lx*ca-ly*sa,edge.y+lx*sa+ly*ca];
+  const [tipX,tipY]=rot(sz,0),[lX,lY]=rot(-sz*.8,-sz*.68),[nX,nY]=rot(-sz*.4,0),[rX,rY]=rot(-sz*.8,sz*.68);
+  fxCtx.save();
+  fxCtx.beginPath();
+  fxCtx.moveTo(tipX,tipY);fxCtx.lineTo(lX,lY);fxCtx.lineTo(nX,nY);fxCtx.lineTo(rX,rY);
+  fxCtx.closePath();
+  fxCtx.fillStyle=e.pcRole==='recapture'?'#ffd166':'#e56b6f';
+  fxCtx.fill();
+  fxCtx.strokeStyle='#102231';
+  fxCtx.lineWidth=1.3*scale;
+  fxCtx.stroke();
+  fxCtx.restore();
+ }
+ for(const o of pc.objectives){
+  if(o.cleared||o.owner==='friendly')continue;
+  const pt=project(o.x,terrain(o.x,o.z)+.5,o.z);
+  if(pt.x>=10&&pt.x<=viewW-10&&pt.y>=10&&pt.y<=viewH-10)continue;
+  const site=pointControlSiteForPoint(pc,o);
+  const pal=pointControlVisualPalette(o,site);
+  const edge=pcClampEdgeIndicator(pt,viewW,viewH,padX+14*scale,minY+8*scale,maxY-8*scale);
+  const tag=o.role==='mandatory'?`${o.label}★`:o.label;
+  fxCtx.save();
+  const font=Math.max(9,Math.round(9.5*scale));
+  fxCtx.font=`800 ${font}px system-ui, sans-serif`;
+  fxCtx.textAlign='center';fxCtx.textBaseline='middle';
+  const pw=Math.max(20,Math.ceil(fxCtx.measureText(tag).width)+10),ph=font+6;
+  fxCtx.globalAlpha=.9;
+  fxCtx.fillStyle='#102231';
+  fxCtx.strokeStyle=pal.ring;
+  fxCtx.lineWidth=1.4;
+  fxCtx.beginPath();fxCtx.roundRect(edge.x-pw/2,edge.y-ph/2,pw,ph,4);fxCtx.fill();fxCtx.stroke();
+  fxCtx.fillStyle=o.role==='mandatory'?'#ffe596':'#f5ede0';
+  fxCtx.fillText(tag,edge.x,edge.y+.3);
+  fxCtx.restore();
+ }
+}
+
+// -------- Interactive Objective Tracker & HUD Integration (PC-21) --------
+let pcTrackerCollapsed=false,pcTrackerStamp='',pcSetupOpen=false;
+let pcSetupScenario='exp-pc-territorial-assault';
+let pcSetupRoster=[...POINT_CONTROL_ROSTER_PRESETS.regiments];
+
+function centerCameraOnPointControlObjective(objectiveId){
+ const pc=state?.pointControl;
+ if(!pc||state.phase!=='combat')return false;
+ const point=(pc.objectives||[]).find(o=>o.id===objectiveId);
+ if(!point)return false;
+ if(typeof centerCameraOnTile==='function')return centerCameraOnTile(point.x,point.z);
+ return false;
+}
+
+function pcTrackerStatusText(point,site=null){
+ if(point.cleared)return 'Cleared ✓';
+ if(point.contested)return 'Contested';
+ if(site){
+  if(site.status==='dormant')return 'Dormant';
+  if(Number.isFinite(site.dormancyRemaining)&&site.dormancyRemaining>0)return `Calm ${site.dormancyRemaining.toFixed(1)}s`;
+  return point.owner==='friendly'?'Held · Active':'Active';
+ }
+ return point.owner==='friendly'?'Friendly':'Enemy';
+}
+
+function renderPointControlTracker(){
+ const tracker=$('objectiveTracker');
+ if(!tracker)return;
+ const pc=state?.pointControl;
+ const visible=!!pc&&['combat','ended'].includes(state.phase)&&!state.training;
+ tracker.hidden=!visible;
+ if(!visible)return;
+ if(typeof document==='undefined'||typeof document.createElement!=='function'||typeof tracker.replaceChildren!=='function')return;
+ const recActive=pointControlRecorderActive();
+ const recReady=!!pointControlRecording;
+ const stamp=JSON.stringify([
+  pc.scenarioId,pc.mode,pcTrackerCollapsed,recActive,recReady,
+  pc.objectives.map(o=>o.id)
+ ]);
+ if(pcTrackerStamp!==stamp){
+  pcTrackerStamp=stamp;
+  tracker.replaceChildren();
+  const head=document.createElement('div');head.className='pcTrackerHead';
+  const title=document.createElement('strong');title.id='pcTrackerTitle';
+  title.textContent=pc.mode==='site-clearance'?'⚑ SITES':'⚑ OBJECTIVES';
+  const actions=document.createElement('div');actions.className='pcTrackerActions';
+  if(net.mode==='solo'){
+   const recBtn=document.createElement('button');recBtn.type='button';recBtn.id='pcRecToggle';
+   recBtn.className=recActive?'recording':'';
+   recBtn.textContent=recActive?'■ Stop':'● Rec';
+   recBtn.title=recActive?'Stop Point Control diagnostic recording':'Start Point Control diagnostic recording';
+   recBtn.onclick=e=>{
+    e.stopPropagation();
+    if(pointControlRecorderActive())stopPointControlRecording('user');
+    else startPointControlRecording();
+    pcTrackerStamp='';renderPointControlTracker();
+   };
+   actions.append(recBtn);
+   if(recReady){
+    const expBtn=document.createElement('button');expBtn.type='button';expBtn.id='pcRecExport';
+    expBtn.textContent='↓ JSON';expBtn.title='Export Point Control diagnostic report JSON';
+    expBtn.onclick=e=>{e.stopPropagation();exportPointControlRecording();pcTrackerStamp='';renderPointControlTracker();};
+    actions.append(expBtn);
+   }
+  }
+  const colBtn=document.createElement('button');colBtn.type='button';colBtn.id='pcTrackerCollapse';
+  colBtn.textContent=pcTrackerCollapsed?'+':'−';
+  colBtn.title=pcTrackerCollapsed?'Expand objective tracker':'Collapse objective tracker';
+  colBtn.onclick=e=>{e.stopPropagation();pcTrackerCollapsed=!pcTrackerCollapsed;pcTrackerStamp='';renderPointControlTracker();};
+  actions.append(colBtn);
+  head.append(title,actions);
+  const list=document.createElement('div');list.className='pcTrackerList';list.id='pcTrackerList';
+  list.hidden=pcTrackerCollapsed;
+  for(const o of pc.objectives){
+   const btn=document.createElement('button');
+   btn.type='button';btn.className='objectiveTrackerBtn';
+   btn.dataset.objectiveId=o.id;
+   btn.setAttribute('aria-label',`Center camera on ${o.name}`);
+   btn.innerHTML='<div class="pcRowTop"><b class="pcLabel"></b><span class="pcBadge"></span></div><div class="pcRowBar"><span class="pcFill"></span></div><div class="pcRowSub"><span class="pcMeta"></span><span class="pcPct"></span></div>';
+   btn.onclick=e=>{
+    e.stopPropagation();
+    centerCameraOnPointControlObjective(o.id);
+   };
+   list.append(btn);
+  }
+  tracker.append(head,list);
+ }
+ // Live lightweight value updates without rebuilding DOM nodes
+ for(const o of pc.objectives){
+  const btn=tracker.querySelector?.(`[data-objective-id="${o.id}"]`);
+  if(!btn)continue;
+  const site=pointControlSiteForPoint(pc,o);
+  const pct=o.capacity>0?Math.round(clamp(o.progress/o.capacity,0,1)*100):0;
+  btn.classList.toggle('owner-friendly',o.owner==='friendly'&&!o.cleared);
+  btn.classList.toggle('owner-enemy',o.owner!=='friendly'&&!o.cleared);
+  btn.classList.toggle('contested',!!o.contested);
+  btn.classList.toggle('cleared',!!o.cleared);
+  btn.classList.toggle('dormant',!!site&&site.status==='dormant'&&!o.cleared);
+  const labelEl=btn.querySelector('.pcLabel');
+  if(labelEl)labelEl.textContent=o.role==='mandatory'?`${o.label} ★ Main`:o.label;
+  const badgeEl=btn.querySelector('.pcBadge');
+  if(badgeEl)badgeEl.textContent=pcTrackerStatusText(o,site);
+  const fillEl=btn.querySelector('.pcFill');
+  if(fillEl)fillEl.style.width=`${pct}%`;
+  const metaEl=btn.querySelector('.pcMeta');
+  if(metaEl){
+   if(site){
+    const rem=site.remainingDefenders??Math.max(0,(site.assignedEnemyIds?.length||0)-(site.defeatedEnemyIds?.length||0));
+    metaEl.textContent=o.cleared?'Offline':`${rem} defender${rem===1?'':'s'}`;
+   }else{
+    metaEl.textContent=o.role==='mandatory'?'Mandatory':o.friendlyPowerEffective>0?`Capturing ${o.friendlyPowerEffective}×`:(o.enemyPowerEffective>0&&o.progress>0)?'Recapturing −1×':'Optional';
+   }
+  }
+  const pctEl=btn.querySelector('.pcPct');
+  if(pctEl)pctEl.textContent=`${pct}%`;
+ }
+}
+
+function syncPointControlTopLabels(active){
+ if(typeof document==='undefined'||typeof document.querySelector!=='function')return;
+ const bossLabel=document.querySelector('.bosshead b');
+ if(bossLabel)bossLabel.textContent=active?'OBJECTIVE':'BEACON';
+ const waveLabel=document.querySelector('.wavebox .stat small');
+ if(waveLabel)waveLabel.textContent=active?'Status':'Wave';
+}
+
+function syncPointControlHUD(){
+ const pc=state?.pointControl;if(!pc)return;
+ syncPointControlTopLabels(true);
+ $('stageTitle').textContent=pc.title.toUpperCase();
+ if(pc.mode==='site-clearance'){
+  const total=pc.sites?.length||pc.objectives.length;
+  const cleared=(pc.sites||[]).filter(s=>s.cleared).length;
+  const active=(pc.sites||[]).filter(s=>s.status==='active').length;
+  $('beaconText').textContent=`SITES ${cleared} / ${total}`;
+  $('beaconFill').style.width=`${total?Math.round(cleared/total*100):0}%`;
+  $('waveText').textContent=`${active} active`;
+  const activeEnemies=(state.enemies||[]).filter(e=>e.hp>0).length;
+  const dormantEnemies=(pc.sites||[]).reduce((n,s)=>n+(s.status==='dormant'&&!s.cleared?(s.dormantEnemies?.length??Math.max(0,(s.assignedEnemyIds?.length||0)-(s.defeatedEnemyIds?.length||0))):0),0);
+  $('enemyText').textContent=`${activeEnemies} active · ${dormantEnemies} dormant`;
+  $('scaleText').textContent=`Site Clearance`;
+ }else{
+  const main=pc.objectives.find(o=>o.role==='mandatory')||pc.objectives[0];
+  const pct=main&&main.capacity>0?Math.round(clamp(main.progress/main.capacity,0,1)*100):0;
+  const heldOpt=pc.objectives.filter(o=>o.role==='optional'&&o.owner==='friendly').length;
+  const totalOpt=pc.objectives.filter(o=>o.role==='optional').length;
+  $('beaconText').textContent=main?`POINT ${main.label} · ${pct}%`:'POINT CONTROL';
+  $('beaconFill').style.width=`${pct}%`;
+  $('waveText').textContent=`Opt ${heldOpt}/${totalOpt}`;
+  $('enemyText').textContent=`${(state.enemies||[]).filter(e=>e.hp>0).length} left`;
+  $('scaleText').textContent=`Territorial Assault`;
+ }
+ renderPointControlTracker();
+}
+
+function renderPointControlFlow(){
+ const setup=$('pointControlSetup');
+ if(setup){
+  const showSetup=pcSetupOpen&&state.phase==='menu';
+  setup.hidden=!showSetup;
+  if(showSetup&&$('mainMenu'))$('mainMenu').hidden=true;
+ }
+ renderPointControlTracker();
+}
+
+// -------- Experimental Setup Modal UI Wiring --------
+function pcRosterSlotCost(roster){
+ return roster.reduce((n,u)=>n+(u.archetype==='lone'?2:1),0);
+}
+
+function pcUnitLabel(u){
+ if(u.archetype==='lone')return 'Lone Swordsman (2)';
+ if(u.archetype==='regiment')return `${KIND_NAMES[u.type]||u.type} Reg (1)`;
+ const hero=specs.find(s=>s.type===u.type);
+ return `${hero?hero.name:u.type} Squad (1)`;
+}
+
+function renderPointControlSetup(){
+ const setup=$('pointControlSetup');
+ if(!setup||typeof document==='undefined'||typeof document.createElement!=='function')return;
+ const used=pcRosterSlotCost(pcSetupRoster);
+ if($('pcSlotSummary'))$('pcSlotSummary').textContent=`${used} / ${MAX_SLOTS} slots`;
+ if($('pcBeginScenario'))$('pcBeginScenario').disabled=pcSetupRoster.length===0;
+ const btns=setup.querySelectorAll?.('.pcScenarioBtn')||[];
+ for(const btn of btns){
+  const id=btn.dataset.pcScenario;
+  const available=!!POINT_CONTROL_SCENARIOS[id];
+  btn.disabled=!available;
+  btn.classList.toggle('active',id===pcSetupScenario);
+ }
+ const list=$('pcRosterList');
+ if(list&&typeof list.replaceChildren==='function'){
+  list.replaceChildren();
+  if(!pcSetupRoster.length){
+   const empty=document.createElement('small');empty.textContent='Add at least one unit (up to 4 slots).';
+   list.append(empty);
+  }else{
+   pcSetupRoster.forEach((u,idx)=>{
+    const chip=document.createElement('span');chip.className='pcRosterChip';
+    const text=document.createElement('span');text.textContent=pcUnitLabel(u);
+    const rm=document.createElement('button');rm.type='button';rm.textContent='×';
+    rm.setAttribute('aria-label',`Remove ${pcUnitLabel(u)}`);
+    rm.onclick=()=>{pcSetupRoster.splice(idx,1);renderPointControlSetup();};
+    chip.append(text,rm);list.append(chip);
+   });
+  }
+ }
+}
+
+function openPointControlSetup(scenarioId=null){
+ if(net.frameFatal)return false;
+ if(net.mode!=='solo'){notify('Experimental Point Control is local Solo only.',2);return false;}
+ if(scenarioId&&POINT_CONTROL_SCENARIOS[scenarioId])pcSetupScenario=scenarioId;
+ pcSetupOpen=true;
+ uiStamp='';
+ renderPointControlSetup();
+ renderFlow();
+ return true;
+}
+
+function cleanupPointControl(){
+ if(pointControlRecorderActive())stopPointControlRecording('battlefield-replaced');
+ pcSetupOpen=false;
+ pcTrackerStamp='';
+ syncPointControlTopLabels(false);
+ if($('objectiveTracker'))$('objectiveTracker').hidden=true;
+ if($('pointControlSetup'))$('pointControlSetup').hidden=true;
+ restoreDefaultStageMap();
+}
+
+// Contain all pointer/touch events on the objective tracker so clicking never reaches canvas
+if($('objectiveTracker')?.addEventListener){
+ for(const evt of ['pointerdown','pointerup','mousedown','touchstart','click']){
+  $('objectiveTracker').addEventListener(evt,e=>e.stopPropagation(),{passive:evt==='touchstart'});
+ }
+}
+if($('startPointControl'))$('startPointControl').onclick=localMutationHandler('local-pc-setup',()=>openPointControlSetup());
+if($('pcSetupBack'))$('pcSetupBack').onclick=()=>{pcSetupOpen=false;uiStamp='';renderFlow();};
+if($('pointControlSetup')?.querySelectorAll){
+ for(const btn of $('pointControlSetup').querySelectorAll('.pcScenarioBtn')){
+  btn.onclick=()=>{
+   const id=btn.dataset.pcScenario;
+   if(POINT_CONTROL_SCENARIOS[id]){pcSetupScenario=id;renderPointControlSetup();}
+  };
+ }
+}
+if($('pcPresetRegiments'))$('pcPresetRegiments').onclick=()=>{pcSetupRoster=POINT_CONTROL_ROSTER_PRESETS.regiments.map(u=>({...u}));renderPointControlSetup();};
+if($('pcPresetDirect'))$('pcPresetDirect').onclick=()=>{pcSetupRoster=POINT_CONTROL_ROSTER_PRESETS.direct.map(u=>({...u}));renderPointControlSetup();};
+if($('pcPresetMixed'))$('pcPresetMixed').onclick=()=>{pcSetupRoster=POINT_CONTROL_ROSTER_PRESETS.mixed.map(u=>({...u}));renderPointControlSetup();};
+if($('pcRosterClear'))$('pcRosterClear').onclick=()=>{pcSetupRoster=[];renderPointControlSetup();};
+if($('pcRecruitAdd'))$('pcRecruitAdd').onclick=()=>{
+ const val=$('pcRecruitChoice')?.value||'regiment:vanguard';
+ const [archetype,type]=val.split(':');
+ const cost=archetype==='lone'?2:1;
+ if(pcRosterSlotCost(pcSetupRoster)+cost>MAX_SLOTS){notify(`Roster limit is ${MAX_SLOTS} slots.`,1.5);return;}
+ pcSetupRoster.push({archetype,type});
+ renderPointControlSetup();
+};
+if($('pcBeginScenario'))$('pcBeginScenario').onclick=localMutationHandler('local-pc-start',()=>{
+ if(!pcSetupRoster.length)return false;
+ return startPointControlScenario(pcSetupScenario,{
+  roster:pcSetupRoster.map(u=>({...u})),
+  record:!!$('pcAutoRecord')?.checked
+ });
+});
