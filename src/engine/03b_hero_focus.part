@@ -374,20 +374,36 @@ function performFocusSkill(session,which,heading){
 function stepFocusMovement(s,dt,input,stats=s){
  const length=Math.hypot(input.dx,input.dz);
  const profile=marchProfile(stats),current=s.moveVelocity||0;
- if(!length){s.moveVelocity=Math.max(0,current-profile.brake*dt);return;}
- s.moveVelocity=Math.min(marchMaxSpeed(stats),current+profile.accel*dt);
+ const useOcc=typeof navOccupancyEnabled!=='undefined'&&navOccupancyEnabled;
+ const occMult=useOcc?navAlliedSpeedMultiplier(stats,s.x,s.z,stats.id,'ally'):1;
+ if(stats===s)s.navOccupancyMult=occMult;
+ if(!length){s.moveVelocity=Math.max(0,current-profile.brake*dt);if(stats===s)s.navHostileBlocked=false;return;}
+ const effectiveMax=marchMaxSpeed(stats)*occMult;
+ s.moveVelocity=Math.min(effectiveMax,current+profile.accel*dt);
  const distance=s.moveVelocity*dt*Math.min(1,length);
  if(!distance)return;
- const steps=Math.ceil(distance/.24);
+ const steps=Math.ceil(distance/(useOcc?navOccupancyConfig.substepMax:.24));
  const dx=input.dx/length*distance/steps,dz=input.dz/length*distance/steps;
+ let hostileBlocked=false;
  for(let i=0;i<steps;i++){
   const x=Math.round(s.x),z=Math.round(s.z),nx=Math.round(s.x+dx),nz=Math.round(s.z+dz);
-  if(!blocked(nx,nz)&&!blocked(nx,z)&&!blocked(x,nz)){s.x+=dx;s.z+=dz;continue;}
+  let candX=s.x,candZ=s.z;
+  if(!blocked(nx,nz)&&!blocked(nx,z)&&!blocked(x,nz)){candX=s.x+dx;candZ=s.z+dz;}
   // Slide along a clear edge without crossing a blocked diagonal corner.
-  if(nx!==x&&!blocked(nx,z)){s.x+=dx;continue;}
-  if(nz!==z&&!blocked(x,nz)){s.z+=dz;continue;}
-  if(nx===x&&!blocked(x,z))s.x+=dx;
-  if(nz===z&&!blocked(x,z))s.z+=dz;
+  else if(nx!==x&&!blocked(nx,z)){candX=s.x+dx;}
+  else if(nz!==z&&!blocked(x,nz)){candZ=s.z+dz;}
+  else{
+   if(nx===x&&!blocked(x,z))candX=s.x+dx;
+   if(nz===z&&!blocked(x,z))candZ=s.z+dz;
+  }
+  if(!useOcc){s.x=candX;s.z=candZ;continue;}
+  const res=navResolvePhysicalStep(stats,s.x,s.z,candX,candZ,stats.id,'ally');
+  s.x=res.x;s.z=res.z;
+  if(res.blocked){hostileBlocked=true;if(!res.slid)break;}
+ }
+ if(stats===s){
+  s.navHostileBlocked=hostileBlocked;
+  if(useOcc)navSpatialUpdateEntity(s,'ally');
  }
 }
 function faceFocusedHero(s,dt,session,target,committing=false){

@@ -305,12 +305,23 @@ function useGuestState(packet){
 function advanceRouteVisual(position,entity,dt){
  if(entity.loneCastPose||!entity.route?.length)return;
  if((entity.turnProgress??1)<1)return;
- let remaining=Math.min(.09,dt)*(entity.archetype?marchMaxSpeed(entity):Math.max(0,entity.moveVelocity||0));
+ const useOcc=typeof navOccupancyEnabled!=='undefined'&&navOccupancyEnabled;
+ const baseSpeed=entity.archetype?marchMaxSpeed(entity):Math.max(0,entity.moveVelocity||0);
+ const occMult=useOcc?navAlliedSpeedMultiplier(entity,position.x,position.z,entity.id):1;
+ let remaining=Math.min(.09,dt)*baseSpeed*occMult;
  while(remaining>.0001&&entity.route.length){
   const waypoint=entity.route[0],distance=Math.hypot(waypoint.x-position.x,waypoint.z-position.z);
   if(!Number.isFinite(distance)||!Number.isFinite(waypoint.x)||!Number.isFinite(waypoint.z))break;
-  if(distance<=remaining){position.x=waypoint.x;position.z=waypoint.z;remaining-=distance;entity.route.shift();}
-  else{position.x+=(waypoint.x-position.x)*remaining/distance;position.z+=(waypoint.z-position.z)*remaining/distance;remaining=0;}
+  const step=Math.min(distance,remaining);
+  const candX=step>=distance?waypoint.x:position.x+(waypoint.x-position.x)*step/distance;
+  const candZ=step>=distance?waypoint.z:position.z+(waypoint.z-position.z)*step/distance;
+  if(useOcc){
+   const res=navResolvePhysicalStep(entity,position.x,position.z,candX,candZ,entity.id);
+   position.x=res.x;position.z=res.z;
+   if(Math.hypot(waypoint.x-position.x,waypoint.z-position.z)<.025){remaining-=distance;entity.route.shift();}
+   else break;
+  }else if(distance<=remaining){position.x=waypoint.x;position.z=waypoint.z;remaining-=distance;entity.route.shift();}
+  else{position.x=candX;position.z=candZ;remaining=0;}
  }
 }
 function updateGuestPresentation(dt){
@@ -362,6 +373,9 @@ function updateGuestPresentation(dt){
  }
  state.effects=state.effects.filter(e=>(e.life-=step)>0);
  state.strikes=state.strikes.filter(f=>(f.life-=step)>0);
+ const useSpatial=typeof navOccupancyEnabled!=='undefined'&&navOccupancyEnabled&&typeof beginNavSpatialTick==='function';
+ if(useSpatial)beginNavSpatialTick();
+ try{
  for(const [id,pending] of net.pendingMoves){
   const s=state.squads[id];
   if(!s?.alive||s.retired){net.pendingMoves.delete(id);continue}
@@ -386,6 +400,7 @@ function updateGuestPresentation(dt){
   entity.x+=(target.x-entity.x)*k;
   entity.z+=(target.z-entity.z)*k;
  }
+ }finally{if(useSpatial)endNavSpatialTick();}
 }
 function updateRosterAfterDeparture(slot){
  const focus=heroFocusSessions.get(slot);
