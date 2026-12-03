@@ -230,6 +230,50 @@ $('trainingHeal').onclick=()=>{if(!state.training)return;for(const s of state.sq
 $('trainingClearEnemies').onclick=()=>{if(!state.training)return;state.enemies=[];dirty=true;syncHUD();notify('Dummies cleared.',1.2)};
 $('trainingClearAll').onclick=()=>{if(!state.training)return;state.pendingSecondaryArrows=[];state.squads=[];state.enemies=[];state.effects=[];state.strikes=[];state.terrainImpacts=[];state.skillAreas=[];state.nextId=0;clearViewerControls();clearWalkingVisuals();disarmTacticalCommand();localMoveTargets.clear();clearTrainingEventLog();cardsStamp='';dirty=true;makeCards();syncHUD();notify('Training field and log cleared.',1.4)};
 
+
+// ANIM-01 experimental Training-only controls. The demo issues ordinary local orders.
+let individualDemoStep=0;
+function loadIndividualDemo(kind){
+ if(!state.training||net.mode!=='solo')return false;
+ $('trainingClearAll').onclick();
+ $('trainingEnemyAttacks').checked=false;$('trainingEnemyAttacks').onchange();
+ $('trainingInvincible').checked=true;$('trainingInvincible').onchange();
+ trainingPlacementArmed=true;
+ const ally=(type,x,z)=>{$('trainingFaction').value='ally';$('trainingUnit').value=type;return trainingSpawnAt(x,z);};
+ const enemy=(x,z)=>{$('trainingFaction').value='enemy';$('trainingEnemyType').value='wisp';return trainingSpawnAt(x,z);};
+ let ok=true;
+ try{
+  if(kind==='stress'){
+   const layout=benchmarkTrainingLayout(19,true);
+   for(const [x,z] of layout.allies)ok=ally('regiment:vanguard',x,z)&&ok;
+   for(const [x,z] of layout.enemies)ok=enemy(x,z)&&ok;
+  }else if(kind==='ambush'||kind==='crowd'){
+   ok=ally('hero:vanguard',7,7)&&ok;ok=ally('regiment:knight',11,7)&&ok;
+   for(const [x,z] of [[6,7],[7,6],[8,7],[11,6],[13,7],[11,8]])ok=enemy(x,z)&&ok;
+   if(kind==='crowd'){ok=ally('hero:lancer',7,9)&&ok;ok=ally('hero:archer',10,9)&&ok;for(const [x,z] of [[7,8],[8,9],[10,8],[12,9]])ok=enemy(x,z)&&ok;}
+  }else{
+   ok=ally('hero:vanguard',5,5)&&ok;ok=ally('regiment:lancer',5,9)&&ok;
+  }
+ }finally{trainingPlacementArmed=false;$('trainingFaction').value='ally';updateTrainingControls();}
+ resetTrainingCombatTest();clearIndividualVisuals();individualDemoStep=0;resetCameraView();
+ if(kind==='march'||kind==='turn')advanceIndividualDemo();
+ notify(ok?'ANIM-01 demo loaded.':'ANIM-01 demo partially loaded; check placements.',2);
+ return ok;
+}
+function advanceIndividualDemo(){
+ if(!state.training||net.mode!=='solo')return;
+ const turn=$('individualDemo').value==='turn',step=individualDemoStep++;
+ const destinations=turn?[[10,5],[5,5],[5,10],[5,5]]:[[12,5],[12,9],[5,9],[5,5]];
+ for(const [index,s] of state.squads.filter(s=>s.alive&&!s.retired).entries()){
+  const p=destinations[step%destinations.length],x=Math.min(18,p[0]+(s.regimentHalf===1?1:0)),z=Math.min(14,p[1]+(index?3:0));
+  applyLocalSquadAction(s.id,{type:'move',x,z});
+ }
+}
+$('individualAnimationMode').onchange=()=>setIndividualAnimationMode($('individualAnimationMode').value);
+$('individualReactionStrength').oninput=()=>{setIndividualReactionStrength(Number($('individualReactionStrength').value)/100);$('individualReactionValue').textContent=$('individualReactionStrength').value+'%';};
+$('individualDemoLoad').onclick=()=>loadIndividualDemo($('individualDemo').value);
+$('individualDemoMove').onclick=advanceIndividualDemo;
+
 // Phase 2: training-only upgrade allocation. Campaign claims are never bypassed.
 const PHASE2_TRAINING_LABELS={
  'hero-extra-whirlwind-spin':'Additional Whirlwind Spin',
@@ -276,6 +320,7 @@ function changeTrainingUpgrade(id,direction){
 function resetTrainingCombatTest(){
  if(!state.training||net.mode!=='solo')return false;
  stopViewerFocus();
+ clearIndividualVisuals();
  const diagnosticBefore=combatRecorderActive()?combatRecorderSnapshot():null;
  disarmTacticalCommand();
  // Preserve identities, current coordinates, each army's selected upgrades.
