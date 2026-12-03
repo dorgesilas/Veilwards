@@ -8728,5 +8728,316 @@ test('OBJ-01C AC-06 authority, additive guest snapshot without wire break, check
  assert.equal(h.ha.getState().expeditionRecovery.phase,'grace');
 });
 
+// -------- ACT-I-DEP-01-C01 Reusable Campaign Objective Dependency Contracts --------
+test('ACT-I-DEP-01 elimination-only Site Clearance completes immediately on defender defeat without capture timer and ignores leaving marked area',()=>{
+ const h=makeHarness(),a=h.api;
+ const step=(sec,dt=.05)=>{let r=sec;while(r>1e-9){const d=Math.min(dt,r);a.update(d);r-=d;}};
+ a.reset([0]);
+ a.recruit(0,'lone','vanguard',{position:{x:3,z:12}});
+ const events=[];
+ h.ctx.__onComp=ev=>events.push(plain(ev));
+ const spec={
+  id:'act1-elim-test',
+  title:'Act I Elimination Site Test',
+  mapId:'sc-55x25',
+  crystalTile:{x:3,z:12},
+  autoEndOnComplete:false,
+  sites:[
+   {
+    id:'elim-site',objectiveId:'E1',label:'E1',name:'Bandit Camp',x:14,z:5,
+    completionMode:'eliminate-only',required:true,rewardId:'rew-e1',
+    defenders:[{key:'e1-a',kind:'wisp',x:13,z:5},{key:'e1-b',kind:'wisp',x:15,z:5}]
+   },
+   {
+    id:'cap-site',objectiveId:'C1',label:'C1',name:'Shrine',x:32,z:5,
+    completionMode:'capture-and-eliminate',required:true,rewardId:'rew-c1',
+    defenders:[{key:'c1-a',kind:'wisp',x:31,z:5}]
+   }
+  ]
+ };
+ h.ctx.__spec=spec;
+ runInContext('mountPointControlBattlefield(__spec,{onCompletion:__onComp})',h.ctx);
+ delete h.ctx.__spec;delete h.ctx.__onComp;
+
+ const s=a.getState(),pc=s.pointControl,u0=a.squads()[0];
+ const elimObj=pc.objectives.find(o=>o.id==='E1');
+ const elimSite=pc.sites.find(x=>x.id==='elim-site');
+ const capSite=pc.sites.find(x=>x.id==='cap-site');
+ assert.equal(elimObj.captureEnabled,false,'eliminate-only site disables capture timer');
+ assert.equal(elimSite.completionMode,'eliminate-only');
+ assert.equal(capSite.completionMode,'capture-and-eliminate');
+
+ // Activate E1, kite both defenders far outside the 3-tile marked area -> MUST NOT count as defeated!
+ u0.x=14;u0.z=5;
+ step(.05);
+ assert.equal(elimSite.status,'active');
+ const e1Defs=s.enemies.filter(e=>e.pcSiteId==='elim-site');
+ assert.equal(e1Defs.length,2);
+ e1Defs[0].x=24;e1Defs[0].z=5; // 10 tiles outside marked ring
+ e1Defs[1].x=24;e1Defs[1].z=5;
+ step(3); // Standing inside marked ring for 3s must NOT build capture progress or clear while defenders live
+ assert.equal(elimObj.progress,0,'no capture timer advances on eliminate-only site');
+ assert.equal(elimObj.owner,'enemy');
+ assert.equal(elimSite.defeatedEnemyIds.length,0,'defenders leaving marked area do NOT count as defeated');
+ assert.equal(elimSite.cleared,false);
+
+ // Defeat 1 of 2 defenders -> still uncleared
+ e1Defs[0].hp=0;
+ step(.05);
+ assert.equal(elimSite.defeatedEnemyIds.length,1);
+ assert.equal(elimSite.cleared,false,'surviving defender prevents clearance');
+
+ // Defeat final defender OUTSIDE the marked area -> clears IMMEDIATELY on that single tick with zero capture wait!
+ u0.x=3;u0.z=12; // Player isn't even inside E1's ring!
+ e1Defs[1].hp=0;
+ step(.05);
+ assert.equal(elimSite.cleared,true,'eliminate-only site clears immediately when last defender falls');
+ assert.equal(elimSite.status,'cleared');
+ assert.equal(elimObj.cleared,true);
+ assert.equal(s.ended,false,'autoEndOnComplete=false keeps battlefield running');
+ assert.equal(events.filter(e=>e.kind==='site-cleared'&&e.siteId==='elim-site').length,1,'emitted once');
+ assert.equal(events[0].rewardId,'rew-e1');
+ assert.equal(events[0].rewardGranted,true);
+
+ // Repeated ticks do not re-emit completion or duplicate rewards
+ step(2);
+ assert.equal(events.filter(e=>e.siteId==='elim-site').length,1,'repeated ticks do not re-emit');
+
+ // Verify capture-and-eliminate variant (C1) STILL requires friendly ownership after defeating its defender
+ u0.x=25;u0.z=5; // activate C1 without entering 3-tile capture ring
+ step(.05);
+ s.enemies.filter(e=>e.pcSiteId==='cap-site').forEach(e=>{e.hp=0;});
+ step(.1);
+ assert.equal(capSite.defeatedEnemyIds.length,1);
+ assert.equal(capSite.cleared,false,'capture-and-eliminate still requires friendly capture');
+ u0.x=32;u0.z=5;
+ step(2.5);
+ assert.equal(capSite.cleared,true,'capture-and-eliminate clears once captured');
+ assert.equal(pc.mandatoryCompleted,true);
+ assert.equal(s.ended,false,'non-terminating battlefield stays in combat');
+});
+
+test('ACT-I-DEP-01 mixed battlefield supports mandatory capture and optional treasure sites without blocking mandatory progression or auto-ending',()=>{
+ const h=makeHarness(),a=h.api;
+ const step=(sec,dt=.05)=>{let r=sec;while(r>1e-9){const d=Math.min(dt,r);a.update(d);r-=d;}};
+ a.reset([0]);
+ a.recruit(0,'lone','vanguard',{position:{x:3,z:12}});
+ a.recruit(0,'hero','vanguard',{position:{x:4,z:12}});
+ const events=[];
+ h.ctx.__onComp=ev=>events.push(plain(ev));
+ h.ctx.__spec={
+  id:'act1-mixed-node',
+  mode:'mixed',
+  title:'Act I Border Outpost',
+  mapId:'sc-55x25',
+  crystalTile:{x:3,z:12},
+  autoEndOnComplete:false,
+  objectives:[
+   {id:'M1',label:'M1',name:'Main Gate',x:14,z:5,role:'mandatory',required:true,capacity:5,radius:3,rewardId:'rew-gate'},
+   {id:'O1',label:'O1',name:'Watchtower',x:23,z:20,role:'optional',required:false,capacity:5,radius:3,rewardId:'rew-tower'}
+  ],
+  enemies:[
+   {key:'gate-guard',kind:'wisp',x:14,z:4,pcRole:'defender',pcObjectiveId:'M1'},
+   {key:'tower-recap',kind:'swift',x:29,z:20,pcRole:'recapture',pcObjectiveId:'O1'}
+  ],
+  sites:[
+   {
+    id:'treasure-1',objectiveId:'T1',label:'T1',name:'Sunken Cache',x:50,z:5,
+    kind:'treasure',completionMode:'eliminate-only',required:false,rewardId:'rew-treasure-1',
+    defenders:[{key:'tr-1',kind:'wisp',x:49,z:5},{key:'tr-2',kind:'swift',x:51,z:5}]
+   }
+  ]
+ };
+ runInContext('mountPointControlBattlefield(__spec,{onCompletion:__onComp})',h.ctx);
+ delete h.ctx.__spec;delete h.ctx.__onComp;
+
+ const s=a.getState(),pc=s.pointControl;
+ const [u0,u1]=a.squads();
+ assert.equal(pc.mode,'mixed');
+ assert.equal(s.enemies.length,2,'2 non-site enemies active while treasure site starts dormant');
+ assert.equal(pc.sites[0].status,'dormant');
+
+ // Render overlay & dormant 3D defenders cleanly on mixed battlefield
+ runInContext('drawPointControlMeshes();drawPointControlDormantEnemies(state.time);drawPointControlOverlay(1);syncPointControlHUD();',h.ctx);
+
+ // Capture mandatory M1 while optional O1 and optional treasure T1 remain untouched -> mandatory completes WITHOUT auto-ending!
+ s.enemies.find(e=>e.pcEnemyKey==='gate-guard').hp=0;
+ u0.x=14;u0.z=5;u1.x=14;u1.z=5; // 3x capture on cap=5 -> 1.7s
+ step(1.8);
+ assert.equal(pc.objectives.find(o=>o.id==='M1').owner,'friendly');
+ assert.equal(pc.mandatoryCompleted,true,'optional treasure and optional capture do NOT block mandatory progression');
+ assert.equal(s.ended,false,'autoEndOnComplete=false does not terminate battlefield');
+ assert.equal(s.phase,'combat');
+ assert.equal(events.filter(e=>e.kind==='objective-complete'&&e.objectiveId==='M1').length,1);
+ assert.equal(events.filter(e=>e.kind==='battlefield-mandatory-complete').length,1);
+ assert.equal(pc.claimedRewardIds.includes('rew-gate'),true);
+
+ // Repeated ticks after mandatory completion emit ZERO duplicate events
+ step(3);
+ assert.equal(events.filter(e=>e.kind==='objective-complete'&&e.objectiveId==='M1').length,1);
+ assert.equal(events.filter(e=>e.kind==='battlefield-mandatory-complete').length,1);
+
+ // Capture optional O1 (gets rew-tower once), let recapper flip it back, then recapture O1 -> MUST NOT duplicate rew-tower!
+ u0.x=23;u0.z=20;u1.x=23;u1.z=20;
+ step(1.8);
+ assert.equal(events.filter(e=>e.kind==='objective-complete'&&e.objectiveId==='O1').length,1);
+ assert.equal(events.find(e=>e.objectiveId==='O1').rewardGranted,true);
+ u0.x=3;u0.z=12;u1.x=3;u1.z=12;
+ step(16); // recapper flips O1 back to enemy
+ assert.equal(pc.objectives.find(o=>o.id==='O1').owner,'enemy');
+ s.enemies.find(e=>e.pcEnemyKey==='tower-recap').hp=0;
+ u0.x=23;u0.z=20;u1.x=23;u1.z=20;
+ step(1.8);
+ assert.equal(pc.objectives.find(o=>o.id==='O1').owner,'friendly');
+ assert.equal(events.filter(e=>e.objectiveId==='O1').length,1,'revisiting/recapturing O1 does not re-emit completion');
+ assert.equal(pc.claimedRewardIds.filter(id=>id==='rew-tower').length,1,'reward not duplicated');
+
+ // Now clear optional guarded treasure T1 after mandatory completion -> earns rew-treasure-1 once!
+ u0.x=45;u0.z=5;
+ step(.05);
+ assert.equal(pc.sites[0].status,'active');
+ s.enemies.filter(e=>e.pcSiteId==='treasure-1').forEach(e=>{e.hp=0;});
+ step(.05);
+ assert.equal(pc.sites[0].cleared,true);
+ assert.equal(events.filter(e=>e.kind==='site-cleared'&&e.siteId==='treasure-1').length,1);
+ assert.equal(events.find(e=>e.siteId==='treasure-1').rewardGranted,true);
+ const dupClaim=plain(runInContext("claimPointControlReward('treasure-1')",h.ctx));
+ assert.deepEqual(dupClaim,{claimed:false,duplicate:true,rewardId:'rew-treasure-1',sourceId:'treasure-1'});
+});
+
+test('ACT-I-DEP-01 mount preserves campaign state and export/hydrate persists unfinished & completed objectives across re-entry without duplicating rewards',()=>{
+ const h=makeHarness(),a=h.api;
+ const step=(sec,dt=.05)=>{let r=sec;while(r>1e-9){const d=Math.min(dt,r);a.update(d);r-=d;}};
+ a.reset([0]);
+ runInContext("state.run=createRun([0],['outpost-07']);state.run.flags.campaignNode='act1-n1';state.wallet[0]=77;state.upgradeLevels[0]={steel:2};",h.ctx);
+ a.recruit(0,'lone','vanguard',{position:{x:3,z:12}});
+ const squadIdBefore=a.squads()[0].id;
+
+ const spec={
+  id:'act1-reentry-node',
+  mode:'mixed',
+  title:'Act I Re-entry Node',
+  mapId:'sc-55x25',
+  crystalTile:{x:3,z:12},
+  autoEndOnComplete:false,
+  objectives:[
+   {id:'M1',label:'M1',name:'Citadel',x:14,z:5,role:'mandatory',required:true,capacity:10,radius:3,rewardId:'rew-citadel'}
+  ],
+  enemies:[
+   {key:'cit-1',kind:'wisp',x:14,z:4,pcRole:'defender',pcObjectiveId:'M1'},
+   {key:'cit-2',kind:'brute',x:15,z:5,pcRole:'defender',pcObjectiveId:'M1'}
+  ],
+  sites:[
+   {
+    id:'camp-1',objectiveId:'S1',label:'S1',name:'West Camp',x:23,z:20,
+    completionMode:'eliminate-only',required:true,rewardId:'rew-camp-1',
+    defenders:[{key:'c1-a',kind:'wisp',x:22,z:20},{key:'c1-b',kind:'brute',x:24,z:20}]
+   },
+   {
+    id:'chest-1',objectiveId:'T1',label:'T1',name:'Hidden Chest',x:41,z:20,
+    kind:'treasure',completionMode:'eliminate-only',required:false,rewardId:'rew-chest-1',
+    defenders:[{key:'ch-a',kind:'wisp',x:41,z:20}]
+   }
+  ]
+ };
+
+ // 1. Mount onto existing campaign state -> run, wallet, upgrades, squads preserved!
+ h.ctx.__spec=spec;
+ runInContext('mountPointControlBattlefield(__spec)',h.ctx);
+ const s=a.getState();
+ assert.equal(s.run.flags.campaignNode,'act1-n1','campaign run preserved across mount');
+ assert.equal(s.wallet[0],77,'campaign wallet preserved across mount');
+ assert.equal(s.upgradeLevels[0].steel,2,'campaign upgrades preserved across mount');
+ assert.equal(s.squads[0].id,squadIdBefore,'campaign roster preserved across mount');
+
+ // 2. Make partial progress:
+ // - M1: kill cit-1, damage cit-2 to 27 HP, move cit-2 outside ring and build M1 progress to 4/10
+ // - S1: activate, kill c1-a, damage c1-b to 31 HP (unfinished)
+ // - T1: activate & kill ch-a -> cleared + rew-chest-1 claimed
+ const u0=a.squads()[0];
+ s.enemies.find(e=>e.pcEnemyKey==='cit-1').hp=0;
+ const cit2=s.enemies.find(e=>e.pcEnemyKey==='cit-2');
+ cit2.hp=27;cit2.x=20;cit2.z=5;
+ u0.x=14;u0.z=5;
+ step(2); // Lone Hero 2x * 2s = 4/10 on M1
+ assertNear(s.pointControl.objectives.find(o=>o.id==='M1').progress,4);
+
+ u0.x=17;u0.z=20; // activate S1
+ step(.05);
+ s.enemies.find(e=>e.pcDefenderKey==='c1-a').hp=0;
+ s.enemies.find(e=>e.pcDefenderKey==='c1-b').hp=31;
+ step(.05);
+
+ u0.x=36;u0.z=20; // activate T1 & clear it
+ step(.05);
+ s.enemies.find(e=>e.pcDefenderKey==='ch-a').hp=0;
+ step(.05);
+ assert.equal(s.pointControl.sites.find(x=>x.id==='chest-1').cleared,true);
+ assert.deepEqual(plain(s.pointControl.claimedRewardIds),['rew-chest-1']);
+
+ // 3. Export progress, leave battlefield (cleanupPointControl), then re-enter via mount + hydrate!
+ const exported=plain(runInContext('exportPointControlProgress()',h.ctx));
+ runInContext('cleanupPointControl()',h.ctx);
+ assert.equal(runInContext('activeMapId',h.ctx),'outpost-07');
+
+ const reentryEvents=[];
+ h.ctx.__onComp=ev=>reentryEvents.push(plain(ev));
+ h.ctx.__exported=exported;
+ runInContext('mountPointControlBattlefield(__spec,{progress:__exported,onCompletion:__onComp})',h.ctx);
+ delete h.ctx.__spec;delete h.ctx.__exported;delete h.ctx.__onComp;
+
+ const pc2=a.getState().pointControl;
+ const m1=pc2.objectives.find(o=>o.id==='M1');
+ const s1=pc2.sites.find(x=>x.id==='camp-1');
+ const t1=pc2.sites.find(x=>x.id==='chest-1');
+ assertNear(m1.progress,4,'unfinished M1 capture progress hydrated');
+ assert.equal(m1.owner,'enemy');
+ assert.equal(a.getState().enemies.length,1,'defeated non-site guard did not respawn');
+ assert.equal(a.getState().enemies[0].pcEnemyKey,'cit-2');
+ assert.equal(a.getState().enemies[0].hp,27,'surviving non-site guard HP hydrated');
+ assert.equal(t1.cleared,true,'cleared treasure remains cleared on re-entry');
+ assert.equal(t1.dormantEnemies.length,0,'cleared treasure defenders do not respawn');
+ assert.equal(t1.rewardClaimed,true,'claimed reward persisted');
+ assert.equal(s1.cleared,false,'unfinished site remains uncleared');
+ assert.equal(s1.dormantEnemies.length,1,'defeated site defender did not respawn');
+ assert.equal(s1.dormantEnemies[0].pcDefenderKey,'c1-b');
+ assert.equal(s1.dormantEnemies[0].hp,31,'surviving site defender HP hydrated');
+
+ // Stepping after re-entry emits ZERO duplicate events for T1, and explicit reward re-claim is blocked
+ u0.x=41;u0.z=20;
+ step(1);
+ assert.equal(reentryEvents.length,0,'revisiting cleared treasure emits zero duplicate completion events');
+ assert.equal(plain(runInContext("claimPointControlReward('chest-1')",h.ctx)).duplicate,true);
+
+ // Finish S1 and M1 after re-entry -> mandatory completes once, and re-hydrating completed state emits zero events
+ u0.x=17;u0.z=20;
+ step(.05);
+ assert.equal(a.getState().enemies.filter(e=>e.pcSiteId==='camp-1').length,1);
+ assert.equal(a.getState().enemies.find(e=>e.pcSiteId==='camp-1').hp,31);
+ a.getState().enemies.find(e=>e.pcSiteId==='camp-1').hp=0;
+ a.getState().enemies.find(e=>e.pcEnemyKey==='cit-2').hp=0;
+ u0.x=14;u0.z=5;
+ step(3.6); // remaining 7 progress (4 - 1s enemy decay) at 2x = 3.5s -> M1 reaches 10/10
+ assert.equal(s1.cleared,true);
+ assert.equal(m1.owner,'friendly');
+ assert.equal(pc2.mandatoryCompleted,true);
+ assert.equal(reentryEvents.filter(e=>e.kind==='site-cleared'&&e.siteId==='camp-1').length,1);
+ assert.equal(reentryEvents.filter(e=>e.kind==='objective-complete'&&e.objectiveId==='M1').length,1);
+ assert.equal(reentryEvents.filter(e=>e.kind==='battlefield-mandatory-complete').length,1);
+ assert.deepEqual(plain(pc2.claimedRewardIds).sort(),['rew-camp-1','rew-chest-1','rew-citadel']);
+
+ // Re-export & re-mount a fully completed battlefield -> zero duplicate mandatory or reward events!
+ const doneExport=plain(runInContext('exportPointControlProgress()',h.ctx));
+ const postDoneEvents=[];
+ h.ctx.__spec=spec;h.ctx.__doneExport=doneExport;h.ctx.__onComp=ev=>postDoneEvents.push(plain(ev));
+ runInContext('mountPointControlBattlefield(__spec,{progress:__doneExport,onCompletion:__onComp})',h.ctx);
+ delete h.ctx.__spec;delete h.ctx.__doneExport;delete h.ctx.__onComp;
+ step(2);
+ assert.equal(postDoneEvents.length,0,'re-entering completed battlefield emits zero duplicate events');
+ assert.equal(plain(runInContext("claimPointControlReward('rew-citadel')",h.ctx)).duplicate,true);
+ assert.equal(plain(runInContext("claimPointControlReward('rew-camp-1')",h.ctx)).duplicate,true);
+ assert.equal(plain(runInContext("claimPointControlReward('rew-chest-1')",h.ctx)).duplicate,true);
+});
+
 
 
