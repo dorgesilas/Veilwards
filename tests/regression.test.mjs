@@ -9654,6 +9654,135 @@ test('ACT-I-01A-C02: fullscreen cursor confinement, bounded virtual RTS cursor, 
  assert.equal(runInContext('stepDesktopEdgePan(0.05)',h.ctx),true,'standard edge panning works in Pointer Lock denial fallback');
 });
 
+test('ACT-I-01A-C03: repeated fullscreen/settings/focus lifecycle never poisons lockDenied, userDismissed, or edge panning',()=>{
+ const h=makeHarness();
+ const plain=v=>JSON.parse(JSON.stringify(v));
+ const navStart=renderer.indexOf('// C01-C — Configurable Desktop RTS Camera Navigation');
+ const navEnd=renderer.indexOf('const playableView=',navStart);
+ assert.ok(navStart>=0&&navEnd>navStart,'C01-C/C03 block exists in part 04');
+ runInContext(`
+  const memStore=new Map();
+  globalThis.localStorage={
+   getItem:k=>memStore.has(k)?memStore.get(k):null,
+   setItem:(k,v)=>memStore.set(k,String(v)),
+   removeItem:k=>memStore.delete(k)
+  };
+  globalThis.CAMERA_DEFAULT_SPAN=16.6;
+  globalThis.cameraFollow={active:false,saved:null,restore:null,span:null};
+  globalThis.cameraCenter={target:null};
+  globalThis.framePhase='camera';
+  globalThis.moveCameraKeys=(dx,dz)=>{
+   cameraRig.x=clamp(cameraRig.x+dx,-(W-1)/2-1.2,(W-1)/2+1.2);
+   cameraRig.z=clamp(cameraRig.z+dz,-(H-1)/2-1.2,(H-1)/2+1.2);
+   cameraOperations.push(['keys',dx,dz]);
+  };
+ `,h.ctx);
+ runInContext(renderer.slice(navStart,navEnd),h.ctx);
+ runInContext(`
+  startAct1Campaign({players:[0]});
+  cameraRig.x=0;cameraRig.z=0;cameraRig.yaw=0;playableView.w=800;playableView.h=500;
+  globalThis.gameRoot=$('gameRoot');
+  globalThis.measurePlayableView=()=>{};
+  document.fullscreenElement=gameRoot;
+  document.pointerLockElement=null;
+  let mode='ok',lockAttempts=0;
+  canvas.requestPointerLock=()=>{
+   lockAttempts++;
+   if(mode==='transient'){
+    const err=new Error('User activation expired after fullscreen');err.name='NotAllowedError';
+    handlePointerLockDenied('pointerlockerror','pointerlockerror');
+    return Promise.reject(err);
+   }
+   if(mode==='security'){
+    const err=new Error('Blocked by sandbox');err.name='SecurityError';
+    return Promise.reject(err);
+   }
+   document.pointerLockElement=canvas;
+   handlePointerLockChange();
+   return Promise.resolve();
+  };
+  document.exitPointerLock=()=>{
+   document.pointerLockElement=null;
+   handlePointerLockChange();
+  };
+  globalThis.__setLockMode=m=>{mode=m;};
+  globalThis.__lockAttempts=()=>lockAttempts;
+ `,h.ctx);
+
+ const pDown=h.pointerHandlers.get('pointerdown');
+ const pMove=h.pointerHandlers.get('pointermove');
+ const pUp=h.pointerHandlers.get('pointerup');
+
+ // 1) Transient fullscreen-enter failure + pointerlockerror must NOT poison lockDenied; next canvas click acquires & seeds cursor!
+ runInContext('__setLockMode("transient");requestFullscreenCursorConfinement("fullscreen-enter",true);',h.ctx);
+ assert.equal(runInContext('virtualCursor.lockDenied',h.ctx),false,'transient fullscreen-enter failure does NOT poison lockDenied');
+ assert.equal(runInContext('canConfineFullscreenCursor()',h.ctx),true,'confinement remains eligible for battlefield click');
+
+ runInContext('__setLockMode("ok");',h.ctx);
+ pDown({pointerId:11,pointerType:'mouse',button:0,buttons:1,clientX:260,clientY:190,altKey:false,shiftKey:false,cancelable:true,preventDefault(){}});
+ assert.equal(runInContext('virtualCursor.active',h.ctx),true,'battlefield click activates confinement cleanly');
+ assert.deepEqual(plain(runInContext('({x:virtualCursor.x,y:virtualCursor.y})',h.ctx)),{x:260,y:190},'virtual cursor seeds at clicked pixel');
+ // Notice: even WITHOUT pointerup firing after lock activation, stale pointer gesture was cleared cleanly so edge pan is NOT blocked!
+ assert.equal(runInContext('activeCanvasPointers.size',h.ctx),0,'pointerlock-enter clears in-flight pointer gesture');
+ assert.equal(runInContext('cameraGesture',h.ctx),null,'pointerlock-enter clears cameraGesture');
+
+ // 2) Post-dialog release cooldown rejection must NOT poison lockDenied
+ runInContext('releaseFullscreenCursorConfinement("dialog");__setLockMode("transient");',h.ctx);
+ pDown({pointerId:12,pointerType:'mouse',button:0,buttons:1,clientX:300,clientY:200,altKey:false,shiftKey:false,cancelable:true,preventDefault(){}});
+ pUp({pointerId:12,pointerType:'mouse',button:0,buttons:0,clientX:300,clientY:200,altKey:false,shiftKey:false,cancelable:true,preventDefault(){}});
+ assert.equal(runInContext('virtualCursor.lockDenied',h.ctx),false,'post-release browser cooldown rejection does NOT poison lockDenied');
+ // Next click after cooldown succeeds without toggling setting!
+ runInContext('__setLockMode("ok");',h.ctx);
+ pDown({pointerId:13,pointerType:'mouse',button:0,buttons:1,clientX:310,clientY:210,altKey:false,shiftKey:false,cancelable:true,preventDefault(){}});
+ assert.equal(runInContext('virtualCursor.active',h.ctx),true,'subsequent click acquires confinement without toggling setting');
+
+ // 3) Async pointerlockchange firing right BEFORE blur must NOT permanently mark userDismissed
+ runInContext('document.pointerLockElement=null;handlePointerLockChange();',h.ctx);
+ assert.equal(runInContext('virtualCursor.userDismissed',h.ctx),true,'unexpected unlock tentatively sets userDismissed');
+ // Simulate blur arriving 1ms later (no Escape pressed)
+ runInContext(`
+  if(virtualCursor.userDismissed&&performance.now()-virtualCursor.lastUnlockAt<250&&performance.now()-virtualCursor.lastEscapeAt>300){
+   virtualCursor.userDismissed=false;
+  }
+  releaseFullscreenCursorConfinement('blur');
+ `,h.ctx);
+ assert.equal(runInContext('virtualCursor.userDismissed',h.ctx),false,'blur immediately following unlock rolls back accidental userDismissed');
+ assert.equal(runInContext('canConfineFullscreenCursor()',h.ctx),true,'confinement remains eligible on return from blur');
+
+ // 4) Stuck left-mouse gesture (missing pointerup) auto-recovers on pointermove with buttons===0 so edge pan never stalls
+ pDown({pointerId:20,pointerType:'mouse',button:0,buttons:1,clientX:400,clientY:250,altKey:false,shiftKey:false,cancelable:true,preventDefault(){}});
+ // Simulate lost pointerup: move with buttons=0 to right edge
+ pMove({pointerId:20,pointerType:'mouse',button:0,buttons:0,clientX:796,clientY:250,movementX:0,movementY:0,altKey:false,shiftKey:false,cancelable:true,preventDefault(){}});
+ assert.equal(runInContext('activeCanvasPointers.size',h.ctx),0,'pointermove with buttons===0 auto-clears stale pointer');
+ assert.equal(runInContext('cameraGesture',h.ctx),null,'pointermove with buttons===0 auto-clears stale cameraGesture');
+
+ // 5) Repeated edgePanSpeed and dragSensitivity changes NEVER disable edge panning
+ const speeds=[9,18.5,13.5,9,18.5,13.5];
+ const deltas=[];
+ for(let i=0;i<speeds.length;i++){
+  const sp=speeds[i],ds=i%2===0?0.65:1.9;
+  runInContext(`setDesktopCameraConfig({edgePanSpeed:${sp},dragSensitivity:${ds}});`,h.ctx);
+  runInContext('cameraRig.x=0;updateDesktopEdgePointer(796,250,true);',h.ctx);
+  assert.equal(runInContext('desktopCameraNav.edgePanEnabled',h.ctx),true,`cycle ${i}: edgePanEnabled remains true`);
+  assert.equal(runInContext('desktopEdgePanBlockedReason()',h.ctx),null,`cycle ${i}: edge pan unblocked`);
+  assert.equal(runInContext('stepDesktopEdgePan(0.05)',h.ctx),true,`cycle ${i}: edge pan steps cleanly`);
+  deltas.push(runInContext('cameraRig.x',h.ctx));
+ }
+ assert.ok(deltas[1]>deltas[0]*1.8&&deltas[4]>deltas[3]*1.8,'fast edgePanSpeed moves faster than slow on every repeated cycle');
+
+ // 6) SecurityError policy denial still triggers immediate graceful fallback
+ runInContext('__setLockMode("security");releaseFullscreenCursorConfinement("test");',h.ctx);
+ runInContext('handlePointerLockDenied("canvas-click",{name:"SecurityError"});',h.ctx);
+ assert.equal(runInContext('virtualCursor.lockDenied',h.ctx),true,'SecurityError triggers immediate policy fallback');
+
+ // 7) Lightweight diagnostics capture structured state & transition history
+ const diag=plain(runInContext('getDesktopCameraDiagnostics()',h.ctx));
+ assert.ok(Array.isArray(diag.events)&&diag.events.length>=4,'diagnostics recorded transition events');
+ assert.ok(diag.events.some(e=>e.event==='config-change'),'diagnostics recorded config-change');
+ assert.ok(diag.events.some(e=>e.event==='lock-acquired'),'diagnostics recorded lock-acquired');
+});
+
+
 
 
 

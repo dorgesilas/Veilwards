@@ -177,8 +177,26 @@ const virtualCursor={
  lockDenied:false,
  userDismissed:false,
  programmaticRelease:false,
- lastUnlockAt:0
+ programmaticReleaseUntil:0,
+ lastUnlockAt:0,
+ lastReleaseAt:0,
+ lastEscapeAt:0,
+ pendingLockRequest:null,
+ pendingSeed:null,
+ consecutiveTransientFailures:0
 };
+const CAMERA_DIAG_LIMIT=120;
+const cameraInputDiag={events:[],lastEdgeBlockReason:null,seq:0};
+function recordCameraInputDiag(event,detail=null){
+ const t=typeof performance!=='undefined'&&typeof performance.now==='function'?Math.round(performance.now()):Date.now();
+ const entry={seq:++cameraInputDiag.seq,t,event};
+ if(detail&&typeof detail==='object')entry.detail=detail;
+ cameraInputDiag.events.push(entry);
+ if(cameraInputDiag.events.length>CAMERA_DIAG_LIMIT){
+  cameraInputDiag.events.splice(0,cameraInputDiag.events.length-CAMERA_DIAG_LIMIT);
+ }
+ return entry;
+}
 function loadDesktopCameraConfig(){
  try{
   const raw=typeof localStorage!=='undefined'?localStorage.getItem(DESKTOP_CAMERA_NAV_KEY):null;
@@ -188,26 +206,31 @@ function loadDesktopCameraConfig(){
 function getDesktopCameraConfig(){return {...desktopCameraNav};}
 function setDesktopCameraConfig(patch,persist=true){
  if(!patch||typeof patch!=='object')return getDesktopCameraConfig();
- if(typeof patch.edgePanEnabled==='boolean')desktopCameraNav.edgePanEnabled=patch.edgePanEnabled;
- if(Number.isFinite(patch.edgePanMarginPx))desktopCameraNav.edgePanMarginPx=clamp(patch.edgePanMarginPx,4,96);
- if(Number.isFinite(patch.edgePanSpeed))desktopCameraNav.edgePanSpeed=clamp(patch.edgePanSpeed,2,40);
- if(typeof patch.middleDragEnabled==='boolean')desktopCameraNav.middleDragEnabled=patch.middleDragEnabled;
+ const changed={};
+ if(typeof patch.edgePanEnabled==='boolean'){desktopCameraNav.edgePanEnabled=patch.edgePanEnabled;changed.edgePanEnabled=patch.edgePanEnabled;}
+ if(Number.isFinite(patch.edgePanMarginPx)){desktopCameraNav.edgePanMarginPx=clamp(patch.edgePanMarginPx,4,96);changed.edgePanMarginPx=desktopCameraNav.edgePanMarginPx;}
+ if(Number.isFinite(patch.edgePanSpeed)){desktopCameraNav.edgePanSpeed=clamp(patch.edgePanSpeed,2,40);changed.edgePanSpeed=desktopCameraNav.edgePanSpeed;}
+ if(typeof patch.middleDragEnabled==='boolean'){desktopCameraNav.middleDragEnabled=patch.middleDragEnabled;changed.middleDragEnabled=patch.middleDragEnabled;}
  const sens=Number.isFinite(patch.dragSensitivity)?patch.dragSensitivity:Number.isFinite(patch.middleDragSensitivity)?patch.middleDragSensitivity:null;
  if(sens!==null){
   const clamped=clamp(sens,.25,3);
   desktopCameraNav.dragSensitivity=clamped;
   desktopCameraNav.middleDragSensitivity=clamped;
+  changed.dragSensitivity=clamped;
  }
  if(typeof patch.fullscreenConfineEnabled==='boolean'){
   desktopCameraNav.fullscreenConfineEnabled=patch.fullscreenConfineEnabled;
+  changed.fullscreenConfineEnabled=patch.fullscreenConfineEnabled;
   if(!desktopCameraNav.fullscreenConfineEnabled){
    if(typeof releaseFullscreenCursorConfinement==='function')releaseFullscreenCursorConfinement('setting-disabled');
   }else{
    virtualCursor.userDismissed=false;
    virtualCursor.lockDenied=false;
+   virtualCursor.consecutiveTransientFailures=0;
   }
  }
  if(!desktopCameraNav.edgePanEnabled)cancelDesktopEdgePan();
+ if(Object.keys(changed).length)recordCameraInputDiag('config-change',{changed,persist:!!persist});
  if(persist){
   try{if(typeof localStorage!=='undefined')localStorage.setItem(DESKTOP_CAMERA_NAV_KEY,JSON.stringify(desktopCameraNav));}catch{}
  }
@@ -259,23 +282,54 @@ function computeDesktopEdgePanVector(x,y,w,h,marginPx=desktopCameraNav.edgePanMa
  if(mag>1){ix/=mag;iy/=mag;}
  return {ix,iy};
 }
-function desktopEdgePanBlocked(){
- if(!desktopCameraNav.edgePanEnabled||!desktopEdgePointer.inside||!desktopEdgePointer.overCanvas)return true;
- if(typeof net!=='undefined'&&net.frameFatal)return true;
- if(!state||state.phase!=='combat'||state.ended)return true;
- if(typeof viewerFocusSession==='function'&&viewerFocusSession())return true;
- if(cameraFollow.active||cameraFollow.restore||cameraCenter.target)return true;
- if(typeof activeCanvasPointers!=='undefined'&&activeCanvasPointers.size>0)return true;
- if(typeof cameraGesture!=='undefined'&&cameraGesture)return true;
- if(typeof document!=='undefined'&&document.hidden)return true;
+function desktopEdgePanBlockedReason(){
+ if(!desktopCameraNav.edgePanEnabled)return 'disabled';
+ if(!desktopEdgePointer.inside)return 'outside';
+ if(!desktopEdgePointer.overCanvas)return 'over-hud';
+ if(typeof net!=='undefined'&&net.frameFatal)return 'frame-fatal';
+ if(!state||state.phase!=='combat'||state.ended)return 'phase';
+ if(typeof viewerFocusSession==='function'&&viewerFocusSession())return 'hero-focus';
+ if(cameraFollow.active||cameraFollow.restore||cameraCenter.target)return 'camera-follow';
+ if(typeof activeCanvasPointers!=='undefined'&&activeCanvasPointers.size>0)return 'active-pointer';
+ if(typeof cameraGesture!=='undefined'&&cameraGesture)return 'camera-gesture';
+ if(typeof document!=='undefined'&&document.hidden)return 'hidden';
  const openEl=id=>{
   const el=typeof $==='function'?$(id):null;
   if(!el)return false;
   return el.tagName==='DIALOG'?el.open===true:el.hidden===false;
  };
- if(openEl('lobby')||openEl('upgradeLedger')||openEl('endOverlay')||openEl('pointControlSetup')||
-    openEl('graphicsDialog')||openEl('frameFailureDialog'))return true;
- return false;
+ for(const id of ['lobby','upgradeLedger','endOverlay','pointControlSetup','graphicsDialog','frameFailureDialog']){
+  if(openEl(id))return 'overlay:'+id;
+ }
+ return null;
+}
+function desktopEdgePanBlocked(){
+ const reason=desktopEdgePanBlockedReason();
+ if(reason!==cameraInputDiag.lastEdgeBlockReason){
+  cameraInputDiag.lastEdgeBlockReason=reason;
+  recordCameraInputDiag('edge-pan-gate',{blocked:reason!==null,reason});
+ }
+ return reason!==null;
+}
+function getDesktopCameraDiagnostics(){
+ const fsEl=typeof document!=='undefined'?(document.fullscreenElement||document.webkitFullscreenElement||null):null;
+ const plEl=typeof document!=='undefined'?(document.pointerLockElement||null):null;
+ return {
+  config:getDesktopCameraConfig(),
+  virtualCursor:{
+   active:virtualCursor.active,x:Math.round(virtualCursor.x),y:Math.round(virtualCursor.y),
+   overHud:virtualCursor.overHud,lockDenied:virtualCursor.lockDenied,userDismissed:virtualCursor.userDismissed,
+   consecutiveTransientFailures:virtualCursor.consecutiveTransientFailures
+  },
+  edgePointer:{...desktopEdgePointer},
+  edgeBlockReason:desktopEdgePanBlockedReason(),
+  fullscreenActive:!!fsEl,
+  pointerLocked:typeof canvas!=='undefined'&&plEl===canvas,
+  activePointers:typeof activeCanvasPointers!=='undefined'?activeCanvasPointers.size:0,
+  hasGesture:typeof cameraGesture!=='undefined'&&!!cameraGesture,
+  playableView:{w:playableView.w,h:playableView.h,left:Math.round(playableView.left),top:Math.round(playableView.top)},
+  events:cameraInputDiag.events.slice(-60)
+ };
 }
 function stepDesktopEdgePan(dt){
  if(desktopEdgePanBlocked())return false;
@@ -304,8 +358,12 @@ function measurePlayableView(rect=canvas.getBoundingClientRect()){
  const {left,top}=rect;
  if(w!==playableView.w||h!==playableView.h||left!==playableView.left||top!==playableView.top){
   Object.assign(playableView,{w,h,left,top});
-  if(virtualCursor.active)setVirtualCursorPosition(virtualCursor.x,virtualCursor.y);
   cancelViewportGestures();
+  if(virtualCursor.active){
+   setVirtualCursorPosition(virtualCursor.x,virtualCursor.y);
+   if(typeof updateVirtualCursorHover==='function')updateVirtualCursorHover();
+   updateDesktopEdgePointer(virtualCursor.x,virtualCursor.y,!virtualCursor.overHud);
+  }
   syncMobileOrientation();
  }
  viewportNeedsMeasure=false;

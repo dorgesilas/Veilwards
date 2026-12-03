@@ -609,3 +609,184 @@ test('ACT-I-01A-C02 browser: Graphics & Camera persistence, independent drag sen
  await restrictedPage.close();
 });
 
+test('ACT-I-01A-C03 browser: repeated fullscreen enter/exit, HUD Settings -> Graphics & Camera speed cycling, cooldown/blur races, and diagnostics',async()=>{
+ const page=await browser.newPage({viewport:{width:1280,height:720}});
+ const errors=[];
+ page.on('pageerror',err=>errors.push(String(err)));
+ page.on('console',msg=>{if(msg.type()==='error')errors.push(msg.text());});
+ await page.goto(baseUrl,{waitUntil:'domcontentloaded'});
+ await page.waitForSelector('#startAct1Campaign',{state:'visible'});
+ await page.click('#startAct1Campaign');
+ await page.waitForSelector('#campaignPanel',{state:'visible'});
+ await page.evaluate(()=>window.__campProbe.setFreeze(true));
+
+ // Install deterministic browser-like fullscreen & Pointer Lock controller supporting transient failures & cooldowns
+ await page.evaluate(()=>{
+  const gameRoot=document.getElementById('gameRoot');
+  const canvas=document.getElementById('scene');
+  window.__c03Mock={fs:false,pl:false,nextMode:'ok',lockCalls:0};
+  Object.defineProperty(document,'fullscreenElement',{configurable:true,get:()=>window.__c03Mock.fs?gameRoot:null});
+  Object.defineProperty(document,'pointerLockElement',{configurable:true,get:()=>window.__c03Mock.pl?canvas:null});
+  canvas.requestPointerLock=()=>{
+   window.__c03Mock.lockCalls++;
+   const mode=window.__c03Mock.nextMode;
+   window.__c03Mock.nextMode='ok';
+   if(mode==='transient'){
+    const err=new Error('Transient activation/cooldown failure');err.name='NotAllowedError';
+    document.dispatchEvent(new Event('pointerlockerror'));
+    return Promise.reject(err);
+   }
+   window.__c03Mock.pl=true;
+   document.dispatchEvent(new Event('pointerlockchange'));
+   return Promise.resolve();
+  };
+  document.exitPointerLock=()=>{
+   window.__c03Mock.pl=false;
+   document.dispatchEvent(new Event('pointerlockchange'));
+  };
+ });
+
+ // Cycle 1: Fullscreen entry with transient pointerlockerror -> must NOT poison lockDenied -> first battlefield click acquires & seeds cursor!
+ const c1=await page.evaluate(async()=>{
+  window.__c03Mock.fs=true;
+  document.dispatchEvent(new Event('fullscreenchange'));
+  window.__c03Mock.nextMode='transient';
+  window.__campProbe.requestConfinement('fullscreen-enter',true);
+  await new Promise(r=>setTimeout(r,20));
+  const afterTransient=window.__campProbe.getVirtualCursor();
+  const canvas=document.getElementById('scene');
+  const rect=canvas.getBoundingClientRect();
+  // Click battlefield WITHOUT pointerup (simulating Chromium stealing capture during lock activation!)
+  canvas.dispatchEvent(new PointerEvent('pointerdown',{pointerId:10,pointerType:'mouse',button:0,buttons:1,clientX:rect.left+500,clientY:rect.top+320,bubbles:true,cancelable:true}));
+  const afterClick=window.__campProbe.getVirtualCursor();
+  const diagAfterClick=window.__veilwardsCameraDiag();
+  return {afterTransient,afterClick,diagAfterClick};
+ });
+ assert.equal(c1.afterTransient.lockDenied,false,'Cycle 1: transient fullscreen-enter failure does NOT poison lockDenied');
+ assert.equal(c1.afterClick.active,true,'Cycle 1: battlefield click activates confinement cleanly');
+ assert.equal(Math.round(c1.afterClick.x),500,'Cycle 1: virtual cursor seeds at exact clicked X');
+ assert.equal(Math.round(c1.afterClick.y),320,'Cycle 1: virtual cursor seeds at exact clicked Y');
+ assert.equal(c1.diagAfterClick.activePointers,0,'Cycle 1: pointerlock-enter clears in-flight pointer so edge pan never stalls');
+
+ // Cycle 2: While confined, open #hudSettings & click #graphicsSettings0 via VIRTUAL CURSOR (capture pointerdown fix!)
+ const c2DialogOpened=await page.evaluate(()=>{
+  const canvas=document.getElementById('scene');
+  const cRect=canvas.getBoundingClientRect();
+  const sumRect=document.querySelector('#hudSettings > summary').getBoundingClientRect();
+  window.__campProbe.setVirtualCursorPos(sumRect.left-cRect.left+sumRect.width/2,sumRect.top-cRect.top+sumRect.height/2);
+  canvas.dispatchEvent(new PointerEvent('pointermove',{pointerId:11,pointerType:'mouse',movementX:0,movementY:0,bubbles:true}));
+  canvas.dispatchEvent(new PointerEvent('pointerdown',{pointerId:11,pointerType:'mouse',button:0,buttons:1,bubbles:true,cancelable:true}));
+  canvas.dispatchEvent(new PointerEvent('pointerup',{pointerId:11,pointerType:'mouse',button:0,buttons:0,bubbles:true,cancelable:true}));
+  const settingsOpened=document.getElementById('hudSettings').open;
+  const gRect=document.getElementById('graphicsSettings0').getBoundingClientRect();
+  window.__campProbe.setVirtualCursorPos(gRect.left-cRect.left+gRect.width/2,gRect.top-cRect.top+gRect.height/2);
+  canvas.dispatchEvent(new PointerEvent('pointermove',{pointerId:12,pointerType:'mouse',movementX:0,movementY:0,bubbles:true}));
+  canvas.dispatchEvent(new PointerEvent('pointerdown',{pointerId:12,pointerType:'mouse',button:0,buttons:1,bubbles:true,cancelable:true}));
+  canvas.dispatchEvent(new PointerEvent('pointerup',{pointerId:12,pointerType:'mouse',button:0,buttons:0,bubbles:true,cancelable:true}));
+  return {
+   settingsOpened,
+   settingsClosedOnDialog:!document.getElementById('hudSettings').open,
+   dialogOpen:document.getElementById('graphicsDialog').open,
+   vcActive:window.__campProbe.getVirtualCursor().active,
+   diagTextLen:document.getElementById('cameraDiagOutput').textContent.length
+  };
+ });
+ assert.equal(c2DialogOpened.settingsOpened,true,'virtual cursor opens #hudSettings');
+ assert.equal(c2DialogOpened.dialogOpen,true,'virtual cursor clicks #graphicsSettings0 inside #hudSettings without premature close');
+ assert.equal(c2DialogOpened.settingsClosedOnDialog,true,'opening #graphicsDialog closes #hudSettings so top-right edge is unobstructed');
+ assert.equal(c2DialogOpened.vcActive,false,'opening #graphicsDialog releases confinement');
+ assert.ok(c2DialogOpened.diagTextLen>40,'camera diagnostics populate inside #graphicsDialog');
+ await page.click('#graphicsDialog button[type="submit"]');
+
+ // Repeated settings cycling (4 rounds): open Graphics -> change edgePanSpeed & dragSensitivity -> Done -> verify edge pan works IMMEDIATELY!
+ const speedCycle=[
+  {speed:'9',drag:'0.65'},
+  {speed:'18.5',drag:'1.9'},
+  {speed:'13.5',drag:'1'},
+  {speed:'18.5',drag:'1.45'}
+ ];
+ const edgeDeltas=[];
+ for(let i=0;i<speedCycle.length;i++){
+  await page.click('#hudSettings > summary');
+  await page.click('#graphicsSettings0');
+  await page.waitForSelector('#graphicsDialog[open]');
+  await page.selectOption('#edgePanSpeed',speedCycle[i].speed);
+  await page.selectOption('#dragSensitivity',speedCycle[i].drag);
+  await page.click('#graphicsDialog button[type="submit"]');
+  await page.waitForFunction(()=>!document.getElementById('graphicsDialog').open);
+
+  const settingsStillOpen=await page.evaluate(()=>document.getElementById('hudSettings').open);
+  assert.equal(settingsStillOpen,false,`Round ${i}: #hudSettings closed after Done`);
+
+  // Alternate right & left viewport edges WITHOUT touching edgePanToggle -> must edge-pan immediately!
+  const goRight=i%2===0;
+  await page.mouse.move(goRight?1275:4,560);
+  const preX=await page.evaluate(()=>window.__campProbe.getCamera().x);
+  await page.evaluate(()=>window.__campProbe.stepCamera(8,.05));
+  const postX=await page.evaluate(()=>window.__campProbe.getCamera().x);
+  const delta=goRight?(postX-preX):(preX-postX);
+  assert.ok(delta>0.2,`Round ${i} (speed=${speedCycle[i].speed}): edge pan works immediately after changing speed`);
+  edgeDeltas.push(delta);
+ }
+ assert.ok(edgeDeltas[1]>edgeDeltas[0]*1.6,'Fast edge-pan speed moves faster than Slow after repeated dialog changes');
+
+ // Cycle 3: Post-dialog cooldown rejection on 1st click must NOT poison lockDenied; 2nd click re-confines cleanly!
+ const c3=await page.evaluate(async()=>{
+  const canvas=document.getElementById('scene');
+  const rect=canvas.getBoundingClientRect();
+  window.__c03Mock.nextMode='transient';
+  canvas.dispatchEvent(new PointerEvent('pointerdown',{pointerId:30,pointerType:'mouse',button:0,buttons:1,clientX:rect.left+640,clientY:rect.top+360,bubbles:true,cancelable:true}));
+  canvas.dispatchEvent(new PointerEvent('pointerup',{pointerId:30,pointerType:'mouse',button:0,buttons:0,clientX:rect.left+640,clientY:rect.top+360,bubbles:true,cancelable:true}));
+  await new Promise(r=>setTimeout(r,20));
+  const afterCooldownFail=window.__campProbe.getVirtualCursor();
+  canvas.dispatchEvent(new PointerEvent('pointerdown',{pointerId:31,pointerType:'mouse',button:0,buttons:1,clientX:rect.left+640,clientY:rect.top+360,bubbles:true,cancelable:true}));
+  canvas.dispatchEvent(new PointerEvent('pointerup',{pointerId:31,pointerType:'mouse',button:0,buttons:0,clientX:rect.left+640,clientY:rect.top+360,bubbles:true,cancelable:true}));
+  const afterSecondClick=window.__campProbe.getVirtualCursor();
+
+  // Async blur race: pointerlockchange fires BEFORE window.blur -> userDismissed rolls back -> refocus & click re-confines!
+  window.__c03Mock.pl=false;
+  document.dispatchEvent(new Event('pointerlockchange'));
+  window.dispatchEvent(new Event('blur'));
+  const afterBlurRace=window.__campProbe.getVirtualCursor();
+  window.dispatchEvent(new Event('focus'));
+  canvas.dispatchEvent(new PointerEvent('pointerdown',{pointerId:32,pointerType:'mouse',button:0,buttons:1,clientX:rect.left+600,clientY:rect.top+340,bubbles:true,cancelable:true}));
+  const afterRefocusClick=window.__campProbe.getVirtualCursor();
+
+  // Deliberate Escape release -> userDismissed stays true -> click does NOT recapture -> fullscreen exit/re-enter restores eligibility!
+  const pausedPreEsc=window.__campProbe.getState().paused;
+  window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
+  const afterEsc=window.__campProbe.getVirtualCursor();
+  const pausedPostEsc=window.__campProbe.getState().paused;
+  const callsPreClick=window.__c03Mock.lockCalls;
+  canvas.dispatchEvent(new PointerEvent('pointerdown',{pointerId:33,pointerType:'mouse',button:0,buttons:1,clientX:rect.left+600,clientY:rect.top+340,bubbles:true,cancelable:true}));
+  const callsPostClick=window.__c03Mock.lockCalls;
+
+  // Exit fullscreen then re-enter fullscreen -> confinement re-arms cleanly!
+  window.__c03Mock.fs=false;
+  document.dispatchEvent(new Event('fullscreenchange'));
+  window.__c03Mock.fs=true;
+  document.dispatchEvent(new Event('fullscreenchange'));
+  window.__campProbe.requestConfinement('fullscreen-enter',true);
+  const afterFsReenter=window.__campProbe.getVirtualCursor();
+  const finalDiag=window.__veilwardsCameraDiag();
+  return {
+   afterCooldownFail,afterSecondClick,afterBlurRace,afterRefocusClick,
+   pausedPreEsc,pausedPostEsc,afterEsc,callsPreClick,callsPostClick,afterFsReenter,finalDiag
+  };
+ });
+
+ assert.equal(c3.afterCooldownFail.lockDenied,false,'post-dialog cooldown failure does NOT poison lockDenied');
+ assert.equal(c3.afterSecondClick.active,true,'next click acquires confinement without toggling Graphics & Camera');
+ assert.equal(c3.afterBlurRace.userDismissed,false,'async pointerlockchange-before-blur rolls back accidental userDismissed');
+ assert.equal(c3.afterRefocusClick.active,true,'refocus + click cleanly re-confines after blur race');
+ assert.equal(c3.afterEsc.active,false,'deliberate Escape unlocks confinement');
+ assert.equal(c3.afterEsc.userDismissed,true,'deliberate Escape preserves userDismissed');
+ assert.equal(c3.pausedPostEsc,c3.pausedPreEsc,'deliberate Escape does not toggle pause');
+ assert.equal(c3.callsPostClick,c3.callsPreClick,'clicking after deliberate Escape does NOT force immediate recapture');
+ assert.equal(c3.afterFsReenter.active,true,'exiting and re-entering fullscreen restores confinement cleanly');
+ assert.ok(c3.finalDiag.events.length>=8,'diagnostics recorded full lifecycle transition trail');
+ assert.deepEqual(errors,[],'zero console/page errors across repeated C03 lifecycle verification');
+ await page.close();
+});
+
+
