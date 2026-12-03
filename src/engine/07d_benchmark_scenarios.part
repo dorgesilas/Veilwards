@@ -3,6 +3,31 @@ const BENCHMARK_PRESETS={
  formal:{warmupMs:15000,durationMs:60000,repetitions:3,windowMs:null},
  thermal:{warmupMs:15000,durationMs:300000,repetitions:1,windowMs:30000}
 };
+const BENCHMARK_NAV_MODES={
+ C:{label:'C · Optimized + Occupancy (default)',opt:true,occ:true},
+ B:{label:'B · Optimized, Occupancy off',opt:true,occ:false},
+ A:{label:'A · Legacy A*, Occupancy off',opt:false,occ:false},
+ 'compare-abc':{label:'Compare A / B / C',compare:true}
+};
+if(typeof registerPointControlMap==='function'){
+ registerPointControlMap({
+  id:'nav-perf-open-41x21',width:41,height:21,crystalTile:{x:2,z:10},
+  obstacles:[],flatZones:[{x:20,z:10,radius:30}]
+ });
+ registerPointControlMap({
+  id:'nav-perf-open-45x25',width:45,height:25,crystalTile:{x:2,z:12},
+  obstacles:[],flatZones:[{x:22,z:12,radius:35}]
+ });
+ const chokeObstacles=[];
+ for(let z=0;z<21;z++){
+  if(![4,5,10,11,16,17].includes(z))chokeObstacles.push(`14,${z}`);
+  if(![6,7,13,14].includes(z))chokeObstacles.push(`26,${z}`);
+ }
+ registerPointControlMap({
+  id:'nav-perf-choke-41x21',width:41,height:21,crystalTile:{x:2,z:10},
+  obstacles:chokeObstacles,flatZones:[{x:6,z:10,radius:4},{x:20,z:10,radius:4},{x:34,z:10,radius:4}]
+ });
+}
 const BENCHMARK_SCENARIOS={
  'visual-showcase':{label:'Visual Showcase · current lineup',showcase:true},
  'training-50-idle':{label:'Training · 50 idle',armies:4,active:false},
@@ -10,6 +35,13 @@ const BENCHMARK_SCENARIOS={
  'training-200-idle':{label:'Training · 200 idle',armies:19,active:false},
  'training-200-active':{label:'Training · 200 active',armies:19,active:true},
  'training-200-matched':{label:'Training · 200 active, shadow comparison',armies:19,active:true,matched:true},
+ 'nav-100-marching':{label:'Dynamic · 100 Marching',dynamic:'100-marching',mapId:'nav-perf-open-41x21',syntheticStress:true},
+ 'nav-200-marching':{label:'Dynamic · 200 Marching',dynamic:'200-marching',mapId:'nav-perf-open-45x25',syntheticStress:true},
+ 'nav-100-congested':{label:'Dynamic · 100 Congested',dynamic:'100-congested',mapId:'nav-perf-open-41x21',syntheticStress:true},
+ 'nav-200-congested':{label:'Dynamic · 200 Congested',dynamic:'200-congested',mapId:'nav-perf-open-45x25',syntheticStress:true},
+ 'nav-hostile-chokepoint':{label:'Dynamic · Hostile Chokepoint',dynamic:'hostile-chokepoint',mapId:'nav-perf-choke-41x21',syntheticStress:true},
+ 'nav-large-battlefield':{label:'Dynamic · Large Battlefield',dynamic:'large-battlefield',mapId:'sc-55x25',syntheticStress:true},
+ 'nav-4p-movement-stress':{label:'Dynamic · 4P Movement Stress (Simulated)',dynamic:'4p-movement-stress',mapId:'ta-41x21',syntheticStress:true,simulatedMultiOwner:true},
  'companion-ai':{label:'Companions · fixed opening roster',companion:true},
  'encounter-active':{label:'Normal map · active encounter',minEnemies:6},
  'route-preview':{label:'Normal map · route previews',minEnemies:4},
@@ -31,14 +63,47 @@ const BENCHMARK_RENDER_VARIANTS={
 const BENCHMARK_SHADOW_BASELINE='2074db0669329cc3b978aff9c8833b903fb89f7f';
 let benchmarkRun=null,benchmarkReport=null,benchmarkPanel=null,benchmarkTrainingSetup=false;
 
-function benchmarkPlan(preset,shadowMode,current){
+function benchmarkPlan(preset,shadowMode,current,navigationMode='C'){
+ const navConfigs=navigationMode==='compare-abc'?['A','B','C']:[navigationMode];
  const sides=shadowMode==='compare'?[true,false]:[shadowMode==='current'?current:shadowMode==='on'];
+ const reps=navigationMode==='compare-abc'?Math.min(preset.repetitions,2):preset.repetitions;
  const plan=[];
- for(let rep=1;rep<=preset.repetitions;rep++){
-  const order=rep%2===0?[...sides].reverse():sides;
-  for(const shadows of order)plan.push({rep,shadows});
+ for(let rep=1;rep<=reps;rep++){
+  const shadowOrder=rep%2===0?[...sides].reverse():sides;
+  const navOrder=rep%2===0?[...navConfigs].reverse():navConfigs;
+  for(const navConfig of navOrder)
+   for(const shadows of shadowOrder)plan.push({rep,shadows,navConfig});
  }
  return plan;
+}
+
+function benchmarkApplyNavigationConfig(config){
+ const spec=BENCHMARK_NAV_MODES[config]||BENCHMARK_NAV_MODES.C;
+ if(typeof navOptimizationEnabled!=='undefined')navOptimizationEnabled=!!spec.opt;
+ if(typeof navOccupancyEnabled!=='undefined')navOccupancyEnabled=!!spec.occ;
+ if(typeof invalidateNavigationCache==='function')invalidateNavigationCache();
+ if(typeof syncMovementLabControls==='function')syncMovementLabControls();
+}
+
+function benchmarkRestoreNavigationState(run){
+ if(typeof resetNavTelemetry==='function')resetNavTelemetry(false);
+ benchmarkApplyNavigationConfig('C');
+ if(run?.dynamicMapApplied){
+  if(typeof restoreDefaultStageMap==='function')restoreDefaultStageMap();
+  if(state&&state===run.battle&&state.training){
+   state.trainingCustomObstacles=false;
+   state.trainingEnemyAttacks=false;
+   state.players=[0];
+   state.squads=[];state.enemies=[];state.effects=[];state.strikes=[];state.terrainImpacts=[];state.skillAreas=[];
+   state.nextId=0;
+   if(typeof clearViewerControls==='function')clearViewerControls();
+   if(typeof clearWalkingVisuals==='function')clearWalkingVisuals();
+   if(typeof resetCameraView==='function')resetCameraView();
+   if(typeof makeCards==='function')makeCards();
+   if(typeof syncHUD==='function')syncHUD();
+  }
+  if(typeof invalidateNavigationCache==='function')invalidateNavigationCache();
+ }
 }
 
 function benchmarkTrainingLayout(armies,active){
@@ -74,6 +139,240 @@ function benchmarkPrepareTraining(scenario){
  return layout;
 }
 
+function benchmarkDynamicClampTile(x,z){
+ const tx=clamp(Math.round(x),1,Math.max(1,W-2)),tz=clamp(Math.round(z),1,Math.max(1,H-2));
+ if(!blocked(tx,tz))return {x:tx,z:tz};
+ for(let r=1;r<=4;r++){
+  for(let dz=-r;dz<=r;dz++)for(let dx=-r;dx<=r;dx++){
+   const nx=clamp(tx+dx,1,Math.max(1,W-2)),nz=clamp(tz+dz,1,Math.max(1,H-2));
+   if(!blocked(nx,nz))return {x:nx,z:nz};
+  }
+ }
+ return {x:tx,z:tz};
+}
+
+function benchmarkPrepareDynamic(scenario,run){
+ if(!startTrainingGround())throw Error('Dynamic movement benchmarks require a local session.');
+ if(typeof applyStageMap==='function'&&scenario.mapId)applyStageMap(scenario.mapId);
+ run.dynamicMapApplied=true;
+ state.trainingCustomObstacles=true;
+ state.trainingDummyInvincible=true;
+ const kind=scenario.dynamic;
+ const combatActive=kind==='hostile-chokepoint'||kind==='large-battlefield'||kind==='4p-movement-stress';
+ state.trainingEnemyAttacks=combatActive;
+ state.players=kind==='4p-movement-stress'?[0,1,2,3]:[0];
+ if(typeof invalidateNavigationCache==='function')invalidateNavigationCache();
+ if($('trainingLog'))$('trainingLog').open=false;
+ if($('trainingEnemyAttacks'))$('trainingEnemyAttacks').checked=combatActive;
+ if($('trainingInvincible'))$('trainingInvincible').checked=true;
+
+ const alliesLayout=[],enemiesLayout=[],schedules=[];
+ const addSchedule=(unit,waypoints,startIndex=0,renewInterval=1.8,stagger=0)=>{
+  const clean=waypoints.map(([x,z])=>benchmarkDynamicClampTile(x,z));
+  const idx=startIndex%clean.length;
+  schedules.push({id:unit.id,waypoints:clean,wpIndex:idx,renewInterval,nextCheckAt:stagger});
+  const first=clean[idx];
+  move(unit,first.x,first.z);
+ };
+ const placeUnit=(owner,archetype,type,x,z)=>{
+  const p=benchmarkDynamicClampTile(x,z);
+  const before=state.squads.length;
+  if(!recruit(owner,archetype,type,{position:p}))throw Error('Dynamic unit placement failed at '+p.x+','+p.z);
+  const created=state.squads.slice(before);
+  for(const u of created)alliesLayout.push([Math.round(u.x),Math.round(u.z)]);
+  return created;
+ };
+ const placeEnemy=(enemyKind,x,z)=>{
+  const p=benchmarkDynamicClampTile(x,z);
+  spawn({position:p,kind:enemyKind,side:0,invulnerable:true,trainingDummy:true});
+  enemiesLayout.push([p.x,p.z]);
+  return state.enemies.at(-1);
+ };
+
+ if(kind==='100-marching'){
+  // 10 Regiments = 20 detachments = 100 rendered figures in 10 unobstructed 2-tile-spaced lanes.
+  const rows=[1,3,5,7,9,11,13,15,17,19];
+  rows.forEach((z,i)=>{
+   const [alpha,bravo]=placeUnit(0,'regiment','vanguard',2,z);
+   addSchedule(alpha,[[36,z],[2,z]],0,1.4,(i%5)*.22);
+   addSchedule(bravo,[[37,z],[3,z]],0,1.4,(i%5)*.22);
+  });
+ }else if(kind==='200-marching'){
+  // 20 Regiments = 40 detachments = 200 rendered figures across 10 wide unobstructed lanes (2 synchronized waves per row).
+  const rows=[2,4,6,8,10,12,14,16,18,20];
+  rows.forEach((z,i)=>{
+   const [a1,b1]=placeUnit(0,'regiment','vanguard',2,z);
+   const [a2,b2]=placeUnit(0,'regiment','vanguard',7,z);
+   addSchedule(a1,[[35,z],[2,z]],0,1.4,(i%5)*.2);
+   addSchedule(b1,[[36,z],[3,z]],0,1.4,(i%5)*.2);
+   addSchedule(a2,[[40,z],[7,z]],0,1.4,(i%5)*.2+.1);
+   addSchedule(b2,[[41,z],[8,z]],0,1.4,(i%5)*.2+.1);
+  });
+ }else if(kind==='100-congested'){
+  // 10 Regiments = 20 detachments = 100 rendered figures repeatedly crossing through a tight central corridor.
+  const rows=[8,9,10,11,12];
+  rows.forEach((z,i)=>{
+   const [wa,wb]=placeUnit(0,'regiment','vanguard',12,z);
+   const [ea,eb]=placeUnit(0,'regiment','lancer',27,z);
+   const crossZ=rows[(rows.length-1-i)];
+   addSchedule(wa,[[28,crossZ],[12,z]],0,1.2,i*.18);
+   addSchedule(wb,[[29,crossZ],[13,z]],0,1.2,i*.18);
+   addSchedule(ea,[[12,crossZ],[27,z]],0,1.2,i*.18+.09);
+   addSchedule(eb,[[13,crossZ],[28,z]],0,1.2,i*.18+.09);
+  });
+ }else if(kind==='200-congested'){
+  // 20 Regiments = 40 detachments = 200 rendered figures in dense 4-way formation crossings.
+  const ewRows=[9,10,11,12,13,14];
+  ewRows.forEach((z,i)=>{
+   const [wa,wb]=placeUnit(0,'regiment','vanguard',14,z);
+   const [ea,eb]=placeUnit(0,'regiment','lancer',29,z);
+   const oppZ=ewRows[ewRows.length-1-i];
+   addSchedule(wa,[[30,oppZ],[14,z]],0,1.25,(i%4)*.2);
+   addSchedule(wb,[[31,oppZ],[15,z]],0,1.25,(i%4)*.2);
+   addSchedule(ea,[[14,oppZ],[29,z]],0,1.25,(i%4)*.2+.1);
+   addSchedule(eb,[[15,oppZ],[30,z]],0,1.25,(i%4)*.2+.1);
+  });
+  const nsCols=[19,21,23,25];
+  nsCols.forEach((x,i)=>{
+   const [na,nb]=placeUnit(0,'regiment','knight',x,5);
+   const [sa,sb]=placeUnit(0,'regiment','archer',x,19);
+   const oppX=nsCols[nsCols.length-1-i];
+   addSchedule(na,[[oppX,19],[x,5]],0,1.25,i*.22);
+   addSchedule(nb,[[oppX+1,19],[x+1,5]],0,1.25,i*.22);
+   addSchedule(sa,[[oppX,5],[x,19]],0,1.25,i*.22+.11);
+   addSchedule(sb,[[oppX+1,5],[x+1,19]],0,1.25,i*.22+.11);
+  });
+ }else if(kind==='hostile-chokepoint'){
+  // 8 Regiments (16) + 2 Warbands (2) + 2 Lone Heroes (2) = 20 allied entities (92 figures) + 16 enemies (16 figures).
+  const allyStarts=[
+   ['regiment','vanguard',6,4],['regiment','lancer',6,6],['regiment','vanguard',6,10],['regiment','knight',6,12],
+   ['regiment','vanguard',6,16],['regiment','archer',9,5],['regiment','lancer',9,10],['regiment','vanguard',9,16],
+   ['hero','vanguard',18,6],['hero','lancer',18,14],['lone','vanguard',8,8],['lone','vanguard',8,14]
+  ];
+  const eastTargets=[[34,6],[34,13],[34,7],[34,14],[20,10],[34,6]];
+  const westTargets=[[6,5],[6,10],[6,16],[8,11],[6,4],[6,17]];
+  allyStarts.forEach(([arch,type,x,z],i)=>{
+   const units=placeUnit(0,arch,type,x,z);
+   units.forEach((u,h)=>{
+    const e=eastTargets[(i+h)%eastTargets.length],w=westTargets[(i+h)%westTargets.length];
+    addSchedule(u,[e,w],0,1.6,(i%6)*.22);
+   });
+  });
+  const enemySpecs=[
+   ['brute',14,4],['brute',15,5],['brute',14,10],['brute',15,11],['brute',14,16],['brute',15,17],
+   ['brute',26,6],['brute',27,7],['brute',26,13],['brute',27,14],
+   ['wisp',20,5],['wisp',20,10],['wisp',20,15],['swift',31,6],['swift',31,10],['swift',31,14]
+  ];
+  for(const [ek,x,z] of enemySpecs)placeEnemy(ek,x,z);
+ }else if(kind==='large-battlefield'){
+  // sc-55x25: 12 Regiments (24) + 4 Warbands (4) + 2 Lone Heroes (2) = 30 allied entities (142 figures) + 24 enemies (24 figures).
+  const zones=[[14,5],[23,20],[32,5],[41,20],[50,5]];
+  const allySpecs=[
+   ['regiment','vanguard',6,5],['regiment','lancer',6,9],['regiment','archer',6,13],['regiment','knight',6,17],
+   ['regiment','vanguard',11,5],['regiment','lancer',11,18],['regiment','vanguard',20,6],['regiment','knight',20,18],
+   ['regiment','archer',29,6],['regiment','lancer',29,18],['regiment','vanguard',38,7],['regiment','knight',38,18],
+   ['hero','vanguard',14,7],['hero','lancer',23,18],['hero','archer',32,7],['hero','knight',41,18],
+   ['lone','vanguard',16,12],['lone','vanguard',34,12]
+  ];
+  allySpecs.forEach(([arch,type,x,z],i)=>{
+   const units=placeUnit(0,arch,type,x,z);
+   units.forEach((u,h)=>{
+    const tour=Array.from({length:zones.length},(_,k)=>{
+     const [zx,zz]=zones[(i+k+h)%zones.length];
+     return [zx+((i+h)%3)-1,zz+((i%2)?1:-1)];
+    });
+    addSchedule(u,tour,0,1.8,(i%6)*.25);
+   });
+  });
+  const enemyKinds=['brute','wisp','swift'];
+  zones.forEach(([zx,zz],zi)=>{
+   const offsets=[[-1,-1],[1,-1],[0,1],[2,0],[-2,1]];
+   const count=zi<4?5:4;
+   for(let j=0;j<count;j++){
+    const [dx,dz]=offsets[j];
+    placeEnemy(enemyKinds[(zi+j)%3],zx+dx,zz+dz);
+   }
+  });
+ }else if(kind==='4p-movement-stress'){
+  // ta-41x21: 4 simulated players × (3 Regiments + 1 Warband) = 28 allied entities (140 figures) + 16 enemies (16 figures).
+  const waypoints=[[15,4],[35,10],[15,16],[6,10],[25,6],[25,14]];
+  const ownerOrigins=[[4,5],[4,15],[12,4],[12,16]];
+  const ownerRoster=[['regiment','vanguard'],['regiment','lancer'],['regiment','archer'],['hero','knight']];
+  for(let owner=0;owner<4;owner++){
+   const [ox,oz]=ownerOrigins[owner];
+   ownerRoster.forEach(([arch,type],slot)=>{
+    const units=placeUnit(owner,arch,type,ox+(slot%2)*3,oz+Math.floor(slot/2)*2);
+    units.forEach((u,h)=>{
+     const tour=Array.from({length:waypoints.length},(_,k)=>{
+      const [wx,wz]=waypoints[(owner*2+k)%waypoints.length];
+      return [wx+((slot+h)%3)-1,wz+(owner%2?1:-1)];
+     });
+     addSchedule(u,tour,0,2.2,owner*.55+slot*.12);
+    });
+   });
+  }
+  const enemySpots=[
+   ['brute',15,3],['wisp',16,4],['swift',14,5],['wisp',17,5],
+   ['brute',15,17],['wisp',16,16],['swift',14,15],['wisp',17,15],
+   ['brute',25,10],['swift',26,9],['wisp',26,11],['brute',34,9],
+   ['brute',35,11],['wisp',36,10],['swift',33,10],['wisp',35,8]
+  ];
+  for(const [ek,x,z] of enemySpots)placeEnemy(ek,x,z);
+ }else{
+  throw Error('Unknown dynamic scenario: '+kind);
+ }
+
+ run.dynamicState={kind,combatActive,schedules,nextReplenishAt:.5};
+ if(state.squads.length)setSelected(state.squads[0].id);
+ resetCameraView();
+ if(typeof CAMERA_MAX_SPAN==='number'&&typeof CAMERA_DEFAULT_SPAN==='number'&&typeof updateCameraPose==='function'){
+  cameraRig.span=Math.min(CAMERA_MAX_SPAN,Math.max(CAMERA_DEFAULT_SPAN,W*.56));
+  updateCameraPose();
+ }
+ if($('trainingControls')&&!$('trainingControls').hidden)$('trainingCollapse').click();
+ if(typeof makeCards==='function')makeCards();
+ if(typeof syncHUD==='function')syncHUD();
+ return {allies:alliesLayout,enemies:enemiesLayout};
+}
+
+function benchmarkStepDynamicScenario(run){
+ const dyn=run?.dynamicState;
+ if(!dyn||!state||state.phase!=='combat'||state.ended||state.paused)return;
+ const nowSim=state.time;
+ if(dyn.combatActive&&nowSim>=dyn.nextReplenishAt){
+  dyn.nextReplenishAt=nowSim+.5;
+  state.beacon=state.maxBeacon;
+  for(const u of state.squads){
+   if(u.retired)continue;
+   if(!u.alive||u.hp<u.maxHp*.55||(u.soldiersMax>0&&u.soldiers<u.soldiersMax)){
+    u.alive=true;u.hp=u.maxHp;u.soldiers=u.soldiersMax;
+    delete u.respawnRemaining;
+    if(benchmarkCapture)benchmarkCapture.count('casualtyReplenishments');
+   }
+  }
+  for(const e of state.enemies){
+   if(e.hp<e.maxHp)e.hp=e.maxHp;
+  }
+ }
+ for(const entry of dyn.schedules){
+  if(nowSim<entry.nextCheckAt)continue;
+  const u=state.squads[entry.id];
+  if(!u||!u.alive||u.retired){entry.nextCheckAt=nowSim+entry.renewInterval;continue;}
+  const goal=entry.waypoints[entry.wpIndex];
+  const arrived=Math.hypot(u.x-goal.x,u.z-goal.z)<1.6;
+  const idle=!u.route?.length&&((u.moveVelocity||0)<.08);
+  if(arrived||idle){
+   if(arrived)entry.wpIndex=(entry.wpIndex+1)%entry.waypoints.length;
+   const target=entry.waypoints[entry.wpIndex];
+   move(u,target.x,target.z);
+   if(benchmarkCapture)benchmarkCapture.count('orderRenewals');
+   entry.nextCheckAt=nowSim+entry.renewInterval;
+  }else{
+   entry.nextCheckAt=nowSim+.45;
+  }
+ }
+}
+
 function benchmarkDraftRandom(){
  // Fixed draws for the existing legal draft options, in slot order.
  const draws=[.1,.1,.1,.3,.45,.6,.8,.9];
@@ -97,6 +396,10 @@ function benchmarkRig(){
   framebuffer:{width:canvas.width,height:canvas.height},devicePixelRatio:devicePixelRatio,renderPixelRatio:renderer.getPixelRatio(),
   renderResolution:activeRenderResolution(),
   sphereMode:activeSphereMode(),terrainMode:activeTerrainMode(),figureSilhouetteMode:activeFigureSilhouetteMode(),
+  navigationConfig:benchmarkActiveNavConfig(),
+  navOptimizationEnabled:typeof navOptimizationEnabled==='undefined'?null:!!navOptimizationEnabled,
+  navOccupancyEnabled:typeof navOccupancyEnabled==='undefined'?null:!!navOccupancyEnabled,
+  mapId:typeof activeMapId==='string'?activeMapId:'outpost-07',
   receiverPolicy:!shadowsEnabled||shadowVariant==='receiver-overlays-off'?'off':
    shadowVariant===BENCHMARK_SELECTIVE_RECEIVERS?'selective':'full',
   shadows:{enabled:shadowsEnabled,mapWidth:sun.shadow.mapSize.x,mapHeight:sun.shadow.mapSize.y,
@@ -123,7 +426,7 @@ function benchmarkReady(run){
  if(scenario.showcase)return state.phase==='showcase';
  if(state.phase!=='combat'||state.ended)return false;
  if(run.nextWave&&benchmarkSameWave(run.armedWave,benchmarkWaveIdentity()))return false;
- if(scenario.armies)return state.training;
+ if(scenario.armies||scenario.dynamic)return state.training;
  if(state.training)return false;
  if(scenario.online&&(!['host','guest'].includes(net.mode)||net.members.length<(scenario.four?4:2)))return false;
  if(scenario.role&&net.mode!==scenario.role)return false;
@@ -172,13 +475,18 @@ function benchmarkRestoreRenderVariant(run){
 function benchmarkPrepare(run,now){
  const {scenario}=run;
  run.armedWave=benchmarkWaveIdentity();
- run.layout=null;run.held=null;
+ run.layout=null;run.held=null;run.dynamicState=null;
+ benchmarkApplyNavigationConfig(run.plan[run.index].navConfig);
  if(scenario.showcase)run.layout={allies:state.squads.map(({x,z})=>[x,z]),enemies:[]};
- if(scenario.armies||scenario.companion){
+ if(scenario.armies||scenario.dynamic||scenario.companion){
   const prepared=runLocalMutation('local-benchmark-setup',()=>{
    if(scenario.armies){
     benchmarkTrainingSetup=true;
     try{run.layout=benchmarkPrepareTraining(scenario);}
+    finally{benchmarkTrainingSetup=false;}
+   }else if(scenario.dynamic){
+    benchmarkTrainingSetup=true;
+    try{run.layout=benchmarkPrepareDynamic(scenario,run);}
     finally{benchmarkTrainingSetup=false;}
    }else{
     $('soloAiCount').value='3';
@@ -222,7 +530,7 @@ function benchmarkStart(options={}){
  const scenarioId=options.scenario||'training-50-idle',presetId=options.preset||'quick';
  const scenario=BENCHMARK_SCENARIOS[scenarioId],preset=BENCHMARK_PRESETS[presetId];
  if(!Object.hasOwn(BENCHMARK_SCENARIOS,scenarioId)||!Object.hasOwn(BENCHMARK_PRESETS,presetId))throw Error('Choose a valid scenario and preset.');
- const automatic=!!(scenario.armies||scenario.companion||scenario.showcase);
+ const automatic=!!(scenario.armies||scenario.dynamic||scenario.companion||scenario.showcase);
  if(!!scenario.showcase!==(state.phase==='showcase'))throw Error('Choose a scenario for the current level.');
  if(automatic&&!scenario.showcase&&(net.mode!=='solo'||(state.phase!=='menu'&&!state.training)))
   throw Error('Return to the main menu or Training Ground before starting an automatic scenario.');
@@ -232,6 +540,8 @@ function benchmarkStart(options={}){
  if(!automatic&&state.phase==='menu')throw Error('Prepare the normal-map run, then arm the capture.');
  const renderVariant=options.renderVariant||'reference';
  if(!Object.hasOwn(BENCHMARK_RENDER_VARIANTS,renderVariant))throw Error('Choose a valid rendering diagnostic.');
+ const navigationMode=options.navigationMode||'C';
+ if(!Object.hasOwn(BENCHMARK_NAV_MODES,navigationMode))throw Error('Choose a valid navigation comparison mode.');
  const sphereMode=options.sphereMode??(renderVariant===BENCHMARK_SELECTIVE_RECEIVERS?'fast':'full');
  const sphereReceivers=options.sphereReceivers??(sphereMode==='fast'||renderVariant===BENCHMARK_SELECTIVE_RECEIVERS?'selective':'full');
  const terrainMode=options.terrainMode??activeTerrainMode();
@@ -250,17 +560,22 @@ function benchmarkStart(options={}){
   throw Error('Rendering diagnostics require an individual Training scenario with shadows on.');
  const shadowMode=diagnostic?'on':scenario.matched?'compare':options.shadows||'current';
  if(!['current','on','off','compare'].includes(shadowMode))throw Error('Choose a valid shadow condition.');
+ if(navigationMode==='compare-abc'&&shadowMode==='compare')
+  throw Error('A/B/C navigation comparison requires a fixed shadow condition (current, on, or off).');
  const rawManual=options.manual||{},hz=Number(rawManual.displayHz);
  const manual={device:benchmarkText(rawManual.device),os:benchmarkText(rawManual.os),
   displayHz:Number.isFinite(hz)&&hz>0&&hz<=1000?hz:null,session:benchmarkText(rawManual.session),notes:benchmarkText(rawManual.notes)};
  const report={schemaVersion:1,benchmarkVersion:BENCHMARK_VERSION,sourceCommit:BENCHMARK_BUILD.commit,
   sourceDirty:BENCHMARK_BUILD.dirty,referenceCommit:BENCHMARK_REFERENCE,scenario:{id:scenarioId,label:scenario.label,
-   syntheticStress:!!(scenario.armies&&scenario.armies>MAX_SLOTS),automatic,layout:null},
+   syntheticStress:!!((scenario.armies&&scenario.armies>MAX_SLOTS)||scenario.syntheticStress),automatic,
+   dynamic:!!scenario.dynamic,simulatedMultiOwner:!!scenario.simulatedMultiOwner,mapId:scenario.mapId||null,layout:null},
   renderingExperiment:{id:renderVariant,label:BENCHMARK_RENDER_VARIANTS[renderVariant],baselineCommit:BENCHMARK_SHADOW_BASELINE},
+  navigationExperiment:{mode:navigationMode,label:BENCHMARK_NAV_MODES[navigationMode].label},
   preset:{id:presetId,...preset},startedUtc:new Date().toISOString(),status:'running',captures:[]};
  const originalGraphics=diagnostic?{mapWidth:sun.shadow.mapSize.x,mapHeight:sun.shadow.mapSize.y}:null;
- const run={scenario,preset,manual,report,automatic,renderVariant,sphereMode,sphereReceivers,terrainMode,figureSilhouetteMode,renderResolution,originalGraphics,originalShadows:shadowsEnabled,
-  nextWave:!automatic&&!!options.nextWave,plan:benchmarkPlan(preset,shadowMode,shadowsEnabled),index:0,phase:'setup'};
+ const run={scenario,preset,manual,report,automatic,renderVariant,navigationMode,sphereMode,sphereReceivers,terrainMode,figureSilhouetteMode,renderResolution,originalGraphics,originalShadows:shadowsEnabled,
+  dynamicMapApplied:false,dynamicState:null,
+  nextWave:!automatic&&!!options.nextWave,plan:benchmarkPlan(preset,shadowMode,shadowsEnabled,navigationMode),index:0,phase:'setup'};
  benchmarkReport=report;benchmarkRun=run;
  run.onVisibility=()=>{if(document.hidden)benchmarkFinishRun('page-hidden');};
  document.addEventListener('visibilitychange',run.onVisibility);
@@ -279,7 +594,8 @@ function benchmarkCloseCapture(now,status,errors){
  benchmarkCleanupStep(errors,'Check final capture conditions',()=>benchmarkCheckConditions(capture));
  benchmarkCleanupStep(errors,'Record final population',()=>capture.observe(end,true));
  const report=benchmarkCleanupStep(errors,'Finalize capture',()=>capture.close(end,benchmarkUpdatePanel));
- if(report)run.report.captures.push({repetition:run.plan[run.index].rep,shadowCondition:run.plan[run.index].shadows,renderVariant:run.renderVariant,
+ if(report)run.report.captures.push({repetition:run.plan[run.index].rep,shadowCondition:run.plan[run.index].shadows,
+  navigationConfig:run.plan[run.index].navConfig,renderVariant:run.renderVariant,
   status,environment:run.environment,settings:run.settings,rosterAtStart:run.roster,...report});
 }
 
@@ -296,6 +612,7 @@ function benchmarkFinishRun(status,errors=[]){
  benchmarkCleanupStep(errors,'Restore player resolution',syncWebGLResolution);
  benchmarkCleanupStep(errors,'Restore shadow-map diagnostic',()=>benchmarkRestoreRenderVariant(run));
  benchmarkCleanupStep(errors,'Restore original shadows',()=>benchmarkSetShadow(run.originalShadows));
+ benchmarkCleanupStep(errors,'Restore navigation state',()=>benchmarkRestoreNavigationState(run));
  benchmarkCleanupStep(errors,'Remove visibility listener',()=>document.removeEventListener('visibilitychange',run.onVisibility));
  benchmarkCleanupStep(errors,'Remove context-loss listener',()=>canvas.removeEventListener('webglcontextlost',benchmarkFailRender));
  run.report.status=errors.length?'cleanup-failed':status;
@@ -334,7 +651,7 @@ function benchmarkCheckConditions(capture){
 function benchmarkCompareCases(run,capture){
  const first=run.report.captures[0];
  if(!first)return;
- for(const key of ['camera','selection','viewport','framebuffer','devicePixelRatio','renderPixelRatio','renderResolution','terrainMode','sphereMode','figureSilhouetteMode'])
+ for(const key of ['camera','selection','viewport','framebuffer','devicePixelRatio','renderPixelRatio','renderResolution','terrainMode','sphereMode','figureSilhouetteMode','mapId'])
   if(JSON.stringify(first.settings[key])!==JSON.stringify(run.settings[key]))capture.changed.add('betweenCases.'+key);
  const rosterKey=roster=>JSON.stringify(roster.map(({owner,archetype,type,cost,level})=>[owner,archetype,type,cost,level]).sort());
  if(rosterKey(first.rosterAtStart)!==rosterKey(run.roster))capture.changed.add('betweenCases.roster');
@@ -390,6 +707,7 @@ function benchmarkTick(now){
    return null;
   }
  }
+ if(run.dynamicState&&(run.phase==='warmup'||run.phase==='capture'))benchmarkStepDynamicScenario(run);
  if(now>=run.nextUi){
   run.nextUi=now+1000;
   if(benchmarkCapture){benchmarkCheckConditions(benchmarkCapture);benchmarkCapture.observe(now);}
@@ -402,7 +720,8 @@ function benchmarkTick(now){
 function benchmarkStatus(){
  const run=benchmarkRun,capture=benchmarkCapture,now=performance.now();
  if(!run)return {phase:benchmarkReport?.status||'idle',captures:benchmarkReport?.captures.length||0};
- return {phase:run.phase,case:run.index+1,cases:run.plan.length,shadows:run.plan[run.index]?.shadows,renderVariant:run.renderVariant,
+ return {phase:run.phase,case:run.index+1,cases:run.plan.length,shadows:run.plan[run.index]?.shadows,
+  navConfig:run.plan[run.index]?.navConfig,renderVariant:run.renderVariant,
   remainingMs:Math.max(0,(capture?.until??run.warmedAt??now)-now),captures:run.report.captures.length};
 }
 
@@ -427,11 +746,12 @@ function benchmarkUpdatePanel(message){
  if($('showcaseControls'))$('showcaseControls').disabled=!!benchmarkRun;
  const times=state.remainingMs===undefined?'':' · '+Math.ceil(state.remainingMs/1000)+' s left';
  const condition=state.shadows===undefined?'':' · shadows '+(state.shadows?'on':'off');
+ const navLabel=state.navConfig&&(benchmarkRun?.navigationMode!=='C'||benchmarkRun?.scenario?.dynamic)?' · nav '+state.navConfig:'';
  const label=state.phase==='between'?(benchmarkRun?.automatic?'Preparing next case':'Prepare a fresh run and continue'):
   state.phase==='warmup'&&!state.remainingMs?'Waiting for the selected combat condition':state.phase;
  const cleanupMessage=benchmarkReport?.cleanupErrors?.join(' · ');
  $('benchmarkProgress').textContent=message||(cleanupMessage?label+' · '+cleanupMessage:
-  label+(state.cases?' · '+state.case+'/'+state.cases:'')+condition+times);
+  label+(state.cases?' · '+state.case+'/'+state.cases:'')+condition+navLabel+times);
  $('benchmarkStart').disabled=!!benchmarkRun;
  $('benchmarkStop').disabled=!benchmarkRun;
  $('benchmarkContinue').hidden=state.phase!=='between'||!!benchmarkRun?.automatic;
@@ -463,6 +783,7 @@ function benchmarkOpen(){
    <form id="benchmarkForm">
     <label>Scenario <select id="benchmarkScenario"></select></label>
     <label>Preset <select id="benchmarkPreset"><option value="quick">Quick · 10 + 30 s</option><option value="formal">Formal · 15 + 60 s × 3</option><option value="thermal">Android thermal · 5 min capture</option></select></label>
+    <label>Navigation <select id="benchmarkNavigation"><option value="C">C · Optimized + Occupancy (default)</option><option value="B">B · Optimized, Occupancy off</option><option value="A">A · Legacy A*, Occupancy off</option><option value="compare-abc">Compare A / B / C</option></select></label>
     <label>Shadows <select id="benchmarkShadows"><option value="current">Current</option><option value="on">On</option><option value="off">Off</option><option value="compare">Compare on/off</option></select></label>
     <label>Rendering diagnostic <select id="benchmarkRenderVariant"></select></label>
     <label>Spheres <select id="benchmarkSpheres"><option value="">Diagnostic default</option><option value="fast">Fast</option><option value="full">Full</option></select></label>
@@ -482,17 +803,21 @@ function benchmarkOpen(){
    </form>`;
   stage.querySelector('.hudPanels').insertBefore(benchmarkPanel,$('trainingPanel'));
   addRenderResolutionOptions($('benchmarkResolution'));
-  const variants=$('benchmarkRenderVariant'),shadowSelect=$('benchmarkShadows');
+  const variants=$('benchmarkRenderVariant'),shadowSelect=$('benchmarkShadows'),navSelect=$('benchmarkNavigation');
   for(const [id,label] of Object.entries(BENCHMARK_RENDER_VARIANTS))variants.add(new Option(label,id));
   variants.onchange=()=>{
    shadowSelect.disabled=variants.value!=='reference';
    if(shadowSelect.disabled)shadowSelect.value='on';
   };
+  navSelect.onchange=()=>{
+   if(navSelect.value==='compare-abc'&&shadowSelect.value==='compare')shadowSelect.value='current';
+  };
   const perform=fn=>()=>{try{fn();}catch(error){benchmarkUpdatePanel(error.message);}};
   $('benchmarkForm').onsubmit=event=>{
    event.preventDefault();
    perform(()=>benchmarkStart({scenario:$('benchmarkScenario').value,preset:$('benchmarkPreset').value,
-    shadows:shadowSelect.value,renderVariant:variants.value,sphereMode:$('benchmarkSpheres').value||undefined,
+    navigationMode:navSelect.value,shadows:shadowSelect.value,renderVariant:variants.value,
+    sphereMode:$('benchmarkSpheres').value||undefined,
     sphereReceivers:$('benchmarkSphereReceivers').value||undefined,terrainMode:$('benchmarkTerrain').value,
     figureSilhouetteMode:$('benchmarkSilhouettes').value,renderResolution:$('benchmarkResolution').value||undefined,nextWave:$('benchmarkNextWave').checked,
     manual:{device:$('benchmarkDevice').value,os:$('benchmarkOS').value,displayHz:$('benchmarkHz').value,
@@ -505,7 +830,7 @@ function benchmarkOpen(){
   for(const type of ['keydown','pointerdown','pointerup'])benchmarkPanel.addEventListener(type,event=>event.stopPropagation());
  }
  const scenarios=Object.entries(BENCHMARK_SCENARIOS).filter(([,scenario])=>
-  state.phase==='showcase'?scenario.showcase:!scenario.showcase&&(developmentDiagnostics||scenario.armies));
+  state.phase==='showcase'?scenario.showcase:!scenario.showcase&&(developmentDiagnostics||scenario.armies||scenario.dynamic));
  const select=$('benchmarkScenario'),selectedId=select.value;
  select.replaceChildren(...scenarios.map(([id,scenario])=>new Option(scenario.label,id)));
  if(scenarios.some(([id])=>id===selectedId))select.value=selectedId;

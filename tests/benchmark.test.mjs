@@ -640,3 +640,41 @@ test('a final capture observation failure still closes the capture and terminate
  assert.equal(doc.captures.length,1);
  assert.equal(run('benchmarkStatus().phase'),'cleanup-failed');
 });
+
+test('NAV-01-P01 A/B/C navigation comparison plans stay bounded and restore Config C on completion or stop',()=>{
+ const {run,context,setTime}=harness();
+ context.navOptimizationEnabled=true;
+ context.navOccupancyEnabled=true;
+ let tickRecording=false,invalidations=0,restoredDefaultMap=0;
+ context.resetNavTelemetry=rec=>{tickRecording=!!rec;};
+ context.getNavTelemetry=()=>({expandedNodes:120,cacheHits:8,cacheMisses:12,sharedGoalHits:2,controlledRepaths:3,occupancyQueries:45,occupancyQueryMs:1.2,occupancyTickMs:[.1,.2,.3]});
+ context.invalidateNavigationCache=()=>{invalidations++;};
+ context.restoreDefaultStageMap=()=>{restoredDefaultMap++;};
+ const quickAbc=plain(run("benchmarkPlan(BENCHMARK_PRESETS.quick,'on',true,'compare-abc')"));
+ assert.deepEqual(quickAbc.map(x=>[x.rep,x.navConfig,x.shadows]),[[1,'A',true],[1,'B',true],[1,'C',true]]);
+ const formalAbc=plain(run("benchmarkPlan(BENCHMARK_PRESETS.formal,'off',true,'compare-abc')"));
+ assert.deepEqual(formalAbc.map(x=>[x.rep,x.navConfig,x.shadows]),[
+  [1,'A',false],[1,'B',false],[1,'C',false],
+  [2,'C',false],[2,'B',false],[2,'A',false]
+ ]);
+ assert.throws(()=>run("benchmarkStart({scenario:'route-preview',shadows:'compare',navigationMode:'compare-abc'})"),/fixed shadow condition/);
+ assert.throws(()=>run("benchmarkStart({scenario:'route-preview',navigationMode:'invalid'})"),/navigation comparison mode/);
+ run("benchmarkStart({scenario:'route-preview',shadows:'on',navigationMode:'compare-abc'})");
+ assert.equal(context.navOptimizationEnabled,false);
+ assert.equal(context.navOccupancyEnabled,false);
+ setTime(10000);run('benchmarkTick(10000)');
+ assert.equal(tickRecording,true);
+ setTime(12000);run("benchmarkCapture.sampleActivity();benchmarkFinishRun('stopped')");
+ assert.equal(context.navOptimizationEnabled,true);
+ assert.equal(context.navOccupancyEnabled,true);
+ assert.equal(tickRecording,false);
+ assert.ok(invalidations>=2);
+ const doc=JSON.parse(run('benchmarkJson()'));
+ assert.equal(doc.navigationExperiment.mode,'compare-abc');
+ assert.equal(doc.captures[0].navigationConfig,'A');
+ assert.equal(doc.captures[0].navigation.config,'A');
+ assert.equal(doc.captures[0].navigation.occupancy.repaths,3);
+ assert.equal(doc.captures[0].navigation.activity.samples,1);
+ assert.equal(restoredDefaultMap,0);
+});
+

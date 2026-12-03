@@ -1,5 +1,5 @@
 // OPT-01B. All collectors, observers and renderer hooks are capture-local.
-const BENCHMARK_VERSION='opt-02b.1';
+const BENCHMARK_VERSION='nav-01-p01.1';
 const BENCHMARK_REFERENCE='7e30c093fdfc5e49d12c33d0534062fe22881070';
 const BENCHMARK_INTERVAL_CAP=131072;
 let benchmarkCapture=null;
@@ -7,6 +7,20 @@ let benchmarkWaveStart=null;
 
 function benchmarkNumber(value){
  return Number.isFinite(value)?Math.round(value*1000)/1000:null;
+}
+
+function benchmarkReadMemory(){
+ try{
+  const m=performance?.memory;
+  if(m&&Number.isFinite(m.usedJSHeapSize))
+   return {used:m.usedJSHeapSize,total:Number.isFinite(m.totalJSHeapSize)?m.totalJSHeapSize:null,limit:Number.isFinite(m.jsHeapSizeLimit)?m.jsHeapSizeLimit:null};
+ }catch{}
+ return null;
+}
+
+function benchmarkActiveNavConfig(){
+ if(typeof navOptimizationEnabled==='undefined'||typeof navOccupancyEnabled==='undefined')return null;
+ return !navOptimizationEnabled?'A':!navOccupancyEnabled?'B':'C';
 }
 
 class BenchmarkStats{
@@ -23,10 +37,11 @@ class BenchmarkStats{
 
 function benchmarkPercentiles(values){
  if(!values.length)return {median:null,p95:null,p99:null};
- values.sort();
- const at=p=>benchmarkNumber(values[Math.ceil(values.length*p)-1]);
- const mid=Math.floor(values.length/2);
- return {median:benchmarkNumber(values.length%2?values[mid]:(values[mid-1]+values[mid])/2),p95:at(.95),p99:at(.99)};
+ const sorted=values instanceof Float32Array?values:Float32Array.from(values);
+ sorted.sort();
+ const at=p=>benchmarkNumber(sorted[Math.ceil(sorted.length*p)-1]);
+ const mid=Math.floor(sorted.length/2);
+ return {median:benchmarkNumber(sorted.length%2?sorted[mid]:(sorted[mid-1]+sorted[mid])/2),p95:at(.95),p99:at(.99)};
 }
 
 class BenchmarkEvents{
@@ -178,6 +193,22 @@ class BenchmarkCapture{
   this.pathScope=null;this.pathDepth=0;
   this.counts=Object.create(null);this.rendererStats=Object.create(null);
   this.sentLength=new BenchmarkStats();this.receivedLength=new BenchmarkStats();
+  this.navConfig=benchmarkActiveNavConfig();
+  this.navOpt=typeof navOptimizationEnabled==='undefined'?null:!!navOptimizationEnabled;
+  this.navOcc=typeof navOccupancyEnabled==='undefined'?null:!!navOccupancyEnabled;
+  this.simSamples=new Float32Array(BENCHMARK_INTERVAL_CAP);this.simStored=0;
+  this.pathSamples=new Float32Array(BENCHMARK_INTERVAL_CAP);this.pathStored=0;
+  this.pathStats=new BenchmarkStats();
+  this.activitySamples=0;
+  this.movingStats=new BenchmarkStats();this.blockedStats=new BenchmarkStats();
+  this.overlapStats=new BenchmarkStats();this.overlapRatioStats=new BenchmarkStats();
+  this.simEntityStats=new BenchmarkStats();this.simAllyStats=new BenchmarkStats();
+  this.simEnemyStats=new BenchmarkStats();this.renderedFigureStats=new BenchmarkStats();
+  this.guestCorrectionDist=new BenchmarkStats();this.guestTeleports=0;
+  this.memStart=benchmarkReadMemory();
+  this.memMinUsed=this.memStart?this.memStart.used:Infinity;
+  this.memPeakUsed=this.memStart?this.memStart.used:-Infinity;
+  if(typeof resetNavTelemetry==='function')resetNavTelemetry(true);
   this.transportRoom=typeof net.channel?.getPeers==='function'?net.channel:null;
   this.transportBefore=this.transportRoom?benchmarkTransportStats(this.transportRoom):null;
   this.progress={expectedWallSec:0,clampedBudgetSec:0,frameAdvanceSec:0,snapshotCorrectionSec:0,clockResets:0};
@@ -222,10 +253,50 @@ class BenchmarkCapture{
  includes(time){return time>=this.start&&time<this.until;}
  add(name,value){
   (this.timings[name]??=new BenchmarkStats()).add(value);
+  if(Number.isFinite(value)){
+   if(name==='authoritativeSimulation'&&this.simStored<this.simSamples.length)this.simSamples[this.simStored++]=value;
+   else if(name.startsWith('pathfinding.')){
+    this.pathStats.add(value);
+    if(this.pathStored<this.pathSamples.length)this.pathSamples[this.pathStored++]=value;
+   }
+  }
  }
  count(name){this.counts[name]=(this.counts[name]||0)+1;}
  stat(name,value){
   (this.rendererStats[name]??=new BenchmarkStats()).add(value);
+ }
+ recordGuestCorrection(distance,snapped){
+  if(!Number.isFinite(distance))return;
+  this.guestCorrectionDist.add(distance);
+  if(snapped)this.guestTeleports++;
+ }
+ sampleActivity(){
+  let simAllies=0,simEnemies=0,figures=0,moving=0,blocked=0,overlap=0;
+  for(const u of state.squads){
+   if(!u.alive||u.retired)continue;
+   simAllies++;
+   figures+=(u.soldiers||0)+(u.archetype==='regiment'?0:1);
+   if((u.moveVelocity||0)>.05||u.route?.length)moving++;
+   if(u.navHostileBlocked)blocked++;
+   if(typeof u.navOccupancyMult==='number'&&u.navOccupancyMult<.99)overlap++;
+  }
+  for(const e of state.enemies){
+   if(!(e.hp>0))continue;
+   simEnemies++;
+   figures++;
+   if((e.moveVelocity||0)>.05||e.route?.length)moving++;
+   if(e.navHostileBlocked)blocked++;
+   if(typeof e.navOccupancyMult==='number'&&e.navOccupancyMult<.99)overlap++;
+  }
+  this.activitySamples++;
+  this.simAllyStats.add(simAllies);
+  this.simEnemyStats.add(simEnemies);
+  this.simEntityStats.add(simAllies+simEnemies);
+  this.renderedFigureStats.add(figures);
+  this.movingStats.add(moving);
+  this.blockedStats.add(blocked);
+  this.overlapStats.add(overlap);
+  this.overlapRatioStats.add(moving>0?overlap/moving:0);
  }
  snapshot(direction,length,now){
   if(!this.includes(now))return;
@@ -271,6 +342,11 @@ class BenchmarkCapture{
   const offsetMs=Math.min(this.until,now)-this.start;
   if((!force&&offsetMs-this.lastPopulation<1000)||this.trajectory.length>=302)return;
   this.lastPopulation=offsetMs;
+  const mem=benchmarkReadMemory();
+  if(mem){
+   this.memMinUsed=Math.min(this.memMinUsed,mem.used);
+   this.memPeakUsed=Math.max(this.memPeakUsed,mem.used);
+  }
   this.trajectory.push(benchmarkPopulation(offsetMs));
  }
  markBattle(now,ending=false){
@@ -304,6 +380,10 @@ class BenchmarkCapture{
   benchmarkCleanupStep(errors,'Restore shadow timing hook',()=>{
    if(this.shadowPassHook&&this.shadowPass.render===this.shadowRender)this.shadowPass.render=this.originalShadowRender;
   });
+  const navSnap=benchmarkCleanupStep(errors,'Read navigation telemetry',()=>typeof getNavTelemetry==='function'?getNavTelemetry():null);
+  benchmarkCleanupStep(errors,'Disable navigation tick telemetry',()=>{
+   if(typeof resetNavTelemetry==='function')resetNavTelemetry(false);
+  });
   const gpu=benchmarkCleanupStep(errors,'Close GPU timing',()=>this.gpu.close());
   const longFrames={'longtask':null,'long-animation-frame':null};
   for(const {type,stat,observer,accept} of this.longObservers){
@@ -326,36 +406,120 @@ class BenchmarkCapture{
    network.transportStatus=network.transportBytes?'available':'unavailable';
    onTransportReady?.();
   });
+  const wallSec=Math.max(1e-6,(end-this.start)/1000);
+  const simSec=Math.max(0,this.progress.frameAdvanceSec);
+  const occTicks=Array.isArray(navSnap?.occupancyTickMs)?navSnap.occupancyTickMs:[];
+  const occTickStats=new BenchmarkStats();
+  for(let i=0;i<occTicks.length;i++)occTickStats.add(occTicks[i]);
+  const simReport=this.timings.authoritativeSimulation?this.timings.authoritativeSimulation.report():new BenchmarkStats().report();
+  const navigation={
+   config:this.navConfig,
+   optimizationEnabled:this.navOpt,
+   occupancyEnabled:this.navOcc,
+   mapId:typeof activeMapId==='string'?activeMapId:'outpost-07',
+   mapWidth:typeof W==='number'?W:null,
+   mapHeight:typeof H==='number'?H:null,
+   simulationUpdateMs:{...simReport,...benchmarkPercentiles(this.simSamples.slice(0,this.simStored))},
+   pathfinding:{
+    requests:this.pathStats.count,
+    requestsPerSimSec:simSec>0?benchmarkNumber(this.pathStats.count/simSec):null,
+    requestsPerWallSec:benchmarkNumber(this.pathStats.count/wallSec),
+    totalMs:this.pathStats.count?benchmarkNumber(this.pathStats.sum):0,
+    meanMs:this.pathStats.count?benchmarkNumber(this.pathStats.sum/this.pathStats.count):0,
+    maxMs:this.pathStats.count?benchmarkNumber(this.pathStats.max):0,
+    ...benchmarkPercentiles(this.pathSamples.slice(0,this.pathStored)),
+    expandedNodes:navSnap?.expandedNodes??0,
+    cacheHits:navSnap?.cacheHits??0,
+    cacheMisses:navSnap?.cacheMisses??0,
+    sharedGoalHits:navSnap?.sharedGoalHits??0
+   },
+   occupancy:{
+    queries:navSnap?.occupancyQueries??0,
+    queriesPerSimSec:simSec>0?benchmarkNumber((navSnap?.occupancyQueries??0)/simSec):null,
+    totalQueryMs:benchmarkNumber(navSnap?.occupancyQueryMs??0),
+    tickSamples:occTicks.length,
+    tickMs:{...occTickStats.report(),...benchmarkPercentiles(occTicks)},
+    repaths:navSnap?.controlledRepaths??0,
+    repathsPerSimSec:simSec>0?benchmarkNumber((navSnap?.controlledRepaths??0)/simSec):null
+   },
+   activity:{
+    samples:this.activitySamples,
+    movingEntities:this.movingStats.report(),
+    blockedEntities:this.blockedStats.report(),
+    alliedOverlappingEntities:this.overlapStats.report(),
+    alliedOverlapRatio:this.overlapRatioStats.report(),
+    simulatedEntities:this.simEntityStats.report(),
+    simulatedAllies:this.simAllyStats.report(),
+    simulatedEnemies:this.simEnemyStats.report(),
+    renderedFigures:this.renderedFigureStats.report(),
+    orderRenewals:this.counts.orderRenewals||0,
+    casualtyReplenishments:this.counts.casualtyReplenishments||0
+   }
+  };
+  const memEnd=benchmarkReadMemory();
+  if(memEnd){
+   this.memMinUsed=Math.min(this.memMinUsed,memEnd.used);
+   this.memPeakUsed=Math.max(this.memPeakUsed,memEnd.used);
+  }
+  const memory=this.memStart&&memEnd?{
+   source:'performance.memory (Chromium JS heap)',
+   startUsedBytes:this.memStart.used,
+   endUsedBytes:memEnd.used,
+   deltaBytes:memEnd.used-this.memStart.used,
+   minUsedBytes:Number.isFinite(this.memMinUsed)?this.memMinUsed:null,
+   peakUsedBytes:Number.isFinite(this.memPeakUsed)?this.memPeakUsed:null,
+   totalHeapBytes:memEnd.total,
+   heapLimitBytes:memEnd.limit
+  }:{source:null,unavailableReason:'performance.memory unavailable in this runtime'};
+  const guestCorrections=this.guestCorrectionDist.count?{
+   samples:this.guestCorrectionDist.count,
+   distanceTiles:this.guestCorrectionDist.report(),
+   snapsOver2_5Tiles:this.guestTeleports
+  }:null;
   return {durationMs:benchmarkNumber(end-this.start),animationCallbacks:this.callbacks.report(end),gameRenderSubmissions:this.renders.report(end),
    cpuWallMs:toReport(this.timings),renderer:toReport(this.rendererStats),shadowPassAttribution:this.shadowPassHook?'Three.js shadowMap.render counter delta':null,
    shadowsByShape:Object.fromEntries(Object.entries(this.shapeStats).map(([label,[casters,receivers]])=>
     [label,{casters:casters.report(),receivers:receivers.report()}])),
    network,
    simulationProgress:Object.fromEntries(Object.entries(this.progress).map(([key,value])=>[key,benchmarkNumber(value)])),
+   navigation,memory,guestCorrections,
    populationTrajectory:this.trajectory,battleWindows:this.battleWindows,changedConditions:[...this.changed],longFrames,gpu,physicalPresentation:null,
    detailedCpuTrace:null,memoryTrace:null,gcTrace:null};
  }
 }
 
 function benchmarkPopulation(offsetMs){
- let armies=0,detachments=0,liveArmies=0,liveDetachments=0,alliedFigures=0,liveEnemies=0,retired=0;
+ let armies=0,detachments=0,liveArmies=0,liveDetachments=0,liveSquadEntities=0,alliedFigures=0,liveEnemies=0,retired=0;
+ let movingEntities=0,blockedEntities=0,alliedOverlappingEntities=0;
  for(const unit of state.squads){
   if(unit.retired){retired++;continue;}
   if(unit.cost>0)armies++;
   if(unit.archetype==='regiment')detachments++;
   if(!unit.alive)continue;
+  liveSquadEntities++;
   if(unit.cost>0)liveArmies++;
   if(unit.archetype==='regiment')liveDetachments++;
   alliedFigures+=(unit.soldiers||0)+(unit.archetype==='regiment'?0:1);
+  if((unit.moveVelocity||0)>.05||unit.route?.length)movingEntities++;
+  if(unit.navHostileBlocked)blockedEntities++;
+  if(typeof unit.navOccupancyMult==='number'&&unit.navOccupancyMult<.99)alliedOverlappingEntities++;
  }
- for(const enemy of state.enemies)if(enemy.hp>0)liveEnemies++;
+ for(const enemy of state.enemies){
+  if(!(enemy.hp>0))continue;
+  liveEnemies++;
+  if((enemy.moveVelocity||0)>.05||enemy.route?.length)movingEntities++;
+  if(enemy.navHostileBlocked)blockedEntities++;
+  if(typeof enemy.navOccupancyMult==='number'&&enemy.navOccupancyMult<.99)alliedOverlappingEntities++;
+ }
  const ai=state.aiOwners?.length||0;
  const origin=benchmarkWaveStart;
  const waveOrigin=origin?.run===state.run?.id&&origin?.encounter===(state.run?.encounterIndex??null)&&origin?.wave===state.wave?origin:null;
  return {offsetMs:benchmarkNumber(offsetMs),phase:state.phase,encounter:state.run?.encounterIndex??null,wave:state.wave,
   waveElapsedSec:waveOrigin?benchmarkNumber(state.time-waveOrigin.time):null,waveOrigin:waveOrigin?.source??null,
   simulationTimeSec:benchmarkNumber(state.time),speed:state.speed,paused:!!state.paused,recoveryPaused:battlefieldRecoveryPaused(),
-  armies,liveArmies,detachments,liveDetachments,retiredSquadRecords:retired,enemyRecords:state.enemies.length,
+  armies,liveArmies,detachments,liveDetachments,simulatedEntities:liveSquadEntities+liveEnemies,
+  movingEntities,blockedEntities,alliedOverlappingEntities,
+  retiredSquadRecords:retired,enemyRecords:state.enemies.length,
   liveEnemies,queuedEnemies:state.queue.length,alliedFigures,characterFigures:alliedFigures+liveEnemies,
   humans:state.players.length-ai,ai,connectedPlayers:net.mode==='solo'?null:net.members.length,
   rttMs:net.rttMs,moveAckMs:net.moveAckMs};

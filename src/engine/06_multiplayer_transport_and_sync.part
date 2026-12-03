@@ -137,8 +137,10 @@ function correctVisual(entity,target,oldVisual){
  if(!oldVisual||!Number.isFinite(oldVisual.x)||!Number.isFinite(oldVisual.z)){
   return {entity,x:target.x,z:target.z};
  }
- const dx=target.x-oldVisual.x,dz=target.z-oldVisual.z;
- if(Math.hypot(dx,dz)>2.5)return {entity,x:target.x,z:target.z}; // teleports/spawns
+ const dx=target.x-oldVisual.x,dz=target.z-oldVisual.z,correctionDist=Math.hypot(dx,dz);
+ if(typeof benchmarkCapture!=='undefined'&&benchmarkCapture?.recordGuestCorrection)
+  benchmarkCapture.recordGuestCorrection(correctionDist,correctionDist>2.5);
+ if(correctionDist>2.5)return {entity,x:target.x,z:target.z}; // teleports/spawns
  entity.x=oldVisual.x;entity.z=oldVisual.z;
  return {entity,x:target.x,z:target.z};
 }
