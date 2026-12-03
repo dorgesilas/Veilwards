@@ -145,11 +145,20 @@
 </dialog>
 <dialog id="graphicsDialog" aria-labelledby="graphicsTitle">
  <form method="dialog">
-  <h2 id="graphicsTitle">Graphics</h2>
+  <h2 id="graphicsTitle">Graphics &amp; Camera</h2>
   <label for="renderResolution">3D render resolution</label>
   <select id="renderResolution" aria-describedby="resolutionHelp"></select>
   <p id="resolutionHelp">Auto uses your display’s pixel ratio, capped at 1.6×. Fixed ratios are rendered pixels per CSS pixel. A fixed ratio above your display’s ratio supersamples the 3D view.</p>
   <p id="resolutionLabNote" hidden>Resolution is controlled by Performance Lab until the capture ends.</p>
+  <hr style="border:0;border-top:1px solid #355063;margin:10px 0">
+  <label style="display:flex;align-items:center;gap:8px;cursor:pointer"><input type="checkbox" id="edgePanToggle" checked> Mouse edge camera panning (desktop)</label>
+  <label for="edgePanSpeed">Edge pan speed</label>
+  <select id="edgePanSpeed">
+   <option value="9">Slow</option>
+   <option value="13.5" selected>Normal</option>
+   <option value="18.5">Fast</option>
+  </select>
+  <label style="display:flex;align-items:center;gap:8px;cursor:pointer;margin-top:6px"><input type="checkbox" id="middleDragToggle" checked> Middle-mouse camera drag (Alt+drag to rotate)</label>
   <button type="submit">Done</button>
  </form>
 </dialog>

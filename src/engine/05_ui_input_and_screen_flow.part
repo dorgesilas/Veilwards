@@ -648,6 +648,7 @@ function cancelViewportGestures(){
  hover=null;
  const pointers=[...activeCanvasPointers.keys()];
  activeCanvasPointers.clear();cameraGesture=null;pointerDown=null;
+ if(typeof cancelDesktopEdgePan==='function')cancelDesktopEdgePan();
  if(hold)finishHold(null,false);
  for(const id of pointers){try{canvas.releasePointerCapture(id);}catch{}}
 }
@@ -727,6 +728,8 @@ function finishFocusCanvasTouch(e,cancelled){
  }
  return true;
 }
+canvas.addEventListener('mousedown',e=>{if(e.button===1&&e.cancelable)e.preventDefault();});
+canvas.addEventListener('auxclick',e=>{if(e.button===1&&e.cancelable)e.preventDefault();});
 canvas.addEventListener('pointerdown',e=>{
  if(net.frameFatal)return;
  const focus=viewerFocusSession();
@@ -755,16 +758,18 @@ canvas.addEventListener('pointerdown',e=>{
   return;
  }
  if(e.button===2)return; // contextmenu confirms the armed ground order
+ if(e.button===1&&typeof desktopCameraNav!=='undefined'&&!desktopCameraNav.middleDragEnabled)return;
  if(e.cancelable)e.preventDefault();
  const p=canvasPos(e);
- hover=pickTile(p); // Preview only; pointerup confirms the destination.
+ hover=e.button===1?null:pickTile(p); // Preview only; pointerup confirms the destination.
  activeCanvasPointers.set(e.pointerId,p);
  if(activeCanvasPointers.size===1){
-  const {unit,enemy,downed}=battlefieldPick(p,hover);
-  cameraGesture={pid:e.pointerId,start:p,last:p,pressedId:unit?.id??null,
+  const isMiddle=e.button===1;
+  const {unit,enemy,downed}=isMiddle?{unit:null,enemy:null,downed:null}:battlefieldPick(p,hover);
+  cameraGesture={pid:e.pointerId,button:e.button,start:p,last:p,pressedId:unit?.id??null,
    pressedDowned:downed?.id??null,
    pressedEnemy:enemy?{id:enemy.id,destination:{x:Math.round(enemy.x),z:Math.round(enemy.z)}}:null,dragged:false,
-   orbit:!!e.altKey||e.button===1,multi:false,pair:null,toggle:!!e.shiftKey};
+   orbit:!!e.altKey,middlePan:isMiddle&&!e.altKey,multi:false,pair:null,toggle:!!e.shiftKey};
  }else if(cameraGesture){
   cameraGesture.multi=true;cameraGesture.dragged=true;cameraGesture.pair=gesturePair();
  }
@@ -773,7 +778,10 @@ canvas.addEventListener('pointerdown',e=>{
 canvas.addEventListener('pointermove',e=>{
  if(net.frameFatal)return;
  const p=canvasPos(e);
- if(e.pointerType!=='touch')focusView.lastMouse=p;
+ if(e.pointerType!=='touch'){
+  focusView.lastMouse=p;
+  if(typeof updateDesktopEdgePointer==='function')updateDesktopEdgePointer(p.x,p.y,true);
+ }
  const focus=viewerFocusSession();
  if(focus){
   if(e.pointerType==='touch')moveFocusCanvasTouch(focus,e,p);
@@ -783,6 +791,11 @@ canvas.addEventListener('pointermove',e=>{
  }
  if(!activeCanvasPointers.has(e.pointerId)){
   if(e.pointerType!=='touch')hover=pickTile(p);
+  return;
+ }
+ // Cancel middle-mouse drag safely if the button was released outside the window/iframe.
+ if(cameraGesture?.pid===e.pointerId&&cameraGesture.button===1&&Number.isInteger(e.buttons)&&!(e.buttons&4)){
+  finishCanvasPointer(e,true);
   return;
  }
  activeCanvasPointers.set(e.pointerId,p);
@@ -800,12 +813,16 @@ canvas.addEventListener('pointermove',e=>{
  }
  if(cameraGesture.pid!==e.pointerId||cameraGesture.multi)return;
  const start=cameraGesture.start;
- if(Math.hypot(p.x-start.x,p.y-start.y)>(e.pointerType==='touch'?13:8))cameraGesture.dragged=true;
+ const dragThreshold=cameraGesture.middlePan?2:(e.pointerType==='touch'?13:8);
+ if(Math.hypot(p.x-start.x,p.y-start.y)>dragThreshold)cameraGesture.dragged=true;
  if(cameraGesture.dragged){
   if(cameraGesture.orbit){turnCamera((p.x-cameraGesture.last.x)*.008)}
-  else panCameraPixels(cameraGesture.last,p);
+  else if(cameraGesture.middlePan&&typeof desktopCameraNav!=='undefined'&&desktopCameraNav.middleDragSensitivity!==1){
+   const sc=desktopCameraNav.middleDragSensitivity;
+   panCameraPixels(cameraGesture.last,{x:cameraGesture.last.x+(p.x-cameraGesture.last.x)*sc,y:cameraGesture.last.y+(p.y-cameraGesture.last.y)*sc});
+  }else panCameraPixels(cameraGesture.last,p);
   hover=null;
- }else hover=pickTile(p);
+ }else hover=cameraGesture.button===1?null:pickTile(p);
  cameraGesture.last=p;
 });
 function releaseFocusMouse(edge){
@@ -824,7 +841,7 @@ function finishCanvasPointer(e,cancelled=false){
  if(!known)return;
  const g=cameraGesture;
  activeCanvasPointers.delete(e.pointerId);
- if(!cancelled&&g&&!g.dragged&&!g.multi&&g.pid===e.pointerId&&
+ if(!cancelled&&g&&g.button!==1&&!g.dragged&&!g.multi&&g.pid===e.pointerId&&
     Math.hypot(p.x-g.start.x,p.y-g.start.y)<(e.pointerType==='touch'?20:10)){
   commandAt(p,false,g.pressedId,g.pressedEnemy,g.toggle,g.pressedDowned);
  }
@@ -840,7 +857,30 @@ canvas.addEventListener('lostpointercapture',e=>finishCanvasPointer(e,true));
 // delivered when the final button in a mouse chord is released.
 window.addEventListener('mouseup',e=>{if(e.button===0)releaseFocusMouse('release');},true);
 window.addEventListener('pointercancel',e=>{if(e.pointerId===focusView.attackPointer)releaseFocusMouse('cancel');},true);
-canvas.addEventListener('pointerleave',()=>{hover=null});
+canvas.addEventListener('pointerleave',()=>{hover=null;if(typeof cancelDesktopEdgePan==='function')cancelDesktopEdgePan();});
+if(typeof document!=='undefined'&&document.addEventListener){
+ document.addEventListener('mouseleave',()=>{hover=null;if(typeof cancelDesktopEdgePan==='function')cancelDesktopEdgePan();});
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelSessionInput();});
+}
+if(typeof window!=='undefined'&&window.addEventListener){
+ window.addEventListener('pointermove',e=>{
+  if(e.pointerType!=='touch'&&e.target!==canvas&&typeof cancelDesktopEdgePan==='function')cancelDesktopEdgePan();
+ },true);
+}
+function syncDesktopCameraConfigUI(){
+ if(typeof desktopCameraNav==='undefined')return;
+ const edge=$('edgePanToggle'),speed=$('edgePanSpeed'),mid=$('middleDragToggle');
+ if(edge)edge.checked=!!desktopCameraNav.edgePanEnabled;
+ if(speed){
+  speed.disabled=!desktopCameraNav.edgePanEnabled;
+  speed.value=String(desktopCameraNav.edgePanSpeed<=10?9:desktopCameraNav.edgePanSpeed>=17?18.5:13.5);
+ }
+ if(mid)mid.checked=!!desktopCameraNav.middleDragEnabled;
+}
+if($('edgePanToggle'))$('edgePanToggle').onchange=e=>{if(typeof setDesktopCameraConfig==='function')setDesktopCameraConfig({edgePanEnabled:!!e.target.checked});};
+if($('edgePanSpeed'))$('edgePanSpeed').onchange=e=>{const v=Number(e.target.value);if(Number.isFinite(v)&&typeof setDesktopCameraConfig==='function')setDesktopCameraConfig({edgePanSpeed:v});};
+if($('middleDragToggle'))$('middleDragToggle').onchange=e=>{if(typeof setDesktopCameraConfig==='function')setDesktopCameraConfig({middleDragEnabled:!!e.target.checked});};
+syncDesktopCameraConfigUI();
 canvas.addEventListener('wheel',e=>{
  if(e.cancelable)e.preventDefault();
  const focus=viewerFocusSession();

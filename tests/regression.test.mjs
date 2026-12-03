@@ -9225,10 +9225,17 @@ test('ACT-I-01A: travel extraction rules (inner, rally, disengage), return & fas
  const wlSites=plain(runInContext('state.pointControl.sites.map(s=>[s.id,s.status])',h.ctx));
  assert.deepEqual(wlSites,[['wl-raider-camp','dormant'],['wl-hollow-stash','dormant']],'optional Wilderness camps avoidable along central corridor');
 
- // Return travel from Wilderness -> Beachhead & fast travel Beachhead -> Forward Outpost
+ // Return travel from Wilderness -> Beachhead (lands safely near bh-east-extract, outside inner ring with arrival guard!)
+ step(1.6);
  runInContext('squadById(0).x=4;squadById(0).z=12;squadById(1).x=5;squadById(1).z=12;',h.ctx);
- assert.equal(plain(runInContext("travelCampaignOwner(0,'beachhead')",h.ctx)).ok,true,'return travel to Beachhead');
+ const retBh=plain(runInContext("travelCampaignOwner(0,'beachhead')",h.ctx));
+ assert.equal(retBh.ok,true,'return travel to Beachhead');
+ assert.equal(retBh.arrivalExtractionId,'bh-east-extract','Wilderness -> Beachhead arrives near eastern extraction');
  assert.equal(runInContext('state.campaignNodeId',h.ctx),'beachhead');
+ // Immediate accidental travel blocked by arrival guard & staging outside inner ring
+ assert.equal(plain(runInContext("travelCampaignOwner(0,'outpost')",h.ctx)).ok,false);
+ step(1.6);
+ runInContext('squadById(0).x=37;squadById(0).z=10;squadById(1).x=36;squadById(1).z=10;',h.ctx);
  assert.equal(plain(runInContext("travelCampaignOwner(0,'outpost')",h.ctx)).ok,true,'eligible fast travel to Forward Outpost');
  assert.equal(runInContext('state.campaignNodeId',h.ctx),'outpost');
  assert.equal(runInContext('W',h.ctx),51);
@@ -9300,6 +9307,210 @@ test('ACT-I-01A: logistics (medical heal, camp recruit), non-pausing field upgra
  assert.equal(runInContext('state.ended',h.ctx),true);
  assert.equal(runInContext('state.win',h.ctx),true);
 });
+
+// ============================================================================
+// ACT-I-01A-C01 — Playtest Corrections (Control Groups, Connected Arrivals, RTS Camera)
+// ============================================================================
+
+test('ACT-I-01A-C01 C01-A: control groups persist across repeated forward, return, and fast travel, prune invalid IDs, and clear stale orders',()=>{
+ const h=makeHarness(),a=h.api;
+ const plain=v=>JSON.parse(JSON.stringify(v));
+ runInContext('startAct1Campaign({players:[0],startingGold:40})',h.ctx);
+ runInContext("act1Campaign.unlockedNodes.push('wilderness','outpost')",h.ctx);
+ const step=sec=>{for(let i=0;i<Math.round(sec*20);i++)a.update(.05);};
+
+ // Recruit a third army (id=2) at Landing Camp and assign custom control groups:
+ // Group 3 = [0, 2], Group 5 = [1]
+ assert.equal(plain(runInContext("campaignRecruit(0,'hero:healer')",h.ctx)).ok,true);
+ a.replaceViewerSelection([0,2],0);
+ assert.equal(a.assignControlGroup(3),true);
+ a.replaceViewerSelection([1],1);
+ assert.equal(a.assignControlGroup(5),true);
+ // Inject a stale invalid squad reference (id=99) into Group 5 to verify safe pruning on transition
+ runInContext('controlGroups[4].add(99);',h.ctx);
+
+ // Issue active move route & localMoveTargets intent right before departure to verify stale commands do NOT carry over
+ runInContext('for(const s of state.squads){s.x=37;s.z=10;s.lastCombatAt=-999;}',h.ctx);
+ runInContext("squadById(0).route=[{x:35,z:10},{x:34,z:10}];localMoveTargets.set(0,{x:34,z:10});",h.ctx);
+
+ const goTo=(dest,exX,exZ)=>{
+  step(1.6);
+  runInContext(`for(const s of state.squads){s.x=${exX};s.z=${exZ};s.lastCombatAt=-999;}`,h.ctx);
+  const res=plain(runInContext(`travelCampaignOwner(0,'${dest}')`,h.ctx));
+  assert.equal(res.ok,true,`travel to ${dest} succeeded`);
+  // Verify control groups preserved by stable IDs, invalid ID 99 pruned, zero stale routes/intents
+  assert.deepEqual(plain(a.controlGroupMembers(3)),[0,2],`Group 3 preserved on ${dest}`);
+  assert.deepEqual(plain(a.controlGroupMembers(5)),[1],`Group 5 preserved & pruned on ${dest}`);
+  assert.equal(runInContext('controlGroups[4].has(99)',h.ctx),false,'invalid reference 99 safely removed');
+  assert.equal(runInContext('localMoveTargets.size',h.ctx),0,'stale localMoveTargets cleared on travel');
+  assert.equal(runInContext('state.squads.every(s=>s.route.length===0&&!s.tacticalOrder)',h.ctx),true,'stale routes/orders cleared');
+  return res;
+ };
+
+ // Repeated forward, backward, and fast-travel round trips
+ goTo('wilderness',37,10);
+ goTo('beachhead',4,12);
+ goTo('wilderness',37,10);
+ goTo('outpost',50,12);
+ goTo('beachhead',4,12); // non-adjacent fast travel
+ goTo('outpost',37,10);   // non-adjacent fast travel
+
+ // Retire/remove squad 2 cleanly and verify Group 3 safely prunes id=2 on next transition
+ runInContext('squadById(2).retired=true;squadById(2).alive=false;',h.ctx);
+ step(1.6);
+ runInContext('for(const s of state.squads){if(!s.retired){s.x=4;s.z=12;s.lastCombatAt=-999;}}',h.ctx);
+ assert.equal(plain(runInContext("travelCampaignOwner(0,'wilderness')",h.ctx)).ok,true);
+ assert.deepEqual(plain(a.controlGroupMembers(3)),[0],'retired army 2 pruned from Group 3 while keeping army 0');
+ assert.deepEqual(plain(a.controlGroupMembers(5)),[1],'Group 5 unaffected');
+});
+
+test('ACT-I-01A-C01 C01-B: paired extraction arrivals across Act I, explicit fast travel, safe staging, and accidental return prevention',()=>{
+ const h=makeHarness(),a=h.api;
+ const plain=v=>JSON.parse(JSON.stringify(v));
+ runInContext('startAct1Campaign({players:[0],startingGold:50})',h.ctx);
+ const step=sec=>{for(let i=0;i<Math.round(sec*20);i++)a.update(.05);};
+
+ // Complete Beachhead mandatory objective first so we verify completed objectives & unlocked travel stay preserved
+ runInContext("for(const e of state.enemies.filter(e=>e.pcObjectiveId==='bh-ridge'))hurt(e,9999);squadById(0).x=21;squadById(0).z=10;squadById(1).x=20.5;squadById(1).z=10;",h.ctx);
+ step(10);
+ assert.equal(runInContext("act1Campaign.unlockedNodes.includes('wilderness')",h.ctx),true);
+ // Also unlock outpost for full-Act route verification
+ runInContext("act1Campaign.unlockedNodes.push('outpost')",h.ctx);
+
+ const assertSafeLanding=(res,expectedExtractId,extractX,extractZ,minX,maxX)=>{
+  assert.equal(res.ok,true);
+  assert.equal(res.arrivalExtractionId,expectedExtractId);
+  const landed=plain(runInContext('state.squads.filter(s=>!s.retired).map(s=>({id:s.id,x:s.x,z:s.z,blocked:blocked(s.x,s.z)}))',h.ctx));
+  for(const u of landed){
+   assert.equal(u.blocked,false,`arrived army ${u.id} is on passable tile`);
+   const d=Math.hypot(u.x-extractX,u.z-extractZ);
+   assert.ok(d>2.2,`arrived army ${u.id} (${u.x},${u.z}) staged outside inner extraction ring (dist=${d.toFixed(2)})`);
+   assert.ok(u.x>=minX&&u.x<=maxX,`arrived army ${u.id} x=${u.x} within connected side [${minX},${maxX}]`);
+  }
+  // Immediate accidental return travel must be prevented!
+  const immediate=plain(runInContext(`evaluateExtractionStatus(0,'${expectedExtractId}')`,h.ctx));
+  assert.equal(immediate.ready,false,'immediate return travel blocked after arrival');
+  assert.equal(immediate.reason,'arrival-cooldown');
+ };
+
+ // 1) Beachhead (east) -> Wilderness: arrives near wl-west-extract (4,12), staged east around x=7
+ runInContext('for(const s of state.squads){s.x=37;s.z=10;s.lastCombatAt=-999;}',h.ctx);
+ assertSafeLanding(plain(runInContext("travelCampaignOwner(0,'wilderness')",h.ctx)),'wl-west-extract',4,12,6,11);
+
+ // 2) Wilderness (west) -> Beachhead: MUST arrive near Beachhead's EASTERN extraction (37,10), staged west around x=34 (NOT west landing x=4!)
+ step(1.6);
+ runInContext('for(const s of state.squads){s.x=4;s.z=12;s.lastCombatAt=-999;}',h.ctx);
+ assertSafeLanding(plain(runInContext("travelCampaignOwner(0,'beachhead')",h.ctx)),'bh-east-extract',37,10,31,35);
+ // Verify completed Beachhead mandatory objective & unlocked nodes preserved
+ assert.equal(runInContext("state.pointControl.objectives.find(o=>o.id==='bh-ridge').owner",h.ctx),'friendly');
+ assert.equal(runInContext("act1Campaign.unlockedNodes.includes('wilderness')",h.ctx),true);
+
+ // 3) Beachhead (east) -> Forward Outpost (non-adjacent fast travel): explicitly resolves fo-west-extract (4,12)
+ step(1.6);
+ runInContext('for(const s of state.squads){s.x=37;s.z=10;s.lastCombatAt=-999;}',h.ctx);
+ assertSafeLanding(plain(runInContext("travelCampaignOwner(0,'outpost')",h.ctx)),'fo-west-extract',4,12,6,11);
+
+ // 4) Forward Outpost (west) -> Wilderness: arrives near Wilderness's EASTERN extraction (50,12), staged west around x=47
+ step(1.6);
+ runInContext('for(const s of state.squads){s.x=4;s.z=12;s.lastCombatAt=-999;}',h.ctx);
+ assertSafeLanding(plain(runInContext("travelCampaignOwner(0,'wilderness')",h.ctx)),'wl-east-extract',50,12,44,48);
+
+ // 5) Wilderness (east) -> Forward Outpost -> Beachhead (non-adjacent fast travel back): resolves bh-east-extract (37,10)
+ step(1.6);
+ runInContext('for(const s of state.squads){s.x=50;s.z=12;s.lastCombatAt=-999;}',h.ctx);
+ assertSafeLanding(plain(runInContext("travelCampaignOwner(0,'outpost')",h.ctx)),'fo-west-extract',4,12,6,11);
+ step(1.6);
+ runInContext('for(const s of state.squads){s.x=4;s.z=12;s.lastCombatAt=-999;}',h.ctx);
+ assertSafeLanding(plain(runInContext("travelCampaignOwner(0,'beachhead')",h.ctx)),'bh-east-extract',37,10,31,35);
+});
+
+test('ACT-I-01A-C01 C01-C: desktop mouse edge pan, middle-mouse camera drag, boundary clamp, and safe cancellation preserve WASD/follow/commands',()=>{
+ const h=makeHarness(),a=h.api;
+ const plain=v=>JSON.parse(JSON.stringify(v));
+ // Load the real C01-C desktop camera nav helpers from Part 04 into the harness context
+ const navStart=renderer.indexOf('// C01-C — Configurable Desktop RTS Camera Navigation');
+ const navEnd=renderer.indexOf('const playableView=',navStart);
+ assert.ok(navStart>=0&&navEnd>navStart,'C01-C camera nav block exists in part 04');
+ runInContext(`
+  globalThis.CAMERA_DEFAULT_SPAN=16.6;
+  globalThis.cameraFollow={active:false,saved:null,restore:null,span:null};
+  globalThis.cameraCenter={target:null};
+  globalThis.framePhase='camera';
+  globalThis.moveCameraKeys=(dx,dz)=>{
+   cameraRig.x=clamp(cameraRig.x+dx,-(W-1)/2-1.2,(W-1)/2+1.2);
+   cameraRig.z=clamp(cameraRig.z+dz,-(H-1)/2-1.2,(H-1)/2+1.2);
+   cameraOperations.push(['keys',dx,dz]);
+  };
+ `,h.ctx);
+ runInContext(renderer.slice(navStart,navEnd),h.ctx);
+
+ runInContext('startAct1Campaign({players:[0]})',h.ctx);
+ runInContext('cameraRig.x=0;cameraRig.z=0;cameraRig.yaw=0;playableView.w=800;playableView.h=500;',h.ctx);
+
+ // 1) Edge-pan vector is viewport-relative and zero in interior, active inside edge margin
+ const centerVec=plain(runInContext('computeDesktopEdgePanVector(400,250,800,500,28)',h.ctx));
+ assert.deepEqual(centerVec,{ix:0,iy:0});
+ const rightVec=plain(runInContext('computeDesktopEdgePanVector(795,250,800,500,28)',h.ctx));
+ assert.ok(rightVec.ix>0.8&&rightVec.iy===0,'right viewport edge yields +ix');
+ const topLeftVec=plain(runInContext('computeDesktopEdgePanVector(0,0,800,500,28)',h.ctx));
+ assert.ok(Math.hypot(topLeftVec.ix,topLeftVec.iy)<=1.0001,'diagonal edge vector normalized');
+
+ // 2) Step desktop edge pan -> moves camera and clamps cleanly at map boundary (41x21 -> max X = 21.2)
+ runInContext('updateDesktopEdgePointer(798,250,true);',h.ctx);
+ assert.equal(runInContext('stepDesktopEdgePan(0.05)',h.ctx),true);
+ const xAfterOne=runInContext('cameraRig.x',h.ctx);
+ assert.ok(xAfterOne>0,'edge pan moved camera right');
+ for(let i=0;i<80;i++)runInContext('stepDesktopEdgePan(0.05)',h.ctx);
+ assertNear(runInContext('cameraRig.x',h.ctx),(41-1)/2+1.2,'edge pan clamps at map right boundary');
+
+ // 3) Configurable speed & disable toggle
+ runInContext('cameraRig.x=0;setDesktopCameraConfig({edgePanSpeed:20});stepDesktopEdgePan(0.05);',h.ctx);
+ const fastDelta=runInContext('cameraRig.x',h.ctx);
+ assert.ok(fastDelta>xAfterOne,'higher edgePanSpeed moves faster');
+ runInContext('setDesktopCameraConfig({edgePanEnabled:false});',h.ctx);
+ assert.equal(runInContext('stepDesktopEdgePan(0.05)',h.ctx),false,'disabling edgePanEnabled stops edge pan');
+ runInContext('setDesktopCameraConfig({edgePanEnabled:true,edgePanSpeed:13.5});updateDesktopEdgePointer(798,250,true);',h.ctx);
+
+ // 4) Safe cancellation: camera follow, open menu/dialog, pointer leave, and cancelSessionInput all block edge pan
+ runInContext('cameraFollow.active=true;',h.ctx);
+ assert.equal(runInContext('stepDesktopEdgePan(0.05)',h.ctx),false,'camera follow preserved during passive edge hover');
+ runInContext('cameraFollow.active=false;$("lobby").hidden=false;',h.ctx);
+ assert.equal(runInContext('stepDesktopEdgePan(0.05)',h.ctx),false,'open menu/lobby blocks edge pan');
+ runInContext('$("lobby").hidden=true;cancelDesktopEdgePan();',h.ctx);
+ assert.equal(runInContext('stepDesktopEdgePan(0.05)',h.ctx),false,'pointer leave cancels edge pan');
+ runInContext('updateDesktopEdgePointer(798,250,true);cancelSessionInput();',h.ctx);
+ assert.equal(runInContext('stepDesktopEdgePan(0.05)',h.ctx),false,'cancelSessionInput cancels edge pan');
+
+ // 5) Middle-mouse drag pans camera (panCameraPixels) and NEVER fires commandAt; Alt+middle still orbits
+ runInContext('cameraOperations.length=0;',h.ctx);
+ const pDown=h.pointerHandlers.get('pointerdown');
+ const pMove=h.pointerHandlers.get('pointermove');
+ const pUp=h.pointerHandlers.get('pointerup');
+ const mkEvt=(x,y,extra={})=>({pointerId:77,pointerType:'mouse',button:1,buttons:4,clientX:x,clientY:y,altKey:false,shiftKey:false,cancelable:true,preventDefault(){},...extra});
+ const beforeRoute=plain(runInContext('squadById(0).route',h.ctx));
+ pDown(mkEvt(300,200));
+ pMove(mkEvt(340,215));
+ pUp(mkEvt(340,215,{buttons:0}));
+ const ops=plain(runInContext('cameraOperations',h.ctx));
+ assert.ok(ops.some(op=>op[0]==='pan'),'middle-mouse drag invokes panCameraPixels');
+ assert.equal(ops.some(op=>op[0]==='turn'),false,'plain middle-mouse drag pans instead of orbiting');
+ assert.deepEqual(plain(runInContext('squadById(0).route',h.ctx)),beforeRoute,'middle-mouse drag never issues unit move command');
+
+ // Alt + middle drag still orbits
+ runInContext('cameraOperations.length=0;',h.ctx);
+ pDown(mkEvt(300,200,{altKey:true}));
+ pMove(mkEvt(340,200,{altKey:true}));
+ pUp(mkEvt(340,200,{altKey:true,buttons:0}));
+ assert.ok(plain(runInContext('cameraOperations',h.ctx)).some(op=>op[0]==='turn'),'Alt+drag preserves camera orbit');
+
+ // Disabling middleDragEnabled cleanly ignores middle-mouse drag
+ runInContext('cameraOperations.length=0;setDesktopCameraConfig({middleDragEnabled:false});',h.ctx);
+ pDown(mkEvt(300,200));
+ pMove(mkEvt(350,220));
+ pUp(mkEvt(350,220,{buttons:0}));
+ assert.equal(plain(runInContext('cameraOperations',h.ctx)).length,0,'disabled middleDragEnabled ignores middle drag');
+});
+
 
 
 

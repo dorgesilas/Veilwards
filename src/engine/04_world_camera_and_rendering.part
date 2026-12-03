@@ -103,7 +103,10 @@ function stepCameraFollow(dt){
   updateCameraPose();
   return true;
  }
- if(!cameraFollow.active&&!cameraFollow.restore)return;
+ if(!cameraFollow.active&&!cameraFollow.restore){
+  if(typeof stepDesktopEdgePan==='function')return stepDesktopEdgePan(dt);
+  return;
+ }
  const squad=cameraFollow.active?cameraFollowTarget():null;
  if(cameraFollow.active&&!squad){stopCameraFollow(true)}
  const destination=cameraFollow.active&&squad?
@@ -151,6 +154,99 @@ function zoomCameraAt(factor,p){
 function turnCamera(delta){cancelCameraCenter();cameraRig.yaw+=delta;updateCameraPose();}
 // This function is safe on desktop and coarse-pointer devices.
 function moveCameraKeys(dx,dz){cancelCameraCenter();stopCameraFollow(false);cameraRig.x+=dx;cameraRig.z+=dz;updateCameraPose();}
+
+// C01-C — Configurable Desktop RTS Camera Navigation (viewport-relative, no pointer lock)
+const DESKTOP_CAMERA_NAV_KEY='veilwards.desktopCameraNav.v1';
+const DESKTOP_CAMERA_NAV_DEFAULTS=Object.freeze({
+ edgePanEnabled:true,
+ edgePanMarginPx:28,
+ edgePanSpeed:13.5,
+ middleDragEnabled:true,
+ middleDragSensitivity:1.0
+});
+const desktopCameraNav={...DESKTOP_CAMERA_NAV_DEFAULTS};
+const desktopEdgePointer={inside:false,overCanvas:false,x:0,y:0};
+function loadDesktopCameraConfig(){
+ try{
+  const raw=typeof localStorage!=='undefined'?localStorage.getItem(DESKTOP_CAMERA_NAV_KEY):null;
+  if(raw)setDesktopCameraConfig(JSON.parse(raw),false);
+ }catch{}
+}
+function getDesktopCameraConfig(){return {...desktopCameraNav};}
+function setDesktopCameraConfig(patch,persist=true){
+ if(!patch||typeof patch!=='object')return getDesktopCameraConfig();
+ if(typeof patch.edgePanEnabled==='boolean')desktopCameraNav.edgePanEnabled=patch.edgePanEnabled;
+ if(Number.isFinite(patch.edgePanMarginPx))desktopCameraNav.edgePanMarginPx=clamp(patch.edgePanMarginPx,4,96);
+ if(Number.isFinite(patch.edgePanSpeed))desktopCameraNav.edgePanSpeed=clamp(patch.edgePanSpeed,2,40);
+ if(typeof patch.middleDragEnabled==='boolean')desktopCameraNav.middleDragEnabled=patch.middleDragEnabled;
+ if(Number.isFinite(patch.middleDragSensitivity))desktopCameraNav.middleDragSensitivity=clamp(patch.middleDragSensitivity,.25,3);
+ if(!desktopCameraNav.edgePanEnabled)cancelDesktopEdgePan();
+ if(persist){
+  try{if(typeof localStorage!=='undefined')localStorage.setItem(DESKTOP_CAMERA_NAV_KEY,JSON.stringify(desktopCameraNav));}catch{}
+ }
+ if(typeof syncDesktopCameraConfigUI==='function')syncDesktopCameraConfigUI();
+ return getDesktopCameraConfig();
+}
+function cancelDesktopEdgePan(){
+ desktopEdgePointer.inside=false;
+ desktopEdgePointer.overCanvas=false;
+}
+function updateDesktopEdgePointer(x,y,overCanvas=true){
+ if(!Number.isFinite(x)||!Number.isFinite(y)){cancelDesktopEdgePan();return;}
+ desktopEdgePointer.inside=true;
+ desktopEdgePointer.overCanvas=!!overCanvas;
+ desktopEdgePointer.x=x;
+ desktopEdgePointer.y=y;
+}
+function computeDesktopEdgePanVector(x,y,w,h,marginPx=desktopCameraNav.edgePanMarginPx){
+ if(!(w>0&&h>0))return {ix:0,iy:0};
+ const margin=Math.max(4,Math.min(marginPx,Math.floor(Math.min(w,h)*.16)));
+ let ix=0,iy=0;
+ if(x<margin)ix=-clamp((margin-x)/margin,0,1);
+ else if(x>w-margin)ix=clamp((x-(w-margin))/margin,0,1);
+ if(y<margin)iy=clamp((margin-y)/margin,0,1);
+ else if(y>h-margin)iy=-clamp((y-(h-margin))/margin,0,1);
+ const mag=Math.hypot(ix,iy);
+ if(mag>1){ix/=mag;iy/=mag;}
+ return {ix,iy};
+}
+function desktopEdgePanBlocked(){
+ if(!desktopCameraNav.edgePanEnabled||!desktopEdgePointer.inside||!desktopEdgePointer.overCanvas)return true;
+ if(typeof net!=='undefined'&&net.frameFatal)return true;
+ if(!state||state.phase!=='combat'||state.ended)return true;
+ if(typeof viewerFocusSession==='function'&&viewerFocusSession())return true;
+ if(cameraFollow.active||cameraFollow.restore||cameraCenter.target)return true;
+ if(typeof activeCanvasPointers!=='undefined'&&activeCanvasPointers.size>0)return true;
+ if(typeof cameraGesture!=='undefined'&&cameraGesture)return true;
+ if(typeof document!=='undefined'&&document.hidden)return true;
+ const openEl=id=>{
+  const el=typeof $==='function'?$(id):null;
+  if(!el)return false;
+  return el.tagName==='DIALOG'?el.open===true:el.hidden===false;
+ };
+ if(openEl('lobby')||openEl('upgradeLedger')||openEl('endOverlay')||openEl('pointControlSetup')||
+    openEl('graphicsDialog')||openEl('frameFailureDialog'))return true;
+ return false;
+}
+function stepDesktopEdgePan(dt){
+ if(desktopEdgePanBlocked())return false;
+ const stepDt=Math.min(Math.max(0,dt||0),.06);
+ if(stepDt<=0)return false;
+ const w=playableView.w||canvas?.clientWidth||0,h=playableView.h||canvas?.clientHeight||0;
+ if(w<=1||h<=1)return false;
+ const {ix,iy}=computeDesktopEdgePanVector(desktopEdgePointer.x,desktopEdgePointer.y,w,h,desktopCameraNav.edgePanMarginPx);
+ if(ix===0&&iy===0)return false;
+ const zoomScale=clamp(cameraRig.span/CAMERA_DEFAULT_SPAN,.55,1.65);
+ const distStep=desktopCameraNav.edgePanSpeed*zoomScale*stepDt;
+ const right={x:Math.cos(cameraRig.yaw),z:-Math.sin(cameraRig.yaw)};
+ const forward={x:-Math.sin(cameraRig.yaw),z:-Math.cos(cameraRig.yaw)};
+ const dx=(right.x*ix+forward.x*iy)*distStep;
+ const dz=(right.z*ix+forward.z*iy)*distStep;
+ framePhase='camera-edge-pan';
+ moveCameraKeys(dx,dz);
+ return true;
+}
+loadDesktopCameraConfig();
 const playableView={w:1,h:1,left:0,top:0,fxRatio:0};
 let viewportNeedsMeasure=true;
 function invalidatePlayableView(){viewportNeedsMeasure=true;}

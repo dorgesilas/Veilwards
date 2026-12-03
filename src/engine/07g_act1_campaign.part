@@ -13,6 +13,7 @@ const ACT1_CAMPAIGN_CONFIG=Object.freeze({
  combatThreatRadius:3.5,
  innerExtractionRadius:2.2,
  rallyExtractionRadius:5.5,
+ arrivalReturnGuardSeconds:1.5,
  campInteractRadius:3.8,
  medicalHealRadius:3.8,
  medicalHealPerSecond:18,
@@ -131,10 +132,9 @@ const ACT1_NODE_SPECS=Object.freeze({
   mapId:'act1-beachhead-41x21',
   unlocksNode:'wilderness',
   defaultArrival:{x:4,z:10},
-  arrivalFrom:Object.freeze({wilderness:{x:36,z:10},outpost:{x:4,z:10}}),
   extractions:Object.freeze([
-   Object.freeze({id:'bh-west-extract',label:'Landing Extraction',x:4,z:10,kind:'hub',links:['wilderness']}),
-   Object.freeze({id:'bh-east-extract',label:'East Trail → Wilderness',x:37,z:10,kind:'forward',links:['wilderness']})
+   Object.freeze({id:'bh-west-extract',label:'Landing Extraction',x:4,z:10,stagingPos:{x:7,z:10},kind:'hub',links:['wilderness']}),
+   Object.freeze({id:'bh-east-extract',label:'East Trail → Wilderness',x:37,z:10,stagingPos:{x:34,z:10},kind:'forward',links:['wilderness']})
   ]),
   camps:Object.freeze([
    Object.freeze({id:'bh-med',kind:'medical',label:'Field Aid Tent',x:6,z:7}),
@@ -176,11 +176,10 @@ const ACT1_NODE_SPECS=Object.freeze({
   subtitle:'Avoidable Camps & Woodland Crossing',
   mapId:'act1-wilderness-55x25',
   unlocksNode:'outpost',
-  defaultArrival:{x:4,z:12},
-  arrivalFrom:Object.freeze({beachhead:{x:4,z:12},outpost:{x:49,z:12}}),
+  defaultArrival:{x:7,z:12},
   extractions:Object.freeze([
-   Object.freeze({id:'wl-west-extract',label:'West Trail → Beachhead',x:4,z:12,kind:'return',links:['beachhead']}),
-   Object.freeze({id:'wl-east-extract',label:'East Trail → Outpost',x:50,z:12,kind:'forward',links:['outpost']})
+   Object.freeze({id:'wl-west-extract',label:'West Trail → Beachhead',x:4,z:12,stagingPos:{x:7,z:12},kind:'return',links:['beachhead']}),
+   Object.freeze({id:'wl-east-extract',label:'East Trail → Outpost',x:50,z:12,stagingPos:{x:47,z:12},kind:'forward',links:['outpost']})
   ]),
   camps:Object.freeze([
    Object.freeze({id:'wl-med',kind:'medical',label:'Trail Aid Camp',x:7,z:15}),
@@ -233,11 +232,10 @@ const ACT1_NODE_SPECS=Object.freeze({
   subtitle:'Bastion Assault & Act I Departure',
   mapId:'act1-outpost-51x25',
   unlocksNode:null,
-  defaultArrival:{x:4,z:12},
-  arrivalFrom:Object.freeze({wilderness:{x:4,z:12},beachhead:{x:4,z:12}}),
+  defaultArrival:{x:7,z:12},
   extractions:Object.freeze([
-   Object.freeze({id:'fo-west-extract',label:'West Staging → Wilderness',x:4,z:12,kind:'return',links:['wilderness','beachhead']}),
-   Object.freeze({id:'fo-departure',label:'Act I Departure Boundary',x:47,z:12,kind:'act-departure',links:[]})
+   Object.freeze({id:'fo-west-extract',label:'West Staging → Wilderness',x:4,z:12,stagingPos:{x:7,z:12},kind:'return',links:['wilderness','beachhead']}),
+   Object.freeze({id:'fo-departure',label:'Act I Departure Boundary',x:47,z:12,stagingPos:{x:44,z:12},kind:'act-departure',links:[]})
   ]),
   camps:Object.freeze([
    Object.freeze({id:'fo-med',kind:'medical',label:'Outpost Aid Tent',x:7,z:9}),
@@ -284,11 +282,55 @@ const ACT1_NODE_SPECS=Object.freeze({
  })
 });
 
+// Explicit paired extraction links (adjacent) and explicit fast-travel destinations (non-adjacent).
+const ACT1_EXTRACTION_ROUTES=Object.freeze({
+ byDeparture:Object.freeze({
+  'bh-east-extract->wilderness':'wl-west-extract',
+  'bh-west-extract->wilderness':'wl-west-extract',
+  'wl-west-extract->beachhead':'bh-east-extract',
+  'wl-east-extract->beachhead':'bh-east-extract',
+  'wl-east-extract->outpost':'fo-west-extract',
+  'wl-west-extract->outpost':'fo-west-extract',
+  'fo-west-extract->wilderness':'wl-east-extract',
+  'fo-departure->wilderness':'wl-east-extract',
+  // Non-adjacent fast travel: explicitly resolve the connected frontier staging extraction
+  'bh-west-extract->outpost':'fo-west-extract',
+  'bh-east-extract->outpost':'fo-west-extract',
+  'fo-west-extract->beachhead':'bh-east-extract',
+  'fo-departure->beachhead':'bh-east-extract'
+ }),
+ byNodePair:Object.freeze({
+  'beachhead->wilderness':'wl-west-extract',
+  'wilderness->beachhead':'bh-east-extract',
+  'wilderness->outpost':'fo-west-extract',
+  'outpost->wilderness':'wl-east-extract',
+  'beachhead->outpost':'fo-west-extract',
+  'outpost->beachhead':'bh-east-extract'
+ })
+});
+
+function resolveCampaignArrival(fromNodeId,fromExtractionId,targetNodeId){
+ const destSpec=ACT1_NODE_SPECS[targetNodeId];
+ if(!destSpec)return null;
+ const destExtractionId=
+  (fromExtractionId&&ACT1_EXTRACTION_ROUTES.byDeparture[`${fromExtractionId}->${targetNodeId}`])||
+  ACT1_EXTRACTION_ROUTES.byNodePair[`${fromNodeId}->${targetNodeId}`]||
+  destSpec.extractions[0]?.id||null;
+ const extraction=destSpec.extractions.find(e=>e.id===destExtractionId)||destSpec.extractions[0]||null;
+ const stagingPos=extraction?.stagingPos?{...extraction.stagingPos}:{...destSpec.defaultArrival};
+ return {
+  extractionId:extraction?.id||null,
+  extraction,
+  stagingPos
+ };
+}
+
 // Shared Host-authoritative campaign state + per-node context container.
 let act1Campaign=null;
 let act1ActiveContextNodeId=null;
 let act1PanelCollapsed=false;
 let act1PanelStamp='';
+let act1ExpeditionSerial=0;
 
 function isAct1CampaignActive(){
  return !!act1Campaign?.active;
@@ -404,7 +446,7 @@ function ensureCampaignNodeContext(nodeId){
   state=makeState();
   state.phase='combat';
   state.players=[...act1Campaign.players];
-  state.campaign={actId:act1Campaign.actId,nodeId,nodeName:spec.name};
+  state.campaign={actId:act1Campaign.actId,expeditionId:act1Campaign.expeditionId,nodeId,nodeName:spec.name};
   state.campaignNodeId=nodeId;
   for(const owner of act1Campaign.players){
    state.wallet[owner]=act1Campaign.walletByOwner[owner]||0;
@@ -774,9 +816,13 @@ function evaluateExtractionStatus(owner,explicitExtractionId=null){
  const ralliedCount=squads.filter(s=>s.alive&&armyLifecycle(s)==='active'&&Math.hypot(s.x-chosen.x,s.z-chosen.z)<=rallyR).length;
  const allRallied=ralliedCount===squads.length;
  const combat=evaluateCombatDisengagement(owner);
- const ready=inInner&&allRallied&&combat.disengaged;
+ const guard=act1Campaign.arrivalGuardByOwner?.[owner]||null;
+ const guardRemaining=guard&&guard.nodeId===ctx.nodeId?Math.max(0,(guard.untilTime||0)-(state.time||0)):0;
+ const arrivalLocked=guardRemaining>1e-6;
+ const ready=inInner&&allRallied&&combat.disengaged&&!arrivalLocked;
  let reason='ready';
- if(!inInner)reason='enter-inner-zone';
+ if(arrivalLocked)reason='arrival-cooldown';
+ else if(!inInner)reason='enter-inner-zone';
  else if(combat.downedCount>0)reason='army-downed';
  else if(!allRallied)reason='rally-all-armies';
  else if(combat.nearbyThreats>0)reason='enemies-nearby';
@@ -791,7 +837,7 @@ function evaluateExtractionStatus(owner,explicitExtractionId=null){
   ralliedCount,
   totalCount:squads.length,
   disengaged:combat.disengaged,
-  cooldownRemaining:combat.cooldownRemaining,
+  cooldownRemaining:Math.max(combat.cooldownRemaining,Math.round(guardRemaining*10)/10),
   nearbyThreats:combat.nearbyThreats,
   reason,
   destinations,
@@ -826,20 +872,28 @@ function resetUnfinishedCaptureObjectivesOnDeparture(){
  }
 }
 
-function findCampaignArrivalSpot(origin,index,occupied){
- const offsets=[[0,0],[1,0],[-1,0],[0,1],[0,-1],[1,1],[-1,1],[1,-1],[-1,-1],[2,0],[-2,0],[0,2],[0,-2]];
- for(let k=0;k<offsets.length;k++){
-  const [dx,dz]=offsets[(index+k)%offsets.length];
-  const x=clamp(Math.round(origin.x+dx),1,W-2);
-  const z=clamp(Math.round(origin.z+dz),1,H-2);
-  if(blocked(x,z))continue;
-  if(occupied.some(p=>Math.hypot(p.x-x,p.z-z)<.65))continue;
-  return {x,z};
+function findCampaignArrivalSpot(origin,index,occupied,avoidExtraction=null){
+ const minDistFromExtract=avoidExtraction?ACT1_CAMPAIGN_CONFIG.innerExtractionRadius+.25:0;
+ const offsets=[
+  [0,0],[0,1],[0,-1],[-1,0],[1,0],[-1,1],[-1,-1],[1,1],[1,-1],
+  [0,2],[0,-2],[-2,0],[2,0],[-2,1],[-2,-1],[2,1],[2,-1],
+  [-1,2],[-1,-2],[1,2],[1,-2],[-3,0],[3,0],[0,3],[0,-3]
+ ];
+ for(let pass=0;pass<2;pass++){
+  for(let k=0;k<offsets.length;k++){
+   const [dx,dz]=offsets[(index+k)%offsets.length];
+   const x=clamp(Math.round(origin.x+dx),1,W-2);
+   const z=clamp(Math.round(origin.z+dz),1,H-2);
+   if(blocked(x,z))continue;
+   if(pass===0&&avoidExtraction&&Math.hypot(x-avoidExtraction.x,z-avoidExtraction.z)<=minDistFromExtract)continue;
+   if(occupied.some(p=>Math.hypot(p.x-x,p.z-z)<.65))continue;
+   return {x,z};
+  }
  }
  return {x:clamp(Math.round(origin.x),1,W-2),z:clamp(Math.round(origin.z),1,H-2)};
 }
 
-function activateViewerCampaignNode(nodeId,owner=net.slot){
+function activateViewerCampaignNode(nodeId,owner=net.slot,options=null){
  if(!act1Campaign)return false;
  const ctx=ensureCampaignNodeContext(nodeId);
  if(!ctx)return false;
@@ -853,16 +907,30 @@ function activateViewerCampaignNode(nodeId,owner=net.slot){
  ctx.activeMapId=activeMapId;
  ctx.W=W;ctx.H=H;ctx.MAP_CENTER=MAP_CENTER;ctx.CRYSTAL_TILE=CRYSTAL_TILE;
  ctx.obstacles=obstacles;ctx.heights=heights;
+ // Cancel transient gestures/orders cleanly without wiping persistent control groups.
  stopViewerFocus(false,false,'campaign-node-change');
- disarmTacticalCommand();
+ if(typeof cancelSessionInput==='function')cancelSessionInput();
+ else disarmTacticalCommand();
  localMoveTargets.clear();
  net.pendingTargets.clear();
- clearViewerControls();
+ if(net.pendingMoves?.clear)net.pendingMoves.clear();
+ if(options?.resetControls)clearViewerControls();
  reconcileViewerControls();
  const own=ownSquads(owner).filter(s=>s.alive);
  if(own.length){
-  replaceViewerSelection(own.map(s=>s.id),own[0].id);
-  if(typeof centerCameraOnTile==='function')centerCameraOnTile(own[0].x,own[0].z);
+  if(!selectedSquadIds.size){
+   replaceViewerSelection(own.map(s=>s.id),own[0].id);
+  }
+  const focusPos=options?.cameraFocus||{x:own[0].x,z:own[0].z};
+  if(typeof cameraRig!=='undefined'){
+   if(typeof cancelCameraCenter==='function')cancelCameraCenter();
+   if(typeof stopCameraFollow==='function')stopCameraFollow(false);
+   cameraRig.x=clamp(focusPos.x-MAP_CENTER.x,-(W-1)/2-1.2,(W-1)/2+1.2);
+   cameraRig.z=clamp(focusPos.z-(H-1)/2,-(H-1)/2-1.2,(H-1)/2+1.2);
+   if(typeof updateCameraPose==='function')updateCameraPose();
+  }else if(typeof centerCameraOnTile==='function'){
+   centerCameraOnTile(focusPos.x,focusPos.z);
+  }
  }
  pcTrackerStamp='';
  act1PanelStamp='';
@@ -908,30 +976,54 @@ function travelCampaignOwner(owner,targetNodeId,options=null){
 
  if(!status?.ready)return {ok:false,reason:status?.reason||'not-ready',status};
 
+ const arrival=resolveCampaignArrival(fromNodeId,status.extraction?.id||null,targetNodeId);
  const destCtx=ensureCampaignNodeContext(targetNodeId);
  act1Campaign.ownerNode[owner]=targetNodeId;
+ let landedCenter=arrival.stagingPos;
  withCampaignNodeContext(targetNodeId,()=>{
-  const arrival=destCtx.spec.arrivalFrom?.[fromNodeId]||destCtx.spec.defaultArrival;
   const occupied=state.squads.filter(s=>!s.retired).map(s=>({x:s.x,z:s.z}));
+  let sumX=0,sumZ=0;
   for(let i=0;i<movingSquads.length;i++){
    const s=movingSquads[i];
-   const spot=findCampaignArrivalSpot(arrival,i,occupied);
+   const spot=findCampaignArrivalSpot(arrival.stagingPos,i,occupied,arrival.extraction);
    occupied.push(spot);
    s.x=spot.x;
    s.z=spot.z;
+   s.route=[];
+   s.moveVelocity=0;
+   clearTacticalOrder(s);
    s.lastCombatAt=-999; // Disengaged cleanly on arrival
    state.squads.push(s);
+   sumX+=spot.x;sumZ+=spot.z;
   }
+  if(movingSquads.length)landedCenter={x:sumX/movingSquads.length,z:sumZ/movingSquads.length};
+  act1Campaign.arrivalGuardByOwner[owner]={
+   nodeId:targetNodeId,
+   extractionId:arrival.extractionId,
+   untilTime:(state.time||0)+ACT1_CAMPAIGN_CONFIG.arrivalReturnGuardSeconds
+  };
   destCtx.visitCount++;
   campaignSyncSharedWalletsToNode();
  });
 
- campaignRecordEvent('node-travel',{owner,fromNodeId,targetNodeId,squadIds:movingSquads.map(s=>s.id)});
+ campaignRecordEvent('node-travel',{
+  owner,fromNodeId,fromExtractionId:status.extraction?.id||null,
+  targetNodeId,arrivalExtractionId:arrival.extractionId,
+  squadIds:movingSquads.map(s=>s.id)
+ });
  if(owner===net.slot){
-  activateViewerCampaignNode(targetNodeId,owner);
-  notify(`Arrived at ${destCtx.spec.name} (${destCtx.spec.subtitle}).`,2.4);
+  activateViewerCampaignNode(targetNodeId,owner,{cameraFocus:landedCenter});
+  notify(`Arrived at ${destCtx.spec.name} near ${arrival.extraction?.label||destCtx.spec.name}.`,2.4);
  }
- return {ok:true,fromNodeId,targetNodeId,squadIds:movingSquads.map(s=>s.id)};
+ return {
+  ok:true,
+  fromNodeId,
+  fromExtractionId:status.extraction?.id||null,
+  targetNodeId,
+  arrivalExtractionId:arrival.extractionId,
+  arrivalPos:{...landedCenter},
+  squadIds:movingSquads.map(s=>s.id)
+ };
 }
 
 function campaignRecruit(owner,catalogKey){
@@ -1060,6 +1152,7 @@ function startAct1Campaign(options=null){
  act1Campaign={
   active:true,
   actId:ACT1_CAMPAIGN_CONFIG.actId,
+  expeditionId:`act1-${++act1ExpeditionSerial}`,
   players:playersList,
   ownerNode:Object.fromEntries(playersList.map(p=>[p,'beachhead'])),
   viewerNodeId:'beachhead',
@@ -1067,6 +1160,7 @@ function startAct1Campaign(options=null){
   unlockedNodes:['beachhead'],
   completedNodes:new Set(),
   awardedMandatoryObjectives:new Set(),
+  arrivalGuardByOwner:{},
   actComplete:false,
   departed:false,
   totalEnemiesDefeated:0,
@@ -1100,7 +1194,7 @@ function startAct1Campaign(options=null){
   }
  });
 
- activateViewerCampaignNode('beachhead',net.slot);
+ activateViewerCampaignNode('beachhead',net.slot,{resetControls:true});
  notify('Act I — Beachhead: Secure Landing Ridge to unlock Wilderness.',3.2);
  return true;
 }
@@ -1307,6 +1401,7 @@ function renderAct1CampaignPanel(){
  const statusLine=document.createElement('div');statusLine.className='campStatus'+(ext.ready?' ready':'');
  const reasonCopy={
   'ready':`Ready at ${ext.extraction?.label} (${ext.ralliedCount}/${ext.totalCount} rallied, disengaged)`,
+  'arrival-cooldown':`Arrived safely — move into extraction ring to travel (${ext.cooldownRemaining.toFixed(1)}s)`,
   'enter-inner-zone':`Move an army into an inner extraction ring (${ext.ralliedCount}/${ext.totalCount} in rally)`,
   'rally-all-armies':`Rally all armies into outer ring (${ext.ralliedCount}/${ext.totalCount})`,
   'enemies-nearby':`Disengage combat (${ext.nearbyThreats} nearby threat${ext.nearbyThreats===1?'':'s'})`,
