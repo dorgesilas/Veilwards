@@ -15,6 +15,7 @@ function updateCameraPose(){
  camera.position.set(cameraRig.x+Math.sin(cameraRig.yaw)*CAMERA_RADIUS,CAMERA_HEIGHT,cameraRig.z+Math.cos(cameraRig.yaw)*CAMERA_RADIUS);
  camera.lookAt(cameraRig.x,0,cameraRig.z);
  camera.updateMatrixWorld();
+ if(typeof syncPointControlSunShadow==='function')syncPointControlSunShadow();
 }
 // Viewer-local cinematic follow and one-shot tactical center: neither is
 // authoritative, serialized, or allowed to issue a movement command.
@@ -1408,6 +1409,7 @@ function render(capture=null){
  if(outlined)selectedOutlineColor=colors[outlined.type]||'#a9e7f1';
  const pieces=[...state.enemies.map(e=>({d:e.x+e.z,e,type:'enemy'})),...state.squads.map(s=>({d:s.x+s.z,e:s,type:'squad'}))];
  for(const p of pieces){p.type==='squad'?drawSquad(p.e,state.time):drawEnemy(p.e,state.time)}
+ if(state?.pointControl&&typeof drawPointControlDormantEnemies==='function')drawPointControlDormantEnemies(state.time);
  finishBannerFrame();
  if(capture){capture.stat('animatedBannerCloths',bannerUploads);capture.stat('appearanceBannerCpuMs',bannerCpuMs);}
  for(const cache of WALK_VISUAL_CACHES)for(const [id,v] of cache)if(v.frame!==walkVisualFrame)cache.delete(id);

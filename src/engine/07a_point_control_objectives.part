@@ -48,7 +48,7 @@ function registerPointControlMap(spec){
  return entry;
 }
 
-// EXP-PC-002 — Territorial Assault (27 x 21, 567 total tiles)
+// EXP-PC-002 — Territorial Assault legacy compact map (27 x 21, preserved for checkpoint compatibility)
 registerPointControlMap({
  id:'ta-27x21',
  width:27,
@@ -58,7 +58,17 @@ registerPointControlMap({
  flatZones:[{x:9,z:4,radius:3.5},{x:9,z:16,radius:3.5},{x:22,z:10,radius:3.5}]
 });
 
-// EXP-PC-003 — Site Clearance (35 x 23, 805 total tiles, 5 spaced encounter sites)
+// EXP-PC-002 — Elongated Territorial Assault (41 x 21, ~1.5x length, 861 total tiles)
+registerPointControlMap({
+ id:'ta-41x21',
+ width:41,
+ height:21,
+ crystalTile:{x:3,z:10},
+ obstacles:['10,8','10,12','19,8','19,12','27,7','27,13','31,4','31,16','6,2','6,18'],
+ flatZones:[{x:15,z:4,radius:3.5},{x:15,z:16,radius:3.5},{x:35,z:10,radius:3.5}]
+});
+
+// EXP-PC-003 — Site Clearance legacy compact map (35 x 23, preserved for checkpoint compatibility)
 registerPointControlMap({
  id:'sc-35x23',
  width:35,
@@ -71,12 +81,25 @@ registerPointControlMap({
  ]
 });
 
+// EXP-PC-003 — Elongated Site Clearance (55 x 25, ~1.57x length, 1,375 tiles; pairwise site spacing >= 17.49 > 2*8.5)
+registerPointControlMap({
+ id:'sc-55x25',
+ width:55,
+ height:25,
+ crystalTile:{x:3,z:12},
+ obstacles:['9,10','9,14','18,12','27,12','36,12','45,12','14,19','32,19','7,3','7,21'],
+ flatZones:[
+  {x:14,z:5,radius:3.5},{x:23,z:20,radius:3.5},{x:32,z:5,radius:3.5},
+  {x:41,z:20,radius:3.5},{x:50,z:5,radius:3.5}
+ ]
+});
+
 const POINT_CONTROL_SCENARIOS=Object.freeze({
  'exp-pc-territorial-assault':Object.freeze({
   id:'exp-pc-territorial-assault',
   mode:'territorial-assault',
   title:'Territorial Assault',
-  mapId:'ta-27x21',
+  mapId:'ta-41x21',
   crystalTile:{x:3,z:10},
   config:{
    captureRadius:3,
@@ -86,27 +109,27 @@ const POINT_CONTROL_SCENARIOS=Object.freeze({
    enemyCaptureRate:1
   },
   objectives:[
-   {id:'A',label:'A',name:'North Flank (A)',x:9,z:4,role:'optional',capacity:10,radius:3},
-   {id:'B',label:'B',name:'South Flank (B)',x:9,z:16,role:'optional',capacity:10,radius:3},
-   {id:'C',label:'C',name:'Citadel Point (C)',x:22,z:10,role:'mandatory',capacity:30,radius:3}
+   {id:'A',label:'A',name:'North Flank (A)',x:15,z:4,role:'optional',capacity:10,radius:3},
+   {id:'B',label:'B',name:'South Flank (B)',x:15,z:16,role:'optional',capacity:10,radius:3},
+   {id:'C',label:'C',name:'Citadel Point (C)',x:35,z:10,role:'mandatory',capacity:30,radius:3}
   ],
   enemies:[
-   {kind:'wisp',x:9,z:3,pcRole:'defender',pcObjectiveId:'A'},
-   {kind:'wisp',x:10,z:4,pcRole:'defender',pcObjectiveId:'A'},
-   {kind:'wisp',x:9,z:17,pcRole:'defender',pcObjectiveId:'B'},
-   {kind:'wisp',x:10,z:16,pcRole:'defender',pcObjectiveId:'B'},
-   {kind:'brute',x:22,z:9,pcRole:'defender',pcObjectiveId:'C'},
-   {kind:'wisp',x:23,z:10,pcRole:'defender',pcObjectiveId:'C'},
-   {kind:'swift',x:15,z:4,pcRole:'recapture',pcObjectiveId:'A'},
-   {kind:'swift',x:15,z:16,pcRole:'recapture',pcObjectiveId:'B'}
+   {kind:'wisp',x:15,z:3,pcRole:'defender',pcObjectiveId:'A'},
+   {kind:'wisp',x:16,z:4,pcRole:'defender',pcObjectiveId:'A'},
+   {kind:'wisp',x:15,z:17,pcRole:'defender',pcObjectiveId:'B'},
+   {kind:'wisp',x:16,z:16,pcRole:'defender',pcObjectiveId:'B'},
+   {kind:'brute',x:35,z:9,pcRole:'defender',pcObjectiveId:'C'},
+   {kind:'wisp',x:36,z:10,pcRole:'defender',pcObjectiveId:'C'},
+   {kind:'swift',x:24,z:4,pcRole:'recapture',pcObjectiveId:'A'},
+   {kind:'swift',x:24,z:16,pcRole:'recapture',pcObjectiveId:'B'}
   ]
  }),
  'exp-pc-site-clearance':Object.freeze({
   id:'exp-pc-site-clearance',
   mode:'site-clearance',
   title:'Site Clearance',
-  mapId:'sc-35x23',
-  crystalTile:{x:3,z:11},
+  mapId:'sc-55x25',
+  crystalTile:{x:3,z:12},
   config:{
    captureRadius:3,
    siteCapacity:5,
@@ -117,18 +140,18 @@ const POINT_CONTROL_SCENARIOS=Object.freeze({
    enemyCaptureRate:1
   },
   objectives:[
-   {id:'S1',label:'S1',name:'NW Outpost (S1)',x:13,z:4,role:'site',capacity:5,radius:3},
-   {id:'S2',label:'S2',name:'SW Outpost (S2)',x:13,z:18,role:'site',capacity:5,radius:3},
-   {id:'S3',label:'S3',name:'Central Keep (S3)',x:21,z:11,role:'site',capacity:5,radius:3},
-   {id:'S4',label:'S4',name:'NE Bastion (S4)',x:30,z:5,role:'site',capacity:5,radius:3},
-   {id:'S5',label:'S5',name:'SE Bastion (S5)',x:30,z:17,role:'site',capacity:5,radius:3}
+   {id:'S1',label:'S1',name:'NW Outpost (S1)',x:14,z:5,role:'site',capacity:5,radius:3},
+   {id:'S2',label:'S2',name:'SW Outpost (S2)',x:23,z:20,role:'site',capacity:5,radius:3},
+   {id:'S3',label:'S3',name:'North Keep (S3)',x:32,z:5,role:'site',capacity:5,radius:3},
+   {id:'S4',label:'S4',name:'South Bastion (S4)',x:41,z:20,role:'site',capacity:5,radius:3},
+   {id:'S5',label:'S5',name:'NE Citadel (S5)',x:50,z:5,role:'site',capacity:5,radius:3}
   ],
   sites:[
-   {id:'site-1',objectiveId:'S1',defenders:[{kind:'wisp',x:12,z:4},{kind:'wisp',x:14,z:4}]},
-   {id:'site-2',objectiveId:'S2',defenders:[{kind:'wisp',x:12,z:18},{kind:'wisp',x:14,z:18}]},
-   {id:'site-3',objectiveId:'S3',defenders:[{kind:'brute',x:21,z:10},{kind:'wisp',x:22,z:11}]},
-   {id:'site-4',objectiveId:'S4',defenders:[{kind:'wisp',x:29,z:5},{kind:'swift',x:31,z:5}]},
-   {id:'site-5',objectiveId:'S5',defenders:[{kind:'wisp',x:29,z:17},{kind:'swift',x:31,z:17}]}
+   {id:'site-1',objectiveId:'S1',defenders:[{kind:'wisp',x:13,z:5},{kind:'wisp',x:15,z:5}]},
+   {id:'site-2',objectiveId:'S2',defenders:[{kind:'wisp',x:22,z:20},{kind:'wisp',x:24,z:20}]},
+   {id:'site-3',objectiveId:'S3',defenders:[{kind:'brute',x:32,z:4},{kind:'wisp',x:33,z:5}]},
+   {id:'site-4',objectiveId:'S4',defenders:[{kind:'wisp',x:40,z:20},{kind:'swift',x:42,z:20}]},
+   {id:'site-5',objectiveId:'S5',defenders:[{kind:'wisp',x:49,z:5},{kind:'swift',x:51,z:5}]}
   ]
  })
 });
@@ -153,6 +176,32 @@ const POINT_CONTROL_ROSTER_PRESETS=Object.freeze({
  ]
 });
 
+const PC_DEFAULT_SUN_OFFSET=Object.freeze({x:9,y:15,z:-10});
+
+// On maps exceeding the default 35-tile shadow frustum, anchor the directional sun target
+// to cameraRig (snapped to 0.5-tile increments to avoid shadow-texel crawl). All maps <= 35x35
+// keep the exact v4.49 sun position (9,15,-10) -> (0,0,0).
+function syncPointControlSunShadow(){
+ if(typeof sun==='undefined'||!sun?.target)return;
+ if(W<=35&&H<=35){
+  if(sun.target.position.x!==0||sun.target.position.z!==0){
+   sun.target.position.set(0,0,0);
+   sun.position.set(PC_DEFAULT_SUN_OFFSET.x,PC_DEFAULT_SUN_OFFSET.y,PC_DEFAULT_SUN_OFFSET.z);
+   sun.target.updateMatrixWorld?.();
+   sun.updateMatrixWorld?.();
+  }
+  return;
+ }
+ const snap=.5;
+ const tx=Math.round((typeof cameraRig!=='undefined'?cameraRig.x:0)/snap)*snap;
+ const tz=Math.round((typeof cameraRig!=='undefined'?cameraRig.z:0)/snap)*snap;
+ if(sun.target.position.x===tx&&sun.target.position.z===tz)return;
+ sun.target.position.set(tx,0,tz);
+ sun.position.set(tx+PC_DEFAULT_SUN_OFFSET.x,PC_DEFAULT_SUN_OFFSET.y,tz+PC_DEFAULT_SUN_OFFSET.z);
+ sun.target.updateMatrixWorld?.();
+ sun.updateMatrixWorld?.();
+}
+
 function applyStageMap(mapId){
  if(!mapId||mapId==='outpost-07')return restoreDefaultStageMap();
  const map=POINT_CONTROL_MAPS[mapId];
@@ -165,6 +214,7 @@ function applyStageMap(mapId){
  heights=map.heights;
  if(typeof occluderOpacity!=='undefined')occluderOpacity.clear();
  if(typeof occluderTargets!=='undefined')occluderTargets=new Set();
+ syncPointControlSunShadow();
  return map;
 }
 
@@ -177,6 +227,7 @@ function restoreDefaultStageMap(){
  heights=OUTPOST_07_HEIGHTS;
  if(typeof occluderOpacity!=='undefined')occluderOpacity.clear();
  if(typeof occluderTargets!=='undefined')occluderTargets=new Set();
+ syncPointControlSunShadow();
  return null;
 }
 
@@ -1169,6 +1220,19 @@ function drawPointControlMeshes(){
  }
 }
 
+// Render full 3D enemy models standing guard at dormant Site Clearance sites without
+// moving them into state.enemies (preserves PC-15.1 dormancy, targeting, AI, and capture math).
+function drawPointControlDormantEnemies(time){
+ const pc=state?.pointControl;
+ if(!pc||pc.mode!=='site-clearance'||!pc.sites?.length||typeof drawEnemy!=='function')return;
+ for(const site of pc.sites){
+  if(site.cleared||site.status!=='dormant')continue;
+  for(const d of site.dormantEnemies||[]){
+   if(d&&d.hp>0)drawEnemy(d,time);
+  }
+ }
+}
+
 // Helper: clamp an off-screen projected point onto a ray from viewport center to safe bounds.
 function pcClampEdgeIndicator(pt,w,h,padX,minY,maxY){
  const cx=w*.5,cy=(minY+maxY)*.5;
@@ -1181,7 +1245,7 @@ function pcClampEdgeIndicator(pt,w,h,padX,minY,maxY){
  return {x:cx+dx*t,y:cy+dy*t,ang};
 }
 
-// Persistent ground rings, dormant garrison/activation cues, contextual progress arcs, overhead labels, and off-screen indicators.
+// Persistent ground rings, dormant activation perimeter, contextual progress arcs, overhead labels, and off-screen indicators.
 function drawPointControlOverlay(scale=1){
  const pc=state?.pointControl;
  if(!pc||!pc.objectives?.length||typeof fxCtx==='undefined')return;
@@ -1192,7 +1256,7 @@ function drawPointControlOverlay(scale=1){
   const ratio=o.capacity>0?clamp(o.progress/o.capacity,0,1):0;
   const r=o.radius||pc.config?.captureRadius||3;
 
-  // 0. Site Clearance dormant activation perimeter & archived garrison markers (PC-15.1 presentation)
+  // 0. Site Clearance dormant activation perimeter (PC-15.1 presentation; 3D defenders render via drawPointControlDormantEnemies)
   if(site&&!site.cleared&&site.status==='dormant'){
    const actR=Math.max(r,site.activationRadius||pc.config?.activationRadius||8.5);
    const actSegs=56;
@@ -1210,22 +1274,6 @@ function drawPointControlOverlay(scale=1){
    fxCtx.setLineDash([5*scale,6*scale]);
    fxCtx.stroke();
    fxCtx.restore();
-
-   for(const d of site.dormantEnemies||[]){
-    const dp=project(d.x,terrain(d.x,d.z)+.24,d.z);
-    const sz=6.2*scale;
-    fxCtx.save();
-    fxCtx.beginPath();
-    fxCtx.moveTo(dp.x,dp.y-sz);fxCtx.lineTo(dp.x+sz,dp.y);fxCtx.lineTo(dp.x,dp.y+sz);fxCtx.lineTo(dp.x-sz,dp.y);
-    fxCtx.closePath();
-    fxCtx.fillStyle='rgba(229, 107, 111, 0.42)';
-    fxCtx.fill();
-    fxCtx.strokeStyle='#f59da0';
-    fxCtx.lineWidth=1.5*scale;
-    fxCtx.setLineDash([3*scale,2*scale]);
-    fxCtx.stroke();
-    fxCtx.restore();
-   }
   }
 
   // 1. Ground ring fill & perimeter
