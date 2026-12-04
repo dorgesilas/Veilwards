@@ -761,7 +761,7 @@ let individualAnimationMode='original',individualReactionStrength=.7;
 function setIndividualReactionStrength(value){individualReactionStrength=clamp(Number(value)||0,0,1);dirty=true;}
 const individualVisuals=new Map();
 function usesOccupationAnimation(){
- return individualAnimationMode==='occupation'||individualAnimationMode==='coordinated';
+ return individualAnimationMode==='occupation'||individualAnimationMode==='coordinated'||individualAnimationMode==='continuous';
 }
 let individualVisualTime=null,individualVisualPhase=null;
 function clearIndividualVisuals(){
@@ -769,14 +769,13 @@ function clearIndividualVisuals(){
  individualVisualTime=null;individualVisualPhase=null;
 }
 function setIndividualAnimationMode(mode){
- if(!['original','facing','responsive','occupation','coordinated'].includes(mode))return false;
+ if(!['original','facing','responsive','occupation','coordinated','continuous'].includes(mode))return false;
  if(individualAnimationMode!==mode){individualAnimationMode=mode;clearIndividualVisuals();dirty=true;}
  return true;
 }
-function individualSlots(s){
- const backup=phase2RegimentHasBackup(s)&&s.soldiers>0;
- const backupSlot=s.regimentHalf===0?1:2;
- const melee=backup?(s.regimentHalf===0?[0,2,3,4]:[0,1,3,4]):[0,1,2,3,4];
+function individualSlots(s,backup=phase2RegimentHasBackup(s)&&s.soldiers>0){
+ const left=(s.regimentHalf??0)===0,backupSlot=left?1:2;
+ const melee=left?[0,2,3,4]:[0,1,3,4];
  return backup?[...melee.slice(0,Math.max(0,s.soldiers-1)),backupSlot]:Array.from({length:s.soldiers},(_,i)=>i);
 }
 function individualThreat(s,x,z,candidates,previous){
@@ -981,7 +980,7 @@ function occupationGoal(s,m,profile,target,rear,side,aggression,claimed,hero,nea
      !occupationOpen(s,(gx+x)*.5,(gz+z)*.5,x,z,target,profile))continue;
   if(hero&&(gx-hero.x)**2+(gz-hero.z)**2<Math.min(.31**2,(x-hero.x)**2+(z-hero.z)**2))continue;
   if(claimed.some(p=>(gx-p.goalX)**2+(gz-p.goalZ)**2<Math.min(.25**2,(x-p.home.x)**2+(z-p.home.z)**2)))continue;
-  if(nearby.some(p=>(gx-p.x)**2+(gz-p.z)**2<Math.min(p.clearance**2,(x-p.x)**2+(z-p.z)**2)))continue;
+  if(nearby.some(p=>(gx-p.x)**2+(gz-p.z)**2<Math.min(p.clearance**2,(x-p.x)**2+(z-p.z)**2+(p.reserved?.18**2:0))))continue;
   m.goalX=gx;m.goalZ=gz;
   return;
  }
@@ -1107,8 +1106,9 @@ function stepOccupation(s,m,group,hero,target,t,dt,marching){
 
 function sequenceOccupation(s,m,cue,target,t,dt,count){
  const g=m.gesture;
+ if(!cue&&!m.arrowCue&&!m.arrow&&!g.swing&&!g.draw&&!g.cast)return;
  let swing=0,draw=0,cast=0;
- if(!cue||!target){m.arrowCue=null;m.arrow=null;}
+ if(!cue||!target){m.arrowCue=null;if(individualAnimationMode!=='continuous')m.arrow=null;}
  else{
   const phase=individualSequenceStrength,archer=m.profile===occupationProfiles.archer;
   const healer=m.profile===occupationProfiles.healer;
@@ -1123,15 +1123,16 @@ function sequenceOccupation(s,m,cue,target,t,dt,count){
    const prep=Math.min(.18,cue.interval*.24);
    const release=prep+fraction*spread;
    const after=age-release;
-   if(after<0)draw=easeTurn(clamp((age-release+prep)/prep,0,1));
+   if(cue.opening)draw=.72*easeTurn(clamp((age-fraction*spread*.65)/prep,0,1));
+   else if(after<0)draw=easeTurn(clamp((age-release+prep)/prep,0,1));
    else draw=(1-clamp(after/.14,0,1))*.28;
-   if(after>=0&&after<.19&&m.arrowCue!==cue){
+   if(!cue.opening&&after>=0&&after<.19&&m.arrowCue!==cue){
     m.arrowCue=cue;
     m.arrow={x:s.x+m.off.x,z:s.z+m.off.z,tx:target.x,tz:target.z,at:t,span:Math.min(.36,Math.max(.18,cue.interval*.35))};
    }
   }else{
    const duration=Math.min(healer?.50:.42,window*.85);
-   const delay=(window-duration)*fraction*phase;
+   const delay=(cue.opening?Math.min(window-duration,.40):window-duration)*fraction*phase;
    const progress=clamp((age-delay)/duration,0,1);
    const wave=Math.sin(Math.PI*progress);
    if(healer)cast=wave;
@@ -1149,8 +1150,109 @@ function sequenceOccupation(s,m,cue,target,t,dt,count){
  g.weaponYaw=0;g.weaponRoll=g.swing*1.04;
 }
 
+// Viewer eligibility uses the same army ranges and valid target types as the
+// combat loop. Guests can infer eligibility from the existing wire snapshot.
+function continuousOccupationTargets(s,group,committed,backupCommitted,cells){
+ const healer=s.type==='healer',backup=group.backup;
+ const range=s.range??(s.archetype==='regiment'?(s.type==='archer'?3.4:s.type==='lancer'?1.9:1.45):
+  specs.find(spec=>spec.type===s.type)?.range??1.5);
+ const maximum=backup?Math.max(range,3.4+1e-6):range+.001;
+ const marked=s.tacticalOrder?.kind==='manualAttack'&&s.tacticalOrder.stage==='target'?s.tacticalOrder.targetId:null;
+ const held=committed??(net.mode==='guest'?null:group.target);
+ const heldInRange=!healer&&held?.hp>0&&(s.x-held.x)**2+(s.z-held.z)**2<=(range+.001)**2;
+ if(heldInRange&&!backup&&(marked===null||held.id===marked))return {main:held,backup:null};
+ const farthest=s.archetype==='hero'&&s.type==='lancer'&&s.coordinationDue!==undefined&&
+  state.time>=s.coordinationDue&&upgradeLevel(s.owner,'kael-coordinated-attack')>0;
+ const hasMain=healer||!backup||s.soldiers>1;
+ let main=null,score=Infinity,nearest=null,nearestDistance=Infinity,other=null,otherDistance=Infinity;
+ for(let z=Math.floor((s.z-maximum)*.5);z<=Math.floor((s.z+maximum)*.5);z++){
+  for(let x=Math.floor((s.x-maximum)*.5);x<=Math.floor((s.x+maximum)*.5);x++){
+   const cell=cells.get(x+z*32);
+   if(!cell)continue;
+   for(const candidate of cell){
+    if(healer!==!!candidate.archetype||candidate.hp<=0||healer&&candidate.hp>=candidate.maxHp)continue;
+    const distance=(s.x-candidate.x)**2+(s.z-candidate.z)**2;
+    if(distance>maximum**2)continue;
+    if(hasMain&&distance<=(healer?3:range+.001)**2){
+     const value=healer?candidate.hp/candidate.maxHp:candidate.id===marked?-Infinity:farthest?-distance:distance;
+     if(!main||value<score||value===score&&(farthest?candidate.id>main.id:candidate.id<main.id)){
+      main=candidate;score=value;
+     }
+    }
+    if(!backup||distance>(3.4+1e-6)**2)continue;
+    if(!nearest||distance<nearestDistance||distance===nearestDistance&&candidate.id<nearest.id){
+     other=nearest;otherDistance=nearestDistance;nearest=candidate;nearestDistance=distance;
+    }else if(!other||distance<otherDistance||distance===otherDistance&&candidate.id<other.id){
+     other=candidate;otherDistance=distance;
+    }
+   }
+  }
+ }
+ // Keep a still-legal, already claimed station between actions. The explicit
+ // manual target and a real strike take precedence over cosmetic continuity.
+ if(main?.id!==marked&&hasMain&&heldInRange)main=held;
+ if(backupCommitted&&(s.x-backupCommitted.x)**2+(s.z-backupCommitted.z)**2<=(3.4+1e-6)**2)
+  return {main,backup:backupCommitted};
+ return {main,backup:nearestDistance<=(range+.001)**2?(other??nearest):nearest};
+}
+
+function occupationOpening(s,previous,target,t,backup){
+ if(!target)return null;
+ if(previous?.target.id===target.id)return previous;
+ return {target,at:t,interval:backup?1.08:s.ordinaryScheduledInterval||2,opening:true};
+}
+
+function continuousOccupationCue(m,opening,committed,target,t){
+ if(!opening)return null;
+ const authorized=committed?.target.id===target.id&&committed.at>=opening.at-.16;
+ if(m.type==='archer')return authorized?committed:opening;
+ if(t-opening.at<.72)return opening;
+ return authorized&&committed.at>=opening.at+.54?committed:null;
+}
+
+const looseMarchLimits={regiment:1.45,hero:.98};
+function beginLooseMarch(s,m,t){
+ const {off,gesture}=m,regiment=s.archetype==='regiment';
+ const max=looseMarchLimits[s.archetype]-.20,scale=Math.min(regiment?1.14:1.04,max/Math.max(.001,Math.hypot(off.x,off.z)));
+ m.marchX=off.x*scale;m.marchZ=off.z*scale;
+ const activity=Math.max(Math.abs(gesture.swing),gesture.draw,gesture.cast);
+ m.departAt=t+(activity>.10?Math.min(.41,.13+activity*.31):0);
+ m.detour=null;m.velocity=0;
+}
+
+function stepLooseMarch(s,m,heading,dx,dz,t,dt){
+ const {off}=m,limit=looseMarchLimits[s.archetype];
+ const oldX=off.x-dx,oldZ=off.z-dz;
+ const lag=oldX*oldX+oldZ*oldZ;
+ if(t<m.departAt&&lag<(limit-.10)**2){
+  off.x=oldX;off.z=oldZ;m.localMoving=false;
+  return;
+ }
+ m.departAt=t;
+ const mix=Math.min(1,dt*(3.3+(m.slot%3)*.60));
+ let x=oldX+(m.marchX-oldX)*mix+dx*(1-mix)*.88;
+ let z=oldZ+(m.marchZ-oldZ)*mix+dz*(1-mix)*.88;
+ if(x*x+z*z>limit*limit){const scale=limit/Math.hypot(x,z);x*=scale;z*=scale;}
+ if(!occupationOpen(s,x,z,oldX,oldZ,null,m.profile)){
+  if(lag<=limit*limit){x=oldX;z=oldZ;}
+  else{
+   x*=.75;z*=.75;
+   if(blocked(Math.round(s.x+x),Math.round(s.z+z))){x=0;z=0;}
+  }
+ }
+ const mx=x-oldX,mz=z-oldZ,distance=mx*mx+mz*mz;
+ if(distance>1e-6){
+  m.localPhase=(m.localPhase+Math.sqrt(distance)*17)%(Math.PI*2);
+  const motionHeading=Math.atan2(mx,mz);
+  heading+=clamp(angleDelta(heading,motionHeading),-.35,.35);
+ }
+ off.x=x;off.z=z;m.goalX=m.marchX;m.goalZ=m.marchZ;m.localMoving=distance>1e-6;
+ m.heading=stepAngle(m.heading,heading,12*dt);
+}
+
 function prepareOccupation(t,dt){
- const coordinated=individualAnimationMode==='coordinated';
+ const continuous=individualAnimationMode==='continuous';
+ const coordinated=continuous||individualAnimationMode==='coordinated';
  let guestTargets=null,cells=null;
  if(net.mode==='guest'){
   const battle=net.session+':'+state.run?.id+':'+state.wave;
@@ -1178,8 +1280,9 @@ function prepareOccupation(t,dt){
     const isBackup=backup&&i===(half===0?1:2);
     const off=formationMemberOffset(s,layout.soldiers[i],i);
     const isBanner=coordinated&&i===0;
-    members.set(i,{slot:i,isBackup,isBanner,off,home:{...off},goalX:off.x,goalZ:off.z,heading:s.bodyHeading??s.heading??0,
-     localPhase:0,profile:occupationProfiles[isBackup?'archer':s.type]??occupationProfiles.vanguard,
+    const type=isBackup?'archer':s.type;
+    members.set(i,{slot:i,isBackup,isBanner,type,off,home:{...off},goalX:off.x,goalZ:off.z,heading:s.bodyHeading??s.heading??0,
+     localPhase:0,profile:occupationProfiles[type]??occupationProfiles.vanguard,
      lunge:0,gesture:{swing:0,draw:0,cast:0,gripX:0,gripY:0,gripZ:0,weaponYaw:0,weaponRoll:0}});
    }
    let order=0;
@@ -1192,8 +1295,13 @@ function prepareOccupation(t,dt){
   const turning=(s.turnProgress??1)<1,marching=(s.moveVelocity||0)>.09;
   const heading=(turning?s.turnTo??s.heading:s.heading)??0;
   const moving=marching||turning||!!s.route?.length;
+  const travelling=continuous&&!!s.route?.length;
+  const arrived=group.travelling&&!travelling;
+  const dx=s.x-(group.x??s.x),dz=s.z-(group.z??s.z);
+  const justDeparted=travelling&&!group.travelling;
+  group.x=s.x;group.z=s.z;group.travelling=travelling;
   const order=s.tacticalOrder;
-  const incompatible=moving||s.assistTargetId!==undefined||s.pendingAssistTargetId!==undefined||
+  const incompatible=(continuous?travelling:moving)||s.assistTargetId!==undefined||s.pendingAssistTargetId!==undefined||
    s.skillCast||s.activeSkillBusyRemaining>0;
   const cues=occupationAttacks.get(s.id);
   const main=cues?.main,second=cues?.backup;
@@ -1207,22 +1315,37 @@ function prepareOccupation(t,dt){
    if(!backupTarget)delete cues.backup;
    if(!cues.main&&!cues.backup)occupationAttacks.delete(s.id);
   }
+  if(continuous&&!incompatible&&s.hp>0&&armyLifecycle(s)==='active'&&(state.enemies.length||s.type==='healer')){
+   const targets=continuousOccupationTargets(s,group,target,backupTarget,cells??=occupationNeighborGrid());
+   target=targets.main;backupTarget=targets.backup;
+  }
+  if(continuous){
+   group.opening=occupationOpening(s,group.opening,target,t,false);
+   group.backupOpening=occupationOpening(s,group.backupOpening,backupTarget,t,true);
+  }
   const turned=group.heading===undefined||Math.abs(angleDelta(group.heading,heading))>.08;
   const hero=group.layout.hero?formationMemberOffset(s,group.layout.hero,4,true):null;
   group.hero=hero;
   const changedTarget=coordinated?
    group.target?.id!==target?.id||group.backupTarget?.id!==backupTarget?.id:
    group.target!==target||group.backupTarget!==backupTarget;
-  const tolerance=coordinated?.27:.06;
+  const tolerance=continuous?.35:coordinated?.27:.06;
   const targetMoved=(target&&(target.x-group.tx)**2+(target.z-group.tz)**2>tolerance**2)||
    (backupTarget&&(backupTarget.x-group.bx)**2+(backupTarget.z-group.bz)**2>tolerance**2);
   const transitioning=turning||(s.stanceProgress??1)<1;
   const settle=coordinated&&group.transitioning&&!transitioning&&group.stalled;
   group.transitioning=transitioning;
-  const remap=formationChanged||turned||coordinated&&slotsChanged;
-  if(remap||slotsChanged||settle||changedTarget||group.aggression!==individualReactionStrength||t>=group.next&&targetMoved){
+  const remap=formationChanged||turned||arrived||coordinated&&slotsChanged;
+  if(travelling){
+   for(const m of group.members.values())if(!m.isBanner){
+    if(justDeparted||m.marchX===undefined)beginLooseMarch(s,m,t);
+    stepLooseMarch(s,m,heading,dx,dz,t,dt);
+    sequenceOccupation(s,m,null,null,t,dt,group.attackers);
+   }
+   group.target=group.backupTarget=null;
+  }else if(remap||slotsChanged||settle||changedTarget||group.aggression!==individualReactionStrength||t>=group.next&&targetMoved){
    let nearby=[];
-   if(coordinated&&(target||backupTarget))nearby=coordinatedNeighbors(s,target,backupTarget,cells??=occupationNeighborGrid());
+   if(coordinated&&(target||backupTarget))nearby=coordinatedNeighbors(s,target,backupTarget,cells??=occupationNeighborGrid(),continuous);
    else if(target||backupTarget){
     for(const other of state.squads){
      const dx=other.x-s.x,dz=other.z-s.z;
@@ -1237,17 +1360,20 @@ function prepareOccupation(t,dt){
     }
    }
    planOccupation(s,group,t,target,backupTarget,heading,remap,hero,nearby,coordinated);
+   if(continuous)group.next=t+.32;
   }
-  for(const m of group.members.values()){
+  if(!travelling)for(const m of group.members.values()){
    if(m.isBanner)continue;
    const aim=m.isBackup?backupTarget:target;
    if(coordinated)stepCoordinated(s,m,group,hero,aim,dt,moving);
    else stepOccupation(s,m,group,hero,aim,t,dt,moving);
-   sequenceOccupation(s,m,m.isBackup?second:main,aim,t,dt,group.attackers);
+   const cue=m.isBackup?second:main,opening=m.isBackup?group.backupOpening:group.opening;
+   sequenceOccupation(s,m,continuous?continuousOccupationCue(m,opening,cue,aim,t):cue,aim,t,dt,group.attackers);
   }
   const banner=group.members.get(0);
   if(banner?.isBanner){
    followFormationCentroid(s,banner,group,hero,t);
+   if(travelling)group.heading=heading;
    stepCoordinated(s,banner,group,hero,null,dt,moving);
   }
  }
@@ -1289,7 +1415,7 @@ function occupationNeighborGrid(){
  return cells;
 }
 
-function coordinatedNeighbors(s,target,backup,cells){
+function coordinatedNeighbors(s,target,backup,cells,continuous){
  const points=[],column=Math.floor(s.x/2),row=Math.floor(s.z/2);
  // Only combat planning queries the nearby cells. Cap both the search and
  // the number of reservations tested for a destination.
@@ -1305,7 +1431,10 @@ function coordinatedNeighbors(s,target,backup,cells){
    if(nearby){
     for(const m of nearby.members.values()){
      if(points.length>=14)return points;
-     points.push({x:dx+m.off.x,z:dz+m.off.z,clearance:.22});
+     // Already claimed destinations prevent adjacent detachments from choosing
+     // coincident ranks, where one figure can hide another's equipment.
+     const reserved=continuous&&!nearby.travelling&&!!(nearby.target||nearby.backupTarget);
+     points.push({x:dx+(reserved?m.goalX:m.off.x),z:dz+(reserved?m.goalZ:m.off.z),clearance:.22,reserved});
     }
    }else points.push({x:dx,z:dz,clearance:other.kind==='brute'?.37:.25});
   }
@@ -1418,27 +1547,32 @@ function loneCastFigurePose(cast,extraSpin=false){
 const DOWNED_MARKER_SIZE=.48,DOWNED_MARKER_HEIGHT=.04;
 function drawSquad(s,t){
  if(s.retired)return;const baseY=terrain(s.x,s.z),groundY=baseY-tileCompressionAt(Math.round(s.x),Math.round(s.z),t),co=s.type==='knight'?'#91b9b3':colors[s.type],allyTint=otherAllyColor(s.owner);
- const layout=formationLayout(s),soldiers=layout.soldiers,hero=layout.hero;
+ const occupation=usesOccupationAnimation()?individualVisuals.get(s.id):null;
+ const layout=occupation?.layout??formationLayout(s),soldiers=layout.soldiers,hero=layout.hero;
  const [x,,z]=world(s.x,0,s.z),vd=s.strikeDir||{x:0,z:0};if(!s.alive){draw(cube,x,baseY+DOWNED_MARKER_HEIGHT,z,DOWNED_MARKER_SIZE,.07,DOWNED_MARKER_SIZE,'#4b5558');return}
  // Selected unit ground feedback is now a thin projected CIRCLE in the FX layer.
  const body=s.bodyHeading??s.heading,walk=walkingVisual(s),moving=walk.moving;
  const showcase=state.phase==='showcase';
  const appearance=typeof renderAppearance!=='undefined'&&!allyTint?renderAppearance:null;
- const backup=!showcase&&phase2RegimentHasBackup(s)&&s.soldiers>0;
- const backupSlot=s.regimentHalf===0?1:2; // rear-left Q, rear-right E
- const meleeSlots=backup?(s.regimentHalf===0?[0,2,3,4]:[0,1,3,4]):[0,1,2,3,4];
- const shown=backup?[...meleeSlots.slice(0,Math.max(0,s.soldiers-1)),backupSlot]:
-  Array.from({length:s.archetype==='regiment'?s.soldiers:s.soldiers},(_,i)=>i);
+ const backup=occupation?.backup??(!showcase&&phase2RegimentHasBackup(s)&&s.soldiers>0);
+ const backupSlot=(s.regimentHalf??0)===0?1:2; // rear-left Q, rear-right E
+ const shown=occupation?.slots??individualSlots(s,backup);
+ const selectedHere=isSquadSelected(s.id)&&owns(s.id)?.82:0;
+ const continuousMarch=individualAnimationMode==='continuous'&&occupation?.travelling;
  for(let index=0;index<shown.length;index++){
-  const i=shown[index],isArcher=backup&&i===backupSlot;
+  const i=shown[index];
+  const individual=occupation?occupation.members.get(i):individualSoldierPose(s,i);
+  // Reassignment changes stationSlot only. Equipment, color and the banner
+  // belong to the original model, including the dedicated Archer Backup.
+  const isArcher=individual?.isBackup??(backup&&i===backupSlot);
+  const type=individual?.type??(isArcher?'archer':s.type);
   const banner=i===0&&(s.archetype==='regiment'?true:s.archetype==='hero'&&(!showcase||appearance?.warbandEnabled)?'warband':false);
-  const individual=individualSoldierPose(s,i),off=individual?.off??formationMemberOffset(s,soldiers[i%soldiers.length],i,false),lunge=individual?individual.lunge:lungeWave(s.attackPulse||0,i*.04,.15,.34);
+  const off=individual?.off??formationMemberOffset(s,soldiers[i%soldiers.length],i,false),lunge=individual?individual.lunge:lungeWave(s.attackPulse||0,i*.04,.15,.34);
   const dx=individual?.x||0,dz=individual?.z||0,gesture=individual?.gesture;
   const gx=s.x+off.x+dx,gz=s.z+off.z+dz,stationY=gesture?terrain(gx,gz):baseY;
-  soldier(x+off.x+dx+vd.x*lunge,stationY-.85*tileCompressionAt(Math.round(gx),Math.round(gz),t),z+off.z+dz+vd.z*lunge,s.flash>0?'#f2ebd6':isArcher?colors.archer:co,individual?.heading??body,false,isArcher?'archer':s.archetype==='regiment'&&s.type==='knight'?'knight':s.type,t,moving||!!individual?.localMoving,false,s.archetype==='regiment'&&i===0?1.09:1,isSquadSelected(s.id)&&owns(s.id)?.82:0,banner,allyTint,gesture?0:turnHopHeight(s,i,false),walk.phase+i*1.1+(individual?.localPhase||0),appearance,s.id,s.archetype,s.flash>0,null,0,0,gesture);
+  soldier(x+off.x+dx+vd.x*lunge,stationY-.85*tileCompressionAt(Math.round(gx),Math.round(gz),t),z+off.z+dz+vd.z*lunge,s.flash>0?'#f2ebd6':isArcher?colors.archer:co,individual?.heading??body,false,type,t,continuousMarch&&!individual.isBanner?individual.localMoving:moving||!!individual?.localMoving,false,s.archetype==='regiment'&&i===0?1.09:1,selectedHere,banner,allyTint,gesture?0:turnHopHeight(s,i,false),(continuousMarch?0:walk.phase)+i*1.1+(individual?.localPhase||0),appearance,s.id,s.archetype,s.flash>0,null,0,0,gesture);
  }
  if(s.archetype!=='regiment'){
-  const occupation=usesOccupationAnimation()?individualVisuals.get(s.id):null;
   const off=occupation?.hero??formationMemberOffset(s,hero,5,true),lunge=lungeWave(s.attackPulse||0,.12,.11,.34);
   if(focusAttackTrace&&s.archetype==='lone')traceBasicAnimation(s);
   const cast=s.archetype==='lone'&&(s.skillCast||s.loneCastPose);
@@ -1951,7 +2085,7 @@ function renderVectorFX(){
  renderSkillTimelineFx();
  drawWhirlwindSwordTrail(scale);
  if(usesOccupationAnimation())drawOccupationArrows(scale);
- if(coordinatedStationDebug&&state.training&&individualAnimationMode==='coordinated')drawCoordinatedStations();
+ if(coordinatedStationDebug&&state.training&&['coordinated','continuous'].includes(individualAnimationMode))drawCoordinatedStations();
  for(const f of state.strikes||[]){
   const src=project(f.x,terrain(f.x,f.z)+.67,f.z),dst=project(f.tx,terrain(f.tx,f.tz)+.63,f.tz);
   const age=1-f.life/f.max,alpha=Math.min(1,Math.max(0,f.life/f.max*2.3));

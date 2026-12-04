@@ -251,6 +251,12 @@ function loadIndividualDemo(kind){
   }else if(kind==='obstructed'){
    ok=ally('regiment:vanguard',6,7)&&ok;ok=ally('hero:vanguard',8,7)&&ok;
    for(const [x,z] of [[6,6],[7,6],[8,6],[9,6],[5,7],[9,7],[6,8],[7,8],[8,8],[9,8]])ok=enemy(x,z)&&ok;
+  }else if(kind==='disengage'||kind==='handoff'||kind==='equipment'){
+   ok=ally('regiment:lancer',5,6)&&ok;
+   ok=ally(kind==='equipment'?'hero:lancer':'hero:vanguard',5,10)&&ok;
+   for(const [x,z] of [[5,7],[6,7],[5,11]])ok=enemy(x,z)&&ok;
+   if(kind==='handoff')for(const [x,z] of [[14,7],[15,7],[14,11]])ok=enemy(x,z)&&ok;
+   if(kind==='equipment')changeTrainingUpgrade('regiment-archer-backup',1);
   }else if(kind==='front'||kind==='flank'){
    ok=ally('regiment:vanguard',7,7)&&ok;
    for(const [x,z] of kind==='front'?[[7,8],[8,8]]:[[6,7],[9,7]])ok=enemy(x,z)&&ok;
@@ -270,7 +276,12 @@ function loadIndividualDemo(kind){
  }finally{trainingPlacementArmed=false;$('trainingFaction').value='ally';updateTrainingControls();}
  resetTrainingCombatTest();clearIndividualVisuals();individualDemoStep=0;resetCameraView();
  individualLoadedDemo=kind;
- individualDemoOrigins=kind==='stress'?state.squads.map(s=>({x:s.x,z:s.z})):[];
+ individualDemoOrigins=state.squads.map(s=>({x:s.x,z:s.z}));
+ $('individualDemoHint').textContent=kind==='disengage'?
+  'Wait for a swing, then issue a march order. Issue another as the formation starts recovering.':kind==='handoff'?
+  'Let the first battle start, then issue a march order to the second battle. Repeat to return.':kind==='equipment'?
+  'Issue a march or turn order, then damage and restore the selected unit to check its equipment.':
+  'Load replaces the current Training field. Change modes to compare in place.';
  if(kind==='march'||kind==='turn')advanceIndividualDemo();
  notify(ok?'ANIM-01 demo loaded.':'ANIM-01 demo partially loaded; check placements.',2);
  return ok;
@@ -280,6 +291,15 @@ function advanceIndividualDemo(){
  const step=individualDemoStep++;
  if(individualLoadedDemo==='stress'&&individualDemoOrigins.length===state.squads.length){
   const shift=[1,0,-1,0][step%4];
+  for(const s of state.squads){
+   const from=individualDemoOrigins[s.id];
+   if(s.alive&&!s.retired&&from)applyLocalSquadAction(s.id,{type:'move',x:from.x+shift,z:from.z});
+  }
+  return;
+ }
+ if(['disengage','handoff','equipment'].includes(individualLoadedDemo)){
+  const shifts=individualLoadedDemo==='handoff'?[9,0]:[4,6,3,0];
+  const shift=shifts[step%shifts.length];
   for(const s of state.squads){
    const from=individualDemoOrigins[s.id];
    if(s.alive&&!s.retired&&from)applyLocalSquadAction(s.id,{type:'move',x:from.x+shift,z:from.z});

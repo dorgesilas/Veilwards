@@ -9,6 +9,7 @@ function runIndividualChecks(){
  const stepAngle=(a,b,limit)=>a+clamp(angleDelta(a,b),-limit,limit);
  const easeTurn=t=>{const p=clamp(t,0,1);return p*p*(3-2*p)};
  const phase2RegimentHasBackup=s=>!!s.backup;
+ const armyLifecycle=s=>s.lifecycle??(s.alive?'active':'inactive');
  let obstruction=null;
  const blocked=(x,z)=>x<0||z<0||x>=19||z>=15||x===obstruction?.[0]&&z===obstruction?.[1];
  const terrain=()=>0,net={mode:'solo'};
@@ -187,7 +188,7 @@ function runIndividualChecks(){
  function blockedTravel(mode){
   setIndividualReactionStrength(.7);
   setIndividualAnimationMode(mode);clearIndividualVisuals();obstruction=[6,6];
-  const army=squad(0,'vanguard','regiment'),aim={id:44,x:5,z:6.25,hp:100};
+  const army={...squad(0,'vanguard','regiment'),hp:145},aim={id:44,x:5,z:6.25,hp:100};
   state.squads=[army];state.enemies=[aim];
   let previous=[],travel=0,moving=0,flagAttack=false,front=0;
   for(let i=0;i<=360;i++){
@@ -243,6 +244,77 @@ function runIndividualChecks(){
  const finalGroup=individualVisuals.get(0),ordinary=[...finalGroup.members.values()].slice(1);
  check('P03 interrupted Warband transitions preserve the hero stance and bounded motion',
   shieldHero===-.35&&spearHero===.37&&peakStep<=.038&&ordinary.every(m=>Math.hypot(m.off.x-m.home.x,m.off.z-m.home.z)<.10));
+
+ setIndividualAnimationMode('continuous');
+ const spears={...squad(0,'lancer','regiment'),hp:145,maxHp:145,range:1.9,route:[]};
+ const firstBattle={id:201,x:5,z:6,hp:100};
+ const secondBattle={id:202,x:10,z:6,hp:100};
+ state.squads=[spears];state.enemies=[firstBattle,secondBattle];state.strikes=[];
+ const tick=i=>{state.time=i/60;prepareIndividualVisuals(state.time);};
+ for(let i=0;i<=17;i++)tick(i);
+ const group=individualVisuals.get(0),members=[...group.members.values()];
+ const engaged=members.slice(1).map(m=>Math.abs(m.gesture.swing));
+ check('P04 first eligible render opens melee before an action and staggers the phases',
+  group.opening.at===0&&engaged.some(v=>v>.2)&&engaged.some(v=>v<.12)&&occupationAttacks.size===0&&state.strikes.length===0);
+ spears.route=[{x:10,z:5}];
+ const farthestDeparture=17/60+.41+1/60;
+ tick(18);
+ const delayed=members.slice(1).map(m=>m.departAt);
+ const displayed=members.map(m=>({x:spears.x+m.off.x,z:spears.z+m.off.z}));
+ check('P04 only active ordinary gestures delay departure and the delay is bounded',
+  delayed.some(at=>at>state.time+.10)&&delayed.some(at=>at===state.time)&&delayed.every(at=>at<=farthestDeparture+1e-8)&&!members[0].departAt);
+ const waiting=members.findIndex(m=>m.departAt>state.time+.10);
+ spears.x+=.03;tick(19);
+ check('P04 briefly holds the displayed world position during gesture recovery',
+  Math.hypot(spears.x+members[waiting].off.x-displayed[waiting].x,spears.z+members[waiting].off.z-displayed[waiting].z)<1e-8);
+ const stations=members.map(m=>m.stationSlot);
+ for(let i=20;i<=137;i++){
+  spears.x=Math.min(10,spears.x+.043);
+  if(i===42){spears.route=[{x:11,z:5}];spears.turnProgress=.15;spears.turnTo=Math.PI/2;}
+  if(i===81){spears.turnProgress=1;spears.heading=Math.PI/2;}
+  tick(i);
+ }
+ check('P04 repeated march orders keep assignments and a bounded loose Regiment',
+  members.every((m,i)=>m.stationSlot===stations[i]&&Math.hypot(m.off.x,m.off.z)<=1.45&&m.gesture.swing<.001)&&
+  members.slice(1).some(m=>Math.hypot(m.off.x-m.home.x,m.off.z-m.home.z)>.12));
+ spears.route=[];tick(138);
+ check('P04 battle-to-battle arrival claims the new target immediately',
+  group.target===secondBattle&&group.opening.at===138/60&&members[0].gesture.swing===0);
+ secondBattle.hp=0;tick(139);
+ check('P04 safe arrival aims straight for the selected formation',
+  !group.target&&members.slice(1).every(m=>m.home.x===m.goalX&&m.home.z===m.goalZ));
+ spears.route=[{x:8,z:5}];tick(140);
+ check('P04 a new march can interrupt recovery',group.travelling&&members.slice(1).every(m=>m.marchX!==undefined));
+ spears.backup=true;spears.regimentHalf=0;spears.soldiers=2;tick(141);
+ check('P04 surviving Regiment banner keeps its lance and Backup keeps its bow',
+  group.members.size===2&&group.members.get(0).type==='lancer'&&group.members.get(0).isBanner&&group.members.get(1).type==='archer');
+ spears.soldiers=5;tick(142);
+ check('P04 restoration restores lance identity independent of destination station',
+  group.members.size===5&&[...group.members.values()].every(m=>m.type===(m.slot===1?'archer':'lancer')));
+
+ const wren={...squad(0,'archer'),hp:125,maxHp:125,range:4,route:[]};
+ const mira={...squad(1,'healer'),hp:140,maxHp:140,range:3,x:7,route:[]};
+ state.squads=[wren,mira];state.enemies=[firstBattle];
+ clearIndividualVisuals();
+ for(let i=0;i<=45;i++){if(i===30)wren.hp=80;tick(i);}
+ const archery=individualVisuals.get(0),healing=individualVisuals.get(1);
+ check('P04 bow and healer prepare without premature releases or healing',
+  archery.opening.at===0&&healing.opening.at===.5&&wren.hp===80&&state.strikes.length===0&&
+  [...archery.members.values()].some(m=>m.gesture.draw>.5)&&[...archery.members.values()].every(m=>!m.arrow)&&
+  [...healing.members.values()].some(m=>m.gesture.cast>.2));
+ rememberIndividualAttack(wren,firstBattle,'bow',false,45/60);
+ const p04Releases=new Map();
+ for(let i=46;i<=92;i++){
+  tick(i);
+  for(const m of archery.members.values())if(m.arrow&&!p04Releases.has(m.slot))p04Releases.set(m.slot,m.arrow.at);
+ }
+ const p04Spread=Math.max(...p04Releases.values())-Math.min(...p04Releases.values());
+ check('P04 committed bow action retains the concentrated asynchronous volley',p04Releases.size===3&&p04Spread>=.25&&p04Spread<=.4);
+ wren.route=[{x:6,z:5}];rememberIndividualAttack(wren,firstBattle,'bow',false,93/60);
+ for(let i=93;i<=128;i++)tick(i);
+ check('P04 disengagement never begins a second volley',!occupationAttacks.has(0)&&[...archery.members.values()].every(m=>!m.arrow));
+ const p04Blocked=blockedTravel('continuous');
+ check('P04 retains steady positions at an oscillating obstructed frontline',p04Blocked.travel<.01&&p04Blocked.moving===0&&!p04Blocked.flagAttack);
 
  setIndividualAnimationMode('original');
  // CPU-only microbenchmark: 40 regiment detachments, 200 soldier stations,
