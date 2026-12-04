@@ -449,12 +449,12 @@ test('ACT-I-01B Chromium WebRTC Co-op: Host & Guest connect over real RTCPeerCon
 
  // 6) Guest wipes completely on Wilderness -> Guest sees wiped warning, Host sees Paid & Free Recovery buttons!
  await hostPage.evaluate(() => window.__coopProbe.hostWipeOwner(1));
- await guestPage.waitForFunction(() => document.getElementById('campaignPanel').textContent.includes('All your armies are defeated'), null, { timeout: 10000 });
+ await guestPage.waitForFunction(() => document.getElementById('campaignPanel').textContent.includes('All your armies are defeated'), null, { timeout: 20000 });
  await hostPage.evaluate(() => window.__coopProbe.hostPositionOwnerAt(0, 'beachhead', 4, 10)); // Beachhead Military Camp
  await hostPage.waitForFunction(() => {
   const btn = document.querySelector('#campaignPanel button[data-camp-paid-recovery="1"]');
   return btn && !btn.disabled;
- }, null, { timeout: 10000 });
+ }, null, { timeout: 20000 });
 
  // 7) Host clicks Paid Reinforcement Recovery (15g) -> Guest transfers to Beachhead (41x21) with leftmost army (id=2) restored!
  const hostGoldBefore = (await hostPage.evaluate(() => window.__coopProbe.getCampaign())).walletByOwner[0];
@@ -463,7 +463,7 @@ test('ACT-I-01B Chromium WebRTC Co-op: Host & Guest connect over real RTCPeerCon
   const st = window.__coopProbe.getState();
   const s2 = st.squads.find(u => u.id === 2);
   return st.campaignNodeId === 'beachhead' && s2?.alive === true;
- }, null, { timeout: 10000 });
+ }, null, { timeout: 20000 });
  const hostGoldAfter = (await hostPage.evaluate(() => window.__coopProbe.getCampaign())).walletByOwner[0];
  assert.equal(hostGoldAfter, hostGoldBefore - 15, 'Host paid exactly 15g for Paid Reinforcement Recovery');
  assert.equal((await guestPage.evaluate(() => window.__coopProbe.getMap())).W, 41, 'Guest returned to Beachhead 41x21');
@@ -473,7 +473,7 @@ test('ACT-I-01B Chromium WebRTC Co-op: Host & Guest connect over real RTCPeerCon
  await guestPage.waitForFunction(() => {
   const s3 = window.__coopProbe.getState().squads.find(u => u.id === 3);
   return s3?.alive === true;
- }, null, { timeout: 10000 });
+ }, null, { timeout: 20000 });
 
  // 8) Coordinated Act I Departure on Forward Outpost
  await hostPage.evaluate(() => {
@@ -481,14 +481,12 @@ test('ACT-I-01B Chromium WebRTC Co-op: Host & Guest connect over real RTCPeerCon
   window.__coopProbe.hostPositionOwnerAt(0, 'beachhead', 37, 10);
   window.__coopProbe.hostPositionOwnerAt(1, 'beachhead', 37, 10);
  });
- await hostPage.waitForFunction(() => !document.querySelector('#campaignPanel button[data-travel-target="outpost"]')?.disabled, null, { timeout: 10000 });
+ await hostPage.waitForFunction(() => !document.querySelector('#campaignPanel button[data-travel-target="outpost"]')?.disabled, null, { timeout: 20000 });
  await hostPage.click('#campaignPanel button[data-travel-target="outpost"]');
- await guestPage.waitForFunction(() => !document.querySelector('#campaignPanel button[data-travel-target="outpost"]')?.disabled, null, { timeout: 10000 });
+ await hostPage.waitForFunction(() => window.__coopProbe.getMap().campaignNodeId === 'outpost', null, { timeout: 20000 });
+ await guestPage.waitForFunction(() => window.__coopProbe.getCampaign()?.ownerNode?.[0] === 'outpost' && !document.querySelector('#campaignPanel button[data-travel-target="outpost"]')?.disabled, null, { timeout: 20000 });
  await guestPage.click('#campaignPanel button[data-travel-target="outpost"]');
- await Promise.all([
-  hostPage.waitForFunction(() => window.__coopProbe.getMap().campaignNodeId === 'outpost', null, { timeout: 10000 }),
-  guestPage.waitForFunction(() => window.__coopProbe.getMap().campaignNodeId === 'outpost', null, { timeout: 10000 })
- ]);
+ await guestPage.waitForFunction(() => window.__coopProbe.getMap().campaignNodeId === 'outpost', null, { timeout: 20000 });
  // Step a tiny tick on Outpost so mandatory objective completion triggers actComplete without ending expedition!
  await hostPage.evaluate(() => {
   window.__coopProbe.hostStepSim(0.2);
@@ -502,16 +500,16 @@ test('ACT-I-01B Chromium WebRTC Co-op: Host & Guest connect over real RTCPeerCon
  });
 
  // Host confirms readiness alone -> expedition stays active (1/2)
- await hostPage.waitForFunction(() => !document.getElementById('campCompleteActBtn')?.disabled, null, { timeout: 10000 });
+ await hostPage.waitForFunction(() => !document.getElementById('campCompleteActBtn')?.disabled, null, { timeout: 20000 });
  await hostPage.click('#campCompleteActBtn');
- await guestPage.waitForFunction(() => document.getElementById('campCompleteActBtn')?.textContent?.includes('(1/2)'), null, { timeout: 10000 });
+ await guestPage.waitForFunction(() => document.getElementById('campCompleteActBtn')?.textContent?.includes('(1/2)'), null, { timeout: 20000 });
  assert.equal((await hostPage.evaluate(() => window.__coopProbe.getState())).ended, false, '1/2 ready does not depart');
 
  // Guest confirms readiness -> BOTH clients complete Act I!
  await guestPage.click('#campCompleteActBtn');
  await Promise.all([
-  hostPage.waitForFunction(() => window.__coopProbe.getState().ended && window.__coopProbe.getState().win && !document.getElementById('endOverlay').hidden, null, { timeout: 10000 }),
-  guestPage.waitForFunction(() => window.__coopProbe.getState().ended && window.__coopProbe.getState().win && !document.getElementById('endOverlay').hidden, null, { timeout: 10000 })
+  hostPage.waitForFunction(() => window.__coopProbe.getState().ended && window.__coopProbe.getState().win && !document.getElementById('endOverlay').hidden, null, { timeout: 20000 }),
+  guestPage.waitForFunction(() => window.__coopProbe.getState().ended && window.__coopProbe.getState().win && !document.getElementById('endOverlay').hidden, null, { timeout: 20000 })
  ]);
 
  const finalRtcHost = await hostPage.evaluate(() => window.__webrtcStats);

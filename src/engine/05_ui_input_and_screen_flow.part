@@ -648,6 +648,7 @@ let cameraGesture=null;
 function cancelViewportGestures(){
  clearFocusExitPress();
  resetViewerFocusInput();
+ if(typeof clearDesktopCameraKeys==='function')clearDesktopCameraKeys('cancel-gestures');
  hover=null;
  const pointers=[...activeCanvasPointers.keys()];
  activeCanvasPointers.clear();cameraGesture=null;pointerDown=null;
@@ -1282,15 +1283,27 @@ function syncCameraDiagUI(){
  if(!out||typeof getDesktopCameraDiagnostics!=='function')return;
  try{out.textContent=JSON.stringify(getDesktopCameraDiagnostics(),null,1);}catch{}
 }
+function formatCameraSpeedValue(v){
+ const n=Number(v);
+ return Number.isFinite(n)?n.toFixed(1):'13.5';
+}
 function syncDesktopCameraConfigUI(){
  if(typeof desktopCameraNav==='undefined')return;
- const edge=$('edgePanToggle'),speed=$('edgePanSpeed'),mid=$('middleDragToggle'),
-  dragSens=$('dragSensitivity'),confine=$('fullscreenConfineToggle');
+ const edge=$('edgePanToggle'),speed=$('edgePanSpeed'),speedVal=$('edgePanSpeedValue'),
+  wasd=$('wasdPanToggle'),wasdSpeed=$('wasdPanSpeed'),wasdSpeedVal=$('wasdPanSpeedValue'),
+  mid=$('middleDragToggle'),dragSens=$('dragSensitivity'),confine=$('fullscreenConfineToggle');
  if(edge)edge.checked=!!desktopCameraNav.edgePanEnabled;
  if(speed){
   speed.disabled=!desktopCameraNav.edgePanEnabled;
-  speed.value=String(desktopCameraNav.edgePanSpeed<=10?9:desktopCameraNav.edgePanSpeed>=17?18.5:13.5);
+  speed.value=String(desktopCameraNav.edgePanSpeed);
  }
+ if(speedVal)speedVal.textContent=formatCameraSpeedValue(desktopCameraNav.edgePanSpeed);
+ if(wasd)wasd.checked=!!desktopCameraNav.wasdPanEnabled;
+ if(wasdSpeed){
+  wasdSpeed.disabled=!desktopCameraNav.wasdPanEnabled;
+  wasdSpeed.value=String(desktopCameraNav.wasdPanSpeed);
+ }
+ if(wasdSpeedVal)wasdSpeedVal.textContent=formatCameraSpeedValue(desktopCameraNav.wasdPanSpeed);
  if(mid)mid.checked=!!desktopCameraNav.middleDragEnabled;
  if(dragSens){
   const opts=[0.65,1,1.45,1.9];
@@ -1301,7 +1314,17 @@ function syncDesktopCameraConfigUI(){
  syncCameraDiagUI();
 }
 if($('edgePanToggle'))$('edgePanToggle').onchange=e=>{if(typeof setDesktopCameraConfig==='function')setDesktopCameraConfig({edgePanEnabled:!!e.target.checked});};
-if($('edgePanSpeed'))$('edgePanSpeed').onchange=e=>{const v=Number(e.target.value);if(Number.isFinite(v)&&typeof setDesktopCameraConfig==='function')setDesktopCameraConfig({edgePanSpeed:v});};
+if($('edgePanSpeed')){
+ const applyEdgeSpeed=e=>{const v=Number(e.target.value);if(Number.isFinite(v)&&typeof setDesktopCameraConfig==='function')setDesktopCameraConfig({edgePanSpeed:v});};
+ $('edgePanSpeed').oninput=applyEdgeSpeed;
+ $('edgePanSpeed').onchange=applyEdgeSpeed;
+}
+if($('wasdPanToggle'))$('wasdPanToggle').onchange=e=>{if(typeof setDesktopCameraConfig==='function')setDesktopCameraConfig({wasdPanEnabled:!!e.target.checked});};
+if($('wasdPanSpeed')){
+ const applyWasdSpeed=e=>{const v=Number(e.target.value);if(Number.isFinite(v)&&typeof setDesktopCameraConfig==='function')setDesktopCameraConfig({wasdPanSpeed:v});};
+ $('wasdPanSpeed').oninput=applyWasdSpeed;
+ $('wasdPanSpeed').onchange=applyWasdSpeed;
+}
 if($('middleDragToggle'))$('middleDragToggle').onchange=e=>{if(typeof setDesktopCameraConfig==='function')setDesktopCameraConfig({middleDragEnabled:!!e.target.checked});};
 if($('dragSensitivity'))$('dragSensitivity').onchange=e=>{const v=Number(e.target.value);if(Number.isFinite(v)&&typeof setDesktopCameraConfig==='function')setDesktopCameraConfig({dragSensitivity:v});};
 if($('fullscreenConfineToggle'))$('fullscreenConfineToggle').onchange=e=>{if(typeof setDesktopCameraConfig==='function')setDesktopCameraConfig({fullscreenConfineEnabled:!!e.target.checked});};
@@ -1517,7 +1540,7 @@ $('resetBtn').onclick=$('playAgain').onclick=()=>{
  if(net.frameFatal)return exitFrameFailure();
  return runLocalMutation('local-return-to-menu',net.mode==='guest'||net.mode==='host'?leaveLocal:reset);
 };
-window.addEventListener('keyup',e=>focusView.keys.delete(e.key.toLowerCase()));
+window.addEventListener('keyup',e=>{const k=e.key.toLowerCase();focusView.keys.delete(k);if(typeof desktopCameraKeys!=='undefined')desktopCameraKeys.delete(k);});
 window.addEventListener('blur',()=>typeof handleWindowBlur==='function'?handleWindowBlur():(focusView.lastMouse=null,cancelViewportGestures()));
 window.addEventListener('keydown',e=>{
  if(net.frameFatal)return;
@@ -1537,7 +1560,7 @@ window.addEventListener('keydown',e=>{
  }
  if(e.key.toLowerCase()==='escape'&&state?.phase==='shop'&&pendingShopPurchase){e.preventDefault();cancelShopPurchase();return}
  const active=document.activeElement,choiceInput=active?.tagName==='INPUT'&&['checkbox','radio','button'].includes(active.type);
- if((['INPUT','TEXTAREA','SELECT'].includes(active?.tagName)&&!choiceInput)||active?.isContentEditable||e.isComposing||!$('upgradeLedger').hidden||!$('lobby').hidden||state.phase!=='combat'||state.ended)return;
+ if((['INPUT','TEXTAREA','SELECT'].includes(active?.tagName)&&!choiceInput)||active?.isContentEditable||e.isComposing||!$('upgradeLedger').hidden||!$('lobby').hidden||$('graphicsDialog')?.open||$('rotateDevice')?.open||state.phase!=='combat'||state.ended)return;
  if(e.key===' '&&(choiceInput||['BUTTON','SUMMARY'].includes(active?.tagName)))return;
  // Physical digits survive Shift punctuation. Ctrl+Shift+digit is a Set
  // alternative; native Ctrl+digit may be reserved by the browser tab strip.
@@ -1546,6 +1569,7 @@ window.addEventListener('keydown',e=>{
  const k=groupDigit?String(digit):e.key.toLowerCase();
  const focus=viewerFocusSession();
  if(focus){
+  if(typeof clearDesktopCameraKeys==='function')clearDesktopCameraKeys('hero-focus');
   if(k===' '||k==='escape'){
    if(!e.repeat&&!(e.key===' '&&active?.id==='focusExit')){e.preventDefault();$('pauseBtn').click();}
    return;
@@ -1561,6 +1585,13 @@ window.addEventListener('keydown',e=>{
  }
  if(k==='a'&&e.ctrlKey&&!e.metaKey&&!e.altKey){e.preventDefault();if(!e.repeat)selectAllSquads();return;}
  if((e.ctrlKey||e.metaKey||e.altKey)&&!groupDigit)return;
+ if(typeof DESKTOP_CAMERA_WASD_KEYS!=='undefined'&&DESKTOP_CAMERA_WASD_KEYS.has(k)){
+  if(typeof desktopCameraNav!=='undefined'&&desktopCameraNav.wasdPanEnabled&&typeof desktopCameraKeys!=='undefined'){
+   e.preventDefault();
+   desktopCameraKeys.add(k);
+  }
+  return;
+ }
  if(TACTICAL_KEYBINDS[k]){
   if(e.repeat||e.ctrlKey||e.metaKey||e.altKey)return;
   e.preventDefault();
@@ -1901,8 +1932,10 @@ function renderArmyRecoveryControls(){
  const summary=down.length===1?'1 recovering':down.length+' recovering';
  if($('recoverySummary').textContent!==summary)$('recoverySummary').textContent=summary;
  const label=u=>{
+  const campWiped=typeof act1Campaign!=='undefined'&&act1Campaign?.active&&(act1Campaign.players?.length||1)>1&&act1Campaign.wipedOwners?.has(u.owner);
   const status=(u.respawnProtectionRemaining||0)>0?`Protected ${Math.ceil(u.respawnProtectionRemaining)}s`:
    armyLifecycle(u)==='dbno'?`Down ${Math.ceil(u.dbnoRemaining)}s · Rescue ${Math.floor((u.resurrectionProgress||0)*100)}% (${u.rescueHelperCount||0})`:
+   campWiped?'Reinforcement Recovery needed (Military Camp)':
    `Respawn ${Math.ceil(u.respawnRemaining)}s`;
   return `${u.name} #${u.id} · P${u.owner+1} · ${status}`;
  };
@@ -1915,7 +1948,10 @@ function renderArmyRecoveryControls(){
    if(armyLifecycle(u)==='dbno'){
     const assist=document.createElement('button');assist.type='button';assist.textContent='Assist with selected';
     assist.onclick=localMutationHandler('local-group-assist',()=>{
-     for(const h of selectedCommandableSquads())action(h.id,{type:'assist',targetId:u.id});
+     const sel=selectedCommandableSquads();
+     const inRange=sel.filter(h=>canRequestArmyAssist(h,u));
+     for(const h of sel)action(h.id,{type:'assist',targetId:u.id});
+     if(!inRange.length)notify('No selected army is within 3 tiles to assist.',1.6);
     });
     row.append(assist);
     if(u.owner===net.slot){
@@ -1956,7 +1992,10 @@ function syncHUDDialog(){
  const next=[upgradePanel,roomPanel].find(panel=>!panel.hidden)||null;
  const flowOpen=screenPanels.some(panel=>!panel.hidden);
  const hudInert=!!next||flowOpen;
- if(hudInert)releaseFullscreenCursorConfinement('hud-dialog');
+ if(hudInert){
+  releaseFullscreenCursorConfinement('hud-dialog');
+  if(typeof clearDesktopCameraKeys==='function')clearDesktopCameraKeys('hud-dialog');
+ }
  for(const id of ['focusTouch','focusExit'])$(id).inert=hudInert;
  $('hudLayout').inert=hudInert;
  canvas.inert=hudInert;

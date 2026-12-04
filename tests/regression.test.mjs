@@ -10353,6 +10353,334 @@ test('ACT-I-01B: coordinated Act I departure readiness & Host/Guest multi-node n
  assert.equal(runInContext('act1Campaign.win',host.ctx),true);
 });
 
+test('ACT-I-01B-C01: resurrection reliability inside/outside capture zones, combat arrival, node travel, Host/Guest authority, Reinforcement Recovery distinction, and rescueTrace capture context',()=>{
+ const h=makeHarness();
+ const plain=v=>JSON.parse(JSON.stringify(v));
+ const step=(sec,dt=.05)=>{for(let t=0;t<sec-1e-9;t+=dt)runInContext(`update(${Math.min(dt,sec-t)})`,h.ctx);};
+
+ // 1) Resurrection INSIDE Beachhead Landing Ridge capture zone (contested with live enemy + across capture completion)
+ runInContext(`{
+  startAct1Campaign({players:[0],roster:[{archetype:'hero',type:'vanguard'},{archetype:'hero',type:'lancer'},{archetype:'hero',type:'healer'}]});
+  startRescueTrace();
+  const [bran,kael,mira]=state.squads;
+  const obj=state.pointControl.objectives.find(o=>o.id==='bh-ridge');
+  bran.x=obj.x;bran.z=obj.z;
+  kael.x=obj.x-1;kael.z=obj.z;kael.attack=0;
+  mira.x=obj.x-2;mira.z=obj.z;mira.heal=10;
+  const e=state.enemies[0];
+  e.x=obj.x+.5;e.z=obj.z;e.hp=500;e.maxHp=500;
+  enterArmyDBNO(bran);
+ }`,h.ctx);
+ step(1.5);
+ const insideRes=plain(runInContext(`({
+  lc:armyLifecycle(state.squads[0]),
+  helpers:state.squads[0].rescueHelperIds||[],
+  prog:state.squads[0].resurrectionProgress,
+  contested:state.pointControl.objectives[0].contested,
+  trace:rescueTraceReport()
+ })`,h.ctx));
+ assert.equal(insideRes.contested,true,'capture zone is actively contested');
+ assert.equal(insideRes.helpers.length,2,'both nearby allies assist inside contested capture zone');
+ assert.ok(insideRes.prog>0.2,'resurrection progresses inside contested capture zone');
+ assert.equal(insideRes.trace.finalState.campaignNodeId,'beachhead','rescueTrace records campaignNodeId');
+ assert.equal(insideRes.trace.finalState.armies[0].captureContext.objectiveId,'bh-ridge','rescueTrace records nearest capture objective');
+ assert.equal(insideRes.trace.finalState.armies[0].captureContext.inCaptureZone,true,'rescueTrace marks inCaptureZone=true');
+
+ // Capture objective completion during active resurrection does NOT interrupt rescue
+ runInContext(`{
+  state.enemies=[];
+  const obj=state.pointControl.objectives.find(o=>o.id==='bh-ridge');
+  obj.progress=obj.capacity-.05;
+ }`,h.ctx);
+ const progBeforeCap=runInContext('state.squads[0].resurrectionProgress',h.ctx);
+ step(.25);
+ assert.equal(runInContext("state.pointControl.objectives.find(o=>o.id==='bh-ridge').owner",h.ctx),'friendly');
+ assert.ok(runInContext('state.squads[0].resurrectionProgress',h.ctx)>progBeforeCap,'capture completion never interrupts ongoing resurrection');
+
+ // 2) Autonomous resurrection upon Neutral arrival into capture zone during live combat at 1x and 2x speed
+ for(const spd of [1,2]){
+  runInContext(`{
+   startAct1Campaign({players:[0],roster:[{archetype:'hero',type:'vanguard'},{archetype:'hero',type:'lancer'}]});
+   state.speed=${spd};
+   const [bran,kael]=state.squads;
+   const obj=state.pointControl.objectives.find(o=>o.id==='bh-ridge');
+   bran.x=obj.x;bran.z=obj.z;
+   kael.x=obj.x-3.6;kael.z=obj.z;kael.attack=0;
+   const e=state.enemies[0];
+   e.x=obj.x-2;e.z=obj.z+.5;e.hp=500;e.maxHp=500;
+   enterArmyDBNO(bran);
+   action(kael.id,{type:'move',x:obj.x-1,z:obj.z});
+  }`,h.ctx);
+  step(5);
+  const arrived=plain(runInContext('({lc:armyLifecycle(state.squads[0]),assist:state.squads[1].assistTargetId,prog:state.squads[0].resurrectionProgress})',h.ctx));
+  assert.ok(arrived.lc==='active'||arrived.assist===0&&arrived.prog>0,`speed=${spd}: Neutral arrival into contested capture zone initiates resurrection`);
+ }
+
+ // 3) Preserve CF2-BUG-01 cancellation, RES-01 attackMove/defend, and queued player-skill priority inside capture zones
+ runInContext(`{
+  startAct1Campaign({players:[0],roster:[{archetype:'hero',type:'vanguard'},{archetype:'hero',type:'lancer'}]});
+  const [bran,kael]=state.squads;
+  const obj=state.pointControl.objectives.find(o=>o.id==='bh-ridge');
+  state.enemies=[{id:900,kind:'brute',x:obj.x+1,z:obj.z,hp:500,maxHp:500,damage:0,speed:1,rate:5,attack:5,route:[],lastGoal:0,flash:0,motion:0,heading:0,turnTo:0,turnProgress:1,moveVelocity:0,attackPulse:0,strikeDir:{x:0,z:1},pcObjectiveId:'bh-ridge',pcRole:'defender',pcHome:{x:obj.x+1,z:obj.z}}];
+  bran.x=obj.x;bran.z=obj.z;
+  kael.x=obj.x-1;kael.z=obj.z;
+  kael.ordinaryBusyRemaining=.15;
+  action(kael.id,{type:'skill',which:0});
+  enterArmyDBNO(bran);
+ }`,h.ctx);
+ step(.2);
+ assert.equal(runInContext('state.squads[1].skillRequested',h.ctx),undefined,'queued skill fires before auto-rescue inside capture zone');
+ assert.ok(runInContext('state.squads[1].activeSkillBusyRemaining',h.ctx)>0,'skill execution lock runs first');
+ step(.4);
+ assert.equal(runInContext('state.squads[1].assistTargetId',h.ctx),0,'auto-rescue begins after queued skill lock ends');
+ assert.equal(runInContext("action(1,{type:'hold'})",h.ctx),true);
+ step(.2);
+ assert.equal(runInContext('state.squads[1].assistTargetId',h.ctx),undefined,'CF2-BUG-01 Hold cancels and suppresses auto-reassist in capture zone');
+ assert.deepEqual(plain(runInContext('state.squads[0].rescueCanceledHelperIds',h.ctx)),[1]);
+
+ // 4) Resurrection after campaign node transitions (Beachhead -> Wilderness -> Beachhead)
+ runInContext(`{
+  startAct1Campaign({players:[0]});
+  act1Campaign.unlockedNodes.push('wilderness');
+  state.enemies=[];
+  const ex=act1Campaign.nodeContexts.get('beachhead').extractions[0];
+  for(const s of state.squads){s.x=ex.x;s.z=ex.z;s.lastCombatAt=-999;}
+  travelCampaignOwner(0,'wilderness');
+  const [bran,wren]=state.squads;
+  const obj=state.pointControl.objectives.find(o=>o.role==='mandatory');
+  state.enemies=[];
+  bran.x=obj.x;bran.z=obj.z;wren.x=obj.x-1;wren.z=obj.z;
+  enterArmyDBNO(bran);
+ }`,h.ctx);
+ step(1);
+ assert.equal(runInContext('state.squads[1].assistTargetId',h.ctx),0,'post-travel resurrection starts in Wilderness');
+ assert.ok(runInContext('state.squads[0].resurrectionProgress',h.ctx)>0.1);
+
+ // 5) Host/Guest co-op authority, stale nodeId rejection, and ordinary DBNO vs Reinforcement Recovery distinction
+ const host=makeHarness();
+ runInContext(network.slice(network.indexOf('function configureActions('),network.indexOf('async function room(')),host.ctx);
+ runInContext(`{
+  net.mode='host';net.slot=0;net.channel={};
+  net.members=[{slot:0,name:'Host',peerId:'host'},{slot:1,name:'Guest',peerId:'p1'}];
+  net.peers=new Map([['p1',1]]);
+  configureActions({makeAction:()=>({send(){}})});
+  startAct1Campaign({allowHost:true,players:[0,1]});
+  act1Campaign.unlockedNodes.push('wilderness');
+  state.enemies=[];
+  const [h0,h1,g0,g1]=state.squads;
+  const obj=state.pointControl.objectives.find(o=>o.id==='bh-ridge');
+  h0.x=obj.x-1;h0.z=obj.z;h1.x=2;h1.z=2;
+  g0.x=obj.x;g0.z=obj.z;g1.x=2;g1.z=3;
+  enterArmyDBNO(g1);beginArmyRespawn(g1);
+  enterArmyDBNO(g0);
+ }`,host.ctx);
+ for(let i=0;i<20;i++)runInContext('update(0.05)',host.ctx);
+ assert.equal(runInContext('act1Campaign.wipedOwners.has(1)',host.ctx),false,'1 respawning + 1 DBNO is NOT complete wipe (ordinary DBNO rescue still active)');
+ assert.equal(runInContext('squadById(0).assistTargetId',host.ctx),2,'Host army auto-assists Guest DBNO army inside capture zone');
+
+ // Guest explicit Assist command routed via Host node context (and stale wrong-node assist rejected)
+ runInContext(`{
+  const [h0,h1,g0,g1]=state.squads;
+  action(0,{type:'hold'});
+  completeArmyRecovery(g1,false);
+  g1.x=g0.x+1;g1.z=g0.z;
+  action(g1.id,{type:'hold'});
+  g0.rescueCanceledHelperIds=[g1.id];
+  net.actions.cmd.onMessage({squadId:g1.id,nodeId:'wilderness',action:{type:'assist',targetId:g0.id}},{peerId:'p1'});
+ }`,host.ctx);
+ assert.equal(runInContext('squadById(3).assistTargetId',host.ctx),undefined,'stale wrong-node Guest assist rejected');
+ runInContext("net.actions.cmd.onMessage({squadId:3,nodeId:'beachhead',action:{type:'assist',targetId:2}},{peerId:'p1'});",host.ctx);
+ assert.equal(runInContext('squadById(3).assistTargetId',host.ctx),2,'valid same-node Guest assist committed by Host and clears cancellation');
+});
+
+test('ACT-I-01B-C01: continuous edge-pan slider (3x max) & camera-relative WASD RTS navigation with diagonal normalization, follow cancellation, and input suppression',()=>{
+ const h=makeHarness();
+ const el=id=>h.ctx.$(id);
+ el('lobby').hidden=true;el('upgradeLedger').hidden=true;
+ const plain=v=>JSON.parse(JSON.stringify(v));
+ const navStart=renderer.indexOf('// C01-C — Configurable Desktop RTS Camera Navigation');
+ const navEnd=renderer.indexOf('const playableView=',navStart);
+ assert.ok(navStart>=0&&navEnd>navStart);
+ runInContext(`
+  globalThis.CAMERA_DEFAULT_SPAN=16.6;
+  globalThis.cameraFollow={active:false,saved:null,restore:null,span:null};
+  globalThis.cameraCenter={target:null};
+  globalThis.cancelCameraCenter=()=>{cameraCenter.target=null;};
+  globalThis.stopCameraFollow=()=>{cameraFollow.active=false;cameraFollow.restore=null;};
+  globalThis.framePhase='camera';
+  globalThis.moveCameraKeys=(dx,dz)=>{
+   cameraRig.x=clamp(cameraRig.x+dx,-(W-1)/2-1.2,(W-1)/2+1.2);
+   cameraRig.z=clamp(cameraRig.z+dz,-(H-1)/2-1.2,(H-1)/2+1.2);
+   cameraOperations.push(['keys',dx,dz]);
+  };
+ `,h.ctx);
+ runInContext(renderer.slice(navStart,navEnd),h.ctx);
+
+ // 1) Continuous edge-pan slider retains 9 / 13.5 / 18.5 and extends cleanly to 3x old max (55.5), independent of dragSensitivity
+ assert.equal(runInContext('getDesktopCameraConfig().wasdPanEnabled',h.ctx),true,'WASD enabled by default on desktop');
+ for(const spd of [9,13.5,18.5,27.5,42,55.5]){
+  const cfg=plain(runInContext(`setDesktopCameraConfig({edgePanSpeed:${spd}})`,h.ctx));
+  assert.equal(cfg.edgePanSpeed,spd,`edgePanSpeed accepts ${spd}`);
+ }
+ assert.equal(runInContext('setDesktopCameraConfig({edgePanSpeed:999}).edgePanSpeed',h.ctx),55.5,'edgePanSpeed clamps cleanly at 3x old max (55.5)');
+ assert.equal(runInContext('setDesktopCameraConfig({edgePanSpeed:1}).edgePanSpeed',h.ctx),2,'edgePanSpeed clamps cleanly at minimum');
+ assert.equal(runInContext('setDesktopCameraConfig({wasdPanSpeed:48.5}).wasdPanSpeed',h.ctx),48.5,'wasdPanSpeed adjusts independently');
+ assert.equal(runInContext('getDesktopCameraConfig().edgePanSpeed',h.ctx),2,'changing wasdPanSpeed leaves edgePanSpeed untouched');
+ assert.equal(runInContext('getDesktopCameraConfig().dragSensitivity',h.ctx),1,'changing speed sliders leaves dragSensitivity untouched');
+
+ // 2) Normalized diagonal vector: |W+D| === |W| === 1.0
+ const vW=plain(runInContext("computeDesktopKeyboardPanVector(new Set(['w']))",h.ctx));
+ const vWD=plain(runInContext("computeDesktopKeyboardPanVector(new Set(['w','d']))",h.ctx));
+ assert.deepEqual(vW,{ix:0,iy:1});
+ assert.ok(Math.abs(Math.hypot(vWD.ix,vWD.iy)-1)<1e-9,'diagonal WASD vector is unit normalized');
+ assert.deepEqual(plain(runInContext("computeDesktopKeyboardPanVector(new Set(['w','s','a','d']))",h.ctx)),{ix:0,iy:0},'opposite keys cancel cleanly');
+
+ // 3) Camera-relative movement across multiple yaw orientations (0, PI/2, PI/4) + diagonal speed parity
+ runInContext('startAct1Campaign({players:[0]});setDesktopCameraConfig({wasdPanEnabled:true,wasdPanSpeed:20});',h.ctx);
+ const measureWasd=(yaw,keys)=>{
+  return plain(runInContext(`(() => {
+   cameraRig.x=0;cameraRig.z=0;cameraRig.yaw=${yaw};cameraRig.span=CAMERA_DEFAULT_SPAN;
+   desktopCameraKeys.clear();
+   for(const k of ${JSON.stringify(keys)})desktopCameraKeys.add(k);
+   const moved=stepDesktopKeyboardPan(0.05);
+   return {moved,x:cameraRig.x,z:cameraRig.z,dist:Math.hypot(cameraRig.x,cameraRig.z)};
+  })()`,h.ctx));
+ };
+ const y0W=measureWasd(0,['w']);
+ const y0D=measureWasd(0,['d']);
+ const y0WD=measureWasd(0,['w','d']);
+ assert.equal(y0W.moved,true);
+ assert.ok(y0W.z<-0.99&&Math.abs(y0W.x)<1e-6,'yaw=0 W moves forward (-z)');
+ assert.ok(y0D.x>0.99&&Math.abs(y0D.z)<1e-6,'yaw=0 D moves right (+x)');
+ assert.ok(Math.abs(y0WD.dist-y0W.dist)<1e-9,'diagonal W+D travel distance equals single-axis W distance');
+
+ const y90W=measureWasd(Math.PI/2,['w']);
+ const y90D=measureWasd(Math.PI/2,['d']);
+ assert.ok(y90W.x<-0.99&&Math.abs(y90W.z)<1e-6,'yaw=PI/2 W rotates camera-relative forward to -x');
+ assert.ok(y90D.z<-0.99&&Math.abs(y90D.x)<1e-6,'yaw=PI/2 D rotates camera-relative right to -z');
+
+ const y45W=measureWasd(Math.PI/4,['w']);
+ assert.ok(y45W.x<-0.7&&y45W.z<-0.7&&Math.abs(y45W.dist-y0W.dist)<1e-9,'yaw=PI/4 W moves along rotated camera forward with identical speed');
+
+ // 4) Speed scaling + Camera Follow cancellation + disable toggle
+ runInContext('setDesktopCameraConfig({wasdPanSpeed:40});',h.ctx);
+ const fastW=measureWasd(0,['w']);
+ assert.ok(Math.abs(fastW.dist-y0W.dist*2)<1e-6,'doubling wasdPanSpeed doubles displacement');
+
+ runInContext('cameraFollow.active=true;cameraCenter.target={x:5,z:5};desktopCameraKeys.add("w");',h.ctx);
+ assert.equal(runInContext('stepDesktopKeyboardPan(0.05)',h.ctx),true);
+ assert.equal(runInContext('cameraFollow.active',h.ctx),false,'manual WASD cancels Camera Follow');
+ assert.equal(runInContext('cameraCenter.target',h.ctx),null,'manual WASD cancels Camera Center');
+
+ runInContext('setDesktopCameraConfig({wasdPanEnabled:false});',h.ctx);
+ assert.equal(runInContext('desktopCameraKeys.size',h.ctx),0,'disabling WASD clears held keys');
+ runInContext('desktopCameraKeys.add("w");',h.ctx);
+ assert.equal(runInContext('stepDesktopKeyboardPan(0.05)',h.ctx),false,'disabled WASD does not move camera');
+
+ // 5) Suppression during typing, blocking dialogs, and non-combat phases + Ctrl+A preserved
+ runInContext('setDesktopCameraConfig({wasdPanEnabled:true});',h.ctx);
+ const keydown=h.keys[0];
+ const keyup=h.globalHandlers.get('keyup');
+ const fireKey=(fn,key,extra={})=>{let prev=false;fn({key,code:'Key'+key.toUpperCase(),ctrlKey:false,metaKey:false,altKey:false,shiftKey:false,repeat:false,isComposing:false,preventDefault(){prev=true;},...extra});return prev;};
+
+ // Ctrl+A still selects all squads and does NOT add 'a' to desktopCameraKeys
+ runInContext('desktopCameraKeys.clear();selectedSquadIds.clear();',h.ctx);
+ fireKey(keydown,'a',{ctrlKey:true});
+ assert.equal(runInContext('desktopCameraKeys.has("a")',h.ctx),false,'Ctrl+A does not register WASD pan key');
+ assert.ok(runInContext('selectedSquadIds.size',h.ctx)>=2,'Ctrl+A preserves selectAllSquads');
+
+ // Plain W adds to desktopCameraKeys; keyup removes it
+ assert.equal(fireKey(keydown,'w'),true,'plain W handled and preventDefault called');
+ assert.equal(runInContext('desktopCameraKeys.has("w")',h.ctx),true);
+ fireKey(keyup,'w');
+ assert.equal(runInContext('desktopCameraKeys.has("w")',h.ctx),false);
+
+ // Typing in INPUT suppresses WASD
+ h.ctx.document.activeElement={tagName:'INPUT',type:'text',isContentEditable:false};
+ fireKey(keydown,'w');
+ assert.equal(runInContext('desktopCameraKeys.has("w")',h.ctx),false,'text INPUT suppresses WASD');
+ h.ctx.document.activeElement={tagName:'DIV',isContentEditable:true};
+ fireKey(keydown,'d');
+ assert.equal(runInContext('desktopCameraKeys.has("d")',h.ctx),false,'contentEditable suppresses WASD');
+ h.ctx.document.activeElement=null;
+
+ // Blocking menu (#lobby) and #graphicsDialog suppress WASD and clear held keys
+ runInContext('desktopCameraKeys.add("w");',h.ctx);
+ el('lobby').hidden=false;
+ assert.equal(runInContext('stepDesktopKeyboardPan(0.05)',h.ctx),false,'open lobby suppresses WASD');
+ assert.equal(runInContext('desktopCameraKeys.size',h.ctx),0,'blocked WASD clears held keys');
+ el('lobby').hidden=true;
+
+ el('graphicsDialog').tagName='DIALOG';el('graphicsDialog').open=true;
+ fireKey(keydown,'s');
+ assert.equal(runInContext('desktopCameraKeys.has("s")',h.ctx),false,'open graphicsDialog suppresses WASD keydown');
+ el('graphicsDialog').open=false;
+});
+
+test('ACT-I-01B-C01: strict Hero Focus separation and zero key leakage across repeated Hero Focus, blur, reset, and node transitions',()=>{
+ const h=pcFocusHarness();
+ h.ctx.$('lobby').hidden=true;
+ h.ctx.$('upgradeLedger').hidden=true;
+ const navStart=renderer.indexOf('// C01-C — Configurable Desktop RTS Camera Navigation');
+ const navEnd=renderer.indexOf('const playableView=',navStart);
+ runInContext(`
+  globalThis.CAMERA_DEFAULT_SPAN=16.6;
+  globalThis.cameraFollow={active:false,saved:null,restore:null,span:null};
+  globalThis.cameraCenter={target:null};
+  globalThis.cancelCameraCenter=()=>{cameraCenter.target=null;};
+  globalThis.stopCameraFollow=()=>{cameraFollow.active=false;cameraFollow.restore=null;};
+  globalThis.framePhase='camera';
+  globalThis.moveCameraKeys=(dx,dz)=>{cameraRig.x+=dx;cameraRig.z+=dz;cameraOperations.push(['keys',dx,dz]);};
+ `,h.ctx);
+ runInContext(renderer.slice(navStart,navEnd),h.ctx);
+
+ const keydown=h.keys[0];
+ const keyup=h.globalHandlers.get('keyup');
+ const blur=h.globalHandlers.get('blur');
+ const fire=(fn,key)=>fn({key,code:'Key'+key.toUpperCase(),ctrlKey:false,metaKey:false,altKey:false,shiftKey:false,repeat:false,isComposing:false,preventDefault(){}});
+
+ for(let cycle=0;cycle<5;cycle++){
+  // 1) Hold W+D in RTS mode -> moves RTS camera
+  fire(keydown,'w');fire(keydown,'d');
+  assert.equal(runInContext('desktopCameraKeys.size',h.ctx),2,`cycle ${cycle}: RTS holds W+D`);
+  assert.equal(runInContext('stepDesktopKeyboardPan(0.05)',h.ctx),true,`cycle ${cycle}: RTS WASD pans camera`);
+
+  // 2) Enter Hero Focus WHILE W+D were held -> RTS keys cleared, Hero Focus starts clean (no leaked W/D!)
+  assert.equal(h.a.enterViewerFocus(),true,`cycle ${cycle}: enter Hero Focus`);
+  assert.equal(runInContext('desktopCameraKeys.size',h.ctx),0,`cycle ${cycle}: entering Hero Focus clears RTS WASD keys`);
+  assert.equal(runInContext('focusView.keys.size',h.ctx),0,`cycle ${cycle}: RTS held keys do NOT leak into Hero Focus`);
+
+  // 3) Press W+A inside Hero Focus -> drives focusView.keys ONLY, RTS camera WASD stays disabled!
+  const camBefore=runInContext('({x:cameraRig.x,z:cameraRig.z})',h.ctx);
+  fire(keydown,'w');fire(keydown,'a');
+  assert.equal(runInContext('focusView.keys.has("w")&&focusView.keys.has("a")',h.ctx),true,`cycle ${cycle}: Hero Focus receives WASD`);
+  assert.equal(runInContext('desktopCameraKeys.size',h.ctx),0,`cycle ${cycle}: RTS WASD keys stay empty during Hero Focus`);
+  assert.equal(runInContext('stepDesktopKeyboardPan(0.05)',h.ctx),false,`cycle ${cycle}: RTS WASD camera step disabled during Hero Focus`);
+  assert.deepEqual(runInContext('({x:cameraRig.x,z:cameraRig.z})',h.ctx),camBefore,`cycle ${cycle}: RTS camera unaffected by Hero Focus WASD`);
+
+  // 4) Exit Hero Focus WHILE W+A were held -> BOTH focusView.keys and desktopCameraKeys are empty!
+  h.a.stopViewerFocus();
+  assert.equal(runInContext('focusView.keys.size',h.ctx),0,`cycle ${cycle}: exiting Hero Focus clears focusView.keys`);
+  assert.equal(runInContext('desktopCameraKeys.size',h.ctx),0,`cycle ${cycle}: Hero Focus held keys do NOT leak into RTS WASD`);
+  assert.equal(runInContext('stepDesktopKeyboardPan(0.05)',h.ctx),false,`cycle ${cycle}: RTS camera does not drift after Hero Focus exit`);
+
+  // Release keys cleanly
+  fire(keyup,'w');fire(keyup,'a');fire(keyup,'d');
+ }
+
+ // Blur clears held RTS WASD keys
+ fire(keydown,'s');
+ assert.equal(runInContext('desktopCameraKeys.has("s")',h.ctx),true);
+ blur();
+ assert.equal(runInContext('desktopCameraKeys.size',h.ctx),0,'window blur clears held RTS WASD keys');
+
+ // Reset clears held RTS WASD keys
+ fire(keydown,'d');
+ assert.equal(runInContext('desktopCameraKeys.has("d")',h.ctx),true);
+ runInContext('reset()',h.ctx);
+ assert.equal(runInContext('desktopCameraKeys.size',h.ctx),0,'battlefield reset clears held RTS WASD keys');
+});
+
 
 
 

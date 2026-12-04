@@ -27,6 +27,10 @@ const probe=`
   releaseConfinement:reason=>releaseFullscreenCursorConfinement(reason),
   handlePointerLockChange:()=>handlePointerLockChange(),
   getFocusState:()=>({active:!!viewerFocusSession(),keys:[...focusView.keys]}),
+  getWasdKeys:()=>typeof desktopCameraKeys!=='undefined'?[...desktopCameraKeys]:[],
+  setCameraYaw:yaw=>{cameraRig.yaw=yaw;updateCameraPose();syncHUD();render();},
+  toggleFollow:()=>toggleCameraFollow(),
+  downSquad:id=>{const s=squadById(id);if(s)enterArmyDBNO(s);syncHUD();render();},
   recruitLone:()=>{act1Campaign.walletByOwner[0]=Math.max(act1Campaign.walletByOwner[0]||0,30);campaignSyncSharedWalletsToNode();const r=campaignRecruit(0,'lone:vanguard');syncHUD();render();return r;},
   getControlGroups:()=>({
    g3:controlGroupMembers(3),
@@ -381,9 +385,20 @@ test('ACT-I-01A-C02 browser: Graphics & Camera persistence, independent drag sen
  assert.equal(initialUi.dragVal,'1','default drag sensitivity is 1.0x');
  assert.equal(initialUi.edgeVal,'13.5','default edge pan speed retained');
 
- await page.selectOption('#edgePanSpeed','18.5');
+ const setRange=async(selector,val)=>{
+  await page.evaluate(({sel,v})=>{
+   const el=document.querySelector(sel);
+   el.value=String(v);
+   el.dispatchEvent(new Event('input',{bubbles:true}));
+   el.dispatchEvent(new Event('change',{bubbles:true}));
+  },{sel:selector,v:val});
+ };
+
+ await setRange('#edgePanSpeed',42.5);
  await page.selectOption('#dragSensitivity','1.9');
  await page.uncheck('#fullscreenConfineToggle');
+ const liveLabel=await page.textContent('#edgePanSpeedValue');
+ assert.equal(liveLabel,'42.5','edgePanSpeed slider displays live value immediately');
  await page.click('#graphicsDialog button[type="submit"]');
 
  await page.reload({waitUntil:'domcontentloaded'});
@@ -393,15 +408,17 @@ test('ACT-I-01A-C02 browser: Graphics & Camera persistence, independent drag sen
  const persistedUi=await page.evaluate(()=>({
   confineChecked:document.getElementById('fullscreenConfineToggle').checked,
   dragVal:document.getElementById('dragSensitivity').value,
-  edgeVal:document.getElementById('edgePanSpeed').value
+  edgeVal:document.getElementById('edgePanSpeed').value,
+  edgeLabel:document.getElementById('edgePanSpeedValue').textContent
  }));
  assert.equal(persistedUi.confineChecked,false,'fullscreenConfineToggle persisted across reload');
  assert.equal(persistedUi.dragVal,'1.9','dragSensitivity persisted across reload');
- assert.equal(persistedUi.edgeVal,'18.5','edgePanSpeed persisted across reload');
+ assert.equal(persistedUi.edgeVal,'42.5','continuous edgePanSpeed persisted across reload');
+ assert.equal(persistedUi.edgeLabel,'42.5','live edgePanSpeed value label persisted across reload');
 
  // Restore confinement enabled and enter Act I Campaign
  await page.check('#fullscreenConfineToggle');
- await page.selectOption('#edgePanSpeed','13.5');
+ await setRange('#edgePanSpeed',13.5);
  await page.click('#graphicsDialog button[type="submit"]');
  await page.click('#startAct1Campaign');
  await page.waitForSelector('#campaignPanel',{state:'visible'});
@@ -703,14 +720,19 @@ test('ACT-I-01A-C03 browser: repeated fullscreen enter/exit, HUD Settings -> Gra
   {speed:'9',drag:'0.65'},
   {speed:'18.5',drag:'1.9'},
   {speed:'13.5',drag:'1'},
-  {speed:'18.5',drag:'1.45'}
+  {speed:'55.5',drag:'1.45'}
  ];
  const edgeDeltas=[];
  for(let i=0;i<speedCycle.length;i++){
   await page.click('#hudSettings > summary');
   await page.click('#graphicsSettings0');
   await page.waitForSelector('#graphicsDialog[open]');
-  await page.selectOption('#edgePanSpeed',speedCycle[i].speed);
+  await page.evaluate(v=>{
+   const el=document.getElementById('edgePanSpeed');
+   el.value=String(v);
+   el.dispatchEvent(new Event('input',{bubbles:true}));
+   el.dispatchEvent(new Event('change',{bubbles:true}));
+  },speedCycle[i].speed);
   await page.selectOption('#dragSensitivity',speedCycle[i].drag);
   await page.click('#graphicsDialog button[type="submit"]');
   await page.waitForFunction(()=>!document.getElementById('graphicsDialog').open);
@@ -722,13 +744,14 @@ test('ACT-I-01A-C03 browser: repeated fullscreen enter/exit, HUD Settings -> Gra
   const goRight=i%2===0;
   await page.mouse.move(goRight?1275:4,560);
   const preX=await page.evaluate(()=>window.__campProbe.getCamera().x);
-  await page.evaluate(()=>window.__campProbe.stepCamera(8,.05));
+  await page.evaluate(()=>window.__campProbe.stepCamera(3,.05));
   const postX=await page.evaluate(()=>window.__campProbe.getCamera().x);
   const delta=goRight?(postX-preX):(preX-postX);
   assert.ok(delta>0.2,`Round ${i} (speed=${speedCycle[i].speed}): edge pan works immediately after changing speed`);
   edgeDeltas.push(delta);
  }
  assert.ok(edgeDeltas[1]>edgeDeltas[0]*1.6,'Fast edge-pan speed moves faster than Slow after repeated dialog changes');
+ assert.ok(edgeDeltas[3]>edgeDeltas[1]*2.2,'3x max (55.5) slider speed moves dramatically faster than classic Fast (18.5)');
 
  // Cycle 3: Post-dialog cooldown rejection on 1st click must NOT poison lockDenied; 2nd click re-confines cleanly!
  const c3=await page.evaluate(async()=>{
@@ -786,6 +809,130 @@ test('ACT-I-01A-C03 browser: repeated fullscreen enter/exit, HUD Settings -> Gra
  assert.equal(c3.afterFsReenter.active,true,'exiting and re-entering fullscreen restores confinement cleanly');
  assert.ok(c3.finalDiag.events.length>=8,'diagnostics recorded full lifecycle transition trail');
  assert.deepEqual(errors,[],'zero console/page errors across repeated C03 lifecycle verification');
+ await page.close();
+});
+
+test('ACT-I-01B-C01 browser: WASD RTS camera navigation, diagonal normalization, rotated yaw, Camera Follow cancellation, Hero Focus separation, speed sliders, and capture-zone DBNO rescue',async()=>{
+ const page=await browser.newPage({viewport:{width:1280,height:720}});
+ const errors=[];
+ page.on('pageerror',err=>errors.push(String(err)));
+ page.on('console',msg=>{if(msg.type()==='error')errors.push(msg.text());});
+ await page.goto(baseUrl,{waitUntil:'domcontentloaded'});
+ await page.waitForSelector('#startAct1Campaign',{state:'visible'});
+
+ // 1) Verify Graphics & Camera dialog exposes strictly 1 button (RUI-01 contract) + both continuous sliders + WASD toggle enabled by default
+ await page.click('#graphicsSettings1');
+ await page.waitForSelector('#graphicsDialog[open]');
+ const dialogState=await page.evaluate(()=>({
+  buttonCount:document.querySelectorAll('#graphicsDialog button').length,
+  edgeType:document.getElementById('edgePanSpeed').type,
+  edgeMax:Number(document.getElementById('edgePanSpeed').max),
+  wasdChecked:document.getElementById('wasdPanToggle').checked,
+  wasdType:document.getElementById('wasdPanSpeed').type,
+  wasdVal:document.getElementById('wasdPanSpeed').value,
+  wasdLabel:document.getElementById('wasdPanSpeedValue').textContent
+ }));
+ assert.equal(dialogState.buttonCount,1,'#graphicsDialog keeps single Close/Done button (responsive UI contract)');
+ assert.equal(dialogState.edgeType,'range','#edgePanSpeed is a continuous range slider');
+ assert.equal(dialogState.edgeMax,55.5,'#edgePanSpeed max extends to 3x classic Fast (55.5)');
+ assert.equal(dialogState.wasdChecked,true,'WASD camera navigation enabled by default');
+ assert.equal(dialogState.wasdType,'range','#wasdPanSpeed is an independent continuous range slider');
+ assert.equal(dialogState.wasdLabel,'16.0','WASD speed slider displays live value');
+
+ // Adjust WASD speed via slider -> verify live readout & persistence across reload
+ await page.evaluate(()=>{
+  const el=document.getElementById('wasdPanSpeed');
+  el.value='32';
+  el.dispatchEvent(new Event('input',{bubbles:true}));
+  el.dispatchEvent(new Event('change',{bubbles:true}));
+ });
+ assert.equal(await page.textContent('#wasdPanSpeedValue'),'32.0','WASD live value updates immediately');
+ await page.click('#graphicsDialog button[type="submit"]');
+
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.waitForSelector('#startAct1Campaign',{state:'visible'});
+ await page.click('#graphicsSettings1');
+ await page.waitForSelector('#graphicsDialog[open]');
+ assert.equal(await page.inputValue('#wasdPanSpeed'),'32','WASD speed persisted across reload');
+ await page.click('#graphicsDialog button[type="submit"]');
+
+ // 2) Start Act I Campaign and test real keyboard WASD panning across yaw=0, yaw=PI/2, diagonal normalization, and Camera Follow cancellation
+ await page.click('#startAct1Campaign');
+ await page.waitForSelector('#campaignPanel',{state:'visible'});
+ await page.evaluate(()=>window.__campProbe.setFreeze(true));
+ await page.click('#scene',{position:{x:640,y:360}});
+
+ const measureKeys=async(yaw,keys)=>{
+  await page.evaluate(y=>{
+   window.__campProbe.setCameraYaw(y);
+   const s=window.__campProbe.getCamera();
+   window.__campProbe.setDesktopCameraConfig({wasdPanEnabled:true,wasdPanSpeed:24});
+  },yaw);
+  const before=await page.evaluate(()=>window.__campProbe.getCamera());
+  for(const k of keys)await page.keyboard.down(k);
+  await page.evaluate(()=>window.__campProbe.stepCamera(4,.05));
+  const after=await page.evaluate(()=>window.__campProbe.getCamera());
+  for(const k of keys)await page.keyboard.up(k);
+  return {dx:after.x-before.x,dz:after.z-before.z,dist:Math.hypot(after.x-before.x,after.z-before.z),after};
+ };
+
+ const w0=await measureKeys(0,['KeyW']);
+ const wd0=await measureKeys(0,['KeyW','KeyD']);
+ assert.ok(w0.dz<-1.5&&Math.abs(w0.dx)<0.05,'browser yaw=0 W moves forward (-z)');
+ assert.ok(Math.abs(wd0.dist-w0.dist)<0.05,'browser diagonal W+D normalized to match W distance');
+
+ const w90=await measureKeys(Math.PI/2,['KeyW']);
+ assert.ok(w90.dx<-1.5&&Math.abs(w90.dz)<0.05,'browser yaw=PI/2 W moves camera-relative (-x)');
+
+ // Camera Follow cancellation via WASD
+ await page.evaluate(()=>window.__campProbe.toggleFollow());
+ assert.equal((await page.evaluate(()=>window.__campProbe.getCamera().follow)),true,'Camera Follow active');
+ await page.keyboard.down('KeyD');
+ await page.evaluate(()=>window.__campProbe.stepCamera(2,.05));
+ const afterFollowCancel=await page.evaluate(()=>window.__campProbe.getCamera());
+ await page.keyboard.up('KeyD');
+ assert.equal(afterFollowCancel.follow,false,'real WASD input cancels Camera Follow');
+
+ // 3) Hero Focus separation: recruit Lone Hero, hold WASD while entering & exiting Hero Focus -> zero key leakage!
+ const rec=await page.evaluate(()=>window.__campProbe.recruitLone());
+ assert.equal(rec.ok,true,'recruited Lone Hero for Hero Focus separation test');
+ const loneId=rec.squadIds[0];
+ await page.evaluate(id=>window.__campProbe.assignGroup(4,[id]),loneId);
+ await page.keyboard.down('KeyW');
+ assert.deepEqual(await page.evaluate(()=>window.__campProbe.getWasdKeys()),['w']);
+ // Press F to enter Hero Focus while W is held
+ await page.keyboard.press('KeyF');
+ const inFocus=await page.evaluate(()=>({focus:window.__campProbe.getFocusState(),wasd:window.__campProbe.getWasdKeys()}));
+ assert.equal(inFocus.focus.active,true,'entered Hero Focus');
+ assert.deepEqual(inFocus.wasd,[],'entering Hero Focus clears RTS WASD keys');
+ assert.deepEqual(inFocus.focus.keys,[],'RTS held W does NOT leak into Hero Focus');
+ await page.keyboard.up('KeyW');
+
+ // Hold A inside Hero Focus, then exit Hero Focus -> neither focusView nor RTS camera holds A!
+ await page.keyboard.down('KeyA');
+ assert.deepEqual((await page.evaluate(()=>window.__campProbe.getFocusState().keys)),['a'],'Hero Focus receives A');
+ assert.deepEqual(await page.evaluate(()=>window.__campProbe.getWasdKeys()),[],'RTS WASD stays empty during Hero Focus');
+ await page.click('#focusExit');
+ const postFocus=await page.evaluate(()=>({focus:window.__campProbe.getFocusState(),wasd:window.__campProbe.getWasdKeys()}));
+ await page.keyboard.up('KeyA');
+ assert.equal(postFocus.focus.active,false,'exited Hero Focus');
+ assert.deepEqual(postFocus.focus.keys,[],'Hero Focus keys cleared on exit');
+ assert.deepEqual(postFocus.wasd,[],'Hero Focus held A does NOT leak into RTS WASD');
+
+ // 4) DBNO resurrection inside Beachhead Landing Ridge capture zone renders cleanly and completes!
+ await page.evaluate(()=>{
+  const obj=window.__campProbe.getState().pointControl.objectives.find(o=>o.id==='bh-ridge');
+  window.__campProbe.moveAllOwned(obj.x,obj.z,0);
+  window.__campProbe.killObjectiveEnemies('bh-ridge');
+  window.__campProbe.downSquad(0);
+ });
+ await page.evaluate(()=>window.__campProbe.stepSim(1.5,.05));
+ const rescueSnap=await page.evaluate(()=>{
+  const s0=window.__campProbe.getState().squads.find(u=>u.id===0);
+  return {lc:s0.lifecycle,prog:s0.resurrectionProgress,helpers:s0.rescueHelperCount};
+ });
+ assert.ok(rescueSnap.helpers>=1&&rescueSnap.prog>0.1,'DBNO army inside capture zone initiates resurrection cleanly in live browser');
+ assert.deepEqual(errors,[],'zero console/page errors across ACT-I-01B-C01 browser checks');
  await page.close();
 });
 

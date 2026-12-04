@@ -202,7 +202,7 @@ function useGuestState(packet){
   state.campaignNodeId===packet.campaignNodeId;
  if(typeof benchmarkWaveStart!=='undefined'&&!sameBattle&&packet.phase==='combat')
   benchmarkWaveStart={run:packet.run?.id??null,encounter:packet.run?.encounterIndex??null,wave:packet.wave,time:packet.time,source:'first guest snapshot'};
- if(!sameBattle){stopViewerFocus(true,true,'battlefield-transition');disarmTacticalCommand();net.pendingMoves.clear();net.pendingTargets.clear();localMoveTargets.clear();guestMoveAuthority.clear();}
+ if(!sameBattle){stopViewerFocus(true,true,'battlefield-transition');if(typeof clearDesktopCameraKeys==='function')clearDesktopCameraKeys('guest-battle-change');disarmTacticalCommand();net.pendingMoves.clear();net.pendingTargets.clear();localMoveTargets.clear();guestMoveAuthority.clear();}
  const castSerial=Number.isSafeInteger(packet.loneCastSerial)?packet.loneCastSerial:0;
  net.lastLoneCastSerial=Math.max(net.lastLoneCastSerial,castSerial);
  const previousSquads=sameBattle?new Map(state.squads.map(s=>[s.id,s])):new Map();

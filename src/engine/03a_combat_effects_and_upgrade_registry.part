@@ -707,19 +707,34 @@ let rescueTrace=null;
 function startRescueTrace(){
  rescueTrace={startedAt:new Date().toISOString(),startedMs:performance.now(),events:[],count:0,pairs:new WeakMap(),battlefield:null,context:null};
 }
+function rescueCaptureContext(u){
+ const objectives=state?.pointControl?.objectives;
+ if(!u||!objectives?.length)return null;
+ let nearest=null,bestDist=Infinity;
+ for(const o of objectives){
+  const d=Math.hypot((u.x??0)-o.x,(u.z??0)-o.z);
+  if(d<bestDist){nearest=o;bestDist=d;}
+ }
+ if(!nearest)return null;
+ const r=Number.isFinite(nearest.radius)?nearest.radius:(state.pointControl.config?.captureRadius||3);
+ return {objectiveId:nearest.id,role:nearest.role||null,owner:nearest.owner||null,contested:!!nearest.contested,
+  cleared:!!nearest.cleared,radius:r,distance:Math.round(bestDist*1000)/1000,inCaptureZone:bestDist<=r+1e-9};
+}
 function rescueTraceEvent(type,detail){
  const trace=rescueTrace;
  const index=trace.count++;
  trace.events[index%RESCUE_TRACE_LIMIT]={type,...detail,ms:Math.round(performance.now()-trace.startedMs),
-  role:net.mode,phase:state.phase,wave:state.wave,encounter:state.run?.encounterIndex??null,gameTime:state.time};
+  role:net.mode,phase:state.phase,wave:state.wave,encounter:state.run?.encounterIndex??null,
+  campaignNodeId:state.campaignNodeId??null,gameTime:state.time};
 }
 function recordRescueTraceContext(){
  const trace=rescueTrace;
- const context=[net.mode,net.slot,state.phase,state.wave,state.run?.encounterIndex,!!state.paused,
+ const context=[net.mode,net.slot,state.phase,state.wave,state.run?.encounterIndex,state.campaignNodeId??null,!!state.paused,
   state.expeditionRecovery?.phase,!!net.guestAuthorityStale].join('|');
  if(trace.battlefield===state&&trace.context===context)return;
  trace.battlefield=state;trace.context=context;
  rescueTraceEvent('battlefield',{slot:net.slot,training:!!state.training,paused:!!state.paused,
+  campaignNodeId:state.campaignNodeId??null,
   recoveryPhase:state.expeditionRecovery?.phase??null,authorityStale:!!net.guestAuthorityStale});
 }
 function rescueTraceArmy(s){
@@ -728,22 +743,26 @@ function rescueTraceArmy(s){
   canceledHelperIds:[...(s.rescueCanceledHelperIds||[])],helperIds:[...(s.rescueHelperIds||[])],helperCount:s.rescueHelperCount??0,
   assistTargetId:s.assistTargetId??null,pendingAssistTargetId:s.pendingAssistTargetId??null,tacticalOrder:s.tacticalOrder?.kind??null,
   routeLength:s.route?.length||0,skillCast:!!s.skillCast,queuedSkill:s.skillRequested!==undefined,
-  ordinaryBusyRemaining:s.ordinaryBusyRemaining||0,activeSkillBusyRemaining:s.activeSkillBusyRemaining||0};
+  ordinaryBusyRemaining:s.ordinaryBusyRemaining||0,activeSkillBusyRemaining:s.activeSkillBusyRemaining||0,
+  captureContext:rescueCaptureContext(s)};
 }
 function rescueTraceReport(){
  recordRescueTraceContext();
  const {startedAt,events,count}=rescueTrace;
  const retained=Math.min(count,RESCUE_TRACE_LIMIT),dropped=count-retained;
+ const wipedOwners=typeof act1Campaign!=='undefined'&&act1Campaign?.active?[...(act1Campaign.wipedOwners||[])]:[];
  return {schema:'veilwards-rescue-trace/1.0',build:BENCHMARK_BUILD,startedAt,dropped,
   events:Array.from({length:retained},(_,i)=>events[(i+dropped)%RESCUE_TRACE_LIMIT]),
   finalState:{role:net.mode,slot:net.slot,phase:state.phase,wave:state.wave,encounter:state.run?.encounterIndex??null,
+   campaignNodeId:state.campaignNodeId??null,wipedOwners,
    gameTime:state.time,recoveryPhase:state.expeditionRecovery?.phase??null,armies:state.squads.map(rescueTraceArmy)}};
 }
 function lifecycleEvent(type,u,reason,extra={}){
  if(combatRecorderActive())combatRecorderAppend(type,{army:combatRecorderUnit(u,'ally'),owner:u.owner,reason,helperCount:u.rescueHelperCount||0,...extra});
  if(rescueTrace){
   if(type==='dbno-entry')rescueTrace.pairs.delete(u);
-  rescueTraceEvent(type,{armyId:u.id,owner:u.owner,reason,x:u.x,z:u.z,...extra});
+  const captureContext=rescueCaptureContext(u);
+  rescueTraceEvent(type,{armyId:u.id,owner:u.owner,reason,x:u.x,z:u.z,...(captureContext?{captureContext}:{}),...extra});
  }
 }
 function releaseRescueAssignments(target){
@@ -868,6 +887,7 @@ function recordRescueTraceEvaluation(target,armies,eligible,executionDelays,elap
   if(wasNear&&pairs.get(h.id)===key)continue;
   if(distance<=3)pairs.set(h.id,key);else pairs.delete(h.id);
   rescueTraceEvent('auto-evaluation',{targetId:target.id,dbnoRemaining:target.dbnoRemaining,helper:rescueTraceArmy(h),
+   targetCaptureContext:rescueCaptureContext(target),
    evaluatedAt:clock(),distance,reason:reason||'eligible',executionDelayRemaining});
  }
 }

@@ -95,6 +95,7 @@ function onFocusViewerVisibilityChange(){
  if(document.hidden)resetViewerFocusInput();
 }
 function stopViewerFocus(send=true,restore=true,reason='explicit-exit'){
+ if(typeof clearDesktopCameraKeys==='function')clearDesktopCameraKeys('hero-focus-exit');
  const session=focusView.session;
  if(!session)return;
  document.removeEventListener('visibilitychange',onFocusViewerVisibilityChange);
@@ -118,6 +119,8 @@ function enterViewerFocus(profile='pc'){
  }
  const session=net.mode==='guest'?beginGuestFocus(s,profile):beginHeroFocus(s,net.slot,profile);
  if(!session)return false;
+ if(typeof clearDesktopCameraKeys==='function')clearDesktopCameraKeys('hero-focus-enter');
+ focusView.keys.clear();
  if(net.mode==='guest'){
   net.pendingMoves.delete(s.id);net.pendingTargets.delete(s.id);localMoveTargets.delete(s.id);
   net.remoteTargets.delete('s'+s.id);
