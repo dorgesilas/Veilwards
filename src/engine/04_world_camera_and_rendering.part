@@ -779,8 +779,11 @@ function usesOccupationAnimation(){
 function usesContinuousAnimation(){
  return individualAnimationMode==='continuous'||usesConsolidatedAnimation();
 }
+function usesStableBannerAnimation(){
+ return individualAnimationMode==='hero-clearance'||individualAnimationMode==='simplified-clearance';
+}
 function usesConsolidatedAnimation(){
- return individualAnimationMode==='consolidated'||individualAnimationMode==='hero-clearance';
+ return individualAnimationMode==='consolidated'||usesStableBannerAnimation();
 }
 let individualVisualTime=null,individualVisualPhase=null;
 function clearIndividualVisuals(){
@@ -788,7 +791,7 @@ function clearIndividualVisuals(){
  individualVisualTime=null;individualVisualPhase=null;
 }
 function setIndividualAnimationMode(mode){
- if(!['original','facing','responsive','occupation','coordinated','continuous','consolidated','hero-clearance'].includes(mode))return false;
+ if(!['original','facing','responsive','occupation','coordinated','continuous','consolidated','hero-clearance','simplified-clearance'].includes(mode))return false;
  if(individualAnimationMode!==mode){individualAnimationMode=mode;clearIndividualVisuals();dirty=true;}
  return true;
 }
@@ -1090,7 +1093,7 @@ function canMoveOccupation(s,m,x,z,group,hero,target){
  const {off,home}=m;
  if(!occupationOpen(s,x,z,off.x,off.z,target,m.profile))return false;
  if(hero&&(x-hero.x)**2+(z-hero.z)**2+1e-8<
-    Math.min(.29**2,(off.x-hero.x)**2+(off.z-hero.z)**2,(home.x-hero.x)**2+(home.z-hero.z)**2))return false;
+    Math.min(group.relaxedHeroClearance&&!m.isBanner?.145**2:.29**2,(off.x-hero.x)**2+(off.z-hero.z)**2,(home.x-hero.x)**2+(home.z-hero.z)**2))return false;
  for(const other of group.members.values()){
   if(other===m)continue;
   const p=other.off,h=other.home;
@@ -1321,6 +1324,8 @@ function planHeroClearance(s,group,hero,heading){
 
 function prepareOccupation(t,dt){
  const corrected=individualAnimationMode==='hero-clearance';
+ const simplified=individualAnimationMode==='simplified-clearance';
+ const stableBanners=usesStableBannerAnimation();
  const consolidated=usesConsolidatedAnimation();
  const continuous=usesContinuousAnimation();
  const coordinated=continuous||individualAnimationMode==='coordinated';
@@ -1400,6 +1405,8 @@ function prepareOccupation(t,dt){
   const hero=group.layout.hero?formationMemberOffset(s,group.layout.hero,4,true):null;
   group.hero=hero;
   const stance=s.stanceProgress??1;
+  // Only the existing presentation step uses the smaller radius.
+  if(simplified&&hero)group.relaxedHeroClearance=stance<1;
   const yielding=corrected&&hero&&stance<.83&&s.stanceStart?.[4];
   if(yielding&&(formationChanged||stance+.10<(group.stance??1)))planHeroClearance(s,group,hero,heading);
   if(corrected&&hero){
@@ -1452,8 +1459,8 @@ function prepareOccupation(t,dt){
   }
   const banner=group.members.get(0);
   if(banner?.isBanner){
-   const stable=corrected&&!travelling&&!marching;
-   if(corrected&&banner.stableCentroid!==stable){
+   const stable=stableBanners&&!travelling&&!marching;
+   if(stableBanners&&banner.stableCentroid!==stable){
     banner.stableCentroid=stable;banner.centroid=null;banner.centroidCheck=0;
    }
    followFormationCentroid(s,banner,group,hero,t,stable);

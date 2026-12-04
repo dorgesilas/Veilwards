@@ -395,6 +395,20 @@ function runIndividualChecks(){
  troop.soldiers=5;tick(196);
  check('C01 banner reconstructs its aggregate after restoration',flag.centroid.count===4);
 
+ const simplifiedHero=replayHeroClearance('simplified-clearance');
+ check('C02 retains the hero trajectory and skips C01 waypoint planning',
+  !simplifiedHero.yields&&JSON.stringify(simplifiedHero.poses)===JSON.stringify(optHero.poses));
+ const guard={...squad(0),hp:100},step={off:{x:.32,z:0},home:{x:.32,z:0},profile:occupationProfiles.vanguard};
+ const closeGroup={members:new Map([[1,step]])},center={x:0,z:0};
+ const blockedByHero=!canMoveOccupation(guard,step,.20,0,closeGroup,center,null);
+ closeGroup.relaxedHeroClearance=true;
+ check('C02 halves only the ordinary soldier presentation radius',
+  blockedByHero&&canMoveOccupation(guard,step,.20,0,closeGroup,center,null)&&
+  !canMoveOccupation(guard,step,.12,0,closeGroup,center,null)&&
+  !canMoveOccupation(guard,{...step,isBanner:true},.20,0,closeGroup,center,null));
+ check('C02 keeps OPT01 ordinary facing during alternating orders',
+  interruptedTravel('simplified-clearance')===newJitter);
+
  setIndividualAnimationMode('original');
  // CPU-only microbenchmark: 40 regiment detachments, 200 soldier stations,
  // 100 enemy candidates, changing route direction and threat positions.
