@@ -277,7 +277,8 @@ function loadIndividualDemo(kind){
  resetTrainingCombatTest();clearIndividualVisuals();individualDemoStep=0;resetCameraView();
  individualLoadedDemo=kind;
  individualDemoOrigins=state.squads.map(s=>({x:s.x,z:s.z}));
- $('individualDemoHint').textContent=kind==='disengage'?
+ $('individualDemoHint').textContent=kind==='turn'?
+  'Issue repeated march orders before the army finishes turning. Rotate the camera to compare banner orientation.':kind==='disengage'?
   'Wait for a swing, then issue a march order. Issue another as the formation starts recovering.':kind==='handoff'?
   'Let the first battle start, then issue a march order to the second battle. Repeat to return.':kind==='equipment'?
   'Issue a march or turn order, then damage and restore the selected unit to check its equipment.':

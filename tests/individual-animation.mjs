@@ -316,6 +316,33 @@ function runIndividualChecks(){
  const p04Blocked=blockedTravel('continuous');
  check('P04 retains steady positions at an oscillating obstructed frontline',p04Blocked.travel<.01&&p04Blocked.moving===0&&!p04Blocked.flagAttack);
 
+ const optBlocked=blockedTravel('consolidated');
+ check('OPT01 still holds the accepted station in obstructed combat',optBlocked.travel<.01&&optBlocked.moving===0&&!optBlocked.flagAttack);
+ function interruptedTravel(mode){
+  setIndividualAnimationMode(mode);
+  const unit={...squad(0,'knight','regiment'),hp:145,route:[{x:10,z:5}]};
+  state.squads=[unit];state.enemies=[];
+  let maxJitter=0,priorAngles=null;
+  for(let i=0;i<24;i++){
+   unit.turnProgress=.25;unit.turnTo=i%2?Math.PI:-Math.PI/2;
+   unit.heading=i*.018;
+   tick(i);
+   const angles=[...individualVisuals.get(0).members.values()].slice(1).map(m=>m.heading);
+   if(priorAngles)maxJitter+=angles.reduce((sum,h,j)=>sum+Math.abs(angleDelta(priorAngles[j],h)),0);
+   priorAngles=angles;
+  }
+  return maxJitter;
+ }
+ const oldJitter=interruptedTravel('continuous'),newJitter=interruptedTravel('consolidated');
+ check('OPT01 follows the resolved turn heading through alternating orders',newJitter<oldJitter*.25);
+ const optGuard={...squad(0,'vanguard','regiment'),hp:145,route:[]};
+ state.squads=[optGuard];state.enemies=[firstBattle];clearIndividualVisuals();
+ for(let i=0;i<17;i++)tick(i);
+ optGuard.route=[{x:9,z:5}];tick(17);
+ check('OPT01 preserves the P04 departure cap',
+  [...individualVisuals.get(0).members.values()].slice(1).every(m=>m.departAt-state.time<=.41+1e-9));
+ check('OPT01 never creates an authoritative attack from its opening',state.strikes.length===0&&occupationAttacks.size===0);
+
  setIndividualAnimationMode('original');
  // CPU-only microbenchmark: 40 regiment detachments, 200 soldier stations,
  // 100 enemy candidates, changing route direction and threat positions.

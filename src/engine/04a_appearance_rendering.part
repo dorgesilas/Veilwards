@@ -587,10 +587,17 @@ function buildBannerDesigns(settings,teamColor=null){
  return designs;
 }
 
+let bannerViewYaw,bannerViewTime,bannerViewCos,bannerViewSin;
 function beginBannerFrame(){
  bannerFrame++;
  bannerUploads=0;bannerCpuMs=0;
  bannerTime=performance.now()/1000;
+ if(individualAnimationMode==='consolidated'){
+  const aim=cameraRig.yaw+.38;
+  bannerViewYaw=bannerViewYaw===undefined?aim:stepAngle(bannerViewYaw,aim,2.6*clamp(bannerTime-bannerViewTime,0,.06));
+  bannerViewTime=bannerTime;
+  bannerViewCos=Math.cos(bannerViewYaw);bannerViewSin=Math.sin(bannerViewYaw);
+ }else bannerViewYaw=undefined;
 }
 
 function finishBannerFrame(){
@@ -650,7 +657,9 @@ function drawAppearanceBanner(part,family,type,classColor,id,x,y,z,heading,scale
  const poleX=vertical?-.16:-.11,depth=-.025;
  const left=vertical?poleX-width/2:poleX;
  part(cube,poleX,(base+pole)/2,depth,.035,pole-base,BANNER_POLE_DEPTH,'#ead8b2');
- if(vertical)part(cube,poleX,top+.01,depth,width+.12,.035,WARBAND_CROSSBAR_DEPTH,'#ead8b2');
+ const viewYaw=!showcase?bannerViewYaw:undefined;
+ if(vertical)part(cube,poleX,top+.01,depth,width+.12,.035,WARBAND_CROSSBAR_DEPTH,'#ead8b2',null,'main',null,
+  viewYaw===undefined?0:viewYaw-heading);
  part(ball,poleX,pole+.014,depth,.058,.060,.058,'#fff0cf');
 
  let entry=bannerCloths.get(id);
@@ -665,8 +674,15 @@ function drawAppearanceBanner(part,family,type,classColor,id,x,y,z,heading,scale
  entry.frame=bannerFrame;
  const {cloth}=entry,co=Math.cos(heading),si=Math.sin(heading);
  const clothDepth=vertical?depth+WARBAND_HEM_OFFSET:depth;
- cloth.position.set(x+(left*co+clothDepth*si)*scale,y+top*scale,z+(-left*si+clothDepth*co)*scale);
- cloth.rotation.y=heading;
+ if(viewYaw===undefined){
+  cloth.position.set(x+(left*co+clothDepth*si)*scale,y+top*scale,z+(-left*si+clothDepth*co)*scale);
+ }else{
+  // The cloth and crossbar pivot about the pole, whose base follows the bearer.
+  const hem=clothDepth-depth,edge=left-poleX;
+  cloth.position.set(x+(poleX*co+depth*si+edge*bannerViewCos+hem*bannerViewSin)*scale,y+top*scale,
+   z+(-poleX*si+depth*co-edge*bannerViewSin+hem*bannerViewCos)*scale);
+ }
+ cloth.rotation.y=viewYaw??heading;
  cloth.scale.set(width*scale,height*scale,scale);
  const started=benchmarkCapture?performance.now():0;
  deformBanner(entry,id,showcase?(settings.bannerAnimated?settings.bannerAmplitude:0):(settings.bannerAmplitude||PRODUCTION_BANNERS.bannerAmplitude),settings.bannerSpeed);
