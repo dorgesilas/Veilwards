@@ -409,6 +409,37 @@ function runIndividualChecks(){
  check('C02 keeps OPT01 ordinary facing during alternating orders',
   interruptedTravel('simplified-clearance')===newJitter);
 
+ const width={};
+ const widthDt=1/60;
+ for(let i=1;i<=17;i++)stepFormationSpread(width,i/34,0,widthDt);
+ const peakWidth=width.formationSpread;
+ stepFormationSpread(width,0,Math.PI/2,widthDt);
+ check('C03 width retains continuity when a formation switch is interrupted',
+  peakWidth>.35&&peakWidth<=.4&&width.formationSpread===peakWidth&&
+  Math.abs(width.formationSpreadX)<1e-9&&Math.abs(width.formationSpreadZ+peakWidth)<1e-9);
+ for(let i=18;i<=34;i++)stepFormationSpread(width,i/34,0,widthDt);
+ for(let i=0;i<25;i++)stepFormationSpread(width,1,0,widthDt);
+ check('C03 settles at original formation width',width.formationSpread===0);
+
+ const ordinaryStep=stepCoordinated;
+ let freePasses=0,ordinaryChecks=0,bannerChecks=0,resumedChecks=0;
+ stepCoordinated=(unit,m,g,hero,...rest)=>{
+  if(g.freePassage){
+   if(m.isBanner)bannerChecks+=!!hero;
+   else{freePasses++;ordinaryChecks+=!!hero;}
+  }else if(!m.isBanner&&hero)resumedChecks++;
+  return ordinaryStep(unit,m,g,hero,...rest);
+ };
+ let passageHero;
+ try{passageHero=replayHeroClearance('unrestricted-passage');}
+ finally{stepCoordinated=ordinaryStep;}
+ check('C03 bypasses hero avoidance only for ordinary soldiers during formation transitions',
+  freePasses>0&&ordinaryChecks===0&&bannerChecks>0&&resumedChecks>0);
+ check('C03 retains the authored hero path and uses zero clearance waypoints',
+  !passageHero.yields&&JSON.stringify(passageHero.poses)===JSON.stringify(optHero.poses));
+ check('C03 retains the settled heading during alternating travel commands',
+  interruptedTravel('unrestricted-passage')===newJitter);
+
  setIndividualAnimationMode('original');
  // CPU-only microbenchmark: 40 regiment detachments, 200 soldier stations,
  // 100 enemy candidates, changing route direction and threat positions.

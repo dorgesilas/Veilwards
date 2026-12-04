@@ -780,7 +780,8 @@ function usesContinuousAnimation(){
  return individualAnimationMode==='continuous'||usesConsolidatedAnimation();
 }
 function usesStableBannerAnimation(){
- return individualAnimationMode==='hero-clearance'||individualAnimationMode==='simplified-clearance';
+ return individualAnimationMode==='hero-clearance'||individualAnimationMode==='simplified-clearance'||
+  individualAnimationMode==='unrestricted-passage';
 }
 function usesConsolidatedAnimation(){
  return individualAnimationMode==='consolidated'||usesStableBannerAnimation();
@@ -791,7 +792,7 @@ function clearIndividualVisuals(){
  individualVisualTime=null;individualVisualPhase=null;
 }
 function setIndividualAnimationMode(mode){
- if(!['original','facing','responsive','occupation','coordinated','continuous','consolidated','hero-clearance','simplified-clearance'].includes(mode))return false;
+ if(!['original','facing','responsive','occupation','coordinated','continuous','consolidated','hero-clearance','simplified-clearance','unrestricted-passage'].includes(mode))return false;
  if(individualAnimationMode!==mode){individualAnimationMode=mode;clearIndividualVisuals();dirty=true;}
  return true;
 }
@@ -1255,7 +1256,7 @@ function beginLooseMarch(s,m,t){
  m.detour=null;m.velocity=0;
 }
 
-function stepLooseMarch(s,m,heading,dx,dz,t,dt,consolidated,waypoint){
+function stepLooseMarch(s,m,heading,dx,dz,t,dt,consolidated,waypoint,spread){
  const {off}=m,limit=looseMarchLimits[s.archetype];
  const oldX=off.x-dx,oldZ=off.z-dz;
  const lag=oldX*oldX+oldZ*oldZ;
@@ -1265,7 +1266,11 @@ function stepLooseMarch(s,m,heading,dx,dz,t,dt,consolidated,waypoint){
  }
  m.departAt=t;
  const mix=Math.min(1,dt*(3.3+(m.slot%3)*.60));
- const goalX=waypoint?.x??m.marchX,goalZ=waypoint?.z??m.marchZ;
+ let goalX=waypoint?.x??m.marchX,goalZ=waypoint?.z??m.marchZ;
+ if(spread){
+  const lateral=spread.layout.soldiers[m.stationSlot??m.slot][0];
+  goalX+=lateral*spread.formationSpreadX;goalZ+=lateral*spread.formationSpreadZ;
+ }
  let x=oldX+(goalX-oldX)*mix+dx*(1-mix)*.88;
  let z=oldZ+(goalZ-oldZ)*mix+dz*(1-mix)*.88;
  if(x*x+z*z>limit*limit){const scale=limit/Math.hypot(x,z);x*=scale;z*=scale;}
@@ -1322,9 +1327,25 @@ function planHeroClearance(s,group,hero,heading){
  }
 }
 
+function stepFormationSpread(group,stance,heading,dt){
+ const previous=group.formationSpread||0;
+ const progress=easeTurn(1-Math.abs(2*stance-1));
+ const desired=.40*progress;
+ // A new command may rewind stance progress. Hold the current width until
+ // the new transition reaches it, then allow its normal contraction.
+ const next=stance<.5?Math.max(previous,desired):desired;
+ const spread=previous+clamp(next-previous,-2.1*dt,2.1*dt);
+ group.formationSpread=spread;
+ if(spread){
+  group.formationSpreadX=spread*Math.cos(heading);
+  group.formationSpreadZ=-spread*Math.sin(heading);
+ }
+}
+
 function prepareOccupation(t,dt){
  const corrected=individualAnimationMode==='hero-clearance';
  const simplified=individualAnimationMode==='simplified-clearance';
+ const unrestricted=individualAnimationMode==='unrestricted-passage';
  const stableBanners=usesStableBannerAnimation();
  const consolidated=usesConsolidatedAnimation();
  const continuous=usesContinuousAnimation();
@@ -1407,6 +1428,12 @@ function prepareOccupation(t,dt){
   const stance=s.stanceProgress??1;
   // Only the existing presentation step uses the smaller radius.
   if(simplified&&hero)group.relaxedHeroClearance=stance<1;
+  const freePassage=unrestricted&&!!hero&&stance<1;
+  if(unrestricted&&hero){
+   group.freePassage=freePassage;
+   if(freePassage||group.formationSpread)stepFormationSpread(group,stance,heading,dt);
+  }
+  const soldierHero=freePassage?null:hero;
   const yielding=corrected&&hero&&stance<.83&&s.stanceStart?.[4];
   if(yielding&&(formationChanged||stance+.10<(group.stance??1)))planHeroClearance(s,group,hero,heading);
   if(corrected&&hero){
@@ -1419,14 +1446,15 @@ function prepareOccupation(t,dt){
   const tolerance=continuous?.35:coordinated?.27:.06;
   const targetMoved=(target&&(target.x-group.tx)**2+(target.z-group.tz)**2>tolerance**2)||
    (backupTarget&&(backupTarget.x-group.bx)**2+(backupTarget.z-group.bz)**2>tolerance**2);
-  const transitioning=turning||stance<1;
+  const transitioning=turning||stance<1||group.formationSpread>0;
   const settle=coordinated&&group.transitioning&&!transitioning&&group.stalled;
   group.transitioning=transitioning;
   const remap=formationChanged||turned||arrived||coordinated&&slotsChanged;
   if(travelling){
    for(const m of group.members.values())if(!m.isBanner){
     if(justDeparted||m.marchX===undefined)beginLooseMarch(s,m,t);
-    stepLooseMarch(s,m,heading,dx,dz,t,dt,consolidated,yielding?m.heroYield:null);
+    stepLooseMarch(s,m,heading,dx,dz,t,dt,consolidated,yielding?m.heroYield:null,
+     group.formationSpread?group:null);
     sequenceOccupation(s,m,null,null,t,dt,group.attackers);
    }
    group.target=group.backupTarget=null;
@@ -1446,13 +1474,13 @@ function prepareOccupation(t,dt){
       nearby.push({x,z,clearance:enemy.kind==='brute'?.37:.25});
     }
    }
-   planOccupation(s,group,t,target,backupTarget,heading,remap,hero,nearby,coordinated,consolidated);
+   planOccupation(s,group,t,target,backupTarget,heading,remap,soldierHero,nearby,coordinated,consolidated);
    if(continuous)group.next=t+.32;
   }
   if(!travelling)for(const m of group.members.values()){
    if(m.isBanner)continue;
    const aim=m.isBackup?backupTarget:target;
-   if(coordinated)stepCoordinated(s,m,group,hero,aim,dt,moving||consolidated,yielding?m.heroYield:null);
+   if(coordinated)stepCoordinated(s,m,group,soldierHero,aim,dt,moving||consolidated,yielding?m.heroYield:null);
    else stepOccupation(s,m,group,hero,aim,t,dt,moving);
    const cue=m.isBackup?second:main,opening=m.isBackup?group.backupOpening:group.opening;
    sequenceOccupation(s,m,continuous?continuousOccupationCue(m,opening,cue,aim,t):cue,aim,t,dt,group.attackers);
@@ -1565,7 +1593,14 @@ function followFormationCentroid(s,m,group,hero,t,stable){
 
 function stepCoordinated(s,m,group,hero,target,dt,marching,waypoint,speedLimit=m.isBanner?1.5:m.profile.step){
  const off=m.off;
- const dx=(waypoint?.x??m.detour?.x??m.goalX)-off.x,dz=(waypoint?.z??m.detour?.z??m.goalZ)-off.z;
+ let gx=waypoint?.x??m.detour?.x??m.goalX,gz=waypoint?.z??m.detour?.z??m.goalZ;
+ if(group.formationSpread&&!m.isBanner&&!m.detour){
+  const lateral=group.layout.soldiers[m.stationSlot??m.slot][0];
+  const x=gx+lateral*group.formationSpreadX,z=gz+lateral*group.formationSpreadZ;
+  // Leave an already accepted destination alone if expansion cannot fit.
+  if(x*x+z*z<=looseMarchLimits.hero**2){gx=x;gz=z;}
+ }
+ const dx=gx-off.x,dz=gz-off.z;
  const distance2=dx*dx+dz*dz;
  let moved=0;
  if(distance2<=.018**2){
