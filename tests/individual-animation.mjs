@@ -9,7 +9,8 @@ function runIndividualChecks(){
  const stepAngle=(a,b,limit)=>a+clamp(angleDelta(a,b),-limit,limit);
  const easeTurn=t=>{const p=clamp(t,0,1);return p*p*(3-2*p)};
  const phase2RegimentHasBackup=s=>!!s.backup;
- const blocked=(x,z)=>x<0||z<0||x>=19||z>=15;
+ let obstruction=null;
+ const blocked=(x,z)=>x<0||z<0||x>=19||z>=15||x===obstruction?.[0]&&z===obstruction?.[1];
  const terrain=()=>0,net={mode:'solo'};
  let dirty=false,state={phase:'combat',squads:[],enemies:[],strikes:[]};
  /* CONTROLLER */
@@ -160,6 +161,89 @@ function runIndividualChecks(){
  prepareIndividualVisuals(.07);
  check('P02 guest ignores ambiguous strike destinations',!occupationAttacks.has(0));
  net.mode='solo';
+ function turnTravel(mode,turn){
+  setIndividualAnimationMode(mode);clearIndividualVisuals();
+  const army=squad(0,'vanguard','regiment');
+  state.squads=[army];state.enemies=[];state.strikes=[];
+  prepareIndividualVisuals(0);
+  const members=[...individualVisuals.get(0).members.values()];
+  let prev=members.map(m=>({...m.off})),distance=0;
+  army.turnTo=turn;army.turnProgress=0;
+  for(let i=1;i<=120;i++){
+   army.turnProgress=Math.min(1,i/34);army.heading=easeTurn(army.turnProgress)*turn;
+   prepareIndividualVisuals(i/60);
+   for(const [j,m] of members.entries()){
+    distance+=Math.hypot(m.off.x-prev[j].x,m.off.z-prev[j].z);prev[j]={...m.off};
+   }
+  }
+  return {distance,members};
+ }
+ const rightP02=turnTravel('occupation',Math.PI/2).distance,rightP03=turnTravel('coordinated',Math.PI/2).distance;
+ const reverseP02=turnTravel('occupation',Math.PI).distance,reverseP03=turnTravel('coordinated',Math.PI);
+ check('P03 90-degree turn uses nearer stations',rightP03<rightP02*.65);
+ check('P03 180-degree turn preserves equivalent physical stations',reverseP03.distance<reverseP02*.10);
+ check('P03 turn retains unique stations',new Set(reverseP03.members.slice(1).map(m=>m.stationSlot)).size===4);
+
+ function blockedTravel(mode){
+  setIndividualReactionStrength(.7);
+  setIndividualAnimationMode(mode);clearIndividualVisuals();obstruction=[6,6];
+  const army=squad(0,'vanguard','regiment'),aim={id:44,x:5,z:6.25,hp:100};
+  state.squads=[army];state.enemies=[aim];
+  let previous=[],travel=0,moving=0,flagAttack=false,front=0;
+  for(let i=0;i<=360;i++){
+   state.time=i/60;aim.x=5+(Math.floor(i/12)%2?.085:-.085);
+   if(i%120===0)rememberIndividualAttack(army,aim,'stab');
+   prepareIndividualVisuals(state.time);
+   const next=[...individualVisuals.get(0).members.values()];
+   flagAttack||=Math.abs(next[0].gesture.swing)>.05;
+   front=Math.max(front,...next.slice(1).map(m=>m.off.z));
+   if(i>120)for(const [j,m] of next.entries()){
+    const d=Math.hypot(m.off.x-previous[j].x,m.off.z-previous[j].z);
+    travel+=d;if(d>.0005)moving++;
+   }
+   previous=next.map(m=>({...m.off}));
+  }
+  obstruction=null;
+  return {travel,moving,flagAttack,front};
+ }
+ const p02Blocked=blockedTravel('occupation'),p03Blocked=blockedTravel('coordinated');
+ check('P03 obstructed combat stops positional oscillation after settling',p02Blocked.travel>10&&p03Blocked.travel<.01&&p03Blocked.moving===0);
+ check('P03 banner skips attack gestures while the regiment still advances',p02Blocked.flagAttack&&!p03Blocked.flagAttack&&p03Blocked.front>.58);
+ const army=state.squads[0];army.soldiers=1;advance(361,420);
+ const banner=individualSoldierPose(army,0);
+ check('P03 surviving banner falls back to the detachment center',Math.hypot(banner.off.x,banner.off.z)<.019);
+ army.soldiers=5;advance(421,480);
+ check('P03 restoration restores four combatants and one following banner',individualVisuals.get(0).attackers===4&&banner.centroid.count===4&&
+  Math.hypot(banner.off.x-banner.centroid.x,banner.off.z-banner.centroid.z)<.42);
+ army.backup=true;army.regimentHalf=0;army.turnTo=Math.PI/2;army.turnProgress=.2;
+ advance(481,500);
+ check('P03 Archer Backup keeps its assigned role through a turn',individualSoldierPose(army,1).isBackup&&individualSoldierPose(army,1).stationSlot===undefined);
+
+ const formationArmy=squad(0,'vanguard','hero');
+ state.squads=[formationArmy];state.enemies=[];
+ clearIndividualVisuals();prepareIndividualVisuals(0);
+ let shieldHero=0,spearHero=0,peakStep=0;
+ const display=()=>[...individualVisuals.get(0).members.values()].map(m=>({...m.off}));
+ let last=display();
+ for(let i=1;i<=140;i++){
+  const key=({1:'shield',16:'balanced',23:'shield',62:'spear'})[i];
+  if(key){
+   formationArmy.stanceStart=Array.from({length:5},(_,id)=>stanceLocalOffset(formationArmy,id,id===4));
+   formationArmy.formation=key;formationArmy.stanceProgress=0;
+  }
+  formationArmy.stanceProgress=Math.min(1,formationArmy.stanceProgress+1/(60*.56));
+  prepareIndividualVisuals(i/60);
+  const positions=display();
+  for(const [j,m] of positions.entries())peakStep=Math.max(peakStep,Math.hypot(m.x-last[j].x,m.z-last[j].z));
+  last=positions;
+  const hero=individualVisuals.get(0).hero;
+  if(i===61)shieldHero=hero.z;
+  if(i===140)spearHero=hero.z;
+ }
+ const finalGroup=individualVisuals.get(0),ordinary=[...finalGroup.members.values()].slice(1);
+ check('P03 interrupted Warband transitions preserve the hero stance and bounded motion',
+  shieldHero===-.35&&spearHero===.37&&peakStep<=.038&&ordinary.every(m=>Math.hypot(m.off.x-m.home.x,m.off.z-m.home.z)<.10));
+
  setIndividualAnimationMode('original');
  // CPU-only microbenchmark: 40 regiment detachments, 200 soldier stations,
  // 100 enemy candidates, changing route direction and threat positions.
@@ -180,7 +264,7 @@ function runIndividualChecks(){
   }
   bench.push({mode,frames:1800,totalMs:measured,msPerFrame:measured/1800});
  }
- return {checks,maxOffset,occupation:{authorMax,visualMax,volleySpread:spread},bench};
+ return {checks,maxOffset,occupation:{authorMax,visualMax,volleySpread:spread},coordinated:{rightP02,rightP03,reverseP02,reverseP03:reverseP03.distance,p02Blocked,p03Blocked},bench};
 }
 const result=new Function('return ('+runIndividualChecks.toString().replace('/* CONTROLLER */',controller)+')()')();
 console.log(JSON.stringify(result,null,2));

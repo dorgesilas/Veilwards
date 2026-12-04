@@ -12,14 +12,16 @@
  <div id="trainingControls" class="trainingControls">
  <details id="individualAnimationLab" open><summary>ANIM-01 · Individual Animation Lab</summary>
  <label for="individualAnimationMode">Compare animation</label>
- <select id="individualAnimationMode"><option value="original">Original v4.49</option><option value="facing">P01 Independent Facing</option><option value="responsive">P01 Responsive Movement</option><option value="occupation">P02 Combat Occupation and Sequencing</option></select>
+ <select id="individualAnimationMode"><option value="original">Original v4.49</option><option value="facing">P01 Independent Facing</option><option value="responsive">P01 Responsive Movement</option><option value="occupation">P02 Combat Occupation and Sequencing</option><option value="coordinated">P03 — Coordinated Locomotion</option></select>
  <label for="individualReactionStrength">Reaction / aggression <output id="individualReactionValue">70%</output></label>
  <input type="range" id="individualReactionStrength" min="0" max="100" value="70" step="5">
- <label for="individualSequenceStrength">P02 attack stagger <output id="individualSequenceValue">70%</output></label>
+ <label for="individualSequenceStrength">Attack stagger <output id="individualSequenceValue">70%</output></label>
  <input type="range" id="individualSequenceStrength" min="0" max="100" value="70" step="5">
  <label for="individualDemo">Replace Training field with demo</label>
- <select id="individualDemo"><option value="ambush">Multi-directional combat</option><option value="front">Front engagement · Regiment ranks</option><option value="flank">Side engagement · Regiment ranks</option><option value="warband">Warband melee</option><option value="formation">Warband formation switches</option><option value="march">Marching formation</option><option value="turn">Turning formation</option><option value="volley">Archer volleys</option><option value="crowd">Crowded battle</option><option value="stress">200-model stress field</option></select>
+ <select id="individualDemo"><option value="ambush">Multi-directional combat</option><option value="front">Front engagement · Regiment banner</option><option value="flank">Side engagement · Regiment ranks</option><option value="warband">Warband melee</option><option value="formation">Interrupted Warband switches</option><option value="march">Marching formation</option><option value="turn">Repeated 90° and 180° turns</option><option value="volley">Archer volleys</option><option value="crowd">Crowded battle</option><option value="obstructed">Crowded · blocked frontline</option><option value="stress">200-model movement and combat</option></select>
  <div class="trainingActions"><button type="button" id="individualDemoLoad">Load demo</button><button type="button" id="individualDemoMove">Next march / turn order</button><button type="button" id="individualDemoFormation">Cycle Warband formation</button></div>
+  <div class="trainingActions"><button type="button" id="individualDemoCasualties">Damage selected</button><button type="button" id="individualDemoRestore">Restore units</button></div>
+ <label><input type="checkbox" id="individualStationDebug"> Show selected P03 stations</label>
  <small>Load replaces the current Training field. Use the mode selector to compare without resetting the fight. Movement is visual only.</small></details>
  <label for="trainingFaction">Place on battlefield</label>
  <select id="trainingFaction" aria-label="Spawn faction"><option value="ally">Your unit</option><option value="enemy">Enemy dummy · infinite HP</option></select>
