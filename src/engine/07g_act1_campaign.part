@@ -20,6 +20,8 @@ const ACT1_CAMPAIGN_CONFIG=Object.freeze({
  medicalOutOfCombatSeconds:1.25,
  medicalSoldierRestoreSeconds:2.5,
  treasurePickupRadius:2.2,
+ reinforcementRecoveryCost:15,
+ reinforcementTimedSeconds:20,
  startingGold:14,
  startingRoster:Object.freeze([
   Object.freeze({archetype:'hero',type:'vanguard'}),
@@ -446,6 +448,9 @@ function ensureCampaignNodeContext(nodeId){
   state=makeState();
   state.phase='combat';
   state.players=[...act1Campaign.players];
+  state.paused=!!act1Campaign.paused;
+  state.speed=act1Campaign.speed||1;
+  state.expeditionRecovery=act1Campaign.expeditionRecovery;
   state.campaign={actId:act1Campaign.actId,expeditionId:act1Campaign.expeditionId,nodeId,nodeName:spec.name};
   state.campaignNodeId=nodeId;
   for(const owner of act1Campaign.players){
@@ -471,6 +476,7 @@ function ensureCampaignNodeContext(nodeId){
    camps:spec.camps.map(c=>({...c})),
    pickups:[],
    medicalRestoreTimers:new Map(),
+   timedRecoveries:new Map(),
    visitCount:0
   };
   act1Campaign.nodeContexts.set(nodeId,ctx);
@@ -485,9 +491,17 @@ function ensureCampaignNodeContext(nodeId){
 }
 
 function campaignSyncSharedWalletsToNode(){
- if(!act1Campaign||!state)return;
- for(const owner of act1Campaign.players){
-  state.wallet[owner]=act1Campaign.walletByOwner[owner]||0;
+ if(!act1Campaign)return;
+ for(const ctx of act1Campaign.nodeContexts.values()){
+  if(!ctx?.state?.wallet)continue;
+  for(const owner of act1Campaign.players){
+   ctx.state.wallet[owner]=act1Campaign.walletByOwner[owner]||0;
+  }
+ }
+ if(state?.wallet){
+  for(const owner of act1Campaign.players){
+   state.wallet[owner]=act1Campaign.walletByOwner[owner]||0;
+  }
  }
 }
 
@@ -729,13 +743,718 @@ function updateCampaignMedicalCamps(ctx,dt){
 }
 
 function updateAct1Campaign(dt){
- if(!act1Campaign?.active||!state?.campaign)return;
+ if(!act1Campaign?.active||act1Campaign.isGuestMirror||!state?.campaign)return;
  const ctx=act1Campaign.nodeContexts.get(state.campaignNodeId);
  if(!ctx)return;
  handleCampaignPointControlEvents(ctx);
  updateCampaignTreasurePickups(ctx);
  updateCampaignMedicalCamps(ctx,dt);
+ updateCampaignTimedRecoveries(ctx,dt);
  campaignSyncSharedWalletsToNode();
+}
+
+function campaignOccupiedNodeIds(){
+ if(!act1Campaign?.active)return [];
+ const occupied=new Set();
+ for(const owner of act1Campaign.players){
+  const nid=act1Campaign.ownerNode[owner];
+  if(nid&&act1Campaign.nodeContexts.has(nid))occupied.add(nid);
+ }
+ return ACT1_NODE_ORDER.filter(id=>occupied.has(id));
+}
+
+function syncCampaignPauseAndSpeed(){
+ if(!act1Campaign?.active||act1Campaign.isGuestMirror||!state)return;
+ act1Campaign.paused=!!state.paused;
+ act1Campaign.speed=state.speed||1;
+ for(const ctx of act1Campaign.nodeContexts.values()){
+  if(!ctx?.state)continue;
+  ctx.state.paused=act1Campaign.paused;
+  ctx.state.speed=act1Campaign.speed;
+ }
+}
+
+function cleanupCampaignPeerFocus(slot){
+ if(!act1Campaign?.active||act1Campaign.isGuestMirror)return;
+ for(const nodeId of act1Campaign.nodeContexts.keys()){
+  withCampaignNodeContext(nodeId,()=>{
+   const f=heroFocusSessions.get(slot);
+   if(f?.profile==='touch')detachTouchFocus(f);
+   else if(f)endHeroFocus(f,'peer-departure');
+  });
+ }
+}
+
+function cleanupCampaignAllFocus(){
+ if(!act1Campaign?.active||act1Campaign.isGuestMirror)return;
+ for(const nodeId of act1Campaign.nodeContexts.keys()){
+  withCampaignNodeContext(nodeId,()=>{
+   for(const f of [...heroFocusSessions.values()])endHeroFocus(f,'room-closed',false);
+  });
+ }
+}
+
+function isCampaignOwnerCompletelyWiped(owner){
+ if(!act1Campaign?.active||!Number.isInteger(owner))return false;
+ if(act1Campaign.isGuestMirror)return act1Campaign.wipedOwners.has(owner);
+ const nodeId=act1Campaign.ownerNode[owner];
+ if(!nodeId||!act1Campaign.nodeContexts.has(nodeId))return false;
+ return withCampaignNodeContext(nodeId,()=>{
+  const owned=state.squads.filter(u=>!u.retired&&u.owner===owner);
+  if(!owned.length)return false; // Empty roster slots never count as defeated armies.
+  return owned.every(u=>{
+   const lc=armyLifecycle(u);
+   return !u.alive&&lc!=='active'&&lc!=='dbno';
+  });
+ });
+}
+
+function isCampaignOwnerRespawnSuspended(owner){
+ if(!act1Campaign?.active||act1Campaign.isGuestMirror)return false;
+ // In cooperative play (2+ players), completely wiped players pause ordinary respawning
+ // until an ally performs Reinforcement Recovery (or expedition-wide Last Stand restores everyone).
+ return act1Campaign.players.length>1&&act1Campaign.wipedOwners.has(owner);
+}
+
+function cancelCampaignTimedRecoveriesFor(targetOwner,reason='canceled'){
+ if(!act1Campaign?.active||act1Campaign.isGuestMirror)return;
+ for(const ctx of act1Campaign.nodeContexts.values()){
+  if(ctx.timedRecoveries?.has(targetOwner)){
+   ctx.timedRecoveries.delete(targetOwner);
+   campaignRecordEvent('timed-recovery-canceled',{targetOwner,nodeId:ctx.nodeId,reason});
+  }
+ }
+}
+
+function refreshCampaignOwnerWipeStates(){
+ if(!act1Campaign?.active||act1Campaign.isGuestMirror)return;
+ for(const owner of act1Campaign.players){
+  const wiped=isCampaignOwnerCompletelyWiped(owner);
+  if(wiped&&!act1Campaign.wipedOwners.has(owner)){
+   act1Campaign.wipedOwners.add(owner);
+   act1Campaign.departureReadyOwners.delete(owner);
+   campaignRecordEvent('owner-wiped',{owner,nodeId:act1Campaign.ownerNode[owner]});
+   act1PanelStamp='';dirty=true;
+  }else if(!wiped&&act1Campaign.wipedOwners.has(owner)){
+   act1Campaign.wipedOwners.delete(owner);
+   cancelCampaignTimedRecoveriesFor(owner,'owner-recovered');
+   act1PanelStamp='';dirty=true;
+  }
+ }
+}
+
+function findOwnerMilitaryCamp(owner,preferredCampId=null){
+ if(!act1Campaign?.active||!state?.campaignNodeId)return null;
+ const ctx=act1Campaign.nodeContexts.get(state.campaignNodeId);
+ if(!ctx)return null;
+ const squads=ownerDeployedSquadsInCurrentNode(owner).filter(s=>s.alive&&armyLifecycle(s)==='active');
+ if(!squads.length)return null;
+ const radius=ACT1_CAMPAIGN_CONFIG.campInteractRadius;
+ const camps=ctx.camps.filter(c=>c.kind==='military'&&(!preferredCampId||c.id===preferredCampId));
+ for(const camp of camps){
+  const helper=squads.find(s=>Math.hypot(s.x-camp.x,s.z-camp.z)<=radius);
+  if(helper)return {camp,helper};
+ }
+ return null;
+}
+
+function executeReinforcementRecovery(targetOwner,rescuerOwner,camp,rescueNodeId,method='paid',cost=0){
+ if(!act1Campaign?.active||act1Campaign.isGuestMirror||net.mode==='guest')return {ok:false,reason:'not-authority'};
+ if(!act1Campaign.wipedOwners.has(targetOwner))return {ok:false,reason:'not-wiped'};
+ if(!camp||camp.kind!=='military')return {ok:false,reason:'not-at-military-camp'};
+ const oldNodeId=act1Campaign.ownerNode[targetOwner];
+ if(!oldNodeId||!act1Campaign.nodeContexts.has(oldNodeId))return {ok:false,reason:'no-target-node'};
+
+ // Atomic anti-duplication: clear wiped state & cancel ALL concurrent timed channels first.
+ act1Campaign.wipedOwners.delete(targetOwner);
+ cancelCampaignTimedRecoveriesFor(targetOwner,'recovered');
+
+ let movedSquads=[];
+ if(oldNodeId!==rescueNodeId){
+  withCampaignNodeContext(oldNodeId,()=>{
+   const f=heroFocusSessions.get(targetOwner);
+   if(f)endHeroFocus(f,'reinforcement-transfer');
+   movedSquads=state.squads.filter(s=>!s.retired&&s.owner===targetOwner);
+   state.squads=state.squads.filter(s=>s.retired||s.owner!==targetOwner);
+   for(const s of movedSquads){
+    overrideArmyAssist(s);
+    releaseRescueAssignments(s);
+    clearTacticalOrder(s);
+    s.route=[];s.moveVelocity=0;
+   }
+   const remainingOwners=new Set(state.squads.filter(s=>!s.retired).map(s=>s.owner));
+   if(remainingOwners.size===0)resetUnfinishedCaptureObjectivesOnDeparture();
+  });
+  act1Campaign.ownerNode[targetOwner]=rescueNodeId;
+ }
+
+ let restoredSquadId=null;
+ let resumedSquadIds=[];
+ const destCtx=ensureCampaignNodeContext(rescueNodeId);
+ withCampaignNodeContext(rescueNodeId,()=>{
+  if(oldNodeId!==rescueNodeId){
+   const existingIds=new Set(state.squads.map(s=>s.id));
+   for(const s of movedSquads){
+    if(!existingIds.has(s.id)){state.squads.push(s);existingIds.add(s.id);}
+   }
+   destCtx.visitCount++;
+  }
+  const owned=state.squads.filter(s=>!s.retired&&s.owner===targetOwner);
+  const occupied=state.squads.filter(s=>!s.retired&&s.alive).map(s=>({x:s.x,z:s.z}));
+  // Leftmost occupied roster entry (deployment with cost > 0 and lowest stable ID; Lone Hero restores as one entity).
+  const deployments=owned.filter(s=>s.cost>0).sort((a,b)=>a.id-b.id);
+  const leftmost=deployments[0]||owned.sort((a,b)=>a.id-b.id)[0]||null;
+  if(leftmost){
+   const spot=findCampaignArrivalSpot(camp,0,occupied);
+   occupied.push(spot);
+   releaseRescueAssignments(leftmost);
+   clearTacticalOrder(leftmost);
+   leftmost.x=spot.x;leftmost.z=spot.z;
+   leftmost.hp=leftmost.maxHp;
+   leftmost.soldiers=allySoldierLimit(leftmost);
+   leftmost.alive=true;
+   leftmost.lifecycle='active';
+   leftmost.dbnoRemaining=0;
+   leftmost.respawnRemaining=0;
+   leftmost.resurrectionProgress=0;
+   leftmost.rescueHelperCount=0;
+   leftmost.rescueHelperIds=[];
+   leftmost.route=[];
+   leftmost.moveVelocity=0;
+   leftmost.damageCompensation=0;
+   delete leftmost.damagePreciseHP;delete leftmost.damageTrackedHP;
+   leftmost.lastCombatAt=-999;
+   leftmost.regenTicksPaid=0;leftmost.regenActive=false;
+   startRespawnProtection(leftmost);
+   restoredSquadId=leftmost.id;
+   effect(spot.x,spot.z,'#86e8c4',.85,1.0);
+  }
+  // Remaining armies resume existing natural respawn countdowns at the rescuing node.
+  for(const s of owned){
+   if(leftmost&&s.id===leftmost.id)continue;
+   s.alive=false;
+   s.lifecycle='respawning';
+   s.dbnoRemaining=0;
+   s.resurrectionProgress=0;
+   if(!(s.respawnRemaining>0)){
+    s.respawnRemaining=s.archetype==='lone'?15:s.archetype==='hero'?10:5;
+   }
+   resumedSquadIds.push(s.id);
+  }
+  if(oldNodeId!==rescueNodeId){
+   act1Campaign.arrivalGuardByOwner[targetOwner]={
+    nodeId:rescueNodeId,
+    extractionId:null,
+    untilTime:(state.time||0)+ACT1_CAMPAIGN_CONFIG.arrivalReturnGuardSeconds
+   };
+  }
+  campaignSyncSharedWalletsToNode();
+ });
+
+ campaignRecordEvent('reinforcement-recovery',{
+  method,cost,rescuerOwner,targetOwner,campId:camp.id,
+  fromNodeId:oldNodeId,rescueNodeId,restoredSquadId,resumedSquadIds
+ });
+ act1PanelStamp='';cardsStamp='';dirty=true;
+ if(targetOwner===net.slot){
+  if(oldNodeId!==rescueNodeId)activateViewerCampaignNode(rescueNodeId,targetOwner,{cameraFocus:{x:camp.x,z:camp.z}});
+  else{makeCards();syncHUD();}
+  notify(`Recovered by P${rescuerOwner+1} at ${camp.label}! Remaining armies resuming respawn.`,3.0);
+ }else if(rescuerOwner===net.slot){
+  notify(`Recovered P${targetOwner+1} at ${camp.label}${method==='paid'?` (−${cost}g)`:' (free hold)'}.`,2.6);
+ }
+ if(net.mode==='host')if(typeof sendSnapshot==='function')sendSnapshot();
+ return {
+  ok:true,method,cost,rescuerOwner,targetOwner,
+  fromNodeId:oldNodeId,rescueNodeId,campId:camp.id,
+  restoredSquadId,resumedSquadIds
+ };
+}
+
+function purchaseCampaignReinforcementRecovery(rescuerOwner,targetOwner,campId=null){
+ if(!act1Campaign?.active||act1Campaign.isGuestMirror||act1Campaign.ended||net.mode==='guest')return {ok:false,reason:'inactive'};
+ if(!Number.isInteger(rescuerOwner)||!Number.isInteger(targetOwner)||rescuerOwner===targetOwner)return {ok:false,reason:'invalid-owner'};
+ if(!act1Campaign.players.includes(rescuerOwner)||!act1Campaign.players.includes(targetOwner))return {ok:false,reason:'unknown-owner'};
+ refreshCampaignOwnerWipeStates();
+ if(!act1Campaign.wipedOwners.has(targetOwner))return {ok:false,reason:'not-wiped'};
+ const rescueNodeId=act1Campaign.ownerNode[rescuerOwner];
+ if(!rescueNodeId||!act1Campaign.nodeContexts.has(rescueNodeId))return {ok:false,reason:'no-node'};
+ const cost=ACT1_CAMPAIGN_CONFIG.reinforcementRecoveryCost;
+ const wallet=act1Campaign.walletByOwner[rescuerOwner]||0;
+ if(wallet<cost)return {ok:false,reason:'insufficient-gold'};
+ let campFound=null;
+ withCampaignNodeContext(rescueNodeId,()=>{
+  const hit=findOwnerMilitaryCamp(rescuerOwner,campId);
+  if(hit)campFound=hit.camp;
+ });
+ if(!campFound)return {ok:false,reason:'not-at-military-camp'};
+ act1Campaign.walletByOwner[rescuerOwner]=wallet-cost;
+ campaignSyncSharedWalletsToNode();
+ const res=executeReinforcementRecovery(targetOwner,rescuerOwner,campFound,rescueNodeId,'paid',cost);
+ if(!res.ok){
+  // Refund atomically if recovery could not complete.
+  act1Campaign.walletByOwner[rescuerOwner]=wallet;
+  campaignSyncSharedWalletsToNode();
+ }
+ return res;
+}
+
+function startCampaignTimedRecovery(rescuerOwner,targetOwner,helperSquadId=null,campId=null){
+ if(!act1Campaign?.active||act1Campaign.isGuestMirror||act1Campaign.ended||net.mode==='guest')return {ok:false,reason:'inactive'};
+ if(!Number.isInteger(rescuerOwner)||!Number.isInteger(targetOwner)||rescuerOwner===targetOwner)return {ok:false,reason:'invalid-owner'};
+ if(!act1Campaign.players.includes(rescuerOwner)||!act1Campaign.players.includes(targetOwner))return {ok:false,reason:'unknown-owner'};
+ refreshCampaignOwnerWipeStates();
+ if(!act1Campaign.wipedOwners.has(targetOwner))return {ok:false,reason:'not-wiped'};
+ const rescueNodeId=act1Campaign.ownerNode[rescuerOwner];
+ if(!rescueNodeId||!act1Campaign.nodeContexts.has(rescueNodeId))return {ok:false,reason:'no-node'};
+ let result={ok:false,reason:'not-at-military-camp'};
+ withCampaignNodeContext(rescueNodeId,ctx=>{
+  const radius=ACT1_CAMPAIGN_CONFIG.campInteractRadius;
+  const camps=ctx.camps.filter(c=>c.kind==='military'&&(!campId||c.id===campId));
+  let chosenCamp=null,helper=null;
+  for(const camp of camps){
+   const candidates=ownerDeployedSquadsInCurrentNode(rescuerOwner)
+    .filter(s=>s.alive&&armyLifecycle(s)==='active'&&Math.hypot(s.x-camp.x,s.z-camp.z)<=radius);
+   const picked=Number.isInteger(helperSquadId)?candidates.find(s=>s.id===helperSquadId):candidates[0];
+   if(picked){chosenCamp=camp;helper=picked;break;}
+  }
+  if(!chosenCamp||!helper){result={ok:false,reason:'not-at-military-camp'};return;}
+  if(ctx.timedRecoveries.has(targetOwner)){
+   const existing=ctx.timedRecoveries.get(targetOwner);
+   if(existing.helperSquadId===helper.id&&existing.campId===chosenCamp.id){
+    result={ok:true,alreadyActive:true,channel:{...existing}};
+    return;
+   }
+  }
+  overrideArmyAssist(helper);
+  clearTacticalOrder(helper);
+  helper.route=[];
+  helper.moveVelocity=0;
+  const channel={
+   targetOwner,
+   rescuerOwner,
+   campId:chosenCamp.id,
+   helperSquadId:helper.id,
+   anchorX:helper.x,
+   anchorZ:helper.z,
+   elapsed:0,
+   duration:ACT1_CAMPAIGN_CONFIG.reinforcementTimedSeconds
+  };
+  ctx.timedRecoveries.set(targetOwner,channel);
+  campaignRecordEvent('timed-recovery-started',{rescuerOwner,targetOwner,campId:chosenCamp.id,helperSquadId:helper.id});
+  act1PanelStamp='';dirty=true;
+  result={ok:true,channel:{...channel}};
+ });
+ if(result.ok&&net.mode==='host')if(typeof sendSnapshot==='function')sendSnapshot();
+ return result;
+}
+
+function updateCampaignTimedRecoveries(ctx,dt){
+ if(!ctx?.timedRecoveries?.size||!(dt>0))return;
+ const radius=ACT1_CAMPAIGN_CONFIG.campInteractRadius;
+ for(const [targetOwner,ch] of [...ctx.timedRecoveries.entries()]){
+  if(!act1Campaign.wipedOwners.has(targetOwner)){
+   ctx.timedRecoveries.delete(targetOwner);
+   continue;
+  }
+  const helper=squadById(ch.helperSquadId);
+  const camp=ctx.camps.find(c=>c.id===ch.campId&&c.kind==='military');
+  let cancelReason=null;
+  if(!helper||helper.retired||!helper.alive||armyLifecycle(helper)!=='active')cancelReason='helper-lost';
+  else if(!camp||Math.hypot(helper.x-camp.x,helper.z-camp.z)>radius)cancelReason='left-camp';
+  else if((helper.route&&helper.route.length>0)||(helper.moveVelocity||0)>.05||Math.hypot(helper.x-ch.anchorX,helper.z-ch.anchorZ)>.08)cancelReason='helper-moved';
+  if(cancelReason){
+   // Strict zero partial/saved progress: movement, departure, or losing the designated army resets completely.
+   ctx.timedRecoveries.delete(targetOwner);
+   campaignRecordEvent('timed-recovery-canceled',{targetOwner,rescuerOwner:ch.rescuerOwner,campId:ch.campId,helperSquadId:ch.helperSquadId,reason:cancelReason,lostElapsed:Math.round(ch.elapsed*100)/100});
+   act1PanelStamp='';dirty=true;
+   if(ch.rescuerOwner===net.slot)notify(`Recovery hold canceled (${cancelReason==='helper-moved'?'army moved':cancelReason==='left-camp'?'left camp':'army lost'}).`,2.0);
+   continue;
+  }
+  // Strictly 1x progression — additional armies in camp never accelerate recovery.
+  ch.elapsed+=dt;
+  if(ch.elapsed>=ch.duration-1e-6){
+   ctx.timedRecoveries.delete(targetOwner);
+   executeReinforcementRecovery(targetOwner,ch.rescuerOwner,camp,ctx.nodeId,'timed',0);
+  }
+ }
+}
+
+function failCampaignExpedition(reason='party-wipe'){
+ if(!act1Campaign?.active||act1Campaign.isGuestMirror||act1Campaign.ended||net.mode==='guest')return false;
+ const r=act1Campaign.expeditionRecovery;
+ r.failureReason=reason;r.phase='failed';r.graceRemaining=0;r.pauseRemaining=0;
+ act1Campaign.ended=true;
+ act1Campaign.win=false;
+ campaignRecordEvent('expedition-failure',{reason});
+ for(const ctx of act1Campaign.nodeContexts.values()){
+  if(!ctx?.state)continue;
+  ctx.state.expeditionRecovery=r;
+  ctx.state.phase='ended';
+  ctx.state.ended=true;
+  ctx.state.win=false;
+ }
+ // Present defeat on Host viewer node and broadcast to all Guests.
+ const viewerNode=act1Campaign.viewerNodeId;
+ if(viewerNode&&act1Campaign.nodeContexts.has(viewerNode)){
+  withCampaignNodeContext(viewerNode,()=>{
+   state.ended=false; // Allow end(false) to populate endOverlay cleanly once.
+   end(false);
+  });
+ }
+ if(net.mode==='host')if(typeof sendSnapshot==='function')sendSnapshot();
+ return true;
+}
+
+function endCampaignExpedition(win=true){
+ if(!act1Campaign?.active||act1Campaign.isGuestMirror||act1Campaign.ended||net.mode==='guest')return false;
+ if(!win)return failCampaignExpedition('party-wipe');
+ act1Campaign.ended=true;
+ act1Campaign.win=true;
+ act1Campaign.departed=true;
+ for(const ctx of act1Campaign.nodeContexts.values()){
+  if(!ctx?.state)continue;
+  ctx.state.phase='ended';
+  ctx.state.ended=true;
+  ctx.state.win=true;
+ }
+ const viewerNode=act1Campaign.viewerNodeId;
+ if(viewerNode&&act1Campaign.nodeContexts.has(viewerNode)){
+  withCampaignNodeContext(viewerNode,()=>{
+   state.ended=false;
+   end(true);
+  });
+ }
+ if(net.mode==='host')if(typeof sendSnapshot==='function')sendSnapshot();
+ return true;
+}
+
+function updateCampaignExpeditionWipe(dt){
+ if(!act1Campaign?.active||act1Campaign.isGuestMirror||act1Campaign.ended||net.mode==='guest')return;
+ const r=act1Campaign.expeditionRecovery;
+ if(r.phase==='last-stand'||r.phase==='failed')return;
+ const occupied=campaignOccupiedNodeIds();
+ let totalEligible=0,anyActive=false;
+ for(const nodeId of occupied){
+  withCampaignNodeContext(nodeId,()=>{
+   for(const u of state.squads){
+    if(u.retired)continue;
+    totalEligible++;
+    if(u.alive&&u.hp>0&&armyLifecycle(u)==='active')anyActive=true;
+   }
+  });
+ }
+ if(anyActive){
+  if(r.phase==='grace'){
+   r.phase='idle';r.graceRemaining=0;
+   campaignRecordEvent('party-wipe-grace-cancel',{});
+   dirty=true;
+  }
+  return;
+ }
+ if(!totalEligible)return;
+ if(r.phase==='idle'){
+  r.phase='grace';r.graceRemaining=5;
+  campaignRecordEvent('party-wipe-grace-start',{occupiedNodes:occupied});
+  dirty=true;
+  return;
+ }
+ r.graceRemaining=recoveryCountdown(r.graceRemaining,dt);
+ if(r.graceRemaining>0){dirty=true;return;}
+ campaignRecordEvent('party-wipe-grace-expiry',{lastStandAvailable:r.lastStandAvailable});
+ if(!r.lastStandAvailable){
+  failCampaignExpedition('party-wipe');
+  return;
+ }
+ r.lastStandAvailable=false;
+ r.activation++;
+ r.phase='last-stand';
+ r.pauseRemaining=5;
+ campaignRecordEvent('last-stand-activation',{activation:r.activation,occupiedNodes:occupied});
+ dirty=true;
+ if(net.mode==='host')if(typeof sendSnapshot==='function')sendSnapshot();
+}
+
+function advanceCampaignLastStand(dt){
+ if(!act1Campaign?.active||act1Campaign.isGuestMirror||act1Campaign.ended||net.mode==='guest')return false;
+ const r=act1Campaign.expeditionRecovery;
+ if(r.phase!=='last-stand')return false;
+ r.pauseRemaining=recoveryCountdown(r.pauseRemaining,dt);
+ if(r.pauseRemaining>0){dirty=true;return false;}
+ const restored=[];
+ const occupied=campaignOccupiedNodeIds();
+ for(const nodeId of occupied){
+  withCampaignNodeContext(nodeId,ctx=>{
+   ctx.timedRecoveries?.clear();
+   const occupiedSpots=[];
+   for(const u of state.squads){
+    if(u.retired)continue;
+    releaseRescueAssignments(u);clearTacticalOrder(u);u.route=[];
+    delete u.skillCast;delete u.skillRequested;
+    u.activeSkillBusyRemaining=0;u.ordinaryBusyRemaining=0;u.ordinaryOvershoot=0;
+    delete u.pendingAssistTargetId;delete u.assistTargetId;
+    const base=ctx.spec.defaultArrival||CRYSTAL_TILE;
+    const spot=findCampaignArrivalSpot(base,occupiedSpots.length,occupiedSpots);
+    occupiedSpots.push(spot);
+    u.x=spot.x;u.z=spot.z;
+    u.hp=u.maxHp;u.soldiers=allySoldierLimit(u);u.alive=true;u.lifecycle='active';
+    u.dbnoRemaining=0;u.respawnRemaining=0;u.resurrectionProgress=0;
+    u.rescueHelperCount=0;u.rescueHelperIds=[];
+    u.respawnProtectionRemaining=0;u.damageCompensation=0;
+    delete u.damagePreciseHP;delete u.damageTrackedHP;
+    u.lastCombatAt=state.time;u.regenTicksPaid=0;u.regenActive=false;u.moveVelocity=0;
+    restored.push(u.id);
+   }
+  });
+ }
+ act1Campaign.wipedOwners.clear();
+ r.phase='idle';
+ r.pauseRemaining=0;
+ campaignRecordEvent('last-stand-restoration',{armyIds:restored,occupiedNodes:occupied});
+ act1PanelStamp='';cardsStamp='';dirty=true;
+ if(net.mode==='host')if(typeof sendSnapshot==='function')sendSnapshot();
+ return true;
+}
+
+function validateCampaignDepartureReadiness(){
+ if(!act1Campaign?.active||act1Campaign.isGuestMirror||!act1Campaign.departureReadyOwners?.size)return;
+ for(const owner of [...act1Campaign.departureReadyOwners]){
+  if(!act1Campaign.actComplete||act1Campaign.ownerNode[owner]!=='outpost'||act1Campaign.wipedOwners.has(owner)){
+   act1Campaign.departureReadyOwners.delete(owner);
+   act1PanelStamp='';
+   continue;
+  }
+  const valid=withCampaignNodeContext('outpost',()=>evaluateExtractionStatus(owner,'fo-departure').canCompleteAct);
+  if(!valid){
+   act1Campaign.departureReadyOwners.delete(owner);
+   act1PanelStamp='';
+  }
+ }
+}
+
+function checkCampaignPartyDeparture(){
+ if(!act1Campaign?.active||act1Campaign.isGuestMirror||act1Campaign.ended||!act1Campaign.actComplete)return false;
+ validateCampaignDepartureReadiness();
+ const allReady=act1Campaign.players.length>0&&act1Campaign.players.every(p=>act1Campaign.departureReadyOwners.has(p));
+ if(!allReady)return false;
+ campaignRecordEvent('act1-departed',{
+  players:[...act1Campaign.players],
+  wallets:{...act1Campaign.walletByOwner},
+  defeated:act1Campaign.totalEnemiesDefeated
+ });
+ return endCampaignExpedition(true);
+}
+
+function setCampaignDepartureReady(owner,ready=true){
+ if(!act1Campaign?.active||act1Campaign.isGuestMirror||act1Campaign.ended||net.mode==='guest')return {ok:false,reason:'inactive'};
+ if(!act1Campaign.players.includes(owner))return {ok:false,reason:'unknown-owner'};
+ if(!act1Campaign.actComplete)return {ok:false,reason:'act-incomplete'};
+ if(!ready){
+  act1Campaign.departureReadyOwners.delete(owner);
+  act1PanelStamp='';dirty=true;
+  if(net.mode==='host')if(typeof sendSnapshot==='function')sendSnapshot();
+  return {ok:true,ready:false,readyCount:act1Campaign.departureReadyOwners.size,total:act1Campaign.players.length};
+ }
+ if(act1Campaign.ownerNode[owner]!=='outpost')return {ok:false,reason:'wrong-node'};
+ let status=null;
+ withCampaignNodeContext('outpost',()=>{status=evaluateExtractionStatus(owner,'fo-departure');});
+ if(!status?.canCompleteAct)return {ok:false,reason:status?.reason||'not-ready',status};
+ act1Campaign.departureReadyOwners.add(owner);
+ act1PanelStamp='';dirty=true;
+ const departed=checkCampaignPartyDeparture();
+ if(!departed&&net.mode==='host')if(typeof sendSnapshot==='function')sendSnapshot();
+ return {ok:true,ready:true,departed,readyCount:act1Campaign.departureReadyOwners.size,total:act1Campaign.players.length};
+}
+
+function updateAct1CampaignFrame(dt,uncappedDelta=dt){
+ if(!act1Campaign?.active||act1Campaign.isGuestMirror||net.mode==='guest')return;
+ if(act1Campaign.ended)return;
+ syncCampaignPauseAndSpeed();
+ const recoveryStep=Math.min(Math.max(0,dt),.06);
+ if(act1Campaign.expeditionRecovery.phase==='last-stand'){
+  advanceCampaignLastStand(recoveryStep);
+  return;
+ }
+ if(act1Campaign.paused)return;
+ const occupied=campaignOccupiedNodeIds();
+ act1Campaign.steppingNode=true;
+ try{
+  for(const nodeId of occupied){
+   withCampaignNodeContext(nodeId,()=>{
+    if(!state.ended&&state.phase==='combat')update(dt,uncappedDelta);
+   });
+  }
+ }finally{
+  act1Campaign.steppingNode=false;
+ }
+ refreshCampaignOwnerWipeStates();
+ validateCampaignDepartureReadiness();
+ updateCampaignExpeditionWipe(recoveryStep*(act1Campaign.speed||1));
+}
+
+function packCampaignGuestOverlay(nodeId){
+ if(!act1Campaign?.active)return null;
+ const ctx=act1Campaign.nodeContexts.get(nodeId);
+ if(!ctx)return null;
+ return {
+  actId:act1Campaign.actId,
+  expeditionId:act1Campaign.expeditionId,
+  nodeId:ctx.nodeId,
+  nodeName:ctx.spec.name,
+  mapId:ctx.mapId,
+  players:[...act1Campaign.players],
+  ownerNode:{...act1Campaign.ownerNode},
+  unlockedNodes:[...act1Campaign.unlockedNodes],
+  completedNodes:[...act1Campaign.completedNodes],
+  actComplete:!!act1Campaign.actComplete,
+  departed:!!act1Campaign.departed,
+  departureReadyOwners:[...act1Campaign.departureReadyOwners],
+  wipedOwners:[...act1Campaign.wipedOwners],
+  walletByOwner:{...act1Campaign.walletByOwner},
+  progressionByOwner:Object.fromEntries(Object.entries(act1Campaign.progressionByOwner).map(([k,v])=>[k,{...v}])),
+  entitlements:[...act1Campaign.entitlementLedger.values()].map(e=>({
+   rewardId:e.rewardId,title:e.title,sourceNode:e.sourceNode,bonusGold:e.bonusGold,
+   summary:e.summary,collectedPhysically:e.collectedPhysically,claimedBy:[...e.claimedBy]
+  })),
+  pickups:ctx.pickups.map(p=>({...p})),
+  extractions:ctx.extractions.map(e=>({...e})),
+  camps:ctx.camps.map(c=>({...c})),
+  timedRecoveries:[...(ctx.timedRecoveries?.values()||[])].map(ch=>({
+   targetOwner:ch.targetOwner,rescuerOwner:ch.rescuerOwner,campId:ch.campId,
+   helperSquadId:ch.helperSquadId,elapsed:Math.round(ch.elapsed*100)/100,duration:ch.duration
+  })),
+  arrivalGuardByOwner:JSON.parse(JSON.stringify(act1Campaign.arrivalGuardByOwner||{})),
+  totalEnemiesDefeated:act1Campaign.totalEnemiesDefeated||0
+ };
+}
+
+function syncAct1CampaignGuest(pkt,prevNodeId=null){
+ if(net.mode!=='guest')return;
+ const c=pkt?.campaign;
+ if(!c||!c.nodeId||!ACT1_NODE_SPECS[c.nodeId]){
+  if(act1Campaign?.isGuestMirror)cleanupAct1Campaign();
+  return;
+ }
+ const prevExpeditionId=act1Campaign?.expeditionId||null;
+ const spec=ACT1_NODE_SPECS[c.nodeId];
+ const entitlementLedger=new Map();
+ for(const e of c.entitlements||[]){
+  entitlementLedger.set(e.rewardId,{...e,claimedBy:new Set(e.claimedBy||[])});
+ }
+ const timedMap=new Map();
+ for(const ch of c.timedRecoveries||[])timedMap.set(ch.targetOwner,{...ch});
+ const ctx={
+  nodeId:c.nodeId,
+  mapId:c.mapId||spec.mapId,
+  spec,
+  state:pkt,
+  extractions:(c.extractions||spec.extractions).map(e=>({...e})),
+  camps:(c.camps||spec.camps).map(cm=>({...cm})),
+  pickups:(c.pickups||[]).map(p=>({...p})),
+  timedRecoveries:timedMap
+ };
+ act1Campaign={
+  active:true,
+  isGuestMirror:true,
+  actId:c.actId||ACT1_CAMPAIGN_CONFIG.actId,
+  expeditionId:c.expeditionId,
+  players:[...(c.players||pkt.players||[])],
+  ownerNode:{...(c.ownerNode||{})},
+  viewerNodeId:c.nodeId,
+  nextSquadId:0,
+  unlockedNodes:[...(c.unlockedNodes||['beachhead'])],
+  completedNodes:new Set(c.completedNodes||[]),
+  awardedMandatoryObjectives:new Set(),
+  arrivalGuardByOwner:c.arrivalGuardByOwner||{},
+  expeditionRecovery:pkt.expeditionRecovery||newExpeditionRecovery(),
+  wipedOwners:new Set(c.wipedOwners||[]),
+  departureReadyOwners:new Set(c.departureReadyOwners||[]),
+  actComplete:!!c.actComplete,
+  departed:!!c.departed,
+  ended:!!pkt.ended,
+  win:!!pkt.win,
+  totalEnemiesDefeated:c.totalEnemiesDefeated||0,
+  walletByOwner:{...(c.walletByOwner||pkt.wallet||{})},
+  progressionByOwner:c.progressionByOwner||{},
+  entitlementLedger,
+  nodeContexts:new Map([[c.nodeId,ctx]]),
+  eventLog:[],
+  eventSeq:0
+ };
+ act1ActiveContextNodeId=c.nodeId;
+ const expeditionChanged=prevExpeditionId!==c.expeditionId;
+ const nodeChanged=prevNodeId!==c.nodeId||activeMapId!==ctx.mapId;
+ if(nodeChanged){
+  if(typeof applyStageMap==='function')applyStageMap(ctx.mapId);
+  if(expeditionChanged)clearViewerControls();
+  stopViewerFocus(true,true,'campaign-node-change');
+  if(typeof cancelSessionInput==='function')cancelSessionInput();
+  else disarmTacticalCommand();
+  localMoveTargets.clear();
+  net.pendingMoves.clear();
+  net.pendingTargets.clear();
+  guestMoveAuthority.clear();
+  reconcileViewerControls();
+  const own=(pkt.squads||[]).filter(s=>!s.retired&&s.owner===net.slot);
+  const aliveOwn=own.filter(s=>s.alive);
+  if(aliveOwn.length&&!selectedSquadIds.size)replaceViewerSelection(aliveOwn.map(s=>s.id),aliveOwn[0].id);
+  const focusPos=aliveOwn[0]||own[0]||spec.defaultArrival;
+  if(focusPos&&typeof cameraRig!=='undefined'){
+   if(typeof cancelCameraCenter==='function')cancelCameraCenter();
+   if(typeof stopCameraFollow==='function')stopCameraFollow(false);
+   cameraRig.x=clamp(focusPos.x-MAP_CENTER.x,-(W-1)/2-1.2,(W-1)/2+1.2);
+   cameraRig.z=clamp(focusPos.z-(H-1)/2,-(H-1)/2-1.2,(H-1)/2+1.2);
+   if(typeof updateCameraPose==='function')updateCameraPose();
+  }
+  pcTrackerStamp='';act1PanelStamp='';cardsStamp='';uiStamp='';
+  makeCards();
+  if(typeof syncHUD==='function')syncHUD();
+  if(typeof renderFlow==='function')renderFlow();
+ }
+ if(pkt.ended&&$('endOverlay')){
+  $('endOverlay').hidden=false;
+  const copy=campaignEndCopy(!!pkt.win);
+  $('endTitle').textContent=copy.title;
+  $('endText').textContent=copy.text;
+ }
+ renderAct1CampaignPanel();
+}
+
+function handleCampaignPlayerAction(owner,a,peerId=null){
+ if(!act1Campaign?.active||act1Campaign.isGuestMirror||net.mode==='guest')return {ok:false,reason:'not-authority'};
+ if(!act1Campaign.players.includes(owner))return {ok:false,reason:'unknown-owner'};
+ let res={ok:false,reason:'unknown-op'};
+ if(a.op==='travel'&&typeof a.targetNodeId==='string'){
+  res=travelCampaignOwner(owner,a.targetNodeId,{extractionId:typeof a.extractionId==='string'?a.extractionId:null});
+ }else if(a.op==='recruit'&&typeof a.catalogKey==='string'){
+  res=campaignRecruit(owner,a.catalogKey);
+ }else if(a.op==='upgrade'&&typeof a.effectKey==='string'){
+  res=purchaseCampaignEffect(owner,a.effectKey);
+ }else if(a.op==='claim-entitlement'&&typeof a.rewardId==='string'){
+  const nodeId=act1Campaign.ownerNode[owner];
+  if(nodeId&&act1Campaign.nodeContexts.has(nodeId)){
+   res=withCampaignNodeContext(nodeId,()=>claimCampaignEntitlement(owner,a.rewardId,'extraction'));
+  }
+ }else if(a.op==='paid-recovery'&&Number.isInteger(a.targetOwner)){
+  res=purchaseCampaignReinforcementRecovery(owner,a.targetOwner,typeof a.campId==='string'?a.campId:null);
+ }else if(a.op==='timed-recovery'&&Number.isInteger(a.targetOwner)){
+  res=startCampaignTimedRecovery(owner,a.targetOwner,Number.isInteger(a.helperSquadId)?a.helperSquadId:null,typeof a.campId==='string'?a.campId:null);
+ }else if(a.op==='departure-ready'){
+  res=setCampaignDepartureReady(owner,a.ready!==false);
+ }
+ if(net.mode==='host'&&(res?.ok||res?.claimed)){
+  if(typeof sendSnapshot==='function')sendSnapshot();
+ }
+ return res;
+}
+
+function requestCampaignAction(payload){
+ if(!act1Campaign?.active||!payload?.op)return {ok:false,reason:'inactive'};
+ if(net.mode==='guest'){
+  playerAction({type:'campaign',...payload});
+  return {ok:true,sent:true};
+ }
+ return handleCampaignPlayerAction(net.slot,{type:'campaign',...payload});
 }
 
 function ownerDeployedSquadsInCurrentNode(owner){
@@ -944,7 +1663,8 @@ function activateViewerCampaignNode(nodeId,owner=net.slot,options=null){
 }
 
 function travelCampaignOwner(owner,targetNodeId,options=null){
- if(!act1Campaign?.active||net.mode==='guest')return {ok:false,reason:'not-authority'};
+ if(!act1Campaign?.active||act1Campaign.isGuestMirror||net.mode==='guest')return {ok:false,reason:'not-authority'};
+ if(act1Campaign.wipedOwners?.has(owner))return {ok:false,reason:'owner-wiped'};
  const fromNodeId=act1Campaign.ownerNode[owner];
  if(!fromNodeId||fromNodeId===targetNodeId)return {ok:false,reason:'same-node'};
  if(!act1Campaign.unlockedNodes.includes(targetNodeId))return {ok:false,reason:'node-locked'};
@@ -952,9 +1672,20 @@ function travelCampaignOwner(owner,targetNodeId,options=null){
 
  let status=null;
  let movingSquads=[];
- withCampaignNodeContext(fromNodeId,()=>{
+ withCampaignNodeContext(fromNodeId,ctx=>{
   status=evaluateExtractionStatus(owner,options?.extractionId||null);
   if(!status.ready)return;
+  const focus=heroFocusSessions.get(owner);
+  if(focus)endHeroFocus(focus,'campaign-travel');
+  // Cancel any timed recovery channel where the departing player's army was the helper.
+  if(ctx.timedRecoveries?.size){
+   for(const [tOwner,ch] of [...ctx.timedRecoveries.entries()]){
+    if(ch.rescuerOwner===owner){
+     ctx.timedRecoveries.delete(tOwner);
+     campaignRecordEvent('timed-recovery-canceled',{targetOwner:tOwner,rescuerOwner:owner,campId:ch.campId,helperSquadId:ch.helperSquadId,reason:'rescuer-traveled',lostElapsed:Math.round(ch.elapsed*100)/100});
+    }
+   }
+  }
   movingSquads=state.squads.filter(s=>!s.retired&&s.owner===owner);
   state.squads=state.squads.filter(s=>s.retired||s.owner!==owner);
   for(const s of movingSquads){
@@ -976,11 +1707,13 @@ function travelCampaignOwner(owner,targetNodeId,options=null){
 
  if(!status?.ready)return {ok:false,reason:status?.reason||'not-ready',status};
 
+ act1Campaign.departureReadyOwners?.delete(owner);
  const arrival=resolveCampaignArrival(fromNodeId,status.extraction?.id||null,targetNodeId);
  const destCtx=ensureCampaignNodeContext(targetNodeId);
  act1Campaign.ownerNode[owner]=targetNodeId;
  let landedCenter=arrival.stagingPos;
  withCampaignNodeContext(targetNodeId,()=>{
+  const existingIds=new Set(state.squads.map(s=>s.id));
   const occupied=state.squads.filter(s=>!s.retired).map(s=>({x:s.x,z:s.z}));
   let sumX=0,sumZ=0;
   for(let i=0;i<movingSquads.length;i++){
@@ -993,7 +1726,10 @@ function travelCampaignOwner(owner,targetNodeId,options=null){
    s.moveVelocity=0;
    clearTacticalOrder(s);
    s.lastCombatAt=-999; // Disengaged cleanly on arrival
-   state.squads.push(s);
+   if(!existingIds.has(s.id)){
+    state.squads.push(s);
+    existingIds.add(s.id);
+   }
    sumX+=spot.x;sumZ+=spot.z;
   }
   if(movingSquads.length)landedCenter={x:sumX/movingSquads.length,z:sumZ/movingSquads.length};
@@ -1011,10 +1747,12 @@ function travelCampaignOwner(owner,targetNodeId,options=null){
   targetNodeId,arrivalExtractionId:arrival.extractionId,
   squadIds:movingSquads.map(s=>s.id)
  });
+ act1PanelStamp='';dirty=true;
  if(owner===net.slot){
   activateViewerCampaignNode(targetNodeId,owner,{cameraFocus:landedCenter});
   notify(`Arrived at ${destCtx.spec.name} near ${arrival.extraction?.label||destCtx.spec.name}.`,2.4);
  }
+ if(net.mode==='host')if(typeof sendSnapshot==='function')sendSnapshot();
  return {
   ok:true,
   fromNodeId,
@@ -1027,7 +1765,7 @@ function travelCampaignOwner(owner,targetNodeId,options=null){
 }
 
 function campaignRecruit(owner,catalogKey){
- if(!act1Campaign?.active||state?.ended||net.mode==='guest')return {ok:false,reason:'inactive'};
+ if(!act1Campaign?.active||act1Campaign.isGuestMirror||act1Campaign.ended||state?.ended||net.mode==='guest')return {ok:false,reason:'inactive'};
  const item=ACT1_CAMPAIGN_CONFIG.recruitCatalog.find(c=>c.key===catalogKey);
  if(!item)return {ok:false,reason:'unknown-unit'};
  const nodeId=act1Campaign.ownerNode[owner];
@@ -1060,24 +1798,28 @@ function campaignRecruit(owner,catalogKey){
    makeCards();syncHUD();
    notify(`Recruited ${item.label} at camp.`,2.0);
   }
+  if(net.mode==='host')if(typeof sendSnapshot==='function')sendSnapshot();
  }
  return result;
 }
 
 function completeAct1Departure(owner=net.slot){
- if(!act1Campaign?.active||net.mode==='guest')return {ok:false,reason:'inactive'};
+ if(!act1Campaign?.active||act1Campaign.isGuestMirror||act1Campaign.ended||net.mode==='guest')return {ok:false,reason:'inactive'};
  if(!act1Campaign.actComplete)return {ok:false,reason:'act-incomplete'};
+ if(act1Campaign.players.length>1){
+  return setCampaignDepartureReady(owner,true);
+ }
  const nodeId=act1Campaign.ownerNode[owner];
  if(nodeId!=='outpost')return {ok:false,reason:'wrong-node'};
  let result={ok:false,reason:'not-ready'};
  withCampaignNodeContext('outpost',()=>{
   const status=evaluateExtractionStatus(owner,'fo-departure');
   if(!status.ready){result={ok:false,reason:status.reason,status};return;}
-  act1Campaign.departed=true;
-  campaignRecordEvent('act1-departed',{owner,wallet:act1Campaign.walletByOwner[owner],defeated:act1Campaign.totalEnemiesDefeated});
-  end(true);
+  act1Campaign.departureReadyOwners.add(owner);
+  campaignRecordEvent('act1-departed',{owner,players:[owner],wallet:act1Campaign.walletByOwner[owner],defeated:act1Campaign.totalEnemiesDefeated});
   result={ok:true};
  });
+ if(result.ok)endCampaignExpedition(true);
  return result;
 }
 
@@ -1093,15 +1835,16 @@ function campaignEndCopy(win){
  }
  const gold=act1Campaign.walletByOwner[net.slot]||0;
  const prog=campaignProgressionFor(net.slot);
+ const coopTag=act1Campaign.players.length>1?` · Co-op party: ${act1Campaign.players.length} players`:'';
  if(win){
   return {
    title:'Act I — Landing Complete!',
-   text:`Forward Outpost secured and Act I departure reached. Defeated ${act1Campaign.totalEnemiesDefeated} enemies · Optional sites cleared: ${clearedSites.length}/4 · Gold: ${gold} · Field buffs: +${prog.atk} ATK, +${prog.hp} HP, +${(prog.speed*.1).toFixed(1)} SPD. (Act II is outside ACT-I-01A scope.)`
+   text:`Forward Outpost secured and Act I departure reached.${coopTag} Defeated ${act1Campaign.totalEnemiesDefeated} enemies · Optional sites cleared: ${clearedSites.length}/4 · Gold: ${gold} · Field buffs: +${prog.atk} ATK, +${prog.hp} HP, +${(prog.speed*.1).toFixed(1)} SPD. (Act II is outside Act I experimental scope.)`
   };
  }
  return {
   title:'Act I Expedition Failed',
-  text:`Your force fell at ${ACT1_NODE_SPECS[act1Campaign.viewerNodeId]?.name||'the frontier'}. Defeated ${act1Campaign.totalEnemiesDefeated} enemies.`
+  text:`The expedition fell across the frontier (${ACT1_NODE_SPECS[act1Campaign.viewerNodeId]?.name||'Act I'}).${coopTag} Defeated ${act1Campaign.totalEnemiesDefeated} enemies.`
  };
 }
 
@@ -1115,7 +1858,10 @@ function exportCampaignNodePersistence(nodeId){
   survivingEnemies:state.enemies.filter(e=>e.hp>0).map(e=>({
    key:e.pcEnemyKey||null,kind:e.kind,hp:e.hp,maxHp:e.maxHp,x:e.x,z:e.z,pcObjectiveId:e.pcObjectiveId||null,pcSiteId:e.pcSiteId||null
   })),
-  pickups:ctx.pickups.map(p=>({rewardId:p.rewardId,collected:p.collected,x:p.x,z:p.z}))
+  pickups:ctx.pickups.map(p=>({rewardId:p.rewardId,collected:p.collected,x:p.x,z:p.z})),
+  timedRecoveries:[...(ctx.timedRecoveries?.values()||[])].map(ch=>({
+   targetOwner:ch.targetOwner,rescuerOwner:ch.rescuerOwner,campId:ch.campId,helperSquadId:ch.helperSquadId,elapsed:ch.elapsed,duration:ch.duration
+  }))
  }));
 }
 
@@ -1123,14 +1869,20 @@ function exportCampaignLedgerSnapshot(){
  if(!act1Campaign)return null;
  return {
   actId:act1Campaign.actId,
+  expeditionId:act1Campaign.expeditionId,
   players:[...act1Campaign.players],
   ownerNode:{...act1Campaign.ownerNode},
   viewerNodeId:act1Campaign.viewerNodeId,
   nextSquadId:act1Campaign.nextSquadId,
   unlockedNodes:[...act1Campaign.unlockedNodes],
   completedNodes:[...act1Campaign.completedNodes],
+  wipedOwners:[...(act1Campaign.wipedOwners||[])],
+  departureReadyOwners:[...(act1Campaign.departureReadyOwners||[])],
+  expeditionRecovery:act1Campaign.expeditionRecovery?{...act1Campaign.expeditionRecovery}:null,
   actComplete:act1Campaign.actComplete,
   departed:!!act1Campaign.departed,
+  ended:!!act1Campaign.ended,
+  win:!!act1Campaign.win,
   walletByOwner:{...act1Campaign.walletByOwner},
   progressionByOwner:Object.fromEntries(Object.entries(act1Campaign.progressionByOwner).map(([k,v])=>[k,{...v}])),
   entitlements:[...act1Campaign.entitlementLedger.values()].map(e=>({
@@ -1142,8 +1894,8 @@ function exportCampaignLedgerSnapshot(){
 
 function startAct1Campaign(options=null){
  if(net.frameFatal)return false;
- if(net.mode!=='solo'&&!options?.allowHost){
-  notify('ACT-I-01A experimental campaign is local Solo only.',2.2);
+ if(net.mode!=='solo'&&!(net.mode==='host'&&options?.allowHost)){
+  notify('Start Act I Campaign in Solo or as Host in Online Co-op.',2.2);
   return false;
  }
  reset();
@@ -1151,6 +1903,7 @@ function startAct1Campaign(options=null){
  const startGold=Number.isFinite(options?.startingGold)?options.startingGold:ACT1_CAMPAIGN_CONFIG.startingGold;
  act1Campaign={
   active:true,
+  isGuestMirror:false,
   actId:ACT1_CAMPAIGN_CONFIG.actId,
   expeditionId:`act1-${++act1ExpeditionSerial}`,
   players:playersList,
@@ -1161,8 +1914,16 @@ function startAct1Campaign(options=null){
   completedNodes:new Set(),
   awardedMandatoryObjectives:new Set(),
   arrivalGuardByOwner:{},
+  expeditionRecovery:newExpeditionRecovery(),
+  wipedOwners:new Set(),
+  departureReadyOwners:new Set(),
+  steppingNode:false,
+  paused:false,
+  speed:1,
   actComplete:false,
   departed:false,
+  ended:false,
+  win:false,
   totalEnemiesDefeated:0,
   walletByOwner:Object.fromEntries(playersList.map(p=>[p,startGold])),
   progressionByOwner:Object.fromEntries(playersList.map(p=>[p,{atk:0,hp:0,speed:0}])),
@@ -1195,7 +1956,8 @@ function startAct1Campaign(options=null){
  });
 
  activateViewerCampaignNode('beachhead',net.slot,{resetControls:true});
- notify('Act I — Beachhead: Secure Landing Ridge to unlock Wilderness.',3.2);
+ notify(playersList.length>1?`Act I Co-op (${playersList.length}P) — Beachhead: Secure Landing Ridge to unlock Wilderness.`:'Act I — Beachhead: Secure Landing Ridge to unlock Wilderness.',3.2);
+ if(net.mode==='host')if(typeof sendSnapshot==='function')sendSnapshot();
  return true;
 }
 
@@ -1314,6 +2076,18 @@ function drawAct1CampaignOverlay(scale=1){
   drawCampaignGroundRing(c.x,c.z,r,col,.48,.05,true);
   drawCampaignLabel(c.x,c.z,1.05,c.kind==='medical'?`✚ ${c.label}`:`⚔ ${c.label}`,col,scale);
  }
+ // Active 20s Timed Reinforcement Recovery channels
+ if(ctx.timedRecoveries?.size){
+  let stack=0;
+  for(const ch of ctx.timedRecoveries.values()){
+   const camp=ctx.camps.find(c=>c.id===ch.campId);
+   if(!camp)continue;
+   const rem=Math.max(0,Math.ceil((ch.duration||20)-(ch.elapsed||0)));
+   drawCampaignGroundRing(camp.x,camp.z,ACT1_CAMPAIGN_CONFIG.campInteractRadius*.78,'#7cf5c4',.88,.1,false);
+   drawCampaignLabel(camp.x,camp.z,1.55+stack*.45,`⏱ RECOVERING P${ch.targetOwner+1} · ${rem}s`,'#7cf5c4',scale);
+   stack++;
+  }
+ }
  // Uncollected physical treasure pickups
  for(const p of ctx.pickups){
   if(p.collected)continue;
@@ -1355,11 +2129,17 @@ function renderAct1CampaignPanel(){
  const prog=campaignProgressionFor(owner);
  const ext=evaluateExtractionStatus(owner);
  const nearCamp=isOwnerNearRecruitmentCamp(owner);
+ const milCamp=findOwnerMilitaryCamp(owner);
  const entitlements=uncollectedEntitlementsFor(owner);
  const slotsFree=freeSlots(owner);
+ const isCoop=(act1Campaign.players?.length||1)>1;
+ const wipedList=[...(act1Campaign.wipedOwners||[])].sort((a,b)=>a-b);
+ const readyList=[...(act1Campaign.departureReadyOwners||[])].sort((a,b)=>a-b);
+ const timedList=[...(ctx.timedRecoveries?.values()||[])].map(ch=>[ch.targetOwner,Math.ceil(Math.max(0,(ch.duration||20)-(ch.elapsed||0)))]);
  const stamp=JSON.stringify([
   ctx.nodeId,act1PanelCollapsed,gold,slotsFree,prog.atk,prog.hp,prog.speed,
-  act1Campaign.unlockedNodes,act1Campaign.actComplete,
+  act1Campaign.unlockedNodes,act1Campaign.actComplete,act1Campaign.ownerNode,
+  wipedList,readyList,timedList,!!milCamp?.camp,
   ext.ready,ext.extraction?.id,ext.ralliedCount,ext.totalCount,ext.reason,ext.cooldownRemaining,ext.nearbyThreats,ext.canCompleteAct,
   !!nearCamp,entitlements.map(e=>e.rewardId),ctx.pickups.filter(p=>!p.collected).map(p=>p.rewardId)
  ]);
@@ -1388,9 +2168,68 @@ function renderAct1CampaignPanel(){
  }
  panel.append(crumbs);
 
+ // Cooperative Party Occupancy status
+ if(isCoop){
+  const partyRow=document.createElement('div');partyRow.className='campPartyRow';
+  for(const p of act1Campaign.players){
+   const pill=document.createElement('span');
+   const pWiped=act1Campaign.wipedOwners?.has(p);
+   const pReady=act1Campaign.departureReadyOwners?.has(p);
+   const pNode=ACT1_NODE_SPECS[act1Campaign.ownerNode[p]]?.name||'?';
+   pill.className='campPartyPill'+(p===owner?' self':'')+(pWiped?' wiped':pReady?' ready':'');
+   pill.textContent=`P${p+1}: ${pNode}${pWiped?' ☠':pReady?' ✓':''}`;
+   partyRow.append(pill);
+  }
+  panel.append(partyRow);
+ }
+
  const stats=document.createElement('div');stats.className='campStats';
  stats.textContent=`Gold: ${gold}g · Slots: ${usedSlots(owner)}/${MAX_SLOTS} · Buffs: +${prog.atk} ATK, +${prog.hp} HP, +${(prog.speed*.1).toFixed(1)} SPD`;
  panel.append(stats);
+
+ // Cooperative Reinforcement Recovery section (visible whenever any player is completely wiped)
+ if(isCoop&&wipedList.length){
+  const recovSec=document.createElement('div');recovSec.className='campSection';
+  const rh=document.createElement('div');rh.className='campSubHead';rh.textContent='Reinforcement Recovery (Military Camp)';
+  recovSec.append(rh);
+  if(act1Campaign.wipedOwners.has(owner)){
+   const warn=document.createElement('div');warn.className='campWipedNotice';
+   warn.textContent='☠ All your armies are defeated — ordinary respawn is paused until an ally recovers you at a Military Camp (or expedition Last Stand).';
+   recovSec.append(warn);
+  }
+  const wipedAllies=wipedList.filter(p=>p!==owner);
+  if(wipedAllies.length){
+   const cost=ACT1_CAMPAIGN_CONFIG.reinforcementRecoveryCost;
+   for(const targetOwner of wipedAllies){
+    const activeCh=ctx.timedRecoveries?.get(targetOwner)||null;
+    const row=document.createElement('div');row.className='campBtnRow';
+    const paidBtn=document.createElement('button');paidBtn.type='button';paidBtn.className='campActionBtn primary';
+    paidBtn.dataset.campPaidRecovery=String(targetOwner);
+    paidBtn.disabled=!milCamp||gold<cost;
+    paidBtn.textContent=`💰 Recover P${targetOwner+1} (${cost}g)`;
+    paidBtn.title=milCamp?`Immediately recover P${targetOwner+1}'s leftmost army at ${milCamp.camp.label}`:'Move an operational army to an established Military Camp';
+    paidBtn.onclick=e=>{
+     e.stopPropagation();
+     const res=requestCampaignAction({op:'paid-recovery',targetOwner,campId:milCamp?.camp?.id||null});
+     if(res&&!res.ok&&!res.sent)notify(`Cannot recover: ${res.reason}`,1.8);
+    };
+    const timedBtn=document.createElement('button');timedBtn.type='button';timedBtn.className='campActionBtn';
+    timedBtn.dataset.campTimedRecovery=String(targetOwner);
+    const rem=activeCh?Math.max(0,Math.ceil((activeCh.duration||20)-(activeCh.elapsed||0))):ACT1_CAMPAIGN_CONFIG.reinforcementTimedSeconds;
+    timedBtn.disabled=!milCamp||!!activeCh;
+    timedBtn.textContent=activeCh?`⏱ Holding P${targetOwner+1} · ${rem}s`:`⏱ Hold 20s Free · P${targetOwner+1}`;
+    timedBtn.title=activeCh?'Keep the designated helper army stationary at the Military Camp':'Hold 1 stationary army at a Military Camp for 20 uninterrupted seconds (free)';
+    timedBtn.onclick=e=>{
+     e.stopPropagation();
+     const res=requestCampaignAction({op:'timed-recovery',targetOwner,helperSquadId:milCamp?.helper?.id??null,campId:milCamp?.camp?.id||null});
+     if(res&&!res.ok&&!res.sent)notify(`Cannot start hold: ${res.reason}`,1.8);
+    };
+    row.append(paidBtn,timedBtn);
+    recovSec.append(row);
+   }
+  }
+  panel.append(recovSec);
+ }
 
  // Extraction & Travel section
  const travelSec=document.createElement('div');travelSec.className='campSection';
@@ -1433,22 +2272,35 @@ function renderAct1CampaignPanel(){
  for(const destId of ext.destinations){
   const btn=document.createElement('button');btn.type='button';btn.className='campActionBtn';
   btn.dataset.travelTarget=destId;
-  btn.disabled=!ext.ready;
+  btn.disabled=!ext.ready||act1Campaign.wipedOwners?.has(owner);
   btn.textContent=`→ ${ACT1_NODE_SPECS[destId].name}`;
   btn.onclick=e=>{
    e.stopPropagation();
-   const res=travelCampaignOwner(owner,destId,{extractionId:ext.extraction?.id});
-   if(!res.ok)notify(`Cannot travel: ${res.reason}`,1.8);
+   const res=requestCampaignAction({op:'travel',targetNodeId:destId,extractionId:ext.extraction?.id||null});
+   if(res&&!res.ok&&!res.sent)notify(`Cannot travel: ${res.reason}`,1.8);
   };
   destRow.append(btn);
  }
  if(ctx.nodeId==='outpost'&&act1Campaign.actComplete){
   const depBtn=document.createElement('button');depBtn.type='button';depBtn.className='campActionBtn primary';
   depBtn.id='campCompleteActBtn';
-  depBtn.disabled=!ext.canCompleteAct;
-  depBtn.textContent='✦ Depart (Complete Act I)';
-  depBtn.title=ext.canCompleteAct?'Conclude Act I Expedition':'Rally all armies at the East Departure Boundary and disengage combat';
-  depBtn.onclick=e=>{e.stopPropagation();completeAct1Departure(owner);};
+  if(isCoop){
+   const selfReady=act1Campaign.departureReadyOwners?.has(owner);
+   depBtn.disabled=!selfReady&&!ext.canCompleteAct;
+   depBtn.textContent=selfReady
+    ?`✓ Ready to Depart (${readyList.length}/${act1Campaign.players.length}) · Cancel`
+    :`✦ Ready to Depart (${readyList.length}/${act1Campaign.players.length})`;
+   depBtn.title=selfReady?'Cancel your departure readiness':'All participating players must rally at the East Departure Boundary and confirm readiness';
+   depBtn.onclick=e=>{
+    e.stopPropagation();
+    requestCampaignAction({op:'departure-ready',ready:!selfReady});
+   };
+  }else{
+   depBtn.disabled=!ext.canCompleteAct;
+   depBtn.textContent='✦ Depart (Complete Act I)';
+   depBtn.title=ext.canCompleteAct?'Conclude Act I Expedition':'Rally all armies at the East Departure Boundary and disengage combat';
+   depBtn.onclick=e=>{e.stopPropagation();completeAct1Departure(owner);};
+  }
   destRow.append(depBtn);
  }
  if(destRow.childElementCount)travelSec.append(destRow);
@@ -1464,7 +2316,7 @@ function renderAct1CampaignPanel(){
    const eb=document.createElement('button');eb.type='button';eb.className='campActionBtn';
    eb.disabled=!atExt;
    eb.textContent=`✦ Claim ${ent.title} (${ent.summary})`;
-   eb.onclick=e=>{e.stopPropagation();claimCampaignEntitlement(owner,ent.rewardId,'extraction');};
+   eb.onclick=e=>{e.stopPropagation();requestCampaignAction({op:'claim-entitlement',rewardId:ent.rewardId});};
    entSec.append(eb);
   }
   panel.append(entSec);
@@ -1481,7 +2333,7 @@ function renderAct1CampaignPanel(){
   ub.dataset.campUpgrade=def.key;
   ub.disabled=gold<def.cost||stacks>=def.maxStacks;
   ub.textContent=`+${def.delta} ${def.unit} (${def.cost}g) [${stacks}/${def.maxStacks}]`;
-  ub.onclick=e=>{e.stopPropagation();purchaseCampaignEffect(owner,def.key);};
+  ub.onclick=e=>{e.stopPropagation();requestCampaignAction({op:'upgrade',effectKey:def.key});};
   upgRow.append(ub);
  }
  upgSec.append(upgRow);
@@ -1498,7 +2350,7 @@ function renderAct1CampaignPanel(){
   rb.dataset.campRecruit=item.key;
   rb.disabled=!nearCamp||gold<item.cost||slotsFree<item.slots;
   rb.textContent=`${item.label} (${item.cost}g)`;
-  rb.onclick=e=>{e.stopPropagation();campaignRecruit(owner,item.key);};
+  rb.onclick=e=>{e.stopPropagation();requestCampaignAction({op:'recruit',catalogKey:item.key});};
   recRow.append(rb);
  }
  recSec.append(recRow);

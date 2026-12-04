@@ -870,7 +870,7 @@ function handleWindowBlur(){
   virtualCursor.userDismissed=false;
   cameraDiagLog('dismissal-rolled-back',{reason:'blur'});
  }
- cameraDiagLog('window-blur',{fs:isFullscreenActive(),active:virtualCursor?.active});
+ cameraDiagLog('window-blur',{fs:isFullscreenActive(),active:typeof virtualCursor!=='undefined'?!!virtualCursor.active:false});
  releaseFullscreenCursorConfinement('blur');
  cancelViewportGestures();
 }
@@ -995,7 +995,7 @@ function scaledPanCameraDelta(from,dx,dy,useDragSensitivity){
  panCameraPixels(from,{x:from.x+dx*sens,y:from.y+dy*sens});
 }
 if(typeof document!=='undefined'&&document.addEventListener){
- document.addEventListener('pointerlockchange',handlePointerLockChange);
+ document.addEventListener('pointerlockchange',()=>{handlePointerLockChange();syncFullscreenVisibilityListener();});
  document.addEventListener('pointerlockerror',()=>handlePointerLockDenied('pointerlockerror','pointerlockerror'));
 }
 if(typeof window!=='undefined'&&typeof getDesktopCameraDiagnostics==='function'){
@@ -1224,21 +1224,37 @@ canvas.addEventListener('pointerleave',()=>{
  if(typeof virtualCursor!=='undefined'&&virtualCursor.active)return;
  hover=null;if(typeof cancelDesktopEdgePan==='function')cancelDesktopEdgePan();
 });
+let fsVisibilityInstalled=false;
+function onFullscreenVisibilityChange(){
+ if(document.hidden){
+  if(typeof virtualCursor!=='undefined'&&virtualCursor.userDismissed&&
+     performance.now()-virtualCursor.lastUnlockAt<250&&performance.now()-virtualCursor.lastEscapeAt>300){
+   virtualCursor.userDismissed=false;
+   cameraDiagLog('dismissal-rolled-back',{reason:'hidden'});
+  }
+  releaseFullscreenCursorConfinement('hidden');
+  cancelSessionInput();
+ }else if(typeof virtualCursor!=='undefined'){
+  virtualCursor.lastFailureAt=0;
+  clearStaleCanvasPointers('visible-return');
+  if(!isFullscreenActive()&&!virtualCursor.active)syncFullscreenVisibilityListener();
+ }
+}
+function syncFullscreenVisibilityListener(){
+ if(typeof document==='undefined'||!document.addEventListener||!document.removeEventListener)return;
+ const need=isFullscreenActive()||(typeof virtualCursor!=='undefined'&&virtualCursor.active);
+ if(need&&!fsVisibilityInstalled){
+  document.addEventListener('visibilitychange',onFullscreenVisibilityChange);
+  fsVisibilityInstalled=true;
+ }else if(!need&&fsVisibilityInstalled){
+  document.removeEventListener('visibilitychange',onFullscreenVisibilityChange);
+  fsVisibilityInstalled=false;
+ }
+}
 if(typeof document!=='undefined'&&document.addEventListener){
  document.addEventListener('mouseleave',()=>{
   if(typeof virtualCursor!=='undefined'&&virtualCursor.active)return;
   hover=null;if(typeof cancelDesktopEdgePan==='function')cancelDesktopEdgePan();
- });
- document.addEventListener('visibilitychange',()=>{
-  if(document.hidden){
-   if(typeof virtualCursor!=='undefined'&&virtualCursor.userDismissed&&
-      performance.now()-virtualCursor.lastUnlockAt<250&&performance.now()-virtualCursor.lastEscapeAt>300){
-    virtualCursor.userDismissed=false;
-    cameraDiagLog('dismissal-rolled-back',{reason:'hidden'});
-   }
-   releaseFullscreenCursorConfinement('hidden');
-   cancelSessionInput();
-  }
  });
 }
 if(typeof window!=='undefined'&&window.addEventListener){
@@ -1258,7 +1274,7 @@ if(typeof window!=='undefined'&&window.addEventListener){
  },true);
  window.addEventListener('focus',()=>{
   clearStaleCanvasPointers('window-focus');
-  cameraDiagLog('window-focus',{fs:isFullscreenActive(),dismissed:virtualCursor?.userDismissed,denied:virtualCursor?.lockDenied});
+  cameraDiagLog('window-focus',{fs:isFullscreenActive(),dismissed:typeof virtualCursor!=='undefined'?!!virtualCursor.userDismissed:false,denied:typeof virtualCursor!=='undefined'?!!virtualCursor.lockDenied:false});
  });
 }
 function syncCameraDiagUI(){
@@ -1494,8 +1510,9 @@ $('pauseBtn').onclick=localMutationHandler('local-pause',()=>{if(net.mode==='gue
   resetViewerFocusInput();
   for(const session of heroFocusSessions.values())clearHeroFocusInput(session);
  }
+ if(typeof syncCampaignPauseAndSpeed==='function')syncCampaignPauseAndSpeed();
  dirty=true;syncHUD();});
-$('speedBtn').onclick=localMutationHandler('local-speed',()=>{if(net.mode==='guest'||battlefieldRecoveryPaused()||state.phase!=='combat')return;state.speed=state.speed===1?2:1;syncHUD();});
+$('speedBtn').onclick=localMutationHandler('local-speed',()=>{if(net.mode==='guest'||battlefieldRecoveryPaused()||state.phase!=='combat')return;state.speed=state.speed===1?2:1;if(typeof syncCampaignPauseAndSpeed==='function')syncCampaignPauseAndSpeed();syncHUD();});
 $('resetBtn').onclick=$('playAgain').onclick=()=>{
  if(net.frameFatal)return exitFrameFailure();
  return runLocalMutation('local-return-to-menu',net.mode==='guest'||net.mode==='host'?leaveLocal:reset);
@@ -2104,6 +2121,7 @@ document.addEventListener('fullscreenchange',()=>{
   virtualCursor.consecutiveTransientFailures=0;
  }
  cameraDiagLog('fullscreenchange',{active:fsActive,locked:document.pointerLockElement===canvas});
+ syncFullscreenVisibilityListener();
  cancelViewportGestures();
  invalidatePlayableView();
  if(fsActive&&typeof virtualCursor!=='undefined'&&virtualCursor.active)measurePlayableView();

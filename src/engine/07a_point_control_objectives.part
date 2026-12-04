@@ -1250,7 +1250,8 @@ function packPointControlSnapshot(pc){
    enemyPowerEffective:o.enemyPowerEffective||0
   })),
   sites:pc.sites?pc.sites.map(site=>({
-   id:site.id,objectiveId:site.objectiveId,status:site.status,cleared:!!site.cleared,
+   id:site.id,objectiveId:site.objectiveId,x:site.x,z:site.z,activationRadius:site.activationRadius,
+   status:site.status,cleared:!!site.cleared,
    kind:site.kind||'site',completionMode:site.completionMode||'capture-and-eliminate',
    required:site.required!==false,rewardId:site.rewardId??null,rewardClaimed:!!site.rewardClaimed,
    totalDefenders:site.assignedEnemyIds?.length||0,
@@ -1706,9 +1707,10 @@ function drawPointControlOverlay(scale=1){
    const actSegs=56;
    fxCtx.save();
    fxCtx.beginPath();
+   const sx=Number.isFinite(site.x)?site.x:o.x,sz=Number.isFinite(site.z)?site.z:o.z;
    for(let i=0;i<=actSegs;i++){
     const ang=i/actSegs*Math.PI*2;
-    const gx=site.x+Math.cos(ang)*actR,gz=site.z+Math.sin(ang)*actR;
+    const gx=sx+Math.cos(ang)*actR,gz=sz+Math.sin(ang)*actR;
     const pt=project(gx,terrain(gx,gz)+.05,gz);
     if(i===0)fxCtx.moveTo(pt.x,pt.y);else fxCtx.lineTo(pt.x,pt.y);
    }

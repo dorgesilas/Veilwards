@@ -433,7 +433,10 @@ function wireLoneCast(cast){
 function announceLoneCast(s,cast){
  if(net.mode!=='host'||!net.focusPeers.size)return;
  const packet={kind:'loneCast',id:s.id,battle:focusBattleKey(),cast:wireLoneCast(cast)};
- for(const [peer,auth] of net.focusPeers)p2pSend('focus',{...packet,epoch:auth.epoch},peer);
+ for(const [peer,auth] of net.focusPeers){
+  if(state?.campaignNodeId&&typeof act1Campaign!=='undefined'&&act1Campaign?.active&&act1Campaign.ownerNode[net.peers.get(peer)]!==state.campaignNodeId)continue;
+  p2pSend('focus',{...packet,epoch:auth.epoch},peer);
+ }
 }
 // A training-only ACTIVE cooldown override. Passive timers, main attack rate,
 // Kael coordination and autonomous Archer Backup stay unchanged.
@@ -948,7 +951,7 @@ function sendGuestCommand(sid,a){
   net.pendingTargets.set(sid,{seq,issuedAt:performance.now()});
  }else if(sequenced)net.pendingTargets.delete(sid);
  if(seq!==undefined&&!predictGuestOrder(sid,a,seq))return false;
- const sent=p2pSend('cmd',{squadId:sid,action:a,...(seq!==undefined?{seq}:{})},net.hostPeer);
+ const sent=p2pSend('cmd',{squadId:sid,action:a,...(seq!==undefined?{seq}:{}),...(state?.campaignNodeId?{nodeId:state.campaignNodeId}:{})},net.hostPeer);
  if(sent===false){
   if(net.pendingMoves.get(sid)?.seq===seq)discardGuestMove(sid,seq);
   if(net.pendingTargets.get(sid)?.seq===seq)net.pendingTargets.delete(sid);
@@ -982,6 +985,7 @@ function applyPlayerAction(owner,a){if(net.frameFatal||!players().includes(owner
  if(a.type==='purchase')processShop(owner,a.purchase||{});
  if(a.type==='reward'&&typeof a.id==='string')claimEncounterReward(owner,a.id);
  if(a.type==='continue')readyNextRunEncounter(owner);
+ if(a.type==='campaign'&&typeof handleCampaignPlayerAction==='function')handleCampaignPlayerAction(owner,a);
  dirty=true;renderFlow();}
 function spawn(info){const edge=[{x:0,z:Math.floor(Math.random()*H)},{x:W-1,z:Math.floor(Math.random()*H)},{x:Math.floor(Math.random()*W),z:0},{x:Math.floor(Math.random()*W),z:H-1}];let p=info.position||edge[info.side];if(blocked(p.x,p.z))p=edge.find(q=>!blocked(q.x,q.z))||{x:0,z:CRYSTAL_TILE.z};const st=info.kind==='brute'?{hp:120,dmg:11,speed:.82,rate:1.3}:info.kind==='swift'?{hp:45,dmg:7,speed:1.8,rate:.95}:info.kind==='patrol'?{hp:55,dmg:0,speed:1.45,rate:99}:{hp:55,dmg:7,speed:1.2,rate:1.2};state.enemies.push({id:++state.nextId,kind:info.kind,x:p.x,z:p.z,invulnerable:!!info.invulnerable,trainingDummy:!!info.trainingDummy,hp:st.hp,maxHp:st.hp,damage:st.dmg,speed:st.speed,rate:st.rate,attack:Math.random(),route:[],lastGoal:0,flash:0,motion:Math.random()*5,heading:0,turnTo:0,turnProgress:1,moveVelocity:0,attackPulse:0,strikeDir:{x:0,z:1}})}
 function travel(o,goal,dt){
@@ -996,6 +1000,9 @@ function travel(o,goal,dt){
 }
 function update(dt,uncappedDelta=dt){
  if(net.mode==='guest')return;
+ if(typeof isAct1CampaignActive==='function'&&isAct1CampaignActive()&&!act1Campaign.steppingNode&&typeof updateAct1CampaignFrame==='function'){
+  return updateAct1CampaignFrame(dt,uncappedDelta);
+ }
  pruneHeroFocus();
  if(state.phase!=='combat'||state.ended)return updateCombatInterval(dt,uncappedDelta);
  let remaining=Math.min(Math.max(0,dt),.06);
@@ -1017,7 +1024,7 @@ function update(dt,uncappedDelta=dt){
   if(state.ended)return;
   if(battlefieldRecoveryPaused())continue;
   let step=remaining;const r=expeditionRecovery();
-  if(partyGraceClockRunning()){
+  if(partyGraceClockRunning()&&!(state.campaign&&typeof isAct1CampaignActive==='function'&&isAct1CampaignActive())){
    const firstRecovery=Math.min(...state.squads.filter(u=>!u.retired&&armyLifecycle(u)==='respawning'&&frameRespawns.has(u)).map(u=>u.respawnRemaining));
    // With no active helper, only ordinary respawn can be the first party recovery.
    // Do not split at a grace deadline that a prior/tied recovery will cancel.

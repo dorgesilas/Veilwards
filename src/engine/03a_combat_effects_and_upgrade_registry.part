@@ -765,7 +765,9 @@ function beginArmyRespawn(u,reason='dbno-expired'){
  if(armyLifecycle(u)!=='dbno'||u.retired)return false;
  releaseRescueAssignments(u);u.lifecycle='respawning';u.dbnoRemaining=0;u.resurrectionProgress=0;
  u.respawnRemaining=u.archetype==='lone'?15:u.archetype==='hero'?10:5;
- lifecycleEvent('respawn-start',u,reason);return true;
+ lifecycleEvent('respawn-start',u,reason);
+ if(state?.campaign&&typeof refreshCampaignOwnerWipeStates==='function')refreshCampaignOwnerWipeStates();
+ return true;
 }
 function skipArmyDBNO(id,owner){
  const u=squadById(id);if(net.mode==='guest'||battlefieldRecoveryPaused()||state.phase!=='combat'||state.ended||!u||u.owner!==owner||u.retired||armyLifecycle(u)!=='dbno')return false;
@@ -883,9 +885,11 @@ function completeArmyRecovery(u,resurrect,recoveredAt=state.time){
 function updateArmyLifecycles(dt,executionDelays,frameStart,partyClock=false,frameRespawns){
  if(net.mode==='guest'||battlefieldRecoveryPaused()||state.ended||!Number.isFinite(dt)||dt<0)return;
  if(partyClock&&checkCriticalObjectiveFailure())return;
+ if(state?.campaign&&typeof isAct1CampaignActive==='function'&&isAct1CampaignActive())partyClock=false;
  const armies=[...state.squads].sort((a,b)=>a.id-b.id);
  // Only countdowns already respawning at entry tick in this outer update.
- const tickingRespawns=frameRespawns||new Set(armies.filter(u=>!u.retired&&armyLifecycle(u)==='respawning'));
+ const suspended=u=>typeof isCampaignOwnerRespawnSuspended==='function'&&isCampaignOwnerRespawnSuspended(u.owner);
+ const tickingRespawns=frameRespawns?new Set([...frameRespawns].filter(u=>!suspended(u))):new Set(armies.filter(u=>!u.retired&&armyLifecycle(u)==='respawning'&&!suspended(u)));
  const newProtection=new Set();let elapsed=0,completed=[];
  const eligible=(h,t)=>canRequestArmyAssist(h,t)&&!h.skillCast&&
   (executionDelays?recoveryCountdown(executionDelays.get(h.id)||0,elapsed)===0:armyRescueExecutionFree(h));
@@ -896,7 +900,7 @@ function updateArmyLifecycles(dt,executionDelays,frameStart,partyClock=false,fra
   for(const t of armies)if(!t.retired&&armyLifecycle(t)==='dbno'&&recoveryCountdown(t.dbnoRemaining,0)===0)beginArmyRespawn(t);
   for(const t of completed)if(armyLifecycle(t)==='dbno')completeArmyRecovery(t,true,clock());
   completed=[];
-  for(const u of tickingRespawns)if(armyLifecycle(u)==='respawning'&&recoveryCountdown(u.respawnRemaining,0)===0){
+  for(const u of tickingRespawns)if(!suspended(u)&&armyLifecycle(u)==='respawning'&&recoveryCountdown(u.respawnRemaining,0)===0){
    completeArmyRecovery(u,false,clock());newProtection.add(u);
   }
   // Army recovery wins an exact party-grace tie; expired DBNO still wins unlock ties.
@@ -933,13 +937,13 @@ function updateArmyLifecycles(dt,executionDelays,frameStart,partyClock=false,fra
   if(executionDelays)for(const delay of executionDelays.values())if(Number.isFinite(delay)&&recoveryCountdown(delay,elapsed)>0)interval=Math.min(interval,delay-elapsed);
   for(const t of targets)interval=Math.min(interval,t.rescueHelperCount?
    (1-(t.resurrectionProgress||0))*Math.max(2,10-2*t.rescueHelperCount):t.dbnoRemaining);
-  for(const u of tickingRespawns)if(armyLifecycle(u)==='respawning')interval=Math.min(interval,u.respawnRemaining);
+  for(const u of tickingRespawns)if(!suspended(u)&&armyLifecycle(u)==='respawning')interval=Math.min(interval,u.respawnRemaining);
   for(const t of targets){
    if(t.rescueHelperCount){t.resurrectionProgress=Math.min(1,(t.resurrectionProgress||0)+interval/Math.max(2,10-2*t.rescueHelperCount));
     if(t.resurrectionProgress>=1-8*Number.EPSILON)completed.push(t);
    }else t.dbnoRemaining=recoveryCountdown(t.dbnoRemaining,interval);
   }
-  for(const u of tickingRespawns)if(armyLifecycle(u)==='respawning')u.respawnRemaining=recoveryCountdown(u.respawnRemaining,interval);
+  for(const u of tickingRespawns)if(!suspended(u)&&armyLifecycle(u)==='respawning')u.respawnRemaining=recoveryCountdown(u.respawnRemaining,interval);
   for(const u of newProtection)updateRespawnProtection(u,interval);
   if(partyClock&&partyGraceClockRunning())expeditionRecovery().graceRemaining=recoveryCountdown(expeditionRecovery().graceRemaining,interval);
   elapsed=Math.min(dt,elapsed+interval);
@@ -973,6 +977,7 @@ function failExpedition(reason){
 }
 function updatePartyWipe(dt){
  if(net.mode==='guest'||state.ended||state.phase!=='combat')return;
+ if(state.campaign&&typeof isAct1CampaignActive==='function'&&isAct1CampaignActive())return;
  if(checkCriticalObjectiveFailure())return;
  const r=expeditionRecovery();if(r.phase==='last-stand'||r.phase==='failed')return;
  const eligible=state.squads.filter(u=>!u.retired);

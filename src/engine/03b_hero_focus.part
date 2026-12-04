@@ -518,6 +518,14 @@ function receiveHostFocus(msg,peerId){
  const owner=net.peers.get(peerId),auth=net.focusPeers.get(peerId);
  if(net.mode!=='host'||!Number.isInteger(owner)||!auth||msg?.epoch!==auth.epoch||
     !Number.isSafeInteger(msg.seq)||msg.seq<=auth.lastSeq)return;
+ if(typeof isAct1CampaignActive==='function'&&isAct1CampaignActive()&&typeof withCampaignNodeContext==='function'){
+  const nodeId=act1Campaign.ownerNode[owner];
+  if(!nodeId||!act1Campaign.nodeContexts.has(nodeId))return;
+  return withCampaignNodeContext(nodeId,()=>receiveHostFocusInCurrentContext(msg,peerId,owner,auth));
+ }
+ return receiveHostFocusInCurrentContext(msg,peerId,owner,auth);
+}
+function receiveHostFocusInCurrentContext(msg,peerId,owner,auth){
  auth.lastSeq=msg.seq;
  const current=heroFocusSessions.get(owner);
  if(msg.kind==='end'){
