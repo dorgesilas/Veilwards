@@ -343,6 +343,58 @@ function runIndividualChecks(){
   [...individualVisuals.get(0).members.values()].slice(1).every(m=>m.departAt-state.time<=.41+1e-9));
  check('OPT01 never creates an authoritative attack from its opening',state.strikes.length===0&&occupationAttacks.size===0);
 
+ function replayHeroClearance(mode){
+  setIndividualAnimationMode(mode);
+  const unit={...squad(0),hp:100,formation:'spear',route:[]};
+  state.squads=[unit];state.enemies=[];
+  for(let i=0;i<120;i++)tick(i);
+  const g=individualVisuals.get(0),poses=[];
+  let close=0,maxYield=0,yields=false;
+  for(let i=120;i<250;i++){
+   if([120,141,175].includes(i)){
+    unit.stanceStart=Array.from({length:5},(_,slot)=>stanceLocalOffset(unit,slot,slot===4));
+    unit.stanceProgress=0;unit.formation=unit.formation==='spear'?'shield':'spear';
+   }
+   if(unit.stanceProgress<1)unit.stanceProgress=Math.min(1,unit.stanceProgress+1/33.6);
+   const before=[...g.members.values()].map(m=>({...m.off}));
+   const prior=[...g.members.values()].map(m=>m.heroYield);
+   tick(i);
+   poses.push(g.hero);
+   if(unit.stanceProgress===1)continue;
+   for(const [index,m] of [...g.members.values()].entries()){
+    if(Math.hypot(m.off.x-g.hero.x,m.off.z-g.hero.z)<.25)close++;
+    if(m.heroYield&&prior[index]!==m.heroYield){
+     maxYield=Math.max(maxYield,Math.hypot(m.heroYield.x-before[index].x,m.heroYield.z-before[index].z));
+     yields=true;
+    }
+   }
+  }
+  return {close,poses,maxYield,yields,settled:[...g.members.values()].every(m=>!m.heroYield)};
+ }
+ const optHero=replayHeroClearance('consolidated'),correctedHero=replayHeroClearance('hero-clearance');
+ check('C01 reserves one bounded yield and reduces close passes through interrupted switches',
+  correctedHero.yields&&correctedHero.maxYield<=.26000001&&correctedHero.close<optHero.close&&correctedHero.settled);
+ check('C01 hero follows the exact OPT01 transition trajectory',JSON.stringify(optHero.poses)===JSON.stringify(correctedHero.poses));
+
+ const correctedBlocked=blockedTravel('hero-clearance');
+ check('C01 keeps the obstructed ordinary combat stations steady',correctedBlocked.travel<.01&&correctedBlocked.moving===0);
+ check('C01 inherits the resolved heading under alternating travel commands',
+  interruptedTravel('hero-clearance')===newJitter);
+ const troop={...squad(1,'lancer','regiment'),hp:145,route:[]};
+ state.squads=[troop];state.enemies=[firstBattle];clearIndividualVisuals();
+ for(let i=0;i<=95;i++)tick(i);
+ const correction=individualVisuals.get(troop.id),flag=correction.members.get(0);
+ const centroid=flag.centroid;
+ for(const [slot,m] of correction.members)if(slot!==0){m.off.x+=.4;m.off.z+=.35;}
+ followFormationCentroid(troop,flag,correction,null,state.time+1,true);
+ check('C01 stationary banner aggregates claimed stations rather than changing display offsets',flag.centroid===centroid);
+ troop.soldiers=1;
+ for(let i=96;i<=195;i++)tick(i);
+ check('C01 lone banner bearer returns smoothly to the center and stays exempt from attack gestures',
+  Math.hypot(flag.off.x,flag.off.z)<.019&&flag.centroid.count===0&&flag.gesture.swing===0);
+ troop.soldiers=5;tick(196);
+ check('C01 banner reconstructs its aggregate after restoration',flag.centroid.count===4);
+
  setIndividualAnimationMode('original');
  // CPU-only microbenchmark: 40 regiment detachments, 200 soldier stations,
  // 100 enemy candidates, changing route direction and threat positions.

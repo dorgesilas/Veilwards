@@ -592,7 +592,7 @@ function beginBannerFrame(){
  bannerFrame++;
  bannerUploads=0;bannerCpuMs=0;
  bannerTime=performance.now()/1000;
- if(individualAnimationMode==='consolidated'){
+ if(usesConsolidatedAnimation()){
   const aim=cameraRig.yaw+.38;
   bannerViewYaw=bannerViewYaw===undefined?aim:stepAngle(bannerViewYaw,aim,2.6*clamp(bannerTime-bannerViewTime,0,.06));
   bannerViewTime=bannerTime;

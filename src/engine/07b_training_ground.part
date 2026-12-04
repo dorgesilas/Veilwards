@@ -251,6 +251,11 @@ function loadIndividualDemo(kind){
   }else if(kind==='obstructed'){
    ok=ally('regiment:vanguard',6,7)&&ok;ok=ally('hero:vanguard',8,7)&&ok;
    for(const [x,z] of [[6,6],[7,6],[8,6],[9,6],[5,7],[9,7],[6,8],[7,8],[8,8],[9,8]])ok=enemy(x,z)&&ok;
+  }else if(kind==='clearance'){
+   ok=ally('hero:vanguard',5,7)&&ok;
+  }else if(kind==='banner'){
+   ok=ally('hero:vanguard',5,6)&&ok;ok=ally('regiment:knight',5,10)&&ok;
+   for(const [x,z] of [[5,7],[5,11],[6,11]])ok=enemy(x,z)&&ok;
   }else if(kind==='disengage'||kind==='handoff'||kind==='equipment'){
    ok=ally('regiment:lancer',5,6)&&ok;
    ok=ally(kind==='equipment'?'hero:lancer':'hero:vanguard',5,10)&&ok;
@@ -276,8 +281,11 @@ function loadIndividualDemo(kind){
  }finally{trainingPlacementArmed=false;$('trainingFaction').value='ally';updateTrainingControls();}
  resetTrainingCombatTest();clearIndividualVisuals();individualDemoStep=0;resetCameraView();
  individualLoadedDemo=kind;
+ if(kind==='clearance')for(const s of state.squads)applyLocalSquadAction(s.id,{type:'formation',key:'spear'});
  individualDemoOrigins=state.squads.map(s=>({x:s.x,z:s.z}));
- $('individualDemoHint').textContent=kind==='turn'?
+ $('individualDemoHint').textContent=kind==='clearance'?
+  'Switch between Spearhead and Shieldwall. Repeat mid-transition or issue a march order before switching.':kind==='banner'?
+  'Watch the banners across several attacks, then damage or restore a selected army and issue a march order.':kind==='turn'?
   'Issue repeated march orders before the army finishes turning. Rotate the camera to compare banner orientation.':kind==='disengage'?
   'Wait for a swing, then issue a march order. Issue another as the formation starts recovering.':kind==='handoff'?
   'Let the first battle start, then issue a march order to the second battle. Repeat to return.':kind==='equipment'?
@@ -327,7 +335,7 @@ $('individualDemoRestore').onclick=()=>$('trainingHeal').onclick();
 $('individualDemoFormation').onclick=()=>{
  if(!state.training||net.mode!=='solo')return;
  const next={balanced:'shield',shield:'spear',spear:'balanced'};
- for(const s of state.squads)if(s.alive&&!s.retired&&s.archetype==='hero')applyLocalSquadAction(s.id,{type:'formation',key:next[s.formation]});
+ for(const s of state.squads)if(s.alive&&!s.retired&&s.archetype==='hero')applyLocalSquadAction(s.id,{type:'formation',key:individualLoadedDemo==='clearance'?(s.formation==='spear'?'shield':'spear'):next[s.formation]});
 };
 
 // Phase 2: training-only upgrade allocation. Campaign claims are never bypassed.
