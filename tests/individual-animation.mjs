@@ -581,8 +581,8 @@ function runIndividualChecks(){
  check('C04 retains the consolidated loose march heading during alternating orders',interruptedTravel(unified)===newJitter);
 
  const recovery='unified-recovery';
- const recoverFixture=(archetype,formation='balanced',backup=false)=>{
-  setIndividualAnimationMode(recovery);clearIndividualVisuals();
+ const recoverFixture=(archetype,formation='balanced',backup=false,mode=recovery)=>{
+  setIndividualAnimationMode(mode);clearIndividualVisuals();
   const unit={...squad(0,'vanguard',archetype),formation,backup,hp:145,route:[]};
   state.squads=[unit];state.enemies=[];tick(0);
   return [unit,individualVisuals.get(0)];
@@ -664,6 +664,65 @@ function runIndividualChecks(){
  check('C05 banner returns smoothly toward a fully cleared centroid',centerReturn.banner.offset===0&&
   Math.hypot(centerReturn.banner.x,centerReturn.banner.z)<Math.hypot(held.x,held.z)&&
   Math.hypot(centerReturn.banner.x-held.x,centerReturn.banner.z-held.z)<=.46/60+1e-9);
+
+ const continuity='movement-continuity';
+ const [warbandPivot,pivotGroup]=recoverFixture('hero','balanced',false,continuity);
+ const soldiersAtPivot=[...pivotGroup.members.values()];
+ const offsetsAtPivot=soldiersAtPivot.map(m=>({...m.off}));
+ warbandPivot.route=[{x:5,z:4}];warbandPivot.turnTo=Math.PI;
+ for(let i=1;i<=40;i++){
+  warbandPivot.turnProgress=Math.min(1,i/36);warbandPivot.heading=Math.PI*easeTurn(i/36);tick(i);
+ }
+ warbandPivot.route=[];tick(41);
+ check('C06 Balanced Warband reversal fills all four stations without exchanging world positions',
+  settledAtStations(warbandPivot)&&soldiersAtPivot.every((m,i)=>
+   pivotGroup.members.get(i)===m&&Math.hypot(m.off.x-offsetsAtPivot[i].x,m.off.z-offsetsAtPivot[i].z)<.001)&&
+  soldiersAtPivot.map(m=>m.stationSlot).join(',')==='3,2,1,0');
+
+ for(const formation of ['shield','spear']){
+  const [unit,group]=recoverFixture('hero',formation,false,continuity);
+  unit.route=[{x:5,z:4}];unit.turnProgress=.15;unit.turnTo=Math.PI;tick(1);
+  const slots=[...group.members.values()].map(m=>m.stationSlot);
+  for(let i=2;i<=16;i++){
+   unit.turnProgress=i/35;unit.heading=easeTurn(i/35)*Math.PI;tick(i);
+  }
+  check(`C06 ${formation} keeps its matches throughout a single resolved turn`,
+   [...group.members.values()].every((m,i)=>m.stationSlot===slots[i])&&Math.abs(group.hero.x)<1e-9);
+  const off=[...group.members.values()].map(m=>({...m.off}));
+  unit.turnProgress=.12;unit.turnTo=-Math.PI/2;unit.formation='balanced';tick(17);
+  check(`C06 ${formation} retargets an interrupted marching stance from current soldier positions`,
+   [...group.members.values()].every((m,i)=>Math.hypot(m.off.x-off[i].x,m.off.z-off[i].z)<.10));
+  unit.heading=-Math.PI/2;unit.turnProgress=1;unit.route=[];
+  for(let i=18;i<=120;i++)tick(i);
+  check(`C06 ${formation} interruption settles all four soldiers`,settledAtStations(unit));
+ }
+
+ const [steady,steadyGroup]=recoverFixture('regiment','balanced',false,continuity);
+ steady.route=[{x:5,z:7}];
+ for(let i=1;i<=30;i++){steady.z+=.013;tick(i);}
+ const existing=[...steadyGroup.members.values()],oldPhase=existing.map(m=>m.localPhase);
+ steady.route=[];tick(31);
+ check('C06 Regiment recovery carries forward each soldier gait and keeps remaining steps active',
+  existing.every((m,i)=>m.gait>.8&&Math.abs(angleDelta(oldPhase[i],m.localPhase))<.45));
+ for(let i=32;i<=90;i++)tick(i);
+ const stoppedPhase=existing.map(m=>m.localPhase);
+ for(let i=91;i<=100;i++)tick(i);
+ check('C06 Regiment reaches five stations, finishes the gait fade, and stays still',
+  settledAtStations(steady)&&existing.every((m,i)=>m.gait===0&&m.localPhase===stoppedPhase[i]));
+
+ const gaitSample={localMoving:true,gait:1};
+ gaitSample.localMoving=false;stepOccupationGait(gaitSample,1/60);
+ const fading=gaitSample.gait;
+ gaitSample.localMoving=true;stepOccupationGait(gaitSample,1/60);
+ check('C06 renewal promptly reverses an in-progress gait fade',fading<1&&fading>.8&&gaitSample.gait===1);
+ steady.route=[{x:5,z:7}];existing[0].gesture.swing=.9;tick(101);
+ check('C06 loose departure preserves the existing phase and 0.41-second cap',
+  existing[0].departAt-state.time<=.41+1e-9&&existing[0].localPhase===stoppedPhase[0]);
+ for(let i=102;i<=135;i++){steady.z+=.013;tick(i);}
+ const arrivalEnemy={id:41,x:steady.x,z:steady.z+1,hp:120};
+ state.enemies=[arrivalEnemy];steady.route=[];tick(136);
+ check('C06 valid combat opens immediately while individual gait is still active',
+  steadyGroup.target===arrivalEnemy&&steadyGroup.opening.at===state.time&&existing.some(m=>m.gait>0));
 
  setIndividualAnimationMode('original');
  // CPU-only microbenchmark: 40 regiment detachments, 200 soldier stations,
