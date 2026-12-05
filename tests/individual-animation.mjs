@@ -580,6 +580,91 @@ function runIndividualChecks(){
   anchor.banner.x>0&&anchor.banner.x<=.46/60&&anchor.banner.goalX===.25);
  check('C04 retains the consolidated loose march heading during alternating orders',interruptedTravel(unified)===newJitter);
 
+ const recovery='unified-recovery';
+ const recoverFixture=(archetype,formation='balanced',backup=false)=>{
+  setIndividualAnimationMode(recovery);clearIndividualVisuals();
+  const unit={...squad(0,'vanguard',archetype),formation,backup,hp:145,route:[]};
+  state.squads=[unit];state.enemies=[];tick(0);
+  return [unit,individualVisuals.get(0)];
+ };
+ const [reversingHero,heroGroup]=recoverFixture('hero','spear');
+ reversingHero.route=[{x:5,z:4}];reversingHero.turnTo=Math.PI;
+ let directHero=true;
+ for(let i=1;i<=17;i++){
+  reversingHero.turnProgress=i/35;reversingHero.heading=easeTurn(i/35)*Math.PI;
+  tick(i);directHero&&=Math.abs(heroGroup.hero.x)<1e-9;
+ }
+ check('C05 hero follows the fixed reversal destination throughout the pivot',directHero&&heroGroup.hero.z<0);
+ const heroAtInterrupt={...heroGroup.hero};
+ reversingHero.turnTo=Math.PI/2;reversingHero.turnProgress=.02;
+ tick(18);
+ const moveX=heroGroup.hero.x-heroAtInterrupt.x,moveZ=heroGroup.hero.z-heroAtInterrupt.z;
+ check('C05 interrupted hero redirects from the displayed position with a bounded direct step',
+  Math.hypot(moveX,moveZ)<.040&&Math.abs(moveX*(-heroAtInterrupt.z)-moveZ*(.37-heroAtInterrupt.x))<1e-9);
+
+ const [reversingRegiment,regimentGroup]=recoverFixture('regiment');
+ const firstPositions=[...regimentGroup.members.values()].map(m=>({...m.off}));
+ reversingRegiment.route=[{x:5,z:4}];reversingRegiment.turnTo=Math.PI;
+ for(let i=1;i<=45;i++){
+  reversingRegiment.turnProgress=Math.min(1,i/36);reversingRegiment.heading=easeTurn(i/36)*Math.PI;
+  tick(i);
+ }
+ reversingRegiment.route=[];tick(46);
+ check('C05 Regiment reversal keeps interchangeable soldiers in place and updates all five stations',
+  settledAtStations(reversingRegiment)&&[...regimentGroup.members.values()].every((m,i)=>
+   Math.hypot(m.off.x-firstPositions[i].x,m.off.z-firstPositions[i].z)<.001&&Math.abs(angleDelta(m.heading,Math.PI))<.01)&&
+   [...regimentGroup.members.values()].map(m=>m.stationSlot).join(',')==='0,4,3,2,1');
+
+ const [blockedRegiment,recoveryGroup]=recoverFixture('regiment');
+ blockedRegiment.z=5.18;
+ for(const m of recoveryGroup.members.values()){m.off.x=0;m.off.z=-.05;}
+ blockedRegiment.route=[{x:5,z:4}];tick(1);
+ blockedRegiment.route=[];obstruction=[5,6];
+ for(let i=2;i<=95;i++)tick(i);
+ check('C05 preserves a distinct recovery destination for every Regiment soldier at a wall',
+  !settledAtStations(blockedRegiment)&&!recoveryGroup.stalled&&[...recoveryGroup.members.values()].every(m=>
+   m.goalX===m.home.x&&m.goalZ===m.home.z&&!blocked(Math.round(blockedRegiment.x+m.off.x),Math.round(blockedRegiment.z+m.off.z))));
+ obstruction=null;
+ for(let i=96;i<=180;i++)tick(i);
+ check('C05 resumes Regiment recovery on open ground and becomes still at all five destinations',settledAtStations(blockedRegiment)&&
+  [...recoveryGroup.members.values()].every(m=>!m.localMoving));
+
+ const [support,supportGroup]=recoverFixture('regiment','balanced',true);
+ support.route=[{x:5,z:4}];support.turnTo=Math.PI;support.turnProgress=.2;
+ tick(1);support.route=[];support.heading=Math.PI;support.turnProgress=1;
+ for(let i=2;i<=95;i++)tick(i);
+ support.soldiers=3;tick(96);support.soldiers=5;
+ for(let i=97;i<=171;i++)tick(i);
+ check('C05 preserves the Archer Backup model and fixed station through a turn, casualty and restoration',
+  settledAtStations(support)&&supportGroup.members.get(1).isBackup&&
+  (supportGroup.members.get(1).stationSlot??1)===1&&supportGroup.members.get(1).type==='archer');
+ const immediateEnemy={id:31,x:5,z:6,hp:100};
+ support.route=[{x:5,z:6}];tick(172);state.enemies=[immediateEnemy];support.route=[];tick(173);
+ check('C05 creates a cosmetic combat opening on the arrival frame',
+  supportGroup.target===immediateEnemy&&supportGroup.opening.at===state.time);
+
+ for(const archetype of ['hero','regiment']){
+  const [unit,g]=recoverFixture(archetype),flag=g.banner;
+  const maxOffset=Math.hypot(flag.x-flag.centerX,flag.z-flag.centerZ);
+  const initial={...flag};
+  for(let i=1;i<=75;i++)tick(i);
+  check(`C05 ${archetype} banner finds bounded clearance and remains still at rest`,
+   independentBannerOpen(g,flag.x,flag.z)&&maxOffset>0&&maxOffset<=.27&&
+   flag.x===initial.x&&flag.z===initial.z&&g.members.size===unit.soldiers);
+ }
+ const oneWay={members:new Map([[0,step]]),banner:{x:.20,z:0}};
+ check('C05 banner is absent from soldier collision even when placed at the proposed position',
+  canMoveOccupation(guard,step,.20,0,oneWay,null,null));
+ const centerReturn={hero:{x:0,z:0},members:new Map([[0,{off:{x:-.4,z:0}}],[1,{off:{x:.4,z:0}}]])};
+ stepIndependentBanner(centerReturn,0,1/60,false,true,true);
+ const held={...centerReturn.banner};
+ centerReturn.hero.z=.24;stepIndependentBanner(centerReturn,.3,1/60,false,false,true);
+ check('C05 banner keeps a clear pole offset inside the return dead zone',held.offset!==0&&centerReturn.banner.offset===held.offset);
+ centerReturn.hero.z=.48;stepIndependentBanner(centerReturn,.6,1/60,false,false,true);
+ check('C05 banner returns smoothly toward a fully cleared centroid',centerReturn.banner.offset===0&&
+  Math.hypot(centerReturn.banner.x,centerReturn.banner.z)<Math.hypot(held.x,held.z)&&
+  Math.hypot(centerReturn.banner.x-held.x,centerReturn.banner.z-held.z)<=.46/60+1e-9);
+
  setIndividualAnimationMode('original');
  // CPU-only microbenchmark: 40 regiment detachments, 200 soldier stations,
  // 100 enemy candidates, changing route direction and threat positions.

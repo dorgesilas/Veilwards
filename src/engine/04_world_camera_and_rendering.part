@@ -783,7 +783,8 @@ function usesStableBannerAnimation(){
  return individualAnimationMode==='hero-clearance'||individualAnimationMode==='simplified-clearance'||
   individualAnimationMode==='unrestricted-passage';
 }
-function usesUnifiedFormationAnimation(){return individualAnimationMode==='unified-formations';}
+function usesUnifiedRecoveryAnimation(){return individualAnimationMode==='unified-recovery';}
+function usesUnifiedFormationAnimation(){return individualAnimationMode==='unified-formations'||usesUnifiedRecoveryAnimation();}
 function usesConsolidatedAnimation(){
  return individualAnimationMode==='consolidated'||usesStableBannerAnimation()||usesUnifiedFormationAnimation();
 }
@@ -793,7 +794,7 @@ function clearIndividualVisuals(){
  individualVisualTime=null;individualVisualPhase=null;
 }
 function setIndividualAnimationMode(mode){
- if(!['original','facing','responsive','occupation','coordinated','continuous','consolidated','hero-clearance','simplified-clearance','unrestricted-passage','unified-formations'].includes(mode))return false;
+ if(!['original','facing','responsive','occupation','coordinated','continuous','consolidated','hero-clearance','simplified-clearance','unrestricted-passage','unified-formations','unified-recovery'].includes(mode))return false;
  if(individualAnimationMode!==mode){individualAnimationMode=mode;clearIndividualVisuals();dirty=true;}
  return true;
 }
@@ -1359,16 +1360,49 @@ function advanceFormationOffset(s,off,gx,gz,dt,speed){
  return step;
 }
 
-function stepIndependentBanner(group,t,dt,travelling,changed){
+function independentBannerOpen(group,x,z,margin=0){
+ const hero=group.hero;
+ if(hero&&(x-hero.x)**2+(z-hero.z)**2<(.23+margin)**2)return false;
+ const ordinaryClearance=(.155+margin)**2;
+ for(const {off} of group.members.values())
+  if((x-off.x)**2+(z-off.z)**2<ordinaryClearance)return false;
+ return true;
+}
+
+function independentBannerOffset(group,x,z,preferred){
+ // Use the previous offset until the center is comfortably clear.
+ if(independentBannerOpen(group,x,z,preferred ? .035 : 0))return 0;
+ if(preferred){
+  const [dx,dz]=bannerOffsets[preferred];
+  if(independentBannerOpen(group,x+dx,z+dz))return preferred;
+ }
+ for(let i=1;i<bannerOffsets.length;i++){
+  if(i===preferred)continue;
+  const [dx,dz]=bannerOffsets[i];
+  if(independentBannerOpen(group,x+dx,z+dz))return i;
+ }
+ return preferred;
+}
+
+function stepIndependentBanner(group,t,dt,travelling,changed,clearance=false){
  let banner=group.banner;
  if(changed||!banner||t>=banner.next){
   let x=0,z=0;
   const count=group.members.size;
   for(const {off} of group.members.values()){x+=off.x;z+=off.z;}
   x/=count;z/=count;
-  if(!banner)banner=group.banner={x,z,goalX:x,goalZ:z};
-  if(changed||travelling||(x-banner.goalX)**2+(z-banner.goalZ)**2>.12**2){
-   banner.goalX=x;banner.goalZ=z;
+  if(clearance){
+   const centerChanged=!banner||changed||travelling||(x-banner.centerX)**2+(z-banner.centerZ)**2>.12**2;
+   if(!centerChanged){x=banner.centerX;z=banner.centerZ;}
+   const offset=independentBannerOffset(group,x,z,banner?.offset??0),[dx,dz]=bannerOffsets[offset];
+   if(!banner)banner=group.banner={x:x+dx,z:z+dz};
+   banner.centerX=x;banner.centerZ=z;banner.offset=offset;
+   banner.goalX=x+dx;banner.goalZ=z+dz;
+  }else{
+   if(!banner)banner=group.banner={x,z,goalX:x,goalZ:z};
+   if(changed||travelling||(x-banner.goalX)**2+(z-banner.goalZ)**2>.12**2){
+    banner.goalX=x;banner.goalZ=z;
+   }
   }
   banner.next=t+(travelling?.08:.28);
  }
@@ -1384,6 +1418,7 @@ function prepareOccupation(t,dt){
  const simplified=individualAnimationMode==='simplified-clearance';
  const unrestricted=individualAnimationMode==='unrestricted-passage';
  const unified=usesUnifiedFormationAnimation();
+ const unifiedRecovery=usesUnifiedRecoveryAnimation();
  const stableBanners=usesStableBannerAnimation();
  const consolidated=usesConsolidatedAnimation();
  const continuous=usesContinuousAnimation();
@@ -1461,13 +1496,16 @@ function prepareOccupation(t,dt){
    group.opening=occupationOpening(s,group.opening,target,t,false);
    group.backupOpening=occupationOpening(s,group.backupOpening,backupTarget,t,true);
   }
-  const turnEnded=unifiedWarband&&group.turning&&!turning;
-  if(unifiedWarband)group.turning=turning;
+  const turnEnded=(unifiedWarband||unifiedRecovery)&&group.turning&&!turning;
+  if(unifiedWarband||unifiedRecovery)group.turning=turning;
   const turned=group.heading===undefined||(!consolidated||!turning)&&
    Math.abs(angleDelta(group.heading,heading))>(turnEnded?.01:consolidated?.26:.08);
+  // The movement controller has already resolved the turn. Use that fixed
+  // destination during the pivot and keep the current displayed position.
+  const finalHeading=unifiedRecovery&&turning?(s.turnTo??heading):heading;
   let hero=null;
   if(unifiedWarband){
-   const [x,z]=group.layout.hero,cs=Math.cos(heading),sn=Math.sin(heading);
+   const [x,z]=group.layout.hero,cs=Math.cos(finalHeading),sn=Math.sin(finalHeading);
    const gx=x*cs+z*sn,gz=-x*sn+z*cs;
    hero=group.hero??{x:gx,z:gz};
    advanceFormationOffset(s,hero,gx,gz,dt,2.35);
@@ -1497,14 +1535,18 @@ function prepareOccupation(t,dt){
   const transitioning=turning||stance<1||group.formationSpread>0;
   const settle=coordinated&&group.transitioning&&!transitioning&&group.stalled;
   group.transitioning=transitioning;
-  const remap=formationChanged||turned||arrived||coordinated&&slotsChanged;
-  const reassign=unifiedWarband&&(formationChanged||slotsChanged);
+  const regimentRemap=unifiedRecovery&&!unifiedWarband&&(slotsChanged||arrived||
+   group.stationHeading!==finalHeading&&Math.abs(angleDelta(group.stationHeading??heading,finalHeading))>.55);
+  const remap=formationChanged||turned||arrived||coordinated&&slotsChanged||regimentRemap;
+  const reassign=regimentRemap||unifiedWarband&&(formationChanged||slotsChanged);
+  const stationHeading=regimentRemap?finalHeading:heading;
+  if(regimentRemap)group.stationHeading=stationHeading;
   if(travelling){
-   if(reassign)assignCoordinatedStations(group,Math.cos(heading),Math.sin(heading));
+   if(reassign)assignCoordinatedStations(group,Math.cos(stationHeading),Math.sin(stationHeading));
    for(const m of group.members.values())if(!m.isBanner){
     if(justDeparted||m.marchX===undefined)beginLooseMarch(s,m,t);
     if(reassign){
-     const [x,z]=group.layout.soldiers[m.stationSlot??m.slot],station=localOff(x,z,heading);
+     const [x,z]=group.layout.soldiers[m.stationSlot??m.slot],station=localOff(x,z,stationHeading);
      m.marchX=station.x;m.marchZ=station.z;
     }
     stepLooseMarch(s,m,heading,dx,dz,t,dt,consolidated,yielding?m.heroYield:null,
@@ -1528,13 +1570,14 @@ function prepareOccupation(t,dt){
       nearby.push({x,z,clearance:enemy.kind==='brute'?.37:.25});
     }
    }
-   planOccupation(s,group,t,target,backupTarget,heading,remap,soldierHero,nearby,coordinated,consolidated,unified?reassign:remap);
+   planOccupation(s,group,t,target,backupTarget,stationHeading,remap,soldierHero,nearby,coordinated,consolidated,unified?reassign:remap);
    if(continuous)group.next=t+.32;
   }
+  const safeRecovery=unifiedRecovery&&!target&&!backupTarget;
   if(!travelling)for(const m of group.members.values()){
    if(m.isBanner)continue;
    const aim=m.isBackup?backupTarget:target;
-   if(unifiedWarband&&!aim){
+   if(safeRecovery||unifiedWarband&&!aim){
     const moved=advanceFormationOffset(s,m.off,m.goalX,m.goalZ,dt,m.profile.step);
     m.localMoving=moved>dt*.14;
     if(moved)m.localPhase=(m.localPhase+moved*17)%(Math.PI*2);
@@ -1547,7 +1590,7 @@ function prepareOccupation(t,dt){
   const banner=group.members.get(0);
   if(unified){
    if(travelling)group.heading=heading;
-   stepIndependentBanner(group,t,dt,travelling,slotsChanged||justDeparted||arrived);
+   stepIndependentBanner(group,t,dt,travelling,slotsChanged||justDeparted||arrived,unifiedRecovery);
   }else if(banner?.isBanner){
    const stable=stableBanners&&!travelling&&!marching;
    if(stableBanners&&banner.stableCentroid!==stable){
@@ -1563,8 +1606,8 @@ function prepareOccupation(t,dt){
  for(const id of occupationAttacks.keys())if(!seen.has(id))occupationAttacks.delete(id);
 }
 
-// A detachment has at most four interchangeable figures. Match them only
-// when the formation changes, using displayed positions and fixed role slots.
+// Match up to five interchangeable figures at formation events, using their
+// displayed positions and leaving fixed role slots out of the assignment.
 function assignCoordinatedStations(group,cs,sn){
  const members=[...group.members.values()].filter(m=>!m.isBanner&&!m.isBackup);
  const stations=members.map(m=>{
