@@ -643,7 +643,17 @@ function deformBanner(entry,id,amplitude,speed){
  if(amplitude)bannerUploads++;
 }
 
-function drawAppearanceBanner(part,family,type,classColor,id,x,y,z,heading,scale,appearance,teamColor,showcase){
+function drawIndependentBanner(s,x,y,z,color,teamColor,appearance){
+ const regiment=s.archetype==='regiment',scale=.515*(regiment?1.09:1);
+ const heading=bannerViewYaw??s.heading??0;
+ const part=(mesh,px,py,pz,sx,sy,sz,tint)=>{
+  draw(mesh,x+px*scale,y+py*scale,z+pz*scale,sx*scale,sy*scale,sz*scale,
+   teamColor?teamTint(tint,teamColor,false):tint,heading,true);
+ };
+ drawAppearanceBanner(part,regiment?'regiment':'warband',s.type,color,s.id,x,y,z,heading,scale,appearance,teamColor,false,true);
+}
+
+function drawAppearanceBanner(part,family,type,classColor,id,x,y,z,heading,scale,appearance,teamColor,showcase,independent=false){
  if(family==='regiment'&&showcase&&appearance?.bannerMode==='legacy'){
   drawRegimentBanner(part,classColor);
   return;
@@ -653,8 +663,8 @@ function drawAppearanceBanner(part,family,type,classColor,id,x,y,z,heading,scale
   productionBannerDesigns.set(teamColor,buildBannerDesigns(PRODUCTION_BANNERS,teamColor));
  const designs=appearance?bannerDesigns:productionBannerDesigns.get(teamColor);
  const vertical=family==='warband',design=designs[family][type];
- const {width,height,pole}=design,base=.435,top=pole-(vertical?.11:.10);
- const poleX=vertical?-.16:-.11,depth=-.025;
+ const {width,height,pole}=design,base=independent?.76:.435,top=pole-(vertical?.11:.10);
+ const poleX=independent?0:vertical?-.16:-.11,depth=independent?0:-.025;
  const left=vertical?poleX-width/2:poleX;
  part(cube,poleX,(base+pole)/2,depth,.035,pole-base,BANNER_POLE_DEPTH,'#ead8b2');
  const viewYaw=!showcase?bannerViewYaw:undefined;

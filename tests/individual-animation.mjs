@@ -440,6 +440,146 @@ function runIndividualChecks(){
  check('C03 retains the settled heading during alternating travel commands',
   interruptedTravel('unrestricted-passage')===newJitter);
 
+ const formations=['balanced','shield','spear'];
+ const unified='unified-formations';
+ const prepareWarband=formation=>{
+  setIndividualAnimationMode(unified);clearIndividualVisuals();
+  const unit={...squad(0),formation,hp:145,route:[]};
+  state.squads=[unit];state.enemies=[];tick(0);
+  return unit;
+ };
+ const stance=(unit,key)=>{
+  unit.stanceFrom=unit.formation;unit.formation=key;unit.stanceProgress=0;
+ };
+ const stepStance=(unit,i)=>{
+  unit.stanceProgress=Math.min(1,unit.stanceProgress+1/(60*.56));tick(i);
+ };
+ const settledAtStations=unit=>{
+  const g=individualVisuals.get(unit.id),stations=new Set();
+  for(const m of g.members.values()){
+   const i=m.stationSlot??m.slot,expected=localOff(...g.layout.soldiers[i],unit.heading);
+   if(Math.hypot(m.off.x-expected.x,m.off.z-expected.z)>.005)return false;
+   stations.add(i);
+  }
+  return stations.size===unit.soldiers&&g.members.has(0);
+ };
+ for(const from of formations)for(const to of formations)if(from!==to){
+  const unit=prepareWarband(from),g=individualVisuals.get(unit.id);
+  const start=g.hero.z,finish=formationLayout(unit,to).hero[1];
+  stance(unit,to);
+  let direct=true;
+  for(let i=1;i<=80;i++){
+   const previous=g.hero.z;stepStance(unit,i);
+   direct&&=g.hero.x===0&&Math.abs(g.hero.z-previous)<.040&&
+    (finish-start)*(g.hero.z-previous)>=0;
+  }
+  check(`C04 ${from} to ${to} keeps a direct hero path and fills all four stations`,
+   direct&&Math.abs(g.hero.z-finish)<.005&&settledAtStations(unit));
+ }
+ const shifting=prepareWarband('spear'),shiftingGroup=individualVisuals.get(0);
+ stance(shifting,'shield');
+ for(let i=1;i<=13;i++)stepStance(shifting,i);
+ const interruptedAt={...shiftingGroup.hero};
+ stance(shifting,'balanced');stepStance(shifting,14);
+ check('C04 interrupted hero starts from the last displayed position',
+  Math.hypot(shiftingGroup.hero.x-interruptedAt.x,shiftingGroup.hero.z-interruptedAt.z)<.040);
+ for(let i=15;i<=85;i++)stepStance(shifting,i);
+ check('C04 interrupted soldiers reach an authored station, including slot 0',settledAtStations(shifting));
+ shifting.route=[{x:5,z:10}];
+ for(let i=86;i<=105;i++){shifting.z+=.012;stepStance(shifting,i);}
+ stance(shifting,'spear');
+ let continuousMarch=true;
+ for(let i=106;i<=200;i++){
+  const previous=[...shiftingGroup.members.values()].map(m=>({...m.off}));
+  shifting.z+=.012;stepStance(shifting,i);
+  continuousMarch&&=shiftingGroup.travelling&&[...shiftingGroup.members.values()].every((m,j)=>
+   Math.hypot(m.off.x-previous[j].x,m.off.z-previous[j].z+.012)<.06&&Math.hypot(m.off.x,m.off.z)<=.98);
+ }
+ check('C04 updates every travelling station without snapping or pausing the route',continuousMarch&&
+  [...shiftingGroup.members.values()].every(m=>{
+   const [x,z]=shiftingGroup.layout.soldiers[m.stationSlot];
+   return m.marchX===x&&m.marchZ===z&&Math.hypot(m.off.x-x,m.off.z-z)<.06;
+  }));
+ shifting.route=[];
+ for(let i=201;i<=270;i++)stepStance(shifting,i);
+ check('C04 retains final authored occupancy after loose marching',settledAtStations(shifting));
+
+ const restricted=prepareWarband('balanced'),restrictedGroup=individualVisuals.get(0);
+ restricted.z=5.18;obstruction=[5,6];stance(restricted,'shield');
+ for(let i=1;i<=85;i++)stepStance(restricted,i);
+ check('C04 holds before a wall and retains the blocked authored destinations',
+  !settledAtStations(restricted)&&[...restrictedGroup.members.values()].every(m=>
+   !blocked(Math.round(restricted.x+m.off.x),Math.round(restricted.z+m.off.z))&&m.goalZ===m.home.z));
+ obstruction=null;
+ for(let i=86;i<=143;i++)stepStance(restricted,i);
+ check('C04 resumes a previously blocked direct approach without a station replan',settledAtStations(restricted));
+
+ const bannerUnit=prepareWarband('balanced'),bannerGroup=individualVisuals.get(0),independentFlag=bannerGroup.banner;
+ const bannerTarget={id:17,hp:20,x:5,z:6};
+ state.enemies=[bannerTarget];
+ const meleeParticipation=new Set();
+ for(let i=1;i<=70;i++){
+  tick(i);
+  for(const m of bannerGroup.members.values())if(Math.abs(m.gesture.swing)>.13)meleeParticipation.add(m.slot);
+ }
+ check('C04 includes all four Warband soldiers in melee and keeps the banner out of the controller members',
+  meleeParticipation.size===4&&meleeParticipation.has(0)&&bannerGroup.attackers===4&&
+  [...bannerGroup.members.values()].every(m=>!m.isBanner&&m!==independentFlag));
+ bannerTarget.hp=0;
+ for(let i=71;i<=150;i++)tick(i);
+ check('C04 recovers final authored stations after combat',settledAtStations(bannerUnit));
+ bannerUnit.soldiers=2;tick(151);
+ check('C04 casualty preserves one independent banner and removes exactly the lost soldiers',
+  bannerGroup.banner===independentFlag&&bannerGroup.members.size===2&&bannerGroup.attackers===2);
+ bannerUnit.alive=false;tick(152);
+ check('C04 defeat discards the viewer banner and all stations',!individualVisuals.has(0));
+ bannerUnit.alive=true;bannerUnit.soldiers=4;tick(153);
+ check('C04 restoration creates one banner and restores the four ordinary stations',
+  individualVisuals.get(0).banner!==independentFlag&&settledAtStations(bannerUnit));
+
+ const unifiedArcher={...squad(0,'archer','regiment'),range:3.4,hp:145};
+ state.squads=[unifiedArcher];state.enemies=[ranged];clearIndividualVisuals();
+ rememberIndividualAttack(unifiedArcher,ranged,'bow',false,0);
+ const unifiedReleases=new Map();
+ for(let i=0;i<=50;i++){
+  tick(i);
+  for(const [slot,m] of individualVisuals.get(0).members)if(m.arrow&&!unifiedReleases.has(slot))unifiedReleases.set(slot,m.arrow.at);
+ }
+ check('C04 Regiment volley includes all five ordinary archers and remains asynchronous',
+  unifiedReleases.size===5&&unifiedReleases.has(0)&&new Set(unifiedReleases.values()).size===5);
+ const unifiedBackup={...squad(0,'knight','regiment'),backup:true,regimentHalf:1,hp:145};
+ state.squads=[unifiedBackup];state.enemies=[ranged];clearIndividualVisuals();
+ rememberIndividualAttack(unifiedBackup,ranged,'bow',true,0);
+ const backupReleases=new Set();
+ for(let i=0;i<=42;i++){
+  tick(i);
+  for(const [slot,m] of individualVisuals.get(0).members)if(m.arrow)backupReleases.add(slot);
+ }
+ check('C04 keeps the Archer Backup in its designated station and gives other Regiment soldiers normal roles',
+  backupReleases.size===1&&backupReleases.has(2)&&individualVisuals.get(0).attackers===5&&
+  [...individualVisuals.get(0).members.values()].every(m=>m.isBackup===(m.slot===2)));
+ const unifiedHealer={...squad(0,'healer'),hp:145,maxHp:145},patient={...squad(1),x:6,hp:40,maxHp:145};
+ state.squads=[unifiedHealer,patient];state.enemies=[];clearIndividualVisuals();
+ rememberIndividualAttack(unifiedHealer,patient,'heal',false,0);
+ const casts=new Set();
+ for(let i=0;i<=70;i++){
+  tick(i);
+  for(const [slot,m] of individualVisuals.get(0).members)if(m.gesture.cast>.2)casts.add(slot);
+ }
+ check('C04 includes every ordinary healer without altering authoritative healing',
+  casts.size===4&&casts.has(0)&&patient.hp===40&&state.strikes.length===0);
+ const anchor={members:new Map([[0,{off:{x:-.25,z:.12},lunge:.2}],[1,{off:{x:.25,z:.12},lunge:.1}]])};
+ stepIndependentBanner(anchor,0,1/60,false,true);
+ anchor.members.get(0).lunge=.7;
+ stepIndependentBanner(anchor,.30,1/60,false,false);
+ check('C04 independent banner follows the aggregate and ignores temporary attack motion',
+  anchor.banner.x===0&&anchor.banner.z===.12);
+ anchor.members.delete(0);
+ stepIndependentBanner(anchor,.31,1/60,false,true);
+ check('C04 independent banner adjusts to the surviving position at the stationary speed cap',
+  anchor.banner.x>0&&anchor.banner.x<=.46/60&&anchor.banner.goalX===.25);
+ check('C04 retains the consolidated loose march heading during alternating orders',interruptedTravel(unified)===newJitter);
+
  setIndividualAnimationMode('original');
  // CPU-only microbenchmark: 40 regiment detachments, 200 soldier stations,
  // 100 enemy candidates, changing route direction and threat positions.
