@@ -785,7 +785,8 @@ function usesStableBannerAnimation(){
  return individualAnimationMode==='hero-clearance'||individualAnimationMode==='simplified-clearance'||
   individualAnimationMode==='unrestricted-passage';
 }
-function usesBattlefieldReadabilityAnimation(){return individualAnimationMode==='battlefield-readability';}
+function usesWarbandVisibilityAnimation(){return individualAnimationMode==='warband-visibility';}
+function usesBattlefieldReadabilityAnimation(){return individualAnimationMode==='battlefield-readability'||usesWarbandVisibilityAnimation();}
 function usesMovementContinuityAnimation(){return individualAnimationMode==='movement-continuity'||usesBattlefieldReadabilityAnimation();}
 function usesUnifiedRecoveryAnimation(){return individualAnimationMode==='unified-recovery'||usesMovementContinuityAnimation();}
 function usesUnifiedFormationAnimation(){return individualAnimationMode==='unified-formations'||usesUnifiedRecoveryAnimation();}
@@ -798,7 +799,7 @@ function clearIndividualVisuals(){
  individualVisualTime=null;individualVisualPhase=null;
 }
 function setIndividualAnimationMode(mode){
- if(!['original','facing','responsive','occupation','coordinated','continuous','consolidated','hero-clearance','simplified-clearance','unrestricted-passage','unified-formations','unified-recovery','movement-continuity','battlefield-readability'].includes(mode))return false;
+ if(!['original','facing','responsive','occupation','coordinated','continuous','consolidated','hero-clearance','simplified-clearance','unrestricted-passage','unified-formations','unified-recovery','movement-continuity','battlefield-readability','warband-visibility'].includes(mode))return false;
  if(individualAnimationMode!==mode){individualAnimationMode=mode;clearIndividualVisuals();dirty=true;}
  return true;
 }
@@ -1365,6 +1366,11 @@ function advanceFormationOffset(s,off,gx,gz,dt,speed,minSpeed=.55){
  return step;
 }
 
+function carryArrivalOffset(s,off,dx,dz,limit,checkGround){
+ const x=off.x-dx,z=off.z-dz;
+ if(x*x+z*z<=limit**2&&(!checkGround||occupationGroundOpen(s,x,z,off.x,off.z))){off.x=x;off.z=z;}
+}
+
 function independentBannerOpen(group,x,z,margin=0){
  const hero=group.hero;
  if(hero&&(x-hero.x)**2+(z-hero.z)**2<(.23+margin)**2)return false;
@@ -1389,7 +1395,36 @@ function independentBannerOffset(group,x,z,preferred){
  return preferred;
 }
 
-function stepIndependentBanner(group,t,dt,travelling,changed,clearance=false){
+const bannerForegroundOffsets=[[0,.41],[.19,.36],[-.19,.36],[.34,.22],[-.34,.22]];
+const bannerHeroSideOffsets=[[0,.25],[.22,.15],[-.22,.15]];
+function warbandBannerOffset(group,x,z,banner,yaw){
+ const hero=group.hero,sn=Math.sin(yaw),cs=Math.cos(yaw);
+ const foreground=(dx,dz,depth)=>(x+dx-hero.x)*sn+(z+dz-hero.z)*cs>=depth;
+ const previous=banner?.foregroundOffset;
+ const nearby=previous&&previous[0]**2+previous[1]**2<=.41**2;
+ const hold=previous&&foreground(...previous,.08)&&independentBannerOpen(group,x+previous[0],z+previous[1]);
+ // A cached offset can survive minor camera motion or centroid drift.
+ if(nearby&&hold)return previous;
+ for(const offset of bannerOffsets){
+  const [dx,dz]=offset;
+  if(foreground(dx,dz,.13)&&independentBannerOpen(group,x+dx,z+dz,.015))return offset;
+ }
+ for(const [side,depth] of bannerForegroundOffsets){
+  const dx=side*cs+depth*sn,dz=depth*cs-side*sn;
+  if(foreground(dx,dz,.13)&&independentBannerOpen(group,x+dx,z+dz,.015))return [dx,dz];
+ }
+ if(hold)return previous;
+ // The hero can sit at the opposite edge of a deep formation. Try beside
+ // that edge, within one formation width of the soldiers' centroid.
+ for(const [side,depth] of bannerHeroSideOffsets){
+  const dx=hero.x-x+side*cs+depth*sn,dz=hero.z-z+depth*cs-side*sn;
+  if(dx*dx+dz*dz<=.78**2&&independentBannerOpen(group,x+dx,z+dz,.015))return [dx,dz];
+ }
+ if(nearby&&independentBannerOpen(group,x+previous[0],z+previous[1],.015))return previous;
+ return bannerOffsets[independentBannerOffset(group,x,z,banner?.offset??0)];
+}
+
+function stepIndependentBanner(group,t,dt,travelling,changed,clearance=false,foregroundYaw){
  let banner=group.banner;
  if(changed||!banner||t>=banner.next){
   let x=0,z=0;
@@ -1399,9 +1434,13 @@ function stepIndependentBanner(group,t,dt,travelling,changed,clearance=false){
   if(clearance){
    const centerChanged=!banner||changed||travelling||(x-banner.centerX)**2+(z-banner.centerZ)**2>.12**2;
    if(!centerChanged){x=banner.centerX;z=banner.centerZ;}
-   const offset=independentBannerOffset(group,x,z,banner?.offset??0),[dx,dz]=bannerOffsets[offset];
+   const foreground=foregroundYaw!==undefined;
+   const offset=foreground?0:independentBannerOffset(group,x,z,banner?.offset??0);
+   const placement=foreground?warbandBannerOffset(group,x,z,banner,foregroundYaw):bannerOffsets[offset];
+   const [dx,dz]=placement;
    if(!banner)banner=group.banner={x:x+dx,z:z+dz};
    banner.centerX=x;banner.centerZ=z;banner.offset=offset;
+   if(foreground)banner.foregroundOffset=placement;
    banner.goalX=x+dx;banner.goalZ=z+dz;
   }else{
    if(!banner)banner=group.banner={x,z,goalX:x,goalZ:z};
@@ -1432,6 +1471,7 @@ function prepareOccupation(t,dt){
  const unifiedRecovery=usesUnifiedRecoveryAnimation();
  const continuity=usesMovementContinuityAnimation();
  const readability=usesBattlefieldReadabilityAnimation();
+ const warbandVisibility=usesWarbandVisibilityAnimation();
  const updateGait=continuity&&dt>0;
  const stableBanners=usesStableBannerAnimation();
  const consolidated=usesConsolidatedAnimation();
@@ -1455,6 +1495,7 @@ function prepareOccupation(t,dt){
   let group=individualVisuals.get(s.id);
   if(!group){group={members:new Map(),next:-Infinity};individualVisuals.set(s.id,group);}
   const unifiedWarband=unified&&s.archetype==='hero';
+  const steadyWarband=warbandVisibility&&unifiedWarband;
   const steadyRegiment=readability&&s.archetype==='regiment';
   const backup=phase2RegimentHasBackup(s),half=s.regimentHalf??0;
   const formationChanged=!group.layout||group.formation!==s.formation;
@@ -1485,6 +1526,11 @@ function prepareOccupation(t,dt){
   const travelling=continuous&&!!s.route?.length;
   const arrived=group.travelling&&!travelling;
   const dx=s.x-(group.x??s.x),dz=s.z-(group.z??s.z);
+  const arrivalStep2=arrived?dx*dx+dz*dz:0;
+  // Only the last ordinary route step can carry a Warband pose across tiles.
+  const warbandCarry=steadyWarband&&arrived&&dt>0&&!slotsChanged&&arrivalStep2>1e-10&&
+   arrivalStep2<=Math.min(.10,.025+(s.moveVelocity||0)*dt)**2;
+  const regimentCarry=steadyRegiment&&arrived&&arrivalStep2<=.10**2;
   const justDeparted=travelling&&!group.travelling;
   group.x=s.x;group.z=s.z;group.travelling=travelling;
   const order=s.tacticalOrder;
@@ -1518,12 +1564,18 @@ function prepareOccupation(t,dt){
   // The movement controller has already resolved the turn. Use that fixed
   // destination during the pivot and keep the current displayed position.
   const finalHeading=unifiedRecovery&&turning?(s.turnTo??heading):heading;
+  const warbandRecovery=steadyWarband&&!travelling&&!turning&&!formationChanged&&!slotsChanged&&
+   (warbandCarry||!!group.warbandRecovery);
+  const recoveryFloor=steadyRegiment||warbandRecovery ? .06 : .55;
+  let warbandRecovering=false;
   let hero=null;
   if(unifiedWarband){
    const [x,z]=group.layout.hero,cs=Math.cos(finalHeading),sn=Math.sin(finalHeading);
    const gx=x*cs+z*sn,gz=-x*sn+z*cs;
    hero=group.hero??{x:gx,z:gz};
-   advanceFormationOffset(s,hero,gx,gz,dt,2.35);
+   if(warbandCarry)carryArrivalOffset(s,hero,dx,dz,looseMarchLimits.hero,true);
+   advanceFormationOffset(s,hero,gx,gz,dt,2.35,warbandRecovery ? .06 : .55);
+   warbandRecovering=warbandRecovery&&(hero.x-gx)**2+(hero.z-gz)**2>1e-10;
   }else if(group.layout.hero)hero=formationMemberOffset(s,group.layout.hero,4,true);
   group.hero=hero;
   const stance=s.stanceProgress??1;
@@ -1598,14 +1650,13 @@ function prepareOccupation(t,dt){
   if(!travelling)for(const m of group.members.values()){
    if(m.isBanner)continue;
    const aim=m.isBackup?backupTarget:target;
+   if(warbandCarry)carryArrivalOffset(s,m.off,dx,dz,looseMarchLimits.hero,true);
    if(safeRecovery||unifiedWarband&&!aim){
     // Keep the last march pose in world space when the army snaps to its
     // destination tile. Let individual recovery absorb that last tile step.
-    if(steadyRegiment&&arrived&&dx*dx+dz*dz<=.10**2){
-     const x=m.off.x-dx,z=m.off.z-dz;
-     if(x*x+z*z<=looseMarchLimits.regiment**2){m.off.x=x;m.off.z=z;}
-    }
-    const moved=advanceFormationOffset(s,m.off,m.goalX,m.goalZ,dt,m.profile.step,steadyRegiment ? .06 : .55);
+    if(regimentCarry)carryArrivalOffset(s,m.off,dx,dz,looseMarchLimits.regiment,false);
+    const moved=advanceFormationOffset(s,m.off,m.goalX,m.goalZ,dt,m.profile.step,recoveryFloor);
+    if(warbandRecovery&&(m.off.x-m.goalX)**2+(m.off.z-m.goalZ)**2>1e-10)warbandRecovering=true;
     m.localMoving=moved>dt*.14;
     if(moved)m.localPhase=(m.localPhase+moved*17)%(Math.PI*2);
     m.heading=stepAngle(m.heading,heading,12*dt);
@@ -1615,10 +1666,11 @@ function prepareOccupation(t,dt){
    const cue=m.isBackup?second:main,opening=m.isBackup?group.backupOpening:group.opening;
    sequenceOccupation(s,m,continuous?continuousOccupationCue(m,opening,cue,aim,t):cue,aim,t,dt,group.attackers);
   }
+  if(steadyWarband)group.warbandRecovery=warbandRecovering;
   const banner=group.members.get(0);
   if(unified){
    if(travelling)group.heading=heading;
-   stepIndependentBanner(group,t,dt,travelling,slotsChanged||justDeparted||arrived,unifiedRecovery);
+   stepIndependentBanner(group,t,dt,travelling,slotsChanged||justDeparted||arrived,unifiedRecovery,steadyWarband?cameraRig.yaw:undefined);
   }else if(banner?.isBanner){
    const stable=stableBanners&&!travelling&&!marching;
    if(stableBanners&&banner.stableCentroid!==stable){

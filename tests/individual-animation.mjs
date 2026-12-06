@@ -12,7 +12,7 @@ function runIndividualChecks(){
  const armyLifecycle=s=>s.lifecycle??(s.alive?'active':'inactive');
  let obstruction=null;
  const blocked=(x,z)=>x<0||z<0||x>=19||z>=15||x===obstruction?.[0]&&z===obstruction?.[1];
- const terrain=()=>0,net={mode:'solo'};
+ const terrain=()=>0,net={mode:'solo'},cameraRig={yaw:0};
  let dirty=false,state={phase:'combat',squads:[],enemies:[],strikes:[]};
  /* CONTROLLER */
  const checks=[];
@@ -754,6 +754,50 @@ function runIndividualChecks(){
  check('C07 immediate combat arrival keeps the C06 opening and active gait',
   readableGroup.target===activeEnemy&&readableGroup.opening.at===state.time&&
   [...readableGroup.members.values()].some(m=>m.gait>0));
+
+ const warbandVisibility='warband-visibility';
+ function warbandArrival(mode,finalStep=.024,enemyAtArrival=false){
+  const [unit,group]=recoverFixture('hero','balanced',false,mode);
+  unit.route=[{x:5,z:6}];
+  for(let i=1;i<=65;i++){unit.z+=.014;tick(i);}
+  const members=[...group.members.values()];
+  const worldZ=()=>[...members.map(m=>unit.z+m.off.z),unit.z+group.hero.z];
+  const before=worldZ(),stations=members.map(m=>m.stationSlot);
+  const enemy={id:43,x:unit.x,z:unit.z+finalStep+1,hp:120};
+  if(enemyAtArrival)state.enemies=[enemy];
+  unit.z+=finalStep;unit.route=[];tick(66);
+  const steps=worldZ().map((z,i)=>Math.abs(z-before[i]));
+  const opened=group.target===enemy&&group.opening.at===state.time;
+  for(let i=67;i<=170;i++)tick(i);
+  return {steps,opened,stations,finalStations:members.map(m=>m.stationSlot),
+   settled:settledAtStations(unit)&&members.every(m=>m.gait===0)&&!group.warbandRecovery};
+ }
+ const oldWarband=warbandArrival(readability),newWarband=warbandArrival(warbandVisibility);
+ check('C08 absorbs the last Warband step for all four soldiers and the displayed hero',
+  newWarband.steps.length===5&&newWarband.steps.every((step,i)=>step<oldWarband.steps[i]*.6));
+ check('C08 Warband recovery keeps the selected stations and eventually stops at each destination',
+  newWarband.settled&&newWarband.stations.join(',')===newWarband.finalStations.join(','));
+ check('C08 does not carry Warband presentation across a large position reset',
+  warbandArrival(warbandVisibility,.4).steps[4]===warbandArrival(readability,.4).steps[4]);
+ check('C08 Warband combat opening still occurs on the arrival frame',warbandArrival(warbandVisibility,.024,true).opened);
+ check('C08 Regiment marching and arrival retain the exact C07 trace summary',
+  JSON.stringify(measureStraightMarch(warbandVisibility))===JSON.stringify(newMarch));
+
+ for(const formation of ['balanced','shield','spear']){
+  const [unit,group]=recoverFixture('hero',formation,false,warbandVisibility);
+  const banner=group.banner,positions=[...group.members.values()].map(m=>[m.off.x,m.off.z]);
+  check(`C08 ${formation} banner starts in the clear camera foreground`,
+   banner.z-group.hero.z>=.13&&independentBannerOpen(group,banner.x,banner.z));
+  cameraRig.yaw=.018;for(let i=1;i<=36;i++)tick(i);
+  const {goalX,goalZ}=banner;
+  check(`C08 ${formation} banner holds its anchor through tiny camera changes`,
+   Math.hypot(banner.x-goalX,banner.z-goalZ)<1e-7);
+  cameraRig.yaw=Math.PI;for(let i=37;i<=210;i++)tick(i);
+  check(`C08 ${formation} banner follows a changed camera without affecting soldier stations`,
+   group.hero.z-banner.z>=.08&&Math.hypot(banner.x-banner.centerX,banner.z-banner.centerZ)<=.781&&
+   [...group.members.values()].every((m,i)=>m.off.x===positions[i][0]&&m.off.z===positions[i][1])&&settledAtStations(unit));
+  cameraRig.yaw=0;
+ }
 
  setIndividualAnimationMode('original');
  // CPU-only microbenchmark: 40 regiment detachments, 200 soldier stations,
