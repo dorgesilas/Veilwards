@@ -785,7 +785,8 @@ function usesStableBannerAnimation(){
  return individualAnimationMode==='hero-clearance'||individualAnimationMode==='simplified-clearance'||
   individualAnimationMode==='unrestricted-passage';
 }
-function usesMovementContinuityAnimation(){return individualAnimationMode==='movement-continuity';}
+function usesBattlefieldReadabilityAnimation(){return individualAnimationMode==='battlefield-readability';}
+function usesMovementContinuityAnimation(){return individualAnimationMode==='movement-continuity'||usesBattlefieldReadabilityAnimation();}
 function usesUnifiedRecoveryAnimation(){return individualAnimationMode==='unified-recovery'||usesMovementContinuityAnimation();}
 function usesUnifiedFormationAnimation(){return individualAnimationMode==='unified-formations'||usesUnifiedRecoveryAnimation();}
 function usesConsolidatedAnimation(){
@@ -797,7 +798,7 @@ function clearIndividualVisuals(){
  individualVisualTime=null;individualVisualPhase=null;
 }
 function setIndividualAnimationMode(mode){
- if(!['original','facing','responsive','occupation','coordinated','continuous','consolidated','hero-clearance','simplified-clearance','unrestricted-passage','unified-formations','unified-recovery','movement-continuity'].includes(mode))return false;
+ if(!['original','facing','responsive','occupation','coordinated','continuous','consolidated','hero-clearance','simplified-clearance','unrestricted-passage','unified-formations','unified-recovery','movement-continuity','battlefield-readability'].includes(mode))return false;
  if(individualAnimationMode!==mode){individualAnimationMode=mode;clearIndividualVisuals();dirty=true;}
  return true;
 }
@@ -1256,16 +1257,17 @@ function continuousOccupationCue(m,opening,committed,target,t){
 }
 
 const looseMarchLimits={regiment:1.45,hero:.98};
-function beginLooseMarch(s,m,t){
+function beginLooseMarch(s,m,t,steadyRegiment=false){
  const {off,gesture}=m,regiment=s.archetype==='regiment';
- const max=looseMarchLimits[s.archetype]-.20,scale=Math.min(regiment?1.14:1.04,max/Math.max(.001,Math.hypot(off.x,off.z)));
+ const max=looseMarchLimits[s.archetype]-.20,scale=Math.min(regiment?(steadyRegiment?1:1.14):1.04,
+  max/Math.max(.001,Math.hypot(off.x,off.z)));
  m.marchX=off.x*scale;m.marchZ=off.z*scale;
  const activity=Math.max(Math.abs(gesture.swing),gesture.draw,gesture.cast);
  m.departAt=t+(activity>.10?Math.min(.41,.13+activity*.31):0);
  m.detour=null;m.velocity=0;
 }
 
-function stepLooseMarch(s,m,heading,dx,dz,t,dt,consolidated,waypoint,spread){
+function stepLooseMarch(s,m,heading,dx,dz,t,dt,consolidated,waypoint,spread,steadyRegiment=false){
  const {off}=m,limit=looseMarchLimits[s.archetype];
  const oldX=off.x-dx,oldZ=off.z-dz;
  const lag=oldX*oldX+oldZ*oldZ;
@@ -1274,7 +1276,7 @@ function stepLooseMarch(s,m,heading,dx,dz,t,dt,consolidated,waypoint,spread){
   return;
  }
  m.departAt=t;
- const mix=Math.min(1,dt*(3.3+(m.slot%3)*.60));
+ const mix=Math.min(1,dt*(steadyRegiment?3.9:3.3+(m.slot%3)*.60));
  let goalX=waypoint?.x??m.marchX,goalZ=waypoint?.z??m.marchZ;
  if(spread){
   const lateral=spread.layout.soldiers[m.stationSlot??m.slot][0];
@@ -1353,10 +1355,10 @@ function stepFormationSpread(group,stance,heading,dt){
 
 // Viewer-local motion toward the authored station. A blocked step keeps its
 // destination so an unobstructed route can resume without a replan.
-function advanceFormationOffset(s,off,gx,gz,dt,speed){
+function advanceFormationOffset(s,off,gx,gz,dt,speed,minSpeed=.55){
  const dx=gx-off.x,dz=gz-off.z,distance2=dx*dx+dz*dz;
  if(distance2<=1e-10||dt<=0)return 0;
- const distance=Math.sqrt(distance2),step=Math.min(distance,dt*Math.min(speed,.55+6*distance));
+ const distance=Math.sqrt(distance2),step=Math.min(distance,dt*Math.min(speed,minSpeed+6*distance));
  const x=off.x+dx*step/distance,z=off.z+dz*step/distance;
  if(!occupationGroundOpen(s,x,z,off.x,off.z))return 0;
  off.x=x;off.z=z;
@@ -1429,6 +1431,7 @@ function prepareOccupation(t,dt){
  const unified=usesUnifiedFormationAnimation();
  const unifiedRecovery=usesUnifiedRecoveryAnimation();
  const continuity=usesMovementContinuityAnimation();
+ const readability=usesBattlefieldReadabilityAnimation();
  const updateGait=continuity&&dt>0;
  const stableBanners=usesStableBannerAnimation();
  const consolidated=usesConsolidatedAnimation();
@@ -1452,6 +1455,7 @@ function prepareOccupation(t,dt){
   let group=individualVisuals.get(s.id);
   if(!group){group={members:new Map(),next:-Infinity};individualVisuals.set(s.id,group);}
   const unifiedWarband=unified&&s.archetype==='hero';
+  const steadyRegiment=readability&&s.archetype==='regiment';
   const backup=phase2RegimentHasBackup(s),half=s.regimentHalf??0;
   const formationChanged=!group.layout||group.formation!==s.formation;
   const slotsChanged=group.soldiers!==s.soldiers||group.backup!==backup||group.half!==half;
@@ -1560,13 +1564,13 @@ function prepareOccupation(t,dt){
   if(travelling){
    if(reassign)assignCoordinatedStations(group,Math.cos(stationHeading),Math.sin(stationHeading));
    for(const m of group.members.values())if(!m.isBanner){
-    if(justDeparted||m.marchX===undefined)beginLooseMarch(s,m,t);
+    if(justDeparted||m.marchX===undefined)beginLooseMarch(s,m,t,steadyRegiment);
     if(reassign){
      const [x,z]=group.layout.soldiers[m.stationSlot??m.slot],station=localOff(x,z,stationHeading);
      m.marchX=station.x;m.marchZ=station.z;
     }
     stepLooseMarch(s,m,heading,dx,dz,t,dt,consolidated,yielding?m.heroYield:null,
-     group.formationSpread?group:null);
+     group.formationSpread?group:null,steadyRegiment);
     if(updateGait)stepOccupationGait(m,dt);
     sequenceOccupation(s,m,null,null,t,dt,group.attackers);
    }
@@ -1595,7 +1599,13 @@ function prepareOccupation(t,dt){
    if(m.isBanner)continue;
    const aim=m.isBackup?backupTarget:target;
    if(safeRecovery||unifiedWarband&&!aim){
-    const moved=advanceFormationOffset(s,m.off,m.goalX,m.goalZ,dt,m.profile.step);
+    // Keep the last march pose in world space when the army snaps to its
+    // destination tile. Let individual recovery absorb that last tile step.
+    if(steadyRegiment&&arrived&&dx*dx+dz*dz<=.10**2){
+     const x=m.off.x-dx,z=m.off.z-dz;
+     if(x*x+z*z<=looseMarchLimits.regiment**2){m.off.x=x;m.off.z=z;}
+    }
+    const moved=advanceFormationOffset(s,m.off,m.goalX,m.goalZ,dt,m.profile.step,steadyRegiment ? .06 : .55);
     m.localMoving=moved>dt*.14;
     if(moved)m.localPhase=(m.localPhase+moved*17)%(Math.PI*2);
     m.heading=stepAngle(m.heading,heading,12*dt);
@@ -1856,7 +1866,7 @@ function drawSquad(s,t){
  }
  // Regiment detachments no longer receive an always-on glowing ground disk.
  // The selected owner gets a low-opacity circular ring in renderVectorFX().
- if(showcase)return;
+ if(showcase||usesBattlefieldReadabilityAnimation())return;
  const health=clamp(s.hp/s.maxHp,0,1);draw(cube,x,baseY+1.36,z,.64,.045,.09,'#2e454e');if(health>.001)draw(cube,x-.32+.32*health,baseY+1.37,z,.64*health,.055,.10,health>.35?'#8ce5b9':'#ec9f88');
 }
 function drawEnemy(e,t){
@@ -2324,6 +2334,32 @@ function drawWhirlwindSwordTrail(scale){
   fxCtx.stroke();fxCtx.restore();
  }
 }
+function drawFieldHealthPills(){
+ const {w,h}=playableView,pixelsPerTile=h/cameraRig.span;
+ const width=clamp(pixelsPerTile*.82,18,clamp(w*.046,18,44));
+ const height=clamp(pixelsPerTile*.13,4.5,w<760?5.5:6.5);
+ const radius=height/2,offset=clamp(pixelsPerTile*.30,5,19);
+ fxCtx.save();fxCtx.strokeStyle='#f1f6f5';fxCtx.lineWidth=1;
+ for(const s of state.squads){
+  if(s.retired||!s.alive)continue;
+  const anchor=project(s.x,terrain(s.x,s.z),s.z);
+  const x=anchor.x-width/2,y=anchor.y+offset;
+  if(x<-width||x>w||y<-height||y>h)continue;
+  const health=clamp(s.hp/s.maxHp,0,1),critical=health>0&&health<=.25;
+  const fill=critical?'#f26969':health<.55?'#e5b365':'#80bda7';
+  fxCtx.globalAlpha=critical?1:.80;
+  fxCtx.fillStyle=health===1?fill:critical?'#4e2930':'#182932';
+  fxCtx.beginPath();fxCtx.roundRect(x,y,width,height,radius);fxCtx.fill();
+  if(health>0&&health<1){
+   fxCtx.save();fxCtx.clip();
+   fxCtx.fillStyle=fill;
+   fxCtx.fillRect(x,y,width*health,height);fxCtx.restore();
+  }
+  fxCtx.stroke();
+ }
+ fxCtx.restore();
+}
+
 function renderVectorFX(){
  const {w,h}=playableView;fxCtx.clearRect(0,0,w,h);
  const sunX=w*.93,sunY=h*.09,sunR=Math.max(w,h)*.48;
@@ -2345,6 +2381,7 @@ function renderVectorFX(){
  drawOwnedPaths(scale);
  drawDefensiveAreas();
  drawSelectedUnitCircle();
+ if(usesBattlefieldReadabilityAnimation())drawFieldHealthPills();
  drawManualTargetOrder();
  drawHeroFocusAim();
  renderSkillTimelineFx();

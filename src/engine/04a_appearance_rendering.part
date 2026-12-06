@@ -588,8 +588,45 @@ function buildBannerDesigns(settings,teamColor=null){
 }
 
 let bannerViewYaw,bannerViewTime,bannerViewCos,bannerViewSin;
+const fadedPoleGeometries=new Map();
+const fadedPoleMatrix=new THREE.Matrix4(),fadedPoleScale=new THREE.Vector3(),fadedPoleColor=new THREE.Color();
+let fadedPoleBatch=null,fadedPoleCount=0;
+
+function drawFadedPole(x,y,z,end,heading,scale,teamColor){
+ if(!fadedPoleCount){
+  const painted=paintedUnitGeometry(cube,heading);
+  let geometry=fadedPoleGeometries.get(painted);
+  if(!geometry){
+   geometry=painted.clone();
+   const positions=geometry.getAttribute('position'),shades=painted.getAttribute('color');
+   const rgba=new Float32Array(positions.count*4);
+   for(let i=0;i<positions.count;i++)
+    rgba.set([shades.getX(i),shades.getY(i),shades.getZ(i),positions.getY(i)+.5],i*4);
+   geometry.setAttribute('color',new THREE.BufferAttribute(rgba,4));
+   fadedPoleGeometries.set(painted,geometry);
+  }
+  if(!fadedPoleBatch||fadedPoleBatch.instanceMatrix.count<state.squads.length){
+   const material=fadedPoleBatch?.material??new THREE.MeshBasicMaterial({
+    vertexColors:true,transparent:true,depthWrite:false,side:THREE.BackSide,toneMapped:false
+   });
+   if(fadedPoleBatch){scene.remove(fadedPoleBatch);fadedPoleBatch.dispose();}
+   // The illustrated cube's triangles face inward. BackSide draws its exterior
+   // once so the far face does not accumulate a second layer of alpha.
+   fadedPoleBatch=new THREE.InstancedMesh(geometry,material,Math.max(16,state.squads.length));
+   fadedPoleBatch.frustumCulled=false;
+   fadedPoleBatch.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+   scene.add(fadedPoleBatch);
+  }else fadedPoleBatch.geometry=geometry;
+ }
+ fadedPoleScale.set(.035*scale,end-y,BANNER_POLE_DEPTH*scale);
+ fadedPoleMatrix.makeRotationY(heading).scale(fadedPoleScale).setPosition(x,(y+end)/2,z);
+ fadedPoleBatch.setMatrixAt(fadedPoleCount,fadedPoleMatrix);
+ fadedPoleBatch.setColorAt(fadedPoleCount++,fadedPoleColor.set(teamTint('#ead8b2',teamColor)));
+}
+
 function beginBannerFrame(){
  bannerFrame++;
+ fadedPoleCount=0;
  bannerUploads=0;bannerCpuMs=0;
  bannerTime=performance.now()/1000;
  if(usesConsolidatedAnimation()){
@@ -601,6 +638,14 @@ function beginBannerFrame(){
 }
 
 function finishBannerFrame(){
+ if(fadedPoleBatch){
+  fadedPoleBatch.visible=fadedPoleCount>0;
+  fadedPoleBatch.count=fadedPoleCount;
+  if(fadedPoleCount){
+   uploadFigureSphereAttribute(fadedPoleBatch.instanceMatrix,fadedPoleCount);
+   uploadFigureSphereAttribute(fadedPoleBatch.instanceColor,fadedPoleCount);
+  }
+ }
  for(const [id,entry] of bannerCloths){
   if(entry.frame===bannerFrame)continue;
   scene.remove(entry.cloth);entry.cloth.geometry.dispose();bannerCloths.delete(id);
@@ -613,6 +658,7 @@ function finishBannerFrame(){
 }
 
 function clearBannerCloths(){
+ if(fadedPoleBatch)fadedPoleBatch.visible=false;
  for(const {cloth} of bannerCloths.values()){
   scene.remove(cloth);
   cloth.geometry.dispose();
@@ -663,7 +709,17 @@ function drawAppearanceBanner(part,family,type,classColor,id,x,y,z,heading,scale
   productionBannerDesigns.set(teamColor,buildBannerDesigns(PRODUCTION_BANNERS,teamColor));
  const designs=appearance?bannerDesigns:productionBannerDesigns.get(teamColor);
  const vertical=family==='warband',design=designs[family][type];
- const {width,height,pole}=design,base=independent?.76:.435,top=pole-(vertical?.11:.10);
+ const {width,height,pole}=design,top=pole-(vertical?.11:.10);
+ let base=independent?.76:.435;
+ if(independent&&usesBattlefieldReadabilityAnimation()){
+  const ground=groundAtWorld(x,z),tip=y+pole*scale;
+  const floor=ground-tileCompressionAt(Math.round(x+MAP_CENTER.x),Math.round(z+(H-1)/2),state.time);
+  if(floor<tip){
+   const midpoint=(floor+tip)/2;
+   drawFadedPole(x,floor,z,midpoint,heading,scale,teamColor);
+   base=(midpoint-y)/scale;
+  }
+ }
  const poleX=independent?0:vertical?-.16:-.11,depth=independent?0:-.025;
  const left=vertical?poleX-width/2:poleX;
  part(cube,poleX,(base+pole)/2,depth,.035,pole-base,BANNER_POLE_DEPTH,'#ead8b2');

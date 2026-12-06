@@ -724,6 +724,37 @@ function runIndividualChecks(){
  check('C06 valid combat opens immediately while individual gait is still active',
   steadyGroup.target===arrivalEnemy&&steadyGroup.opening.at===state.time&&existing.some(m=>m.gait>0));
 
+ const readability='battlefield-readability';
+ function measureStraightMarch(mode){
+  const [unit,g]=recoverFixture('regiment','balanced',false,mode),members=[...g.members.values()];
+  const extent=()=>Math.max(...members.map(m=>Math.hypot(m.off.x-members[1].off.x,m.off.z-members[1].off.z)));
+  const restExtent=extent();
+  unit.route=[{x:5,z:6}];
+  let marchExtent=0;
+  for(let i=1;i<=65;i++){unit.z+=.014;tick(i);marchExtent=Math.max(marchExtent,extent());}
+  const before=members.map(m=>({x:unit.x+m.off.x,z:unit.z+m.off.z}));
+  unit.z+=.024;unit.route=[];tick(66);
+  const worldStep=Math.max(...members.map((m,i)=>Math.hypot(unit.x+m.off.x-before[i].x,unit.z+m.off.z-before[i].z)));
+  const active=members.some(m=>m.gait>.6);
+  for(let i=67;i<=170;i++)tick(i);
+  return {restExtent,marchExtent,worldStep,active,settled:settledAtStations(unit)&&members.every(m=>m.gait===0)};
+ }
+ const oldMarch=measureStraightMarch(continuity),newMarch=measureStraightMarch(readability);
+ check('C07 Regiment uses the existing spread without directional expansion from the march response',
+  oldMarch.marchExtent>oldMarch.restExtent*1.10&&Math.abs(newMarch.marchExtent-newMarch.restExtent)<.001);
+ check('C07 absorbs the last tile step into individual recovery and still reaches all stations',
+  newMarch.worldStep<.014&&newMarch.worldStep<oldMarch.worldStep*.6&&newMarch.active&&newMarch.settled);
+ const [readable,readableGroup]=recoverFixture('regiment','balanced',false,readability);
+ readable.route=[{x:5,z:7}];readableGroup.members.get(0).gesture.swing=.9;tick(1);
+ check('C07 keeps the cosmetic departure cap while retaining the member march origin',
+  readableGroup.members.get(0).departAt-state.time<=.41+1e-9&&readableGroup.members.get(0).marchX===0);
+ for(let i=2;i<=30;i++){readable.z+=.013;tick(i);}
+ const activeEnemy={id:42,x:readable.x,z:readable.z+1,hp:120};
+ state.enemies=[activeEnemy];readable.route=[];tick(31);
+ check('C07 immediate combat arrival keeps the C06 opening and active gait',
+  readableGroup.target===activeEnemy&&readableGroup.opening.at===state.time&&
+  [...readableGroup.members.values()].some(m=>m.gait>0));
+
  setIndividualAnimationMode('original');
  // CPU-only microbenchmark: 40 regiment detachments, 200 soldier stations,
  // 100 enemy candidates, changing route direction and threat positions.
