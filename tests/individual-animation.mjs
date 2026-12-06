@@ -799,6 +799,33 @@ function runIndividualChecks(){
   cameraRig.yaw=0;
  }
 
+ const anchoring='warband-anchoring';
+ const [anchoredUnit,anchoredGroup]=recoverFixture('hero','balanced',false,anchoring);
+ const anchoredFlag=anchoredGroup.banner;
+ check('C09 starts in the front-right tactical wedge',anchoredFlag.x===.22&&anchoredFlag.z===.14);
+ for(let i=1;i<=110;i++){cameraRig.yaw=i*.09;tick(i);}
+ check('C09 camera motion cannot shift the local anchor',anchoredFlag.x===.22&&anchoredFlag.z===.14);
+ anchoredUnit.formation='spear';tick(111);
+ check('C09 formation change eases inside the shared wedge',anchoredFlag.goalX===.25&&anchoredFlag.goalZ===.20&&
+  Math.hypot(anchoredFlag.x-.22,anchoredFlag.z-.14)<=.16/60+1e-9);
+ check('C09 uses the exact C08 Warband and Regiment recovery summaries',
+  JSON.stringify(warbandArrival(anchoring))===JSON.stringify(newWarband)&&
+  JSON.stringify(measureStraightMarch(anchoring))===JSON.stringify(newMarch));
+
+ const crossing={off:{x:.22,z:.04}},localGroup={hero:null,members:new Map([[3,crossing]])};
+ const stepFlag=t=>stepIndependentBanner(localGroup,t,1/60,false,false,true,undefined,0);
+ stepFlag(0);stepFlag(.28);
+ check('C09 waits for a second overlap sample before adjusting',localGroup.banner.goalX===.22);
+ stepFlag(.57);
+ const shifted=localGroup.banner;
+ check('C09 resolves persistent overlap within the wedge at the local speed cap',shifted.goalX===.25&&
+  Math.hypot(shifted.x-.22,shifted.z-.14)<=.16/60+1e-9);
+ localGroup.members.delete(3);stepFlag(.86);
+ check('C09 retains the local goal after the foreground soldier is lost',shifted.goalX===.25&&shifted.goalZ===.20);
+ localGroup.hero={x:.25,z:.15};stepFlag(1.15);stepFlag(1.45);
+ check('C09 accepts unavoidable local clipping without starting another move',shifted.goalX===.25&&shifted.goalZ===.20&&
+  !independentBannerOpen(localGroup,shifted.goalX,shifted.goalZ,-.04));
+
  setIndividualAnimationMode('original');
  // CPU-only microbenchmark: 40 regiment detachments, 200 soldier stations,
  // 100 enemy candidates, changing route direction and threat positions.

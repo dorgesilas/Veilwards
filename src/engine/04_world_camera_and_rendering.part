@@ -785,7 +785,7 @@ function usesStableBannerAnimation(){
  return individualAnimationMode==='hero-clearance'||individualAnimationMode==='simplified-clearance'||
   individualAnimationMode==='unrestricted-passage';
 }
-function usesWarbandVisibilityAnimation(){return individualAnimationMode==='warband-visibility';}
+function usesWarbandVisibilityAnimation(){return individualAnimationMode==='warband-visibility'||individualAnimationMode==='warband-anchoring';}
 function usesBattlefieldReadabilityAnimation(){return individualAnimationMode==='battlefield-readability'||usesWarbandVisibilityAnimation();}
 function usesMovementContinuityAnimation(){return individualAnimationMode==='movement-continuity'||usesBattlefieldReadabilityAnimation();}
 function usesUnifiedRecoveryAnimation(){return individualAnimationMode==='unified-recovery'||usesMovementContinuityAnimation();}
@@ -799,7 +799,7 @@ function clearIndividualVisuals(){
  individualVisualTime=null;individualVisualPhase=null;
 }
 function setIndividualAnimationMode(mode){
- if(!['original','facing','responsive','occupation','coordinated','continuous','consolidated','hero-clearance','simplified-clearance','unrestricted-passage','unified-formations','unified-recovery','movement-continuity','battlefield-readability','warband-visibility'].includes(mode))return false;
+ if(!['original','facing','responsive','occupation','coordinated','continuous','consolidated','hero-clearance','simplified-clearance','unrestricted-passage','unified-formations','unified-recovery','movement-continuity','battlefield-readability','warband-visibility','warband-anchoring'].includes(mode))return false;
  if(individualAnimationMode!==mode){individualAnimationMode=mode;clearIndividualVisuals();dirty=true;}
  return true;
 }
@@ -1424,9 +1424,40 @@ function warbandBannerOffset(group,x,z,banner,yaw){
  return bannerOffsets[independentBannerOffset(group,x,z,banner?.offset??0)];
 }
 
-function stepIndependentBanner(group,t,dt,travelling,changed,clearance=false,foregroundYaw){
+// Army-relative translations in map axes. Positive X/Z put the pole on the
+// front-right side in the default tactical camera. The points and the paths
+// between them stay inside the same small wedge for all formations.
+const warbandAnchorPoints=[[.22,.14],[.25,.20],[.30,.14],[.27,.10]];
+function updateWarbandBannerAnchor(group,banner,home,t,travelling){
+ if(banner?.home!==home){
+  const [x,z]=warbandAnchorPoints[home];
+  if(!banner)banner=group.banner={x,z};
+  banner.home=home;banner.goalX=x;banner.goalZ=z;
+  banner.next=t+.28;banner.overlap=false;
+ }
+ if(travelling){banner.overlap=false;return banner;}
+ if(t<banner.next)return banner;
+ banner.next=t+.28;
+ const overlap=!independentBannerOpen(group,banner.goalX,banner.goalZ,-.04);
+ if(overlap&&banner.overlap){
+  // Compare only local candidates. Keep the current point if no alternative
+  // clears the group with a little room to spare.
+  banner.next=t+.84;
+  for(const [x,z] of warbandAnchorPoints){
+   if(!independentBannerOpen(group,x,z,-.015))continue;
+   banner.goalX=x;banner.goalZ=z;banner.next=t+.28;
+   break;
+  }
+  banner.overlap=false;
+ }else banner.overlap=overlap;
+ return banner;
+}
+
+function stepIndependentBanner(group,t,dt,travelling,changed,clearance=false,foregroundYaw,anchorHome){
  let banner=group.banner;
- if(changed||!banner||t>=banner.next){
+ const anchored=anchorHome!==undefined;
+ if(anchored)banner=updateWarbandBannerAnchor(group,banner,anchorHome,t,travelling);
+ else if(changed||!banner||t>=banner.next){
   let x=0,z=0;
   const count=group.members.size;
   for(const {off} of group.members.values()){x+=off.x;z+=off.z;}
@@ -1452,7 +1483,8 @@ function stepIndependentBanner(group,t,dt,travelling,changed,clearance=false,for
  }
  const dx=banner.goalX-banner.x,dz=banner.goalZ-banner.z,d2=dx*dx+dz*dz;
  if(d2>1e-8){
-  const scale=Math.min(1,dt*(travelling?2.2:.46)/Math.sqrt(d2));
+  const speed=anchored?.16:travelling?2.2:.46;
+  const scale=Math.min(1,dt*speed/Math.sqrt(d2));
   banner.x+=dx*scale;banner.z+=dz*scale;
  }
 }
@@ -1472,6 +1504,7 @@ function prepareOccupation(t,dt){
  const continuity=usesMovementContinuityAnimation();
  const readability=usesBattlefieldReadabilityAnimation();
  const warbandVisibility=usesWarbandVisibilityAnimation();
+ const anchorWarband=individualAnimationMode==='warband-anchoring';
  const updateGait=continuity&&dt>0;
  const stableBanners=usesStableBannerAnimation();
  const consolidated=usesConsolidatedAnimation();
@@ -1670,7 +1703,9 @@ function prepareOccupation(t,dt){
   const banner=group.members.get(0);
   if(unified){
    if(travelling)group.heading=heading;
-   stepIndependentBanner(group,t,dt,travelling,slotsChanged||justDeparted||arrived,unifiedRecovery,steadyWarband?cameraRig.yaw:undefined);
+   const anchorHome=anchorWarband&&unifiedWarband?(s.formation==='spear'?1:0):undefined;
+   stepIndependentBanner(group,t,dt,travelling,slotsChanged||justDeparted||arrived,unifiedRecovery,
+    steadyWarband&&!anchorWarband?cameraRig.yaw:undefined,anchorHome);
   }else if(banner?.isBanner){
    const stable=stableBanners&&!travelling&&!marching;
    if(stableBanners&&banner.stableCentroid!==stable){
