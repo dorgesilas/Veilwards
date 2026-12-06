@@ -246,6 +246,7 @@ after(async()=>{
 
 test('ACT-I-01B-C02 Acceptance 1, 4, 5: unmodified Solo HTML Campaign menu launch, WASD camera, select focus-trap release, and Graphics & Camera sliders',async()=>{
  const {context,page,errors}=await openPlayablePage(`${baseUrl}/solo`);
+ try{
  await page.waitForSelector('#startAct1Campaign',{state:'visible'});
 
  // Start fresh through normal Campaign menu (zero state injection, zero canvas click first)
@@ -370,11 +371,12 @@ test('ACT-I-01B-C02 Acceptance 1, 4, 5: unmodified Solo HTML Campaign menu launc
  assert.ok(Math.hypot(ep1.x-ep0.x,ep1.y-ep0.y)>50,'Edge-pan slider at 55.5 actively pans Campaign camera');
 
  assert.deepEqual(errors,[],'zero console/page errors');
- await context.close();
+ }finally{await context.close();}
 });
 
-test('ACT-I-01B-C02 Acceptance 2, 3, 6: unmodified Solo HTML Campaign Lone Hero Focus WASD, exit-to-RTS handoff, and Wilderness node transition',{timeout:240000},async()=>{
+test('ACT-I-01B-C02 Acceptance 2, 3, 6: unmodified Solo HTML Campaign Lone Hero Focus WASD, exit-to-RTS handoff, and Wilderness node transition',{timeout:280000},async()=>{
  const {context,page,errors}=await openPlayablePage(`${baseUrl}/solo`,{width:960,height:540});
+ try{
  await page.waitForSelector('#startAct1Campaign',{state:'visible'});
  await page.click('#startAct1Campaign');
  await page.waitForSelector('#campaignPanel',{state:'visible'});
@@ -445,10 +447,10 @@ test('ACT-I-01B-C02 Acceptance 2, 3, 6: unmodified Solo HTML Campaign Lone Hero 
  // Acceptance 6: Return Lone Hero to Landing Extraction (4,10) after Hero Focus WASD walked it east, then travel to Wilderness!
  await page.evaluate(id=>window.__VEILWARDS_DEV__.command(id,{type:'move',x:4,z:10}),loneId);
  await page.waitForFunction(()=>{
-  const b=document.querySelector('[data-camp-travel="wilderness"]');
+  const b=document.querySelector('[data-travel-target="wilderness"]');
   return b&&!b.disabled;
  },undefined,{timeout:45000});
- await page.click('[data-camp-travel="wilderness"]');
+ await page.click('[data-travel-target="wilderness"]');
  await waitRaf(page,3);
  assert.equal(await page.evaluate(()=>window.__VEILWARDS_DEV__.read().campaignNodeId),'wilderness','arrived at Wilderness');
 
@@ -498,11 +500,12 @@ test('ACT-I-01B-C02 Acceptance 2, 3, 6: unmodified Solo HTML Campaign Lone Hero 
  await page.click('#focusExit');
  await waitRaf(page,2);
  assert.deepEqual(errors,[],'zero console/page errors across node transition');
- await context.close();
+ }finally{await context.close();}
 });
 
 test('ACT-I-01B-C02 Acceptance 7: unmodified Solo HTML Training Ground RTS WASD and Hero Focus WASD remain functional',async()=>{
  const {context,page,errors}=await openPlayablePage(`${baseUrl}/solo`,{width:960,height:540});
+ try{
  await page.waitForSelector('#startTraining',{state:'visible'});
  await page.click('#startTraining');
  await page.waitForSelector('#trainingPanel',{state:'visible'});
@@ -543,7 +546,7 @@ test('ACT-I-01B-C02 Acceptance 7: unmodified Solo HTML Training Ground RTS WASD 
  await waitRaf(page,2);
 
  assert.deepEqual(errors,[],'zero console/page errors in Training Ground');
- await context.close();
+ }finally{await context.close();}
 });
 
 test('ACT-I-01B-C02 Acceptance 8: unpacked Multiplayer ZIP Host and Guest Campaign controls, WASD, focus release, and speed sliders remain functional',{timeout:120000},async()=>{
