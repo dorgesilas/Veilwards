@@ -127,6 +127,11 @@ function activateControlGroup(number,now=performance.now()){
  if(twice&&focus>=0)centerCameraOnSquad(focus);
  return ids.length;
 }
+function focusBattlefieldCanvas(){
+ if(typeof canvas==='undefined'||!canvas?.focus)return;
+ if($('graphicsDialog')?.open||$('rotateDevice')?.open||!$('lobby')?.hidden||!$('upgradeLedger')?.hidden)return;
+ if(document.activeElement!==canvas){try{canvas.focus({preventScroll:true});}catch{}}
+}
 function useControlGroupButton(number){
  const mode=$('controlGroupAction').value;
  if(!Number.isInteger(number)||number<1||number>MAX_CONTROL_GROUPS)return;
@@ -134,6 +139,7 @@ function useControlGroupButton(number){
   assignControlGroup(number,mode==='add');$('controlGroupAction').value='select';refreshSelectionUI();
   notify(`Group ${number}: ${controlGroupMembers(number).length} squads`,1.4);
  }else activateControlGroup(number);
+ focusBattlefieldCanvas();
 }
 function updateSelectionTools(){
  const tools=$('selectionTools');if(!tools)return;tools.hidden=state.phase!=='combat';
@@ -692,7 +698,7 @@ function syncHeroFocusHUD(){
 function activateHeroFocus(profile='pc'){
  if(viewerFocusSession())return false;
  cancelSessionInput();
- if(!enterViewerFocus(profile))return false;hover=null;syncHeroFocusHUD();
+ if(!enterViewerFocus(profile))return false;hover=null;syncHeroFocusHUD();focusBattlefieldCanvas();
  return true;
 }
 function focusPinchDistance(){
@@ -1008,6 +1014,7 @@ canvas.addEventListener('pointerdown',e=>{
  if(net.frameFatal)return;
  const vcActive=typeof virtualCursor!=='undefined'&&virtualCursor.active;
  if(!vcActive&&e.button===0&&e.pointerType==='mouse'&&canConfineFullscreenCursor()){
+  focusBattlefieldCanvas();
   if(requestFullscreenCursorConfinement('canvas-click',false,canvasPos(e))){
    if(e.cancelable)e.preventDefault();
    return;
@@ -1022,10 +1029,11 @@ canvas.addEventListener('pointerdown',e=>{
   }
   if(e.button===2){
    if(e.cancelable)e.preventDefault();
-   if(!virtualCursor.overHud)virtualRightDown={pid:e.pointerId,x:virtualCursor.x,y:virtualCursor.y};
+   if(!virtualCursor.overHud){focusBattlefieldCanvas();virtualRightDown={pid:e.pointerId,x:virtualCursor.x,y:virtualCursor.y};}
    return;
   }
  }
+ focusBattlefieldCanvas();
  const focus=viewerFocusSession();
  if(focus){
   if(state.paused)return;
@@ -1559,8 +1567,8 @@ window.addEventListener('keydown',e=>{
   if(now-virtualCursor.lastUnlockAt<300){e.preventDefault();return;}
  }
  if(e.key.toLowerCase()==='escape'&&state?.phase==='shop'&&pendingShopPurchase){e.preventDefault();cancelShopPurchase();return}
- const active=document.activeElement,choiceInput=active?.tagName==='INPUT'&&['checkbox','radio','button'].includes(active.type);
- if((['INPUT','TEXTAREA','SELECT'].includes(active?.tagName)&&!choiceInput)||active?.isContentEditable||e.isComposing||!$('upgradeLedger').hidden||!$('lobby').hidden||$('graphicsDialog')?.open||$('rotateDevice')?.open||state.phase!=='combat'||state.ended)return;
+ const active=document.activeElement,activeHidden=!!active?.closest?.('[hidden],[inert]'),choiceInput=active?.tagName==='INPUT'&&['checkbox','radio','button'].includes(active.type);
+ if((!activeHidden&&((['INPUT','TEXTAREA','SELECT'].includes(active?.tagName)&&!choiceInput)||active?.isContentEditable))||e.isComposing||!$('upgradeLedger').hidden||!$('lobby').hidden||$('graphicsDialog')?.open||$('rotateDevice')?.open||state.phase!=='combat'||state.ended)return;
  if(e.key===' '&&(choiceInput||['BUTTON','SUMMARY'].includes(active?.tagName)))return;
  // Physical digits survive Shift punctuation. Ctrl+Shift+digit is a Set
  // alternative; native Ctrl+digit may be reserved by the browser tab strip.

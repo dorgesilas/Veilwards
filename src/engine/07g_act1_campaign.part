@@ -1410,6 +1410,7 @@ function syncAct1CampaignGuest(pkt,prevNodeId=null){
   makeCards();
   if(typeof syncHUD==='function')syncHUD();
   if(typeof renderFlow==='function')renderFlow();
+  if(typeof focusBattlefieldCanvas==='function')focusBattlefieldCanvas();
  }
  if(pkt.ended&&$('endOverlay')){
   $('endOverlay').hidden=false;
@@ -1659,6 +1660,7 @@ function activateViewerCampaignNode(nodeId,owner=net.slot,options=null){
  makeCards();
  syncHUD();
  renderFlow();
+ if(typeof focusBattlefieldCanvas==='function')focusBattlefieldCanvas();
  return true;
 }
 

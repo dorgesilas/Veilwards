@@ -113,7 +113,7 @@ function startTrainingGround(){
  selected=-1;trainingPlacementArmed=false;trainingDamageTarget=null;trainingDamageLastHit=null;trainingDamagePickerStamp='';trainingDamageReason='';
  // Restore any cached terrain outlines/occlusion and start at the center.
  resetCameraView();uiStamp='';cardsStamp='';dirty=true;
- makeCards();syncHUD();renderFlow();notify('Training Ground · Choose a unit and place it on a tile.',3);
+ makeCards();syncHUD();renderFlow();if(typeof focusBattlefieldCanvas==='function')focusBattlefieldCanvas();notify('Training Ground · Choose a unit and place it on a tile.',3);
  return true;
 }
 // Pick the longest straight, unobstructed segment up to six tiles from the

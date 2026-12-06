@@ -343,8 +343,9 @@ function desktopKeyboardPanBlockedReason(){
  if(typeof viewerFocusSession==='function'&&viewerFocusSession())return 'hero-focus';
  if(typeof document!=='undefined'&&document.hidden)return 'hidden';
  const active=typeof document!=='undefined'?document.activeElement:null;
+ const activeHidden=!!active?.closest?.('[hidden],[inert]');
  const choiceInput=active?.tagName==='INPUT'&&['checkbox','radio','button'].includes(active.type);
- if((['INPUT','TEXTAREA','SELECT'].includes(active?.tagName)&&!choiceInput)||active?.isContentEditable)return 'typing';
+ if(!activeHidden&&((['INPUT','TEXTAREA','SELECT'].includes(active?.tagName)&&!choiceInput)||active?.isContentEditable))return 'typing';
  const openEl=id=>{
   const el=typeof $==='function'?$(id):null;
   if(!el)return false;
@@ -366,6 +367,7 @@ function desktopKeyboardPanBlocked(){
 function getDesktopCameraDiagnostics(){
  const fsEl=typeof document!=='undefined'?(document.fullscreenElement||document.webkitFullscreenElement||null):null;
  const plEl=typeof document!=='undefined'?(document.pointerLockElement||null):null;
+ const active=typeof document!=='undefined'?document.activeElement:null;
  return {
   config:getDesktopCameraConfig(),
   virtualCursor:{
@@ -377,6 +379,7 @@ function getDesktopCameraDiagnostics(){
   edgeBlockReason:desktopEdgePanBlockedReason(),
   wasdKeys:[...desktopCameraKeys],
   wasdBlockReason:desktopKeyboardPanBlockedReason(),
+  activeElement:active?{tag:active.tagName,id:active.id||'',hidden:!!active.closest?.('[hidden],[inert]')}:null,
   fullscreenActive:!!fsEl,
   pointerLocked:typeof canvas!=='undefined'&&plEl===canvas,
   activePointers:typeof activeCanvasPointers!=='undefined'?activeCanvasPointers.size:0,

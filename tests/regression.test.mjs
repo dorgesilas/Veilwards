@@ -10681,6 +10681,114 @@ test('ACT-I-01B-C01: strict Hero Focus separation and zero key leakage across re
  assert.equal(runInContext('desktopCameraKeys.size',h.ctx),0,'battlefield reset clears held RTS WASD keys');
 });
 
+test('ACT-I-01B-C02: battlefield focus transfer releases HUD select focus trap for both RTS WASD and Hero Focus WASD',()=>{
+ const h=makeHarness();
+ h.ctx.$('lobby').hidden=true;
+ h.ctx.$('upgradeLedger').hidden=true;
+ const navStart=renderer.indexOf('// C01-C — Configurable Desktop RTS Camera Navigation');
+ const navEnd=renderer.indexOf('const playableView=',navStart);
+ runInContext(`
+  globalThis.CAMERA_DEFAULT_SPAN=16.6;
+  globalThis.cameraFollow={active:false,saved:null,restore:null,span:null};
+  globalThis.cameraCenter={target:null};
+  globalThis.cancelCameraCenter=()=>{cameraCenter.target=null;};
+  globalThis.stopCameraFollow=()=>{cameraFollow.active=false;cameraFollow.restore=null;};
+  globalThis.framePhase='camera';
+  globalThis.moveCameraKeys=(dx,dz)=>{cameraRig.x+=dx;cameraRig.z+=dz;cameraOperations.push(['keys',dx,dz]);};
+ `,h.ctx);
+ runInContext(renderer.slice(navStart,navEnd),h.ctx);
+
+ const canvas=h.ctx.canvas;
+ let canvasFocused=0;
+ canvas.focus=()=>{canvasFocused++;h.ctx.document.activeElement=canvas;};
+ assert.equal(runInContext('startAct1Campaign()',h.ctx),true);
+ assert.ok(canvasFocused>=1,'startAct1Campaign / activateViewerCampaignNode focuses battlefield canvas');
+
+ const keydown=h.keys[0];
+ const keyup=h.globalHandlers.get('keyup');
+ const pointerdown=h.pointerHandlers.get('pointerdown');
+ const fire=(fn,key)=>fn({key,code:'Key'+key.toUpperCase(),preventDefault(){},ctrlKey:false,metaKey:false,altKey:false,shiftKey:false,repeat:false,isComposing:false});
+
+ // 1) Visible <select> (#controlGroupAction) blocks keyboard while actively focused, then canvas pointerdown releases it!
+ const sel=h.ctx.$('controlGroupAction');
+ sel.tagName='SELECT';sel.closest=()=>null;
+ h.ctx.document.activeElement=sel;
+ fire(keydown,'d');
+ assert.equal(runInContext('desktopCameraKeys.size',h.ctx),0,'visible focused <select> blocks RTS WASD while interacting with select');
+ assert.equal(runInContext('desktopKeyboardPanBlockedReason()',h.ctx),'no-keys');
+ runInContext('desktopCameraKeys.add("d")',h.ctx);
+ assert.equal(runInContext('desktopKeyboardPanBlockedReason()',h.ctx),'typing');
+ runInContext('desktopCameraKeys.clear()',h.ctx);
+
+ // Clicking the battlefield canvas must transfer focus to canvas BEFORE preventDefault(), freeing both RTS and Hero Focus WASD!
+ pointerdown({button:0,pointerType:'mouse',pointerId:1,clientX:400,clientY:300,buttons:1,cancelable:true,preventDefault(){}});
+ assert.equal(h.ctx.document.activeElement,canvas,'canvas pointerdown transfers activeElement from <select> to canvas');
+ fire(keydown,'d');
+ assert.equal(runInContext('desktopCameraKeys.has("d")',h.ctx),true,'RTS WASD works immediately after clicking canvas');
+ fire(keyup,'d');
+
+ // 2) Hidden/inert <select> (e.g. #soloAiCount inside hidden #mainMenu) NEVER blocks RTS WASD or Hero Focus WASD!
+ const hiddenSel={tagName:'SELECT',id:'soloAiCount',closest:selStr=>selStr.includes('hidden')?{id:'mainMenu'}:null};
+ h.ctx.document.activeElement=hiddenSel;
+ fire(keydown,'w');
+ assert.equal(runInContext('desktopCameraKeys.has("w")',h.ctx),true,'hidden <select> never blocks RTS WASD');
+ assert.equal(runInContext('desktopKeyboardPanBlockedReason()',h.ctx),null,'desktopKeyboardPanBlockedReason ignores hidden <select>');
+ fire(keyup,'w');
+
+ // 3) Entering Hero Focus via activateHeroFocus() also releases a visible focused <select> and transfers WASD to Hero movement!
+ runInContext('act1Campaign.walletByOwner[0]=40;campaignSyncSharedWalletsToNode();',h.ctx);
+ const rec=runInContext('campaignRecruit(0,"lone:vanguard")',h.ctx);
+ assert.equal(rec.ok,true);
+ const loneId=rec.squadIds[0];
+ runInContext(`setSelected(${loneId});`,h.ctx);
+ h.ctx.document.activeElement=sel;
+ assert.equal(runInContext('activateHeroFocus("pc")',h.ctx),true,'activateHeroFocus succeeds');
+ assert.equal(h.ctx.document.activeElement,canvas,'activateHeroFocus transfers focus from <select> to canvas');
+ const before=runInContext(`(()=>{const s=squadById(${loneId});return {x:s.x,z:s.z};})()`,h.ctx);
+ fire(keydown,'d');
+ assert.equal(runInContext('focusView.keys.has("d")',h.ctx),true,'Hero Focus receives D');
+ assert.equal(runInContext('desktopCameraKeys.size',h.ctx),0,'RTS WASD stays empty during Hero Focus');
+ for(let i=0;i<10;i++){runInContext('updateViewerFocusInput();update(0.05,0.05);',h.ctx);}
+ fire(keyup,'d');
+ const after=runInContext(`(()=>{const s=squadById(${loneId});return {x:s.x,z:s.z};})()`,h.ctx);
+ assert.ok(Math.hypot(after.x-before.x,after.z-before.z)>0.4,'Hero Focus WASD moves Lone Hero in Act I Campaign');
+
+ // 4) Exit Hero Focus -> RTS WASD immediately restored, and survives Beachhead -> Wilderness node transition!
+ runInContext('stopViewerFocus();',h.ctx);
+ const cam0=runInContext('({...cameraRig})',h.ctx);
+ fire(keydown,'d');
+ assert.equal(runInContext('stepDesktopKeyboardPan(0.05)',h.ctx),true,'RTS WASD restored after Hero Focus exit');
+ fire(keyup,'d');
+ const cam1=runInContext('({...cameraRig})',h.ctx);
+ assert.ok(Math.hypot(cam1.x-cam0.x,cam1.z-cam0.z)>0.2,'RTS camera moved after Hero Focus exit');
+
+ // Unlock Wilderness, travel, verify both sliders, RTS WASD, and Hero Focus WASD survive node transition!
+ runInContext(`
+  act1Campaign.unlockedNodes.push('wilderness');
+  act1Campaign.completedNodes.add('beachhead');
+  travelCampaignOwner(0,'wilderness',{force:true});
+ `,h.ctx);
+ assert.equal(runInContext('state.campaignNodeId',h.ctx),'wilderness');
+ assert.equal(h.ctx.document.activeElement,canvas,'node transition keeps canvas focused');
+ runInContext('setDesktopCameraConfig({wasdPanSpeed:55.5,edgePanSpeed:55.5});',h.ctx);
+ const wCam0=runInContext('({...cameraRig})',h.ctx);
+ fire(keydown,'w');
+ assert.equal(runInContext('stepDesktopKeyboardPan(0.05)',h.ctx),true,'RTS WASD works in Wilderness after node transition');
+ fire(keyup,'w');
+ const wCam1=runInContext('({...cameraRig})',h.ctx);
+ assert.ok(Math.hypot(wCam1.x-wCam0.x,wCam1.z-wCam0.z)>1.5,'55.5 WASD speed applies in Wilderness after transition');
+
+ runInContext(`setSelected(${loneId});`,h.ctx);
+ assert.equal(runInContext('activateHeroFocus("pc")',h.ctx),true,'Hero Focus works in Wilderness after node transition');
+ const wBefore=runInContext(`(()=>{const s=squadById(${loneId});return {x:s.x,z:s.z};})()`,h.ctx);
+ fire(keydown,'a');
+ for(let i=0;i<10;i++){runInContext('updateViewerFocusInput();update(0.05,0.05);',h.ctx);}
+ fire(keyup,'a');
+ const wAfter=runInContext(`(()=>{const s=squadById(${loneId});return {x:s.x,z:s.z};})()`,h.ctx);
+ assert.ok(Math.hypot(wAfter.x-wBefore.x,wAfter.z-wBefore.z)>0.4,'Hero Focus WASD moves Lone Hero after Wilderness node transition');
+});
+
+
 
 
 
