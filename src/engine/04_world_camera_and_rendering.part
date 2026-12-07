@@ -1283,7 +1283,8 @@ function occupationTarget(cue,t,guestTargets){
 
 function occupationGroundOpen(s,x,z,otherX,otherZ){
  const wx=s.x+x,wz=s.z+z;
- return !blocked(Math.round(wx),Math.round(wz))&&Math.abs(terrain(wx,wz)-terrain(s.x+otherX,s.z+otherZ))<=.30;
+ // Walkable terrain plateaus rise to 0.34 and 0.58; impassable pillars are >=1.25 and rejected by blocked().
+ return !blocked(Math.round(wx),Math.round(wz))&&Math.abs(terrain(wx,wz)-terrain(s.x+otherX,s.z+otherZ))<=.65;
 }
 
 function occupationOpen(s,x,z,otherX,otherZ,target,profile){

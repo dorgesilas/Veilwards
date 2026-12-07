@@ -425,3 +425,126 @@ test('P02 Gate D: friendly pass-through, formation transitions, casualties, and 
   runInContext('prepareIndividualVisuals(state.time + 0.10)', ctx);
   assert.equal(runInContext('individualVisuals.get(0).members.size', ctx), 4);
 });
+
+test('P02-C01 A02: all ordinary soldier archetypes (Warbands & Regiments) traverse 0.34 and 0.58 elevated terrain uphill, downhill, in combat, formations, and restoration without getting stuck', () => {
+  const { ctx, getState } = createCombinedHarness();
+  ctx.reset();
+  const st = getState();
+  st.phase = 'combat';
+  st.wave = 1;
+  st.players = [0, 1, 2];
+  st.queue = [{ kind: 'wisp', side: 0, at: 999 }];
+
+  // Author deterministic elevated map: col 6 -> 0.34, col 8 -> 0.58, col 12 -> blocked pillar (1.25)
+  runInContext(`
+    heights = Array.from({length: H}, (_, j) => Array.from({length: W}, (_, i) => {
+      if (i === 12 && j === 7) return 1.25;
+      if (i === 6) return 0.34;
+      if (i === 8) return 0.58;
+      return 0;
+    }));
+    obstacles = new ObstacleSet(['12,7']);
+    invalidateNavigationCache();
+  `, ctx);
+
+  const cases = [
+    [0, 'hero', 'vanguard', 3],
+    [0, 'hero', 'lancer', 5],
+    [0, 'hero', 'archer', 7],
+    [1, 'hero', 'healer', 9],
+    [1, 'regiment', 'vanguard', 2],
+    [1, 'regiment', 'lancer', 4],
+    [2, 'regiment', 'archer', 6],
+    [2, 'regiment', 'knight', 10],
+    [2, 'lone', 'vanguard', 12],
+  ];
+  const trackedIds = [];
+  for (const [owner, arch, type, z] of cases) {
+    assert.equal(ctx.recruit(owner, arch, type, { position: { x: 5, z } }), true);
+    const added = arch === 'regiment' ? st.squads[st.squads.length - 2] : st.squads[st.squads.length - 1];
+    if (arch === 'regiment') st.squads[st.squads.length - 1].retired = true;
+    trackedIds.push(added.id);
+  }
+
+  // Verify uphill 0.0 -> 0.34 (x=6), downhill 0.34 -> 0.0 (x=7), uphill 0.0 -> 0.58 (x=8), downhill 0.58 -> 0.0 (x=9)
+  const waypoints = [
+    { x: 6, expectedY: 0.34 },
+    { x: 7, expectedY: 0.00 },
+    { x: 8, expectedY: 0.58 },
+    { x: 9, expectedY: 0.00 },
+  ];
+  const terrainAt = runInContext('terrain', ctx);
+  let simT = 0;
+  for (const wp of waypoints) {
+    for (const id of trackedIds) {
+      const s = ctx.squadById(id);
+      s.route = [{ x: wp.x, z: s.z }];
+      s.moveVelocity = 1.2;
+      s.heading = Math.PI / 2;
+      s.bodyHeading = Math.PI / 2;
+    }
+    const startX = wp.x - 1;
+    for (let f = 0; f < 160; f++) {
+      simT += 1 / 60;
+      st.time = simT;
+      for (const id of trackedIds) {
+        const s = ctx.squadById(id);
+        if (f < 45) { s.x = startX + (f / 45); }
+        else { s.x = wp.x; s.route = []; s.moveVelocity = 0; }
+      }
+      if (f === 70) {
+        for (const id of trackedIds) {
+          const s = ctx.squadById(id);
+          if (s.archetype === 'hero') s.formation = wp.x % 2 === 0 ? 'spear' : 'shield';
+        }
+      }
+      runInContext('prepareIndividualVisuals(state.time)', ctx);
+    }
+    for (const id of trackedIds) {
+      const s = ctx.squadById(id);
+      const armyY = terrainAt(s.x, s.z);
+      assert.equal(armyY, wp.expectedY);
+      if (s.archetype === 'lone') continue;
+      const g = runInContext(`individualVisuals.get(${id})`, ctx);
+      assert.ok(g && g.members.size > 0);
+      for (const m of g.members.values()) {
+        const gx = s.x + m.off.x, gz = s.z + m.off.z;
+        const soldierY = terrainAt(gx, gz);
+        assert.equal(soldierY, wp.expectedY,
+          `${s.archetype}:${s.type} slot ${m.slot} stuck at y=${soldierY} (gx=${gx.toFixed(2)}) instead of y=${wp.expectedY} at x=${wp.x}`);
+      }
+      if (g.hero) {
+        const heroY = terrainAt(s.x + g.hero.x, s.z + g.hero.z);
+        assert.equal(heroY, wp.expectedY, `Warband hero stuck at y=${heroY} instead of ${wp.expectedY}`);
+      }
+    }
+  }
+
+  // Verify blocked impassable obstacle (12,7 height 1.25) is STILL rejected by occupationGroundOpen
+  const checkBlocked = runInContext(`(() => {
+    const s = squadById(${trackedIds[0]});
+    s.x = 11; s.z = 7;
+    return {
+      walkableStep034: occupationGroundOpen({x:5.4,z:7}, 0.2, 0, -0.2, 0),
+      walkableStep058: occupationGroundOpen({x:7.4,z:7}, 0.2, 0, -0.2, 0),
+      blockedPillar: occupationGroundOpen(s, 0.9, 0, 0, 0),
+    };
+  })()`, ctx);
+  assert.equal(checkBlocked.walkableStep034, true);
+  assert.equal(checkBlocked.walkableStep058, true);
+  assert.equal(checkBlocked.blockedPillar, false, 'Impassable 1.25+ obstacles must remain blocked');
+
+  // Verify casualties & restoration on elevated 0.58 tile preserve exact elevation
+  const regId = trackedIds[4];
+  const reg = ctx.squadById(regId);
+  reg.x = 8; reg.z = 2; reg.soldiers = 2;
+  simT += 0.05; st.time = simT;
+  runInContext('prepareIndividualVisuals(state.time)', ctx);
+  assert.equal(runInContext(`individualVisuals.get(${regId}).members.size`, ctx), 2);
+  reg.soldiers = 5;
+  simT += 0.05; st.time = simT;
+  runInContext('prepareIndividualVisuals(state.time)', ctx);
+  const restoredYs = Array.from(runInContext(`[...individualVisuals.get(${regId}).members.values()].map(m => terrain(squadById(${regId}).x + m.off.x, squadById(${regId}).z + m.off.z))`, ctx));
+  assert.deepEqual(restoredYs, [0.58, 0.58, 0.58, 0.58, 0.58]);
+});
+
