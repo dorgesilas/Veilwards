@@ -28,9 +28,35 @@ function getNavTelemetry(){
 // Flat terrain passability cache + automatic invalidation on map/obstacle/flat changes.
 const NAV_ROUTE_CACHE_LIMIT=1024;
 const NAV_SHARED_GOAL_LIMIT=12;
-const navRouteCache=new Map();
-const navSharedGoals=new Map();
-const navTerrainCache={grid:null,w:0,h:0,flat:false,obstaclesRef:null,obstaclesSize:-1,version:-1,mapId:null,serial:0};
+function createNavigationCacheState(){
+ return {
+  routeCache:new Map(),
+  sharedGoals:new Map(),
+  terrainCache:{grid:null,w:0,h:0,flat:false,obstaclesRef:null,obstaclesSize:-1,version:-1,mapId:null,serial:0}
+ };
+}
+const navDefaultCacheState=createNavigationCacheState();
+let navRouteCache=navDefaultCacheState.routeCache;
+let navSharedGoals=navDefaultCacheState.sharedGoals;
+let navTerrainCache=navDefaultCacheState.terrainCache;
+function captureNavigationCacheState(){
+ return {routeCache:navRouteCache,sharedGoals:navSharedGoals,terrainCache:navTerrainCache};
+}
+function installNavigationCacheState(cache=navDefaultCacheState){
+ const target=cache||navDefaultCacheState;
+ navRouteCache=target.routeCache;
+ navSharedGoals=target.sharedGoals;
+ navTerrainCache=target.terrainCache;
+}
+function resetUnitNavigationState(u){
+ if(!u)return;
+ u.navBlockedTime=0;
+ u.navRepathStrikes=0;
+ u.navNextRepathAt=0;
+ u.navHostileBlocked=false;
+ u.navOccupancyMult=1;
+ u._navCell=-1;
+}
 function invalidateNavigationCache(){
  navTerrainCache.serial++;
  navTerrainCache.version=-1;
@@ -390,8 +416,16 @@ function navAlliedPenalty(entity,side=navEntitySide(entity)){
 const NAV_CELL_SIZE=2;
 const navSpatial={
  gw:0,gh:0,allyBuckets:[],enemyBuckets:[],
- touchedAlly:[],touchedEnemy:[],inTick:false,built:false
+ touchedAlly:[],touchedEnemy:[],inTick:false,built:false,contextState:null
 };
+function clearNavSpatialGrid(){
+ for(let i=0;i<navSpatial.touchedAlly.length;i++)navSpatial.allyBuckets[navSpatial.touchedAlly[i]].length=0;
+ for(let i=0;i<navSpatial.touchedEnemy.length;i++)navSpatial.enemyBuckets[navSpatial.touchedEnemy[i]].length=0;
+ navSpatial.touchedAlly.length=0;navSpatial.touchedEnemy.length=0;
+ navSpatial.inTick=false;
+ navSpatial.built=false;
+ navSpatial.contextState=null;
+}
 function navSpatialCellIndex(x,z){
  const bx=clamp(Math.floor(x/NAV_CELL_SIZE),0,navSpatial.gw-1);
  const bz=clamp(Math.floor(z/NAV_CELL_SIZE),0,navSpatial.gh-1);
@@ -430,6 +464,7 @@ function rebuildNavSpatialGrid(){
   b.push(e);e._navCell=cell;
  }
  navSpatial.built=true;
+ navSpatial.contextState=state;
 }
 function beginNavSpatialTick(){
  if(navTelemetry.recordTicks)navTelemetry.tickOccMs=0;
@@ -441,7 +476,7 @@ function endNavSpatialTick(){
  if(navTelemetry.recordTicks)navTelemetry.occupancyTickMs.push(navTelemetry.tickOccMs);
 }
 function navSpatialUpdateEntity(entity,side=navEntitySide(entity)){
- if(!navSpatial.built||entity._navCell===undefined||entity._navCell<0)return;
+ if(!navSpatial.built||navSpatial.contextState!==state||entity._navCell===undefined||entity._navCell<0)return;
  const nextCell=navSpatialCellIndex(entity.x,entity.z);
  if(nextCell===entity._navCell)return;
  const buckets=side==='ally'?navSpatial.allyBuckets:navSpatial.enemyBuckets;
@@ -463,7 +498,7 @@ function navAlliedSpeedMultiplier(entity,x=entity.x,z=entity.z,selfId=entity.id,
  if(!navOccupancyEnabled)return 1;
  const t0=navTelemetry.recordTicks?performance.now():0;
  navTelemetry.occupancyQueries++;
- if(!navSpatial.inTick)rebuildNavSpatialGrid();
+ if(!navSpatial.inTick||navSpatial.contextState!==state)rebuildNavSpatialGrid();
  const rSelf=navFootprintRadius(entity,side);
  const buckets=side==='ally'?navSpatial.allyBuckets:navSpatial.enemyBuckets;
  const gw=navSpatial.gw,gh=navSpatial.gh;
@@ -496,7 +531,7 @@ function navAlliedSpeedMultiplier(entity,x=entity.x,z=entity.z,selfId=entity.id,
 function navPointHostileBlocker(x,z,currX,currZ,rSelf,selfSide){
  const t0=navTelemetry.recordTicks?performance.now():0;
  navTelemetry.occupancyQueries++;
- if(!navSpatial.inTick)rebuildNavSpatialGrid();
+ if(!navSpatial.inTick||navSpatial.contextState!==state)rebuildNavSpatialGrid();
  const oppSide=selfSide==='ally'?'enemy':'ally';
  const buckets=oppSide==='ally'?navSpatial.allyBuckets:navSpatial.enemyBuckets;
  const gw=navSpatial.gw,gh=navSpatial.gh;
@@ -714,7 +749,7 @@ function findLocalOccupancyPath(entity,target,allowed,diagonal,side,rSelf,allyCo
 function findOccupancyRoute(entity,target,allowed=null,diagonal=net.mode!=='guest'||net.navigationVersion>=2){
  const base=pf(entity,target,allowed,diagonal);
  if(!navOccupancyEnabled||!base.length||!entity)return base;
- if(!navSpatial.inTick)rebuildNavSpatialGrid();
+ if(!navSpatial.inTick||navSpatial.contextState!==state)rebuildNavSpatialGrid();
  const side=navEntitySide(entity),rSelf=navFootprintRadius(entity,side),selfId=entity.id;
  const penalty=navAlliedPenalty(entity,side);
  const allyCostMult=1/Math.max(.05,1-penalty);
@@ -752,6 +787,7 @@ function navHandleHostileBlock(s,dt){
   s.moveVelocity=0;return;
  }
  if(s.navBlockedTime<navOccupancyConfig.stallThreshold)return;
+ if(Number.isFinite(s.navNextRepathAt)&&s.navNextRepathAt>state.time+navOccupancyConfig.repathMaxCooldown+1)s.navNextRepathAt=0;
  if(state.time<(s.navNextRepathAt||0))return;
  const strikes=Math.min(4,(s.navRepathStrikes||0)+1);
  s.navRepathStrikes=strikes;

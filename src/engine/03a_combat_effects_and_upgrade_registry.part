@@ -775,6 +775,7 @@ function enterArmyDBNO(u){
  delete u.rescueCanceledHelperIds;
  u.hp=0;u.alive=false;u.lifecycle='dbno';u.dbnoRemaining=20;u.resurrectionProgress=0;u.rescueHelperCount=0;u.rescueHelperIds=[];
  u.route=[];clearTacticalOrder(u);delete u.skillCast;delete u.skillRequested;u.activeSkillBusyRemaining=0;u.ordinaryBusyRemaining=0;u.ordinaryOvershoot=0;delete u.pendingAssistTargetId;delete u.assistTargetId;u.damageCompensation=0;
+ if(typeof resetUnitNavigationState==='function')resetUnitNavigationState(u);
  clearArmyTemporaryEffects(u);cancelRespawnProtection(u,'dbno');
  if(combatRecorderActive())combatRecording.pendingRescueEvaluations.add(u);
  lifecycleEvent('dbno-entry',u,'lethal-damage');
@@ -898,6 +899,7 @@ function completeArmyRecovery(u,resurrect,recoveredAt=state.time){
  u.hp=u.maxHp*(resurrect?.5:1);u.soldiers=allySoldierLimit(u);if(resurrect)applyAllyCasualties(u);
  u.rescueHelperIds=[];u.lifecycle='active';u.alive=true;u.dbnoRemaining=0;u.respawnRemaining=0;u.resurrectionProgress=0;
  u.damageCompensation=0;delete u.pendingAssistTargetId;delete u.assistTargetId;u.lastCombatAt=recoveredAt;u.regenTicksPaid=0;u.regenActive=false;
+ if(typeof resetUnitNavigationState==='function')resetUnitNavigationState(u);
  lifecycleEvent(resurrect?'resurrection-complete':'respawn-complete',u,resurrect?'assisted':'countdown-complete');
  if(!resurrect)startRespawnProtection(u);
  updatePartyWipe(0);return true;
@@ -1027,8 +1029,10 @@ function advanceLastStand(dt){
   u.dbnoRemaining=0;u.respawnRemaining=0;u.resurrectionProgress=0;u.rescueHelperCount=0;u.rescueHelperIds=[];
   u.respawnProtectionRemaining=0;u.damageCompensation=0;delete u.damagePreciseHP;delete u.damageTrackedHP;
   u.lastCombatAt=state.time;u.regenTicksPaid=0;u.regenActive=false;u.moveVelocity=0;
+  if(typeof resetUnitNavigationState==='function')resetUnitNavigationState(u);
   restored.push(u.id);
  }
+ if(typeof clearNavSpatialGrid==='function')clearNavSpatialGrid();
  expeditionRecoveryEvent('party-restoration','last-stand',{armyIds:restored});
  r.phase='idle';r.pauseRemaining=0;
  expeditionRecoveryEvent('battlefield-resume','last-stand');dirty=true;return true;

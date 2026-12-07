@@ -853,11 +853,13 @@ function activateSiteEncounter(site,point){
   if(!saved||saved.hp<=0||defeatedSet.has(saved.id))continue;
   if(!state.enemies.some(e=>e.id===saved.id)){
    const enemy={...saved,route:[],moveVelocity:0,pcReturning:false};
+   if(typeof resetUnitNavigationState==='function')resetUnitNavigationState(enemy);
    state.enemies.push(enemy);
    restored.push({id:enemy.id,hp:enemy.hp,maxHp:enemy.maxHp});
   }
  }
  site.dormantEnemies=[];
+ if(restored.length&&(typeof navSpatial==='undefined'||!navSpatial.inTick)&&typeof clearNavSpatialGrid==='function')clearNavSpatialGrid();
  pcRecordEvent(reactivation?'site-reactivated':'site-activated',{
   siteId:site.id,
   objectiveId:site.objectiveId,

@@ -10411,7 +10411,9 @@ test('ACT-I-01B-C01: resurrection reliability inside/outside capture zones, comb
    enterArmyDBNO(bran);
    action(kael.id,{type:'move',x:obj.x-1,z:obj.z});
   }`,h.ctx);
-  step(5);
+  // NAV-01 physical hostile blocking holds Kael cleanly outside (20,10) while defender #2 occupies it (~5.2s to defeat);
+  // 7s confirms Kael defeats the blocking defender, arrives, and autonomously initiates resurrection.
+  step(7);
   const arrived=plain(runInContext('({lc:armyLifecycle(state.squads[0]),assist:state.squads[1].assistTargetId,prog:state.squads[0].resurrectionProgress})',h.ctx));
   assert.ok(arrived.lc==='active'||arrived.assist===0&&arrived.prog>0,`speed=${spd}: Neutral arrival into contested capture zone initiates resurrection`);
  }
@@ -10787,6 +10789,232 @@ test('ACT-I-01B-C02: battlefield focus transfer releases HUD select focus trap f
  const wAfter=runInContext(`(()=>{const s=squadById(${loneId});return {x:s.x,z:s.z};})()`,h.ctx);
  assert.ok(Math.hypot(wAfter.x-wBefore.x,wAfter.z-wBefore.z)>0.4,'Hero Focus WASD moves Lone Hero after Wilderness node transition');
 });
+
+test('INT-ACT-I-01-P01: per-squad navigation transients reset across travel, DBNO/resurrection, Reinforcement Recovery, Last Stand, and cross-clock repath cooldowns',()=>{
+ const h=makeHarness();
+ const plain=v=>JSON.parse(JSON.stringify(v));
+ assert.equal(runInContext('startAct1Campaign({players:[0,1]})',h.ctx),true);
+
+ // 1) Travel between independent battlefield clocks resets all 6 per-squad nav transients
+ runInContext(`{
+  act1Campaign.unlockedNodes.push('wilderness');
+  act1Campaign.completedNodes.add('beachhead');
+  state.time=120;
+  for(const s of state.squads.filter(u=>u.owner===0)){
+   s.navBlockedTime=4.2;s.navRepathStrikes=3;s.navNextRepathAt=125;
+   s.navHostileBlocked=true;s.navOccupancyMult=0.4;s._navCell=17;
+  }
+  travelCampaignOwner(0,'wilderness',{force:true});
+ }`,h.ctx);
+ const afterTravel=plain(runInContext(`state.squads.filter(u=>u.owner===0).map(s=>({
+  bt:s.navBlockedTime,str:s.navRepathStrikes,next:s.navNextRepathAt,blk:s.navHostileBlocked,mult:s.navOccupancyMult,cell:s._navCell
+ }))`,h.ctx));
+ assert.ok(afterTravel.length>=2);
+ for(const st of afterTravel){
+  assert.deepEqual(st,{bt:0,str:0,next:0,blk:false,mult:1,cell:-1},'travel resets all per-squad navigation transients');
+ }
+
+ // 2) Cross-battlefield clock skew guard prevents navNextRepathAt from blocking repaths on a fresh clock
+ const repathChecked=runInContext(`(()=>{
+  const s=state.squads.find(u=>u.owner===0);
+  state.time=1.0;
+  s.x=8;s.z=10;s.route=[{x:9,z:10},{x:12,z:10}];
+  s.navBlockedTime=navOccupancyConfig.stallThreshold+0.1;
+  s.navNextRepathAt=450; // Stale timestamp far ahead of current battlefield clock
+  s.navRepathStrikes=0;
+  state.enemies=[{id:991,kind:'wisp',x:9,z:10,hp:100,maxHp:100,damage:0,speed:0,rate:9,attack:9,route:[],lastGoal:0,flash:0,motion:0,heading:0,turnTo:0,turnProgress:1,moveVelocity:0,attackPulse:0,strikeDir:{x:0,z:1}}];
+  rebuildNavSpatialGrid();
+  const before=navTelemetry.controlledRepaths;
+  navHandleHostileBlock(s,0.05);
+  return {delta:navTelemetry.controlledRepaths-before,nextAt:s.navNextRepathAt};
+ })()`,h.ctx);
+ assert.equal(repathChecked.delta,1,'clock-skew guard clamps stale future navNextRepathAt and allows immediate controlled repath');
+ assert.ok(repathChecked.nextAt<=1.0+navOccupancyConfig_max(h.ctx),'new navNextRepathAt is stamped relative to current state.time');
+
+ // 3) DBNO entry and resurrection/respawn completion reset per-squad navigation transients
+ const dbnoReset=plain(runInContext(`(()=>{
+  const s=state.squads.find(u=>u.owner===0);
+  s.navBlockedTime=2.5;s.navRepathStrikes=2;s.navNextRepathAt=50;s.navHostileBlocked=true;s.navOccupancyMult=0.4;s._navCell=9;
+  enterArmyDBNO(s);
+  const atDbno={bt:s.navBlockedTime,str:s.navRepathStrikes,next:s.navNextRepathAt,blk:s.navHostileBlocked,mult:s.navOccupancyMult,cell:s._navCell};
+  s.navBlockedTime=1.5;s.navNextRepathAt=99;s._navCell=11;
+  completeArmyRecovery(s,true,state.time);
+  const atRes={bt:s.navBlockedTime,str:s.navRepathStrikes,next:s.navNextRepathAt,blk:s.navHostileBlocked,mult:s.navOccupancyMult,cell:s._navCell};
+  return {atDbno,atRes};
+ })()`,h.ctx));
+ assert.deepEqual(dbnoReset.atDbno,{bt:0,str:0,next:0,blk:false,mult:1,cell:-1},'enterArmyDBNO resets nav transients');
+ assert.deepEqual(dbnoReset.atRes,{bt:0,str:0,next:0,blk:false,mult:1,cell:-1},'completeArmyRecovery resets nav transients');
+
+ // 4) Reinforcement Recovery and Campaign Last Stand reset per-squad navigation transients
+ const recovReset=plain(runInContext(`(()=>{
+  withCampaignNodeContext('beachhead',()=>{
+   for(const s of state.squads.filter(u=>u.owner===1)){
+    s.alive=false;s.hp=0;s.lifecycle='respawning';s.respawnRemaining=8;
+    s.navBlockedTime=3.3;s.navRepathStrikes=3;s.navNextRepathAt=222;s.navHostileBlocked=true;s._navCell=5;
+   }
+  });
+  refreshCampaignOwnerWipeStates();
+  act1Campaign.walletByOwner[0]=50;campaignSyncSharedWalletsToNode();
+  withCampaignNodeContext('wilderness',()=>{
+   const camp=act1Campaign.nodeContexts.get('wilderness').camps.find(c=>c.kind==='military');
+   const p0=state.squads.find(u=>u.owner===0);
+   p0.x=camp.x;p0.z=camp.z;
+  });
+  const res=purchaseCampaignReinforcementRecovery(0,1);
+  let p1After=[];
+  withCampaignNodeContext('wilderness',()=>{
+   p1After=state.squads.filter(u=>u.owner===1).map(s=>({bt:s.navBlockedTime,str:s.navRepathStrikes,next:s.navNextRepathAt,blk:s.navHostileBlocked,cell:s._navCell}));
+   // Now test Campaign Last Stand reset
+   for(const s of state.squads){s.navBlockedTime=5;s.navNextRepathAt=333;s._navCell=8;}
+  });
+  act1Campaign.expeditionRecovery.phase='last-stand';
+  act1Campaign.expeditionRecovery.pauseRemaining=0.05;
+  advanceCampaignLastStand(0.1);
+  let lsAfter=[];
+  withCampaignNodeContext('wilderness',()=>{
+   lsAfter=state.squads.map(s=>({bt:s.navBlockedTime,str:s.navRepathStrikes,next:s.navNextRepathAt,blk:s.navHostileBlocked,cell:s._navCell}));
+  });
+  return {ok:res.ok,p1After,lsAfter};
+ })()`,h.ctx));
+ assert.equal(recovReset.ok,true);
+ for(const st of recovReset.p1After)assert.deepEqual(st,{bt:0,str:0,next:0,blk:false,cell:-1},'Reinforcement Recovery resets nav transients');
+ for(const st of recovReset.lsAfter)assert.deepEqual(st,{bt:0,str:0,next:0,blk:false,cell:-1},'Campaign Last Stand resets nav transients');
+});
+
+function navOccupancyConfig_max(ctx){return runInContext('navOccupancyConfig.repathMaxCooldown+0.01',ctx);}
+
+test('INT-ACT-I-01-P01: terrain/route/shared-goal caches and navSpatial stay isolated across nested Campaign context switches, guest node changes, and cleanup',()=>{
+ const h=makeHarness();
+ assert.equal(runInContext('startAct1Campaign({players:[0,1]})',h.ctx),true);
+
+ // Populate Beachhead (41x21) caches, create Wilderness (47x23) and populate its caches -> distinct refs & zero thrashing!
+ const cacheCheck=runInContext(`(()=>{
+  const bhPath=pf({x:4,z:10},{x:21,z:10});
+  const bhCacheRef=navRouteCache;
+  const bhSerialBefore=navTerrainCache.serial;
+  const bhSizeBefore=navRouteCache.size;
+  ensureCampaignNodeContext('wilderness');
+  let wlPathLen=0,wlCacheDistinct=false,wlSerial=0;
+  withCampaignNodeContext('wilderness',()=>{
+   wlCacheDistinct=navRouteCache!==bhCacheRef;
+   const wlPath=pf({x:4,z:11},{x:24,z:11});
+   wlPathLen=wlPath.length;
+   wlSerial=navTerrainCache.serial;
+  });
+  // Returning to Beachhead must preserve Beachhead's exact cache with zero rebuild/thrash!
+  const bhRefAfter=navRouteCache===bhCacheRef;
+  const bhSerialAfter=navTerrainCache.serial;
+  const bhSizeAfter=navRouteCache.size;
+  const bhPath2=pf({x:4,z:10},{x:21,z:10});
+  return {bhLen:bhPath.length,bhLen2:bhPath2.length,wlPathLen,wlCacheDistinct,bhRefAfter,bhSerialBefore,bhSerialAfter,bhSizeBefore,bhSizeAfter,wlSerial};
+ })()`,h.ctx);
+ assert.ok(cacheCheck.bhLen>0&&cacheCheck.bhLen===cacheCheck.bhLen2);
+ assert.ok(cacheCheck.wlPathLen>0);
+ assert.equal(cacheCheck.wlCacheDistinct,true,'Beachhead and Wilderness use isolated route/shared-goal/terrain caches');
+ assert.equal(cacheCheck.bhRefAfter,true,'returning from Wilderness restores Beachhead cache reference');
+ assert.equal(cacheCheck.bhSerialAfter,cacheCheck.bhSerialBefore,'switching nodes does not thrash Beachhead terrain cache');
+ assert.equal(cacheCheck.bhSizeAfter,cacheCheck.bhSizeBefore,'switching nodes preserves Beachhead cached routes');
+
+ // Nested withCampaignNodeContext during an active spatial tick never leaks Beachhead entities into Wilderness and restores outer inTick cleanly!
+ const spatialCheck=runInContext(`(()=>{
+  let innerContextOk=false,innerLeakedBeachhead=false,outerRestoredInTick=false,outerContextOk=false;
+  withCampaignNodeContext('beachhead',()=>{
+   const bhState=state;
+   const bhSquad=state.squads[0];
+   beginNavSpatialTick();
+   withCampaignNodeContext('wilderness',()=>{
+    const wlState=state;
+    // Query spatial multiplier inside nested Wilderness -> must rebuild for Wilderness, never seeing Beachhead squads!
+    navAlliedSpeedMultiplier({id:999,archetype:'hero',x:bhSquad.x,z:bhSquad.z});
+    innerContextOk=navSpatial.contextState===wlState;
+    for(const cell of navSpatial.touchedAlly){
+     if(navSpatial.allyBuckets[cell].includes(bhSquad))innerLeakedBeachhead=true;
+    }
+   });
+   outerRestoredInTick=navSpatial.inTick===true;
+   outerContextOk=navSpatial.contextState===bhState;
+   endNavSpatialTick();
+  });
+  return {innerContextOk,innerLeakedBeachhead,outerRestoredInTick,outerContextOk};
+ })()`,h.ctx);
+ assert.equal(spatialCheck.innerContextOk,true,'nested Wilderness context binds navSpatial to Wilderness state');
+ assert.equal(spatialCheck.innerLeakedBeachhead,false,'Beachhead entities never contaminate nested Wilderness navSpatial buckets');
+ assert.equal(spatialCheck.outerRestoredInTick,true,'returning from nested context restores outer navSpatial.inTick');
+ assert.equal(spatialCheck.outerContextOk,true,'returning from nested context restores outer Beachhead navSpatial.contextState');
+
+ // Campaign cleanup restores default non-campaign cache and clears navSpatial cleanly
+ const cleanupCheck=runInContext(`(()=>{
+  cleanupAct1Campaign();
+  return {isDefault:navRouteCache===navDefaultCacheState.routeCache,size:navRouteCache.size,spatialBuilt:navSpatial.built,spatialInTick:navSpatial.inTick};
+ })()`,h.ctx);
+ assert.equal(cleanupCheck.isDefault,true,'cleanupAct1Campaign restores default non-campaign navigation cache');
+ assert.equal(cleanupCheck.size,0,'cleanupAct1Campaign clears cached campaign routes');
+ assert.equal(cleanupCheck.spatialBuilt,false,'cleanupAct1Campaign clears navSpatial built flag');
+ assert.equal(cleanupCheck.spatialInTick,false,'cleanupAct1Campaign clears navSpatial inTick flag');
+});
+
+test('INT-ACT-I-01-P01: preserves recovery overlap escape-path rule, dormant-defender activation under NAV-01, and guest node-switch cache invalidation',()=>{
+ const h=makeHarness();
+ assert.equal(runInContext('startAct1Campaign({players:[0]})',h.ctx),true);
+
+ // 1) Safe escape rule allows a recovered squad overlapping a hostile to step strictly away without getting pinned
+ const escapeCheck=runInContext(`(()=>{
+  const s=state.squads[0];
+  s.x=15;s.z=10;s.alive=true;s.lifecycle='active';
+  state.enemies=[{id:801,kind:'wisp',x:15.1,z:10,hp:100,maxHp:100,damage:0,speed:0,rate:9,attack:9,route:[],lastGoal:0,flash:0,motion:0,heading:0,turnTo:0,turnProgress:1,moveVelocity:0,attackPulse:0,strikeDir:{x:0,z:1}}];
+  rebuildNavSpatialGrid();
+  const away=navResolvePhysicalStep(s,15,10,14.5,10,s.id,'ally');
+  const into=navResolvePhysicalStep(s,15,10,15.3,10,s.id,'ally');
+  return {awayMoved:away.moved,awayBlocked:away.blocked,intoBlocked:into.blocked};
+ })()`,h.ctx);
+ assert.equal(escapeCheck.awayBlocked,false,'escape step strictly increasing separation from overlapping hostile is permitted');
+ assert.ok(escapeCheck.awayMoved>0.4,'recovered squad escapes overlapping hostile cleanly');
+ assert.equal(escapeCheck.intoBlocked,true,'step deeper into overlapping hostile remains blocked');
+
+ // 2) Dormant defenders do not physically block before activation, and cleanly block with reset nav state after activation
+ const dormantCheck=runInContext(`(()=>{
+  const site=state.pointControl.sites.find(st=>st.status==='dormant');
+  const dormantE=site.dormantEnemies[0];
+  dormantE.navBlockedTime=8;dormantE.navNextRepathAt=999;dormantE._navCell=7;
+  const s=state.squads[0];
+  s.x=dormantE.x-0.6;s.z=dormantE.z;
+  rebuildNavSpatialGrid();
+  const beforeWake=navResolvePhysicalStep(s,s.x,s.z,dormantE.x,dormantE.z,s.id,'ally');
+  const point=state.pointControl.objectives.find(o=>o.id===site.objectiveId);
+  activateSiteEncounter(site,point);
+  const awakened=state.enemies.find(e=>e.id===dormantE.id);
+  const afterWake=navResolvePhysicalStep(s,s.x,s.z,dormantE.x,dormantE.z,s.id,'ally');
+  return {
+   beforeBlocked:beforeWake.blocked,
+   afterBlocked:afterWake.blocked,
+   resetOk:awakened&&awakened.navBlockedTime===0&&awakened.navNextRepathAt===0&&awakened._navCell>=0
+  };
+ })()`,h.ctx);
+ assert.equal(dormantCheck.beforeBlocked,false,'dormant defenders do not physically block movement before activation');
+ assert.equal(dormantCheck.afterBlocked,true,'awakened dormant defenders physically block movement immediately');
+ assert.equal(dormantCheck.resetOk,true,'awakened dormant defenders reset stale nav transients and register in navSpatial');
+
+ // 3) Guest node change invalidates Guest navigation cache and spatial grid
+ const guestCheck=runInContext(`(()=>{
+  const hostOverlayBh=packCampaignGuestOverlay('beachhead');
+  ensureCampaignNodeContext('wilderness');
+  const hostOverlayWl=packCampaignGuestOverlay('wilderness');
+  net.mode='guest';net.slot=1;
+  syncAct1CampaignGuest({...state,campaign:hostOverlayBh},null);
+  pf({x:4,z:10},{x:21,z:10});
+  const bhCached=navRouteCache.size;
+  rebuildNavSpatialGrid();
+  syncAct1CampaignGuest({...state,campaignNodeId:'wilderness',campaign:hostOverlayWl},'beachhead');
+  const wlAfterSwitch={cacheSize:navRouteCache.size,spatialBuilt:navSpatial.built,mapId:activeMapId};
+  net.mode='solo';net.slot=0;
+  return {bhCached,wlAfterSwitch};
+ })()`,h.ctx);
+ assert.ok(guestCheck.bhCached>0);
+ assert.equal(guestCheck.wlAfterSwitch.cacheSize,0,'Guest node switch invalidates prior node route cache');
+ assert.equal(guestCheck.wlAfterSwitch.spatialBuilt,false,'Guest node switch clears prior node spatial grid');
+ assert.equal(guestCheck.wlAfterSwitch.mapId,'act1-wilderness-55x25');
+});
+
 
 
 

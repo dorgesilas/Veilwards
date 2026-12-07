@@ -386,6 +386,7 @@ function campaignCaptureSimGlobals(ctx){
  ctx.obstacles=obstacles;
  ctx.heights=heights;
  ctx.heroFocusSessions=heroFocusSessions;
+ if(typeof captureNavigationCacheState==='function')ctx.navCache=captureNavigationCacheState();
 }
 
 function campaignInstallSimGlobals(ctx){
@@ -398,11 +399,15 @@ function campaignInstallSimGlobals(ctx){
  obstacles=ctx.obstacles;
  heights=ctx.heights;
  heroFocusSessions=ctx.heroFocusSessions;
+ if(typeof installNavigationCacheState==='function'){
+  if(!ctx.navCache&&typeof createNavigationCacheState==='function')ctx.navCache=createNavigationCacheState();
+  installNavigationCacheState(ctx.navCache);
+ }
  act1ActiveContextNodeId=ctx.nodeId;
 }
 
 // Synchronous, exception-safe Host-side Node Context Swapping.
-// Swaps ONLY the 9 simulation globals — never modifies viewer camera, selection, lighting, or DOM.
+// Swaps simulation globals and per-node navigation caches without modifying viewer presentation or contaminating navSpatial.
 function withCampaignNodeContext(nodeId,fn){
  if(!act1Campaign)throw Error('Campaign is not active.');
  const target=act1Campaign.nodeContexts.get(nodeId);
@@ -410,14 +415,18 @@ function withCampaignNodeContext(nodeId,fn){
  if(act1ActiveContextNodeId===nodeId)return fn(target);
  const prevId=act1ActiveContextNodeId;
  const prev=prevId?act1Campaign.nodeContexts.get(prevId):null;
+ const prevSpatialInTick=typeof navSpatial!=='undefined'&&!!navSpatial.inTick;
  if(prev)campaignCaptureSimGlobals(prev);
+ if(typeof clearNavSpatialGrid==='function')clearNavSpatialGrid();
  campaignInstallSimGlobals(target);
  try{
   return fn(target);
  }finally{
   campaignCaptureSimGlobals(target);
+  if(typeof clearNavSpatialGrid==='function')clearNavSpatialGrid();
   if(prev)campaignInstallSimGlobals(prev);
   else act1ActiveContextNodeId=prevId;
+  if(prevSpatialInTick&&prev&&typeof beginNavSpatialTick==='function')beginNavSpatialTick();
  }
 }
 
@@ -442,9 +451,13 @@ function ensureCampaignNodeContext(nodeId){
  if(!spec)throw Error(`Unknown Act I node: ${nodeId}`);
  const prevId=act1ActiveContextNodeId;
  const prev=prevId?act1Campaign.nodeContexts.get(prevId):null;
+ const prevSpatialInTick=typeof navSpatial!=='undefined'&&!!navSpatial.inTick;
  if(prev)campaignCaptureSimGlobals(prev);
+ if(typeof clearNavSpatialGrid==='function')clearNavSpatialGrid();
  try{
   heroFocusSessions=new Map();
+  const nodeNavCache=typeof createNavigationCacheState==='function'?createNavigationCacheState():null;
+  if(typeof installNavigationCacheState==='function')installNavigationCacheState(nodeNavCache);
   state=makeState();
   state.phase='combat';
   state.players=[...act1Campaign.players];
@@ -472,6 +485,7 @@ function ensureCampaignNodeContext(nodeId){
    obstacles,
    heights,
    heroFocusSessions,
+   navCache:nodeNavCache,
    extractions:spec.extractions.map(e=>({...e})),
    camps:spec.camps.map(c=>({...c})),
    pickups:[],
@@ -483,10 +497,12 @@ function ensureCampaignNodeContext(nodeId){
   act1ActiveContextNodeId=nodeId;
   return ctx;
  }finally{
+  if(typeof clearNavSpatialGrid==='function')clearNavSpatialGrid();
   if(prev)campaignInstallSimGlobals(prev);
   else if(act1Campaign.nodeContexts.has(nodeId)){
    act1ActiveContextNodeId=nodeId;
   }
+  if(prevSpatialInTick&&prev&&typeof beginNavSpatialTick==='function')beginNavSpatialTick();
  }
 }
 
@@ -925,6 +941,7 @@ function executeReinforcementRecovery(targetOwner,rescuerOwner,camp,rescueNodeId
    delete leftmost.damagePreciseHP;delete leftmost.damageTrackedHP;
    leftmost.lastCombatAt=-999;
    leftmost.regenTicksPaid=0;leftmost.regenActive=false;
+   if(typeof resetUnitNavigationState==='function')resetUnitNavigationState(leftmost);
    startRespawnProtection(leftmost);
    restoredSquadId=leftmost.id;
    effect(spot.x,spot.z,'#86e8c4',.85,1.0);
@@ -936,6 +953,7 @@ function executeReinforcementRecovery(targetOwner,rescuerOwner,camp,rescueNodeId
    s.lifecycle='respawning';
    s.dbnoRemaining=0;
    s.resurrectionProgress=0;
+   if(typeof resetUnitNavigationState==='function')resetUnitNavigationState(s);
    if(!(s.respawnRemaining>0)){
     s.respawnRemaining=s.archetype==='lone'?15:s.archetype==='hero'?10:5;
    }
@@ -1203,8 +1221,10 @@ function advanceCampaignLastStand(dt){
     u.respawnProtectionRemaining=0;u.damageCompensation=0;
     delete u.damagePreciseHP;delete u.damageTrackedHP;
     u.lastCombatAt=state.time;u.regenTicksPaid=0;u.regenActive=false;u.moveVelocity=0;
+    if(typeof resetUnitNavigationState==='function')resetUnitNavigationState(u);
     restored.push(u.id);
    }
+   if(typeof clearNavSpatialGrid==='function')clearNavSpatialGrid();
   });
  }
  act1Campaign.wipedOwners.clear();
@@ -1386,6 +1406,8 @@ function syncAct1CampaignGuest(pkt,prevNodeId=null){
  const nodeChanged=prevNodeId!==c.nodeId||activeMapId!==ctx.mapId;
  if(nodeChanged){
   if(typeof applyStageMap==='function')applyStageMap(ctx.mapId);
+  if(typeof invalidateNavigationCache==='function')invalidateNavigationCache();
+  if(typeof clearNavSpatialGrid==='function')clearNavSpatialGrid();
   if(expeditionChanged)clearViewerControls();
   stopViewerFocus(true,true,'campaign-node-change');
   if(typeof cancelSessionInput==='function')cancelSessionInput();
@@ -1620,10 +1642,12 @@ function activateViewerCampaignNode(nodeId,owner=net.slot,options=null){
  if(act1ActiveContextNodeId&&act1Campaign.nodeContexts.has(act1ActiveContextNodeId)){
   campaignCaptureSimGlobals(act1Campaign.nodeContexts.get(act1ActiveContextNodeId));
  }
+ if(typeof clearNavSpatialGrid==='function')clearNavSpatialGrid();
  campaignInstallSimGlobals(ctx);
  act1Campaign.viewerNodeId=nodeId;
  // Update viewer Three.js lighting, terrain batches, and camera ONLY for the locally rendered node.
  if(typeof applyStageMap==='function')applyStageMap(ctx.mapId);
+ if(typeof syncNavTerrainGrid==='function')syncNavTerrainGrid();
  ctx.activeMapId=activeMapId;
  ctx.W=W;ctx.H=H;ctx.MAP_CENTER=MAP_CENTER;ctx.CRYSTAL_TILE=CRYSTAL_TILE;
  ctx.obstacles=obstacles;ctx.heights=heights;
@@ -1727,6 +1751,7 @@ function travelCampaignOwner(owner,targetNodeId,options=null){
    s.route=[];
    s.moveVelocity=0;
    clearTacticalOrder(s);
+   if(typeof resetUnitNavigationState==='function')resetUnitNavigationState(s);
    s.lastCombatAt=-999; // Disengaged cleanly on arrival
    if(!existingIds.has(s.id)){
     state.squads.push(s);
@@ -1968,6 +1993,9 @@ function cleanupAct1Campaign(){
  act1ActiveContextNodeId=null;
  act1PanelCollapsed=false;
  act1PanelStamp='';
+ if(typeof installNavigationCacheState==='function')installNavigationCacheState();
+ if(typeof invalidateNavigationCache==='function')invalidateNavigationCache();
+ if(typeof clearNavSpatialGrid==='function')clearNavSpatialGrid();
  const panel=$('campaignPanel');
  if(panel)panel.hidden=true;
 }
