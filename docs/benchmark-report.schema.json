@@ -18,6 +18,14 @@
         "baselineCommit": { "type": "string", "pattern": "^[0-9a-f]{40}$" }
       }
     },
+    "navigationExperiment": {
+      "type": "object",
+      "required": ["mode", "label"],
+      "properties": {
+        "mode": { "enum": ["A", "B", "C", "compare-abc"] },
+        "label": { "type": "string" }
+      }
+    },
     "scenario": {
       "type": "object",
       "required": ["id", "label", "syntheticStress", "automatic", "layout"],
@@ -26,6 +34,9 @@
         "label": { "type": "string" },
         "syntheticStress": { "type": "boolean" },
         "automatic": { "type": "boolean" },
+        "dynamic": { "type": "boolean" },
+        "simulatedMultiOwner": { "type": "boolean" },
+        "mapId": { "type": ["string", "null"] },
         "layout": {
           "type": ["object", "null"],
           "required": ["allies", "enemies"],
@@ -140,7 +151,11 @@
         "offsetMs": { "type": "number" },
         "waveElapsedSec": { "$ref": "#/$defs/optionalNumber" },
         "simulationTimeSec": { "$ref": "#/$defs/optionalNumber" },
-        "characterFigures": { "$ref": "#/$defs/count" }
+        "characterFigures": { "$ref": "#/$defs/count" },
+        "simulatedEntities": { "$ref": "#/$defs/count" },
+        "movingEntities": { "$ref": "#/$defs/count" },
+        "blockedEntities": { "$ref": "#/$defs/count" },
+        "alliedOverlappingEntities": { "$ref": "#/$defs/count" }
       }
     },
     "capture": {
@@ -149,6 +164,7 @@
       "properties": {
         "repetition": { "type": "integer", "minimum": 1 },
         "shadowCondition": { "type": "boolean" },
+        "navigationConfig": { "enum": ["A", "B", "C", null] },
         "renderVariant": { "$ref": "#/$defs/renderVariant" },
         "status": { "type": "string" },
         "durationMs": { "type": "number", "minimum": 0 },
@@ -193,6 +209,9 @@
           "type": "object",
           "required": ["expectedWallSec", "clampedBudgetSec", "frameAdvanceSec", "snapshotCorrectionSec", "clockResets"]
         },
+        "navigation": { "type": ["object", "null"] },
+        "memory": { "type": ["object", "null"] },
+        "guestCorrections": { "type": ["object", "null"] },
         "populationTrajectory": {
           "type": "array", "minItems": 1, "maxItems": 302, "items": { "$ref": "#/$defs/population" }
         },

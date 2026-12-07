@@ -258,6 +258,7 @@ function drawFrame(t){const frameDelta=Math.max(0,(t-lastTime)/1000),dt=Math.min
   capture.pathScope=null;
   capture.add(guest?'guestPresentation':'authoritativeSimulation',cameraBegin-simBegin);
   capture.add('cameraUpdate',simEnd-cameraBegin);
+  if(!guest&&typeof capture.sampleActivity==='function')capture.sampleActivity();
   const elapsedSec=Math.min(frameDelta,(callbackAt-capture.start)/1000);
   capture.progression(elapsedSec,Math.min(dt,elapsedSec),advancing,speed,simBefore,state.time);
  }

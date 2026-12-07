@@ -202,6 +202,7 @@ function updateTrainingControls(){
  $('trainingFastActives').checked=!!state.trainingFastActives;
  renderTrainingUpgradeRows();
  renderTrainingEventLog();
+ if(typeof syncMovementLabControls==='function')syncMovementLabControls();
  $('trainingHint').textContent=trainingPlacementArmed?
   'Tap tiles to place repeatedly. Drag/pinch to move camera. Tap Place again to return to commanding.':
   'Deploy units and test upgrades. Patrol Scout moves continuously without attacking, even when other dummies are passive.';
@@ -228,7 +229,7 @@ $('trainingHeal').onclick=()=>{if(!state.training)return;for(const s of state.sq
  cancelRespawnProtection(s,'training-fixture');s.lifecycle='active';s.dbnoRemaining=0;s.respawnRemaining=0;s.resurrectionProgress=0;s.rescueHelperIds=[];s.rescueHelperCount=0;delete s.pendingAssistTargetId;delete s.assistTargetId;delete s.rescueCanceledHelperIds;s.damageCompensation=0;s.hp=s.maxHp;s.alive=true;s.soldiers=s.soldiersMax;s.flash=0;}
  reconcileViewerControls();cardsStamp='';dirty=true;syncHUD();notify('All units healed and revived.',1.5);};
 $('trainingClearEnemies').onclick=()=>{if(!state.training)return;state.enemies=[];dirty=true;syncHUD();notify('Dummies cleared.',1.2)};
-$('trainingClearAll').onclick=()=>{if(!state.training)return;state.pendingSecondaryArrows=[];state.squads=[];state.enemies=[];state.effects=[];state.strikes=[];state.terrainImpacts=[];state.skillAreas=[];state.nextId=0;clearViewerControls();clearWalkingVisuals();disarmTacticalCommand();localMoveTargets.clear();clearTrainingEventLog();cardsStamp='';dirty=true;makeCards();syncHUD();notify('Training field and log cleared.',1.4)};
+$('trainingClearAll').onclick=()=>{if(!state.training)return;state.pendingSecondaryArrows=[];state.squads=[];state.enemies=[];state.effects=[];state.strikes=[];state.terrainImpacts=[];state.skillAreas=[];state.nextId=0;if(state.trainingCustomObstacles){state.trainingCustomObstacles=false;if(typeof restoreDefaultStageMap==='function'&&activeMapId==='nav-lab-choke')restoreDefaultStageMap();if(typeof invalidateNavigationCache==='function')invalidateNavigationCache();}clearViewerControls();clearWalkingVisuals();disarmTacticalCommand();localMoveTargets.clear();clearTrainingEventLog();cardsStamp='';dirty=true;makeCards();syncHUD();notify('Training field and log cleared.',1.4)};
 
 // Phase 2: training-only upgrade allocation. Campaign claims are never bypassed.
 const PHASE2_TRAINING_LABELS={
@@ -481,3 +482,220 @@ for(const id of ['trainingInvincible','trainingEnemyAttacks','trainingFastActive
  const control=$(id);
  control.onchange=localMutationHandler('local-training-'+id,control.onchange);
 }
+
+// -------- NAV-01 Experimental Movement Lab (extends Training Ground) --------
+// Keeps normal production defaults untouched outside these experimental controls.
+let movementLabDirty=false;
+if(typeof registerPointControlMap==='function'&&!POINT_CONTROL_MAPS['nav-lab-choke']){
+ const chokeObs=[];
+ for(let z=0;z<15;z++){
+  if(z===3||z===4||z===7||z===10||z===11)continue; // 1-tile center choke + 2-tile flank chokes
+  chokeObs.push(`9,${z}`);
+ }
+ registerPointControlMap({
+  id:'nav-lab-choke',width:19,height:15,crystalTile:{x:2,z:7},
+  obstacles:chokeObs,flatZones:[{x:2,z:7,radius:3},{x:16,z:7,radius:3}]
+ });
+}
+function cleanupMovementLab(){
+ if(!movementLabDirty)return;
+ movementLabDirty=false;
+ if(typeof navOccupancyVisualize!=='undefined')navOccupancyVisualize=false;
+ if(typeof resetNavOccupancyConfig==='function')resetNavOccupancyConfig();
+ if(typeof navOptimizationEnabled!=='undefined')navOptimizationEnabled=true;
+ if(typeof navOccupancyEnabled!=='undefined')navOccupancyEnabled=true;
+ if(typeof restoreDefaultStageMap==='function'&&activeMapId==='nav-lab-choke')restoreDefaultStageMap();
+ if(typeof invalidateNavigationCache==='function')invalidateNavigationCache();
+}
+function syncMovementLabControls(){
+ const vis=$('movementLabVisualize'),mode=$('movementLabMode');
+ if(vis)vis.checked=!!navOccupancyVisualize;
+ if(mode)mode.value=!navOptimizationEnabled?'A':!navOccupancyEnabled?'B':'C';
+ const p=navOccupancyConfig?.penalties||NAV_OCCUPANCY_DEFAULTS.penalties;
+ const setVal=(id,v)=>{const el=$(id);if(el)el.value=String(Math.round(v*100));};
+ setVal('movementPenaltyRegiment',p.regiment);
+ setVal('movementPenaltyHero',p.hero);
+ setVal('movementPenaltyLone',p.lone);
+ setVal('movementPenaltyEnemy',p.enemy);
+}
+function movementLabClearField(useChokeMap=false){
+ if(!state?.training||net.mode!=='solo')return false;
+ stopViewerFocus(false,false,'movement-lab-scenario');
+ state.pendingSecondaryArrows=[];state.squads=[];state.enemies=[];state.effects=[];state.strikes=[];state.terrainImpacts=[];state.skillAreas=[];state.nextId=0;
+ state.trainingCustomObstacles=!!useChokeMap;
+ if(useChokeMap&&typeof applyStageMap==='function')applyStageMap('nav-lab-choke');
+ else if(typeof restoreDefaultStageMap==='function'&&activeMapId!=='outpost-07')restoreDefaultStageMap();
+ if(typeof invalidateNavigationCache==='function')invalidateNavigationCache();
+ clearViewerControls();clearWalkingVisuals();disarmTacticalCommand();localMoveTargets.clear();
+ trainingDamageTarget=null;trainingDamageLastHit=null;trainingDamagePickerStamp='';
+ return true;
+}
+function loadMovementLabScenario(scenarioId){
+ if(!state?.training||net.mode!=='solo'){notify('Open Training Ground in Solo mode first.',2);return false;}
+ movementLabDirty=true;
+ navOccupancyVisualize=true;
+ const useChoke=scenarioId==='narrow-choke';
+ if(!movementLabClearField(useChoke))return false;
+ state.trainingDummyInvincible=true;
+ state.trainingEnemyAttacks=false;
+ let summary='';
+ const spawnSingleRegiment=(type,pos)=>{
+  recruit(0,'regiment',type,{position:pos});
+  const bravo=state.squads.at(-1);
+  if(bravo&&bravo.regimentHalf===1)bravo.retired=true;
+  return state.squads[state.squads.length-2];
+ };
+ if(scenarioId==='unobstructed'){
+  const reg=spawnSingleRegiment('vanguard',{x:2,z:4});
+  recruit(0,'hero','lancer',{position:{x:2,z:7}});const war=state.squads.at(-1);
+  recruit(0,'lone','vanguard',{position:{x:2,z:10}});const lone=state.squads.at(-1);
+  move(reg,16,4);move(war,16,7);move(lone,16,10);
+  replaceViewerSelection([reg.id],reg.id);
+  summary='Unobstructed travel: Regiment (z=4), Warband (z=7), Lone Hero (z=10) marching to x=16 with zero overlap.';
+ }else if(scenarioId==='allied-crossing'){
+  const mover1=spawnSingleRegiment('vanguard',{x:2,z:5});
+  const mover2=spawnSingleRegiment('lancer',{x:2,z:10});
+  // Stationary allied wall blocking z=5 (forces overlap) and single ally at z=10 (open flank detour comparison)
+  for(const z of [3,4,5,6,7])recruit(0,'hero','vanguard',{position:{x:9,z}});
+  recruit(0,'hero','archer',{position:{x:9,z:10}});
+  move(mover1,16,5);move(mover2,16,10);
+  replaceViewerSelection([mover1.id,mover2.id],mover1.id);
+  summary='Crossing stationary allies: Top Regiment slows to 40% through wall; bottom Regiment evaluates unobstructed flank.';
+ }else if(scenarioId==='lone-hero-traversal'){
+  recruit(0,'lone','vanguard',{position:{x:2,z:5}});const lone=state.squads.at(-1);
+  const reg=spawnSingleRegiment('vanguard',{x:2,z:9});
+  for(const z of [4,5,6,8,9,10])recruit(0,'hero','vanguard',{position:{x:9,z}});
+  move(lone,16,5);move(reg,16,9);
+  replaceViewerSelection([lone.id],lone.id);
+  summary='Lone Hero traversal: Lone Hero crosses allies at 80% speed (20% penalty) vs Regiment at 40%. Press F to test Hero Focus!';
+ }else if(scenarioId==='enemy-traversal'){
+  state.trainingEnemyAttacks=true;
+  recruit(0,'hero','vanguard',{position:{x:16,z:7}});const bait=state.squads.at(-1);
+  // Stationary/slow brutes along center line; swift & standard enemies crossing behind them
+  spawn({kind:'brute',position:{x:8,z:7},side:0,invulnerable:true,trainingDummy:true});
+  spawn({kind:'brute',position:{x:8,z:6},side:0,invulnerable:true,trainingDummy:true});
+  spawn({kind:'brute',position:{x:8,z:8},side:0,invulnerable:true,trainingDummy:true});
+  spawn({kind:'swift',position:{x:3,z:7},side:0,invulnerable:true,trainingDummy:true});
+  spawn({kind:'wisp',position:{x:4,z:7},side:0,invulnerable:true,trainingDummy:true});
+  replaceViewerSelection([bait.id],bait.id);
+  summary='Enemy-to-enemy traversal: Swift & Wisp cross allied Brutes toward bait at 40% speed (flat 60% enemy penalty).';
+ }else if(scenarioId==='opposing-meeting'){
+  state.trainingEnemyAttacks=true;
+  const reg=spawnSingleRegiment('vanguard',{x:3,z:6});
+  recruit(0,'hero','lancer',{position:{x:3,z:8}});const war=state.squads.at(-1);
+  spawn({kind:'brute',position:{x:14,z:6},side:0,invulnerable:true,trainingDummy:true});
+  spawn({kind:'wisp',position:{x:14,z:8},side:0,invulnerable:true,trainingDummy:true});
+  move(reg,15,6);move(war,15,8);
+  replaceViewerSelection([reg.id,war.id],reg.id);
+  summary='Opposing armies meeting: Allies & enemies cannot pass through each other and engage normally in melee range.';
+ }else if(scenarioId==='narrow-choke'){
+  state.trainingEnemyAttacks=true;
+  const r1=spawnSingleRegiment('vanguard',{x:3,z:7});
+  const r2=spawnSingleRegiment('knight',{x:5,z:7});
+  recruit(0,'lone','vanguard',{position:{x:3,z:4}});const lone=state.squads.at(-1);
+  // Friendly blocker in center 1-tile choke + enemy blocking lower 2-tile choke
+  recruit(0,'hero','vanguard',{position:{x:9,z:7}});
+  spawn({kind:'brute',position:{x:9,z:10},side:0,invulnerable:true,trainingDummy:true});
+  spawn({kind:'brute',position:{x:9,z:11},side:0,invulnerable:true,trainingDummy:true});
+  move(r1,15,7);move(r2,15,10);move(lone,15,4);
+  replaceViewerSelection([r1.id,r2.id,lone.id],r1.id);
+  summary='Narrow choke points: 1-tile center choke (allied push-through), 2-tile bottom choke (sealed by Brutes -> controlled detour), 2-tile top choke (open).';
+ }else if(scenarioId==='shared-destination'){
+  const starts=[[2,3],[2,7],[2,11],[16,3],[16,7],[16,11]];
+  const ids=[];
+  for(const [x,z] of starts){recruit(0,'hero','vanguard',{position:{x,z}});ids.push(state.squads.at(-1).id);}
+  for(const s of state.squads)move(s,9,7);
+  replaceViewerSelection(ids,ids[0]);
+  summary='Multiple armies → one destination: 6 armies converging simultaneously on (9, 7) with shared-goal caching & soft allied overlap.';
+ }else if(scenarioId==='crossing-orders'){
+  const ids=[];
+  for(const z of [4,7,10]){const u=spawnSingleRegiment('vanguard',{x:2,z});move(u,16,z);ids.push(u.id);}
+  for(const x of [6,9,12]){recruit(0,'hero','lancer',{position:{x,z:2}});const u=state.squads.at(-1);move(u,x,12);ids.push(u.id);}
+  replaceViewerSelection(ids,ids[0]);
+  summary='Crossing movement orders: 3 eastward Regiments crossing 3 southward Warbands cleanly without deadlocks.';
+ }else if(scenarioId==='dense-congestion'){
+  state.trainingEnemyAttacks=true;
+  const ids=[];
+  for(const [x,z] of [[4,5],[4,7],[4,9],[6,6],[6,8],[5,10]]){
+   const u=spawnSingleRegiment('vanguard',{x,z});move(u,10,7);ids.push(u.id);
+  }
+  recruit(0,'lone','vanguard',{position:{x:3,z:7}});const lone=state.squads.at(-1);move(lone,10,7);ids.push(lone.id);
+  for(const [x,z] of [[13,5],[13,7],[13,9],[11,6],[11,8],[12,7]]){
+   spawn({kind:['wisp','brute','swift'][x%3],position:{x,z},side:0,invulnerable:true,trainingDummy:true});
+  }
+  replaceViewerSelection(ids,ids[0]);
+  summary='Dense objective congestion: 7 allied armies and 6 enemies converging on central (10, 7) zone.';
+ }
+ reconcileViewerControls();cardsStamp='';makeCards();syncHUD();updateTrainingControls();syncMovementLabControls();resetCameraView();dirty=true;
+ const out=$('movementLabOutput');if(out)out.textContent=summary;
+ notify('Movement Lab · '+scenarioId,1.8);
+ return true;
+}
+function runMovementLabComparison(){
+ if(!state?.training||net.mode!=='solo')return null;
+ const savedOpt=navOptimizationEnabled,savedOcc=navOccupancyEnabled;
+ const queries=[
+  [{x:1,z:1},{x:W-2,z:H-2}],[{x:1,z:H-2},{x:W-2,z:1}],
+  [{x:2,z:Math.floor(H/2)},{x:W-3,z:Math.floor(H/2)}],
+  [{x:Math.floor(W/2),z:1},{x:Math.floor(W/2),z:H-2}],
+  [{x:1,z:3},{x:W-2,z:H-4}],[{x:W-2,z:3},{x:1,z:H-4}]
+ ];
+ const bench=(cfg)=>{
+  navOptimizationEnabled=cfg!=='A';
+  navOccupancyEnabled=cfg==='C';
+  invalidateNavigationCache();
+  resetNavTelemetry(true);
+  const durs=[];
+  for(let r=0;r<12;r++){
+   for(const [a,b] of queries){
+    const t0=performance.now();
+    pf(a,b);
+    durs.push(performance.now()-t0);
+   }
+  }
+  durs.sort((x,y)=>x-y);
+  const med=durs[Math.floor(durs.length/2)]||0;
+  const p95=durs[Math.min(durs.length-1,Math.ceil(durs.length*.95)-1)]||0;
+  const total=durs.reduce((s,v)=>s+v,0);
+  const tel=getNavTelemetry();
+  return {cfg,total:+total.toFixed(3),med:+med.toFixed(4),p95:+p95.toFixed(4),nodes:tel.expandedNodes,hits:tel.cacheHits,calls:durs.length};
+ };
+ let res;
+ try{res={A:bench('A'),B:bench('B'),C:bench('C')};}
+ finally{navOptimizationEnabled=savedOpt;navOccupancyEnabled=savedOcc;invalidateNavigationCache();resetNavTelemetry(false);}
+ const line=r=>`${r.cfg}: total ${r.total}ms · med ${r.med}ms · p95 ${r.p95}ms · nodes ${r.nodes} · cache ${r.hits}/${r.calls}`;
+ const text=`${W}×${H} (${res.A.calls} path calls)\n${line(res.A)}\n${line(res.B)}\n${line(res.C)}`;
+ const out=$('movementLabOutput');if(out)out.textContent=text;
+ return res;
+}
+if($('movementLabLoad'))$('movementLabLoad').onclick=localMutationHandler('local-movement-lab-load',()=>{
+ return loadMovementLabScenario($('movementLabScenario').value);
+});
+if($('movementLabVisualize'))$('movementLabVisualize').onchange=localMutationHandler('local-movement-lab-vis',()=>{
+ movementLabDirty=true;navOccupancyVisualize=!!$('movementLabVisualize').checked;dirty=true;
+});
+if($('movementLabMode'))$('movementLabMode').onchange=localMutationHandler('local-movement-lab-mode',()=>{
+ movementLabDirty=true;
+ const v=$('movementLabMode').value;
+ navOptimizationEnabled=v!=='A';navOccupancyEnabled=v==='C';
+ invalidateNavigationCache();dirty=true;
+ notify(`Navigation mode: ${v}`,1.4);
+});
+if($('movementLabApplyPenalties'))$('movementLabApplyPenalties').onclick=localMutationHandler('local-movement-lab-penalties',()=>{
+ movementLabDirty=true;
+ const readPct=(id,fallback)=>{const n=Number($(id)?.value);return Number.isFinite(n)?clamp(n/100,0,.95):fallback;};
+ navOccupancyConfig.penalties.regiment=readPct('movementPenaltyRegiment',NAV_OCCUPANCY_DEFAULTS.penalties.regiment);
+ navOccupancyConfig.penalties.hero=readPct('movementPenaltyHero',NAV_OCCUPANCY_DEFAULTS.penalties.hero);
+ navOccupancyConfig.penalties.lone=readPct('movementPenaltyLone',NAV_OCCUPANCY_DEFAULTS.penalties.lone);
+ navOccupancyConfig.penalties.enemy=readPct('movementPenaltyEnemy',NAV_OCCUPANCY_DEFAULTS.penalties.enemy);
+ syncMovementLabControls();dirty=true;
+ const out=$('movementLabOutput');
+ if(out)out.textContent=`Updated penalties · Regiment ${Math.round(navOccupancyConfig.penalties.regiment*100)}% · Warband ${Math.round(navOccupancyConfig.penalties.hero*100)}% · Lone ${Math.round(navOccupancyConfig.penalties.lone*100)}% · Enemy ${Math.round(navOccupancyConfig.penalties.enemy*100)}%`;
+});
+if($('movementLabResetDefaults'))$('movementLabResetDefaults').onclick=localMutationHandler('local-movement-lab-reset',()=>{
+ resetNavOccupancyConfig();navOptimizationEnabled=true;navOccupancyEnabled=true;
+ invalidateNavigationCache();syncMovementLabControls();dirty=true;
+ const out=$('movementLabOutput');if(out)out.textContent='Restored approved NAV-01 defaults (Regiment 60%, Warband 60%, Lone Hero 20%, Enemy 60%, Config C).';
+});
+if($('movementLabCompare'))$('movementLabCompare').onclick=localMutationHandler('local-movement-lab-compare',()=>runMovementLabComparison());
+

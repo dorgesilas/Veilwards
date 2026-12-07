@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no"><title>Veilwards v4.49 — Responsive UI Foundations</title><meta name="theme-color" content="#0d1723"><style>{{INLINE_CSS}}</style></head><body>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no"><title>Veilwards v4.49 — Act I Foundations Integration</title><meta name="theme-color" content="#0d1723"><style>{{INLINE_CSS}}</style></head><body>
 <div class="outer" id="gameRoot"><output id="fullscreenNotice" role="status" hidden></output><main class="stage" id="stage"><canvas id="scene" tabindex="-1" aria-label="3D tactical battlefield"></canvas><canvas id="fxLayer" aria-hidden="true"></canvas>
 <div class="hudLayout" id="hudLayout"><div class="hudHeader"><div class="topHud"><div class="brand"><b>◇ VEILWARDS</b><small>v4.49</small></div><div class="boss"><div class="bosshead"><b>BEACON</b><span id="beaconText">220 / 220</span></div><div class="hpbar"><div id="beaconFill" class="hpfill"></div></div></div><div class="wavebox"><div class="stat"><small>Wave</small><b id="waveText">0 / 3</b><small id="scaleText" class="scaleText">1P · 100%</small></div><div class="stat"><small>Enemies</small><b id="enemyText">0 left</b></div></div></div>
 <div class="controls"><button class="controlBtn" id="pauseBtn">Ⅱ Pause</button><button class="controlBtn" id="resetBtn">↻ Menu</button><button class="controlBtn" id="lobbyBtn">Room</button><button class="controlBtn" type="button" id="upgradeBagToggle" hidden>◇ Upgrades</button><button class="controlBtn fullscreenControl fullscreenQuick" type="button" data-fullscreen hidden>Fullscreen</button><details class="hudSettings" id="hudSettings"><summary class="controlBtn">Settings</summary><div class="hudSettingsPanel"><button class="controlBtn" id="speedBtn">1× Speed</button><button class="controlBtn" id="shadowBtn" aria-pressed="true" title="Toggle hard cast shadows">◩ Shadows ON</button><button class="controlBtn" type="button" id="receiverPolicyBtn" aria-label="Sphere fast rendering" aria-pressed="true" title="Toggle fast or original sphere receiver shading">◧ Sphere fast</button><button type="button" class="controlBtn" id="graphicsSettings0">Graphics</button><button class="controlBtn" type="button" id="focusTraceExport" hidden>Export attack log</button><button class="controlBtn" type="button" id="rescueTraceExport" hidden>Export rescue log</button><button type="button" class="controlBtn fullscreenControl fullscreenInSettings" data-fullscreen hidden>Fullscreen</button><details class="hudHelp"><summary>Controls</summary><div class="notice" id="notice"><strong id="stageTitle">OUTPOST 07</strong> · Tap to command, drag to pan, pinch to zoom. Select a squad, then tap ground to move. The Crystal heals allies within 2 tiles; Mira can join after wave 1.</div><div class="footer">WASD / DRAG PAN · WHEEL/PINCH ZOOM · ALT+DRAG OR TWO-FINGER TWIST ROTATE · HOME RESET · F HERO FOCUS / FOLLOW · DOUBLE-TAP CARD / DOUBLE-PRESS GROUP CENTER · SHIFT+F FOURTH LONE SKILL · 1–8 GROUP · CTRL+1–8 SET (CTRL+SHIFT+1–8 ALTERNATIVE) · SHIFT+1–8 ADD · CTRL+A ALL · SHIFT+CLICK TOGGLE · REGIMENT Q/E = ALPHA/BRAVO · Z/X/C TACTICAL · SHIFT+Z/X/C FORMATION · HERO Q/E/R + SHIFT+F SKILLS · H HOLD · SPACE PAUSE</div></details></div></details></div>
@@ -22,6 +22,42 @@
  <label class="trainingToggle"><input id="trainingFastActives" type="checkbox"> Active skills: 1s cooldown (Training only)</label>
  <label class="trainingToggle"><input id="trainingInvincible" type="checkbox" checked> Invincible dummies (log full damage)</label>
  <div class="trainingActions"><button type="button" id="trainingHeal">Heal all units</button><button type="button" id="trainingResetCombat">Reset Combat Test</button><button type="button" id="trainingClearEnemies">Clear enemies</button><button type="button" id="trainingClearAll">Clear all</button></div>
+ <details class="trainingDetail" id="trainingMovementLab"><summary>🧭 Movement Lab · NAV-01 (Exp)</summary>
+ <div class="movementLabControls">
+  <label for="movementLabScenario">Scenario preset</label>
+  <select id="movementLabScenario" aria-label="Movement Lab scenario">
+   <option value="unobstructed">1. Unobstructed travel</option>
+   <option value="allied-crossing">2. Crossing stationary allied formations</option>
+   <option value="lone-hero-traversal">3. Lone Hero traversal (Focus ready)</option>
+   <option value="enemy-traversal">4. Enemy-to-enemy traversal</option>
+   <option value="opposing-meeting">5. Opposing armies meeting</option>
+   <option value="narrow-choke">6. Narrow choke points</option>
+   <option value="shared-destination">7. Multiple armies → one destination</option>
+   <option value="crossing-orders">8. Crossing movement orders</option>
+   <option value="dense-congestion">9. Dense objective congestion</option>
+  </select>
+  <button type="button" id="movementLabLoad" class="trainingPrimary">Load &amp; run scenario</button>
+  <label class="trainingToggle"><input id="movementLabVisualize" type="checkbox"> Show occupancy footprints &amp; speed %</label>
+  <label for="movementLabMode">Navigation config (A / B / C)</label>
+  <select id="movementLabMode" aria-label="Navigation configuration">
+   <option value="C">C · Optimized + Physical Occupancy (default)</option>
+   <option value="B">B · Optimized (no occupancy)</option>
+   <option value="A">A · Original A* baseline (no occupancy)</option>
+  </select>
+  <div class="movementLabPenalties">
+   <label>Regiment penalty % <input id="movementPenaltyRegiment" type="number" min="0" max="95" step="5" value="60"></label>
+   <label>Warband penalty % <input id="movementPenaltyHero" type="number" min="0" max="95" step="5" value="60"></label>
+   <label>Lone Hero penalty % <input id="movementPenaltyLone" type="number" min="0" max="95" step="5" value="20"></label>
+   <label>Enemy penalty % <input id="movementPenaltyEnemy" type="number" min="0" max="95" step="5" value="60"></label>
+  </div>
+  <div class="trainingActions">
+   <button type="button" id="movementLabApplyPenalties">Apply penalties</button>
+   <button type="button" id="movementLabResetDefaults">Reset defaults</button>
+  </div>
+  <button type="button" id="movementLabCompare">Run A / B / C pathfinding comparison</button>
+  <output id="movementLabOutput" aria-live="polite">Load a scenario or run A/B/C comparison. Leaving Training Ground restores normal production defaults.</output>
+ </div>
+ </details>
  <section class="trainingDamage" aria-label="Damage Tools">
  <strong>Damage Tools</strong>
  <label for="trainingDamageTarget">Test target · one only</label><select id="trainingDamageTarget"><option value="">Choose one target</option></select>

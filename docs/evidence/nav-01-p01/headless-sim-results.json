@@ -1,0 +1,4208 @@
+{
+  "environment": {
+    "mode": "headless-node-simulation",
+    "nodeVersion": "v22.23.5",
+    "platform": "linux",
+    "arch": "x64",
+    "simHz": 60,
+    "warmupSimSec": 10,
+    "captureSimSec": 30,
+    "repetitions": 3
+  },
+  "scenarios": {
+    "nav-100-marching": {
+      "label": "Dynamic · 100 Marching",
+      "mapId": "nav-perf-open-41x21",
+      "simulatedMultiOwner": false,
+      "configs": {
+        "A": {
+          "repetitions": [
+            {
+              "simTickMs": {
+                "mean": 0.416,
+                "median": 0.308,
+                "p95": 0.491,
+                "p99": 1.156,
+                "max": 28.299
+              },
+              "pathfinding": {
+                "requests": 20,
+                "requestsPerSimSec": 0.667,
+                "totalMs": 118.843,
+                "mean": 5.942,
+                "median": 5.751,
+                "p95": 6.794,
+                "p99": 8.122,
+                "max": 8.122,
+                "expandedNodes": 672,
+                "cacheHits": 0,
+                "cacheMisses": 20,
+                "sharedGoalHits": 0
+              },
+              "occupancy": {
+                "queries": 0,
+                "queriesPerSimSec": 0,
+                "totalQueryMs": 0,
+                "tickMs": {
+                  "mean": null,
+                  "median": null,
+                  "p95": null,
+                  "p99": null,
+                  "max": null
+                },
+                "repaths": 0,
+                "repathsPerSimSec": 0
+              },
+              "activity": {
+                "simulatedEntities": 20,
+                "simulatedAllies": 20,
+                "simulatedEnemies": 0,
+                "renderedFigures": 100,
+                "movingMean": 20,
+                "movingMin": 20,
+                "blockedMean": 0,
+                "blockedMax": 0,
+                "overlapMean": 0,
+                "overlapMax": 0,
+                "overlapRatioMean": 0,
+                "orderRenewals": 20,
+                "casualtyReplenishments": 0
+              },
+              "heapDeltaBytes": 1135680
+            },
+            {
+              "simTickMs": {
+                "mean": 0.425,
+                "median": 0.302,
+                "p95": 0.542,
+                "p99": 1.529,
+                "max": 28.511
+              },
+              "pathfinding": {
+                "requests": 20,
+                "requestsPerSimSec": 0.667,
+                "totalMs": 125.075,
+                "mean": 6.254,
+                "median": 6.094,
+                "p95": 7.751,
+                "p99": 7.942,
+                "max": 7.942,
+                "expandedNodes": 672,
+                "cacheHits": 0,
+                "cacheMisses": 20,
+                "sharedGoalHits": 0
+              },
+              "occupancy": {
+                "queries": 0,
+                "queriesPerSimSec": 0,
+                "totalQueryMs": 0,
+                "tickMs": {
+                  "mean": null,
+                  "median": null,
+                  "p95": null,
+                  "p99": null,
+                  "max": null
+                },
+                "repaths": 0,
+                "repathsPerSimSec": 0
+              },
+              "activity": {
+                "simulatedEntities": 20,
+                "simulatedAllies": 20,
+                "simulatedEnemies": 0,
+                "renderedFigures": 100,
+                "movingMean": 20,
+                "movingMin": 20,
+                "blockedMean": 0,
+                "blockedMax": 0,
+                "overlapMean": 0,
+                "overlapMax": 0,
+                "overlapRatioMean": 0,
+                "orderRenewals": 20,
+                "casualtyReplenishments": 0
+              },
+              "heapDeltaBytes": 2074928
+            },
+            {
+              "simTickMs": {
+                "mean": 0.38,
+                "median": 0.296,
+                "p95": 0.394,
+                "p99": 0.774,
+                "max": 22.956
+              },
+              "pathfinding": {
+                "requests": 20,
+                "requestsPerSimSec": 0.667,
+                "totalMs": 109.244,
+                "mean": 5.462,
+                "median": 5.563,
+                "p95": 5.678,
+                "p99": 5.684,
+                "max": 5.684,
+                "expandedNodes": 672,
+                "cacheHits": 0,
+                "cacheMisses": 20,
+                "sharedGoalHits": 0
+              },
+              "occupancy": {
+                "queries": 0,
+                "queriesPerSimSec": 0,
+                "totalQueryMs": 0,
+                "tickMs": {
+                  "mean": null,
+                  "median": null,
+                  "p95": null,
+                  "p99": null,
+                  "max": null
+                },
+                "repaths": 0,
+                "repathsPerSimSec": 0
+              },
+              "activity": {
+                "simulatedEntities": 20,
+                "simulatedAllies": 20,
+                "simulatedEnemies": 0,
+                "renderedFigures": 100,
+                "movingMean": 20,
+                "movingMin": 20,
+                "blockedMean": 0,
+                "blockedMax": 0,
+                "overlapMean": 0,
+                "overlapMax": 0,
+                "overlapRatioMean": 0,
+                "orderRenewals": 20,
+                "casualtyReplenishments": 0
+              },
+              "heapDeltaBytes": -1985104
+            }
+          ],
+          "summary": {
+            "simTickMeanMs": 0.416,
+            "simTickMedianMs": 0.302,
+            "simTickP95Ms": 0.491,
+            "simTickP99Ms": 1.156,
+            "simTickMaxMs": 28.299,
+            "pathRequests": 20,
+            "pathReqPerSimSec": 0.667,
+            "pathTotalMs": 118.843,
+            "pathMeanMs": 5.942,
+            "pathP95Ms": 6.794,
+            "expandedNodes": 672,
+            "cacheHits": 0,
+            "cacheMisses": 20,
+            "occQueries": 0,
+            "occTotalMs": 0,
+            "occTickMeanMs": null,
+            "occTickP95Ms": null,
+            "occTickP99Ms": null,
+            "repaths": 0,
+            "repathsPerSimSec": 0,
+            "simulatedEntities": 20,
+            "renderedFigures": 100,
+            "movingMean": 20,
+            "blockedMean": 0,
+            "blockedMax": 0,
+            "overlapMean": 0,
+            "overlapMax": 0,
+            "orderRenewals": 20,
+            "casualtyReplenishments": 0,
+            "heapDeltaKB": 1109.063
+          }
+        },
+        "B": {
+          "repetitions": [
+            {
+              "simTickMs": {
+                "mean": 0.32,
+                "median": 0.289,
+                "p95": 0.446,
+                "p99": 0.69,
+                "max": 1.763
+              },
+              "pathfinding": {
+                "requests": 20,
+                "requestsPerSimSec": 0.667,
+                "totalMs": 5.807,
+                "mean": 0.29,
+                "median": 0.275,
+                "p95": 0.379,
+                "p99": 0.391,
+                "max": 0.391,
+                "expandedNodes": 672,
+                "cacheHits": 0,
+                "cacheMisses": 20,
+                "sharedGoalHits": 0
+              },
+              "occupancy": {
+                "queries": 0,
+                "queriesPerSimSec": 0,
+                "totalQueryMs": 0,
+                "tickMs": {
+                  "mean": null,
+                  "median": null,
+                  "p95": null,
+                  "p99": null,
+                  "max": null
+                },
+                "repaths": 0,
+                "repathsPerSimSec": 0
+              },
+              "activity": {
+                "simulatedEntities": 20,
+                "simulatedAllies": 20,
+                "simulatedEnemies": 0,
+                "renderedFigures": 100,
+                "movingMean": 20,
+                "movingMin": 20,
+                "blockedMean": 0,
+                "blockedMax": 0,
+                "overlapMean": 0,
+                "overlapMax": 0,
+                "overlapRatioMean": 0,
+                "orderRenewals": 20,
+                "casualtyReplenishments": 0
+              },
+              "heapDeltaBytes": -5217816
+            },
+            {
+              "simTickMs": {
+                "mean": 0.317,
+                "median": 0.287,
+                "p95": 0.447,
+                "p99": 0.703,
+                "max": 1.384
+              },
+              "pathfinding": {
+                "requests": 20,
+                "requestsPerSimSec": 0.667,
+                "totalMs": 2.953,
+                "mean": 0.148,
+                "median": 0.137,
+                "p95": 0.179,
+                "p99": 0.212,
+                "max": 0.212,
+                "expandedNodes": 672,
+                "cacheHits": 0,
+                "cacheMisses": 20,
+                "sharedGoalHits": 0
+              },
+              "occupancy": {
+                "queries": 0,
+                "queriesPerSimSec": 0,
+                "totalQueryMs": 0,
+                "tickMs": {
+                  "mean": null,
+                  "median": null,
+                  "p95": null,
+                  "p99": null,
+                  "max": null
+                },
+                "repaths": 0,
+                "repathsPerSimSec": 0
+              },
+              "activity": {
+                "simulatedEntities": 20,
+                "simulatedAllies": 20,
+                "simulatedEnemies": 0,
+                "renderedFigures": 100,
+                "movingMean": 20,
+                "movingMin": 20,
+                "blockedMean": 0,
+                "blockedMax": 0,
+                "overlapMean": 0,
+                "overlapMax": 0,
+                "overlapRatioMean": 0,
+                "orderRenewals": 20,
+                "casualtyReplenishments": 0
+              },
+              "heapDeltaBytes": -7884312
+            },
+            {
+              "simTickMs": {
+                "mean": 0.308,
+                "median": 0.285,
+                "p95": 0.4,
+                "p99": 0.589,
+                "max": 1.314
+              },
+              "pathfinding": {
+                "requests": 20,
+                "requestsPerSimSec": 0.667,
+                "totalMs": 2.776,
+                "mean": 0.139,
+                "median": 0.135,
+                "p95": 0.164,
+                "p99": 0.169,
+                "max": 0.169,
+                "expandedNodes": 672,
+                "cacheHits": 0,
+                "cacheMisses": 20,
+                "sharedGoalHits": 0
+              },
+              "occupancy": {
+                "queries": 0,
+                "queriesPerSimSec": 0,
+                "totalQueryMs": 0,
+                "tickMs": {
+                  "mean": null,
+                  "median": null,
+                  "p95": null,
+                  "p99": null,
+                  "max": null
+                },
+                "repaths": 0,
+                "repathsPerSimSec": 0
+              },
+              "activity": {
+                "simulatedEntities": 20,
+                "simulatedAllies": 20,
+                "simulatedEnemies": 0,
+                "renderedFigures": 100,
+                "movingMean": 20,
+                "movingMin": 20,
+                "blockedMean": 0,
+                "blockedMax": 0,
+                "overlapMean": 0,
+                "overlapMax": 0,
+                "overlapRatioMean": 0,
+                "orderRenewals": 20,
+                "casualtyReplenishments": 0
+              },
+              "heapDeltaBytes": -8002040
+            }
+          ],
+          "summary": {
+            "simTickMeanMs": 0.317,
+            "simTickMedianMs": 0.287,
+            "simTickP95Ms": 0.446,
+            "simTickP99Ms": 0.69,
+            "simTickMaxMs": 1.384,
+            "pathRequests": 20,
+            "pathReqPerSimSec": 0.667,
+            "pathTotalMs": 2.953,
+            "pathMeanMs": 0.148,
+            "pathP95Ms": 0.179,
+            "expandedNodes": 672,
+            "cacheHits": 0,
+            "cacheMisses": 20,
+            "occQueries": 0,
+            "occTotalMs": 0,
+            "occTickMeanMs": null,
+            "occTickP95Ms": null,
+            "occTickP99Ms": null,
+            "repaths": 0,
+            "repathsPerSimSec": 0,
+            "simulatedEntities": 20,
+            "renderedFigures": 100,
+            "movingMean": 20,
+            "blockedMean": 0,
+            "blockedMax": 0,
+            "overlapMean": 0,
+            "overlapMax": 0,
+            "orderRenewals": 20,
+            "casualtyReplenishments": 0,
+            "heapDeltaKB": -7699.523
+          }
+        },
+        "C": {
+          "repetitions": [
+            {
+              "simTickMs": {
+                "mean": 0.58,
+                "median": 0.524,
+                "p95": 0.784,
+                "p99": 1.962,
+                "max": 6.414
+              },
+              "pathfinding": {
+                "requests": 20,
+                "requestsPerSimSec": 0.667,
+                "totalMs": 5.188,
+                "mean": 0.259,
+                "median": 0.245,
+                "p95": 0.313,
+                "p99": 0.427,
+                "max": 0.427,
+                "expandedNodes": 672,
+                "cacheHits": 0,
+                "cacheMisses": 20,
+                "sharedGoalHits": 0
+              },
+              "occupancy": {
+                "queries": 69840,
+                "queriesPerSimSec": 2328,
+                "totalQueryMs": 143.667,
+                "tickMs": {
+                  "mean": 0.08,
+                  "median": 0.072,
+                  "p95": 0.133,
+                  "p99": 0.216,
+                  "max": 0.662
+                },
+                "repaths": 0,
+                "repathsPerSimSec": 0
+              },
+              "activity": {
+                "simulatedEntities": 20,
+                "simulatedAllies": 20,
+                "simulatedEnemies": 0,
+                "renderedFigures": 100,
+                "movingMean": 20,
+                "movingMin": 20,
+                "blockedMean": 0,
+                "blockedMax": 0,
+                "overlapMean": 0,
+                "overlapMax": 0,
+                "overlapRatioMean": 0,
+                "orderRenewals": 20,
+                "casualtyReplenishments": 0
+              },
+              "heapDeltaBytes": -331192
+            },
+            {
+              "simTickMs": {
+                "mean": 0.533,
+                "median": 0.505,
+                "p95": 0.637,
+                "p99": 1.206,
+                "max": 3.68
+              },
+              "pathfinding": {
+                "requests": 20,
+                "requestsPerSimSec": 0.667,
+                "totalMs": 3.136,
+                "mean": 0.157,
+                "median": 0.145,
+                "p95": 0.246,
+                "p99": 0.247,
+                "max": 0.247,
+                "expandedNodes": 672,
+                "cacheHits": 0,
+                "cacheMisses": 20,
+                "sharedGoalHits": 0
+              },
+              "occupancy": {
+                "queries": 69840,
+                "queriesPerSimSec": 2328,
+                "totalQueryMs": 138.599,
+                "tickMs": {
+                  "mean": 0.077,
+                  "median": 0.072,
+                  "p95": 0.108,
+                  "p99": 0.162,
+                  "max": 0.607
+                },
+                "repaths": 0,
+                "repathsPerSimSec": 0
+              },
+              "activity": {
+                "simulatedEntities": 20,
+                "simulatedAllies": 20,
+                "simulatedEnemies": 0,
+                "renderedFigures": 100,
+                "movingMean": 20,
+                "movingMin": 20,
+                "blockedMean": 0,
+                "blockedMax": 0,
+                "overlapMean": 0,
+                "overlapMax": 0,
+                "overlapRatioMean": 0,
+                "orderRenewals": 20,
+                "casualtyReplenishments": 0
+              },
+              "heapDeltaBytes": 9322864
+            },
+            {
+              "simTickMs": {
+                "mean": 0.546,
+                "median": 0.52,
+                "p95": 0.644,
+                "p99": 0.931,
+                "max": 4.117
+              },
+              "pathfinding": {
+                "requests": 20,
+                "requestsPerSimSec": 0.667,
+                "totalMs": 3.596,
+                "mean": 0.18,
+                "median": 0.165,
+                "p95": 0.275,
+                "p99": 0.311,
+                "max": 0.311,
+                "expandedNodes": 672,
+                "cacheHits": 0,
+                "cacheMisses": 20,
+                "sharedGoalHits": 0
+              },
+              "occupancy": {
+                "queries": 69840,
+                "queriesPerSimSec": 2328,
+                "totalQueryMs": 142.468,
+                "tickMs": {
+                  "mean": 0.079,
+                  "median": 0.073,
+                  "p95": 0.11,
+                  "p99": 0.169,
+                  "max": 0.756
+                },
+                "repaths": 0,
+                "repathsPerSimSec": 0
+              },
+              "activity": {
+                "simulatedEntities": 20,
+                "simulatedAllies": 20,
+                "simulatedEnemies": 0,
+                "renderedFigures": 100,
+                "movingMean": 20,
+                "movingMin": 20,
+                "blockedMean": 0,
+                "blockedMax": 0,
+                "overlapMean": 0,
+                "overlapMax": 0,
+                "overlapRatioMean": 0,
+                "orderRenewals": 20,
+                "casualtyReplenishments": 0
+              },
+              "heapDeltaBytes": -7438208
+            }
+          ],
+          "summary": {
+            "simTickMeanMs": 0.546,
+            "simTickMedianMs": 0.52,
+            "simTickP95Ms": 0.644,
+            "simTickP99Ms": 1.206,
+            "simTickMaxMs": 4.117,
+            "pathRequests": 20,
+            "pathReqPerSimSec": 0.667,
+            "pathTotalMs": 3.596,
+            "pathMeanMs": 0.18,
+            "pathP95Ms": 0.275,
+            "expandedNodes": 672,
+            "cacheHits": 0,
+            "cacheMisses": 20,
+            "occQueries": 69840,
+            "occTotalMs": 142.468,
+            "occTickMeanMs": 0.079,
+            "occTickP95Ms": 0.11,
+            "occTickP99Ms": 0.169,
+            "repaths": 0,
+            "repathsPerSimSec": 0,
+            "simulatedEntities": 20,
+            "renderedFigures": 100,
+            "movingMean": 20,
+            "blockedMean": 0,
+            "blockedMax": 0,
+            "overlapMean": 0,
+            "overlapMax": 0,
+            "orderRenewals": 20,
+            "casualtyReplenishments": 0,
+            "heapDeltaKB": -323.43
+          }
+        }
+      }
+    },
+    "nav-200-marching": {
+      "label": "Dynamic · 200 Marching",
+      "mapId": "nav-perf-open-45x25",
+      "simulatedMultiOwner": false,
+      "configs": {
+        "A": {
+          "repetitions": [
+            {
+              "simTickMs": {
+                "mean": 0.791,
+                "median": 0.662,
+                "p95": 0.823,
+                "p99": 1.345,
+                "max": 22.438
+              },
+              "pathfinding": {
+                "requests": 40,
+                "requestsPerSimSec": 1.333,
+                "totalMs": 210.259,
+                "mean": 5.256,
+                "median": 5.258,
+                "p95": 5.357,
+                "p99": 5.692,
+                "max": 5.692,
+                "expandedNodes": 1316,
+                "cacheHits": 0,
+                "cacheMisses": 40,
+                "sharedGoalHits": 0
+              },
+              "occupancy": {
+                "queries": 0,
+                "queriesPerSimSec": 0,
+                "totalQueryMs": 0,
+                "tickMs": {
+                  "mean": null,
+                  "median": null,
+                  "p95": null,
+                  "p99": null,
+                  "max": null
+                },
+                "repaths": 0,
+                "repathsPerSimSec": 0
+              },
+              "activity": {
+                "simulatedEntities": 40,
+                "simulatedAllies": 40,
+                "simulatedEnemies": 0,
+                "renderedFigures": 200,
+                "movingMean": 40,
+                "movingMin": 40,
+                "blockedMean": 0,
+                "blockedMax": 0,
+                "overlapMean": 0,
+                "overlapMax": 0,
+                "overlapRatioMean": 0,
+                "orderRenewals": 40,
+                "casualtyReplenishments": 0
+              },
+              "heapDeltaBytes": 9679312
+            },
+            {
+              "simTickMs": {
+                "mean": 0.763,
+                "median": 0.628,
+                "p95": 0.729,
+                "p99": 1.269,
+                "max": 23.454
+              },
+              "pathfinding": {
+                "requests": 40,
+                "requestsPerSimSec": 1.333,
+                "totalMs": 212.717,
+                "mean": 5.318,
+                "median": 5.277,
+                "p95": 5.597,
+                "p99": 6.84,
+                "max": 6.84,
+                "expandedNodes": 1316,
+                "cacheHits": 0,
+                "cacheMisses": 40,
+                "sharedGoalHits": 0
+              },
+              "occupancy": {
+                "queries": 0,
+                "queriesPerSimSec": 0,
+                "totalQueryMs": 0,
+                "tickMs": {
+                  "mean": null,
+                  "median": null,
+                  "p95": null,
+                  "p99": null,
+                  "max": null
+                },
+                "repaths": 0,
+                "repathsPerSimSec": 0
+              },
+              "activity": {
+                "simulatedEntities": 40,
+                "simulatedAllies": 40,
+                "simulatedEnemies": 0,
+                "renderedFigures": 200,
+                "movingMean": 40,
+                "movingMin": 40,
+                "blockedMean": 0,
+                "blockedMax": 0,
+                "overlapMean": 0,
+                "overlapMax": 0,
+                "overlapRatioMean": 0,
+                "orderRenewals": 40,
+                "casualtyReplenishments": 0
+              },
+              "heapDeltaBytes": -7053520
+            },
+            {
+              "simTickMs": {
+                "mean": 0.765,
+                "median": 0.63,
+                "p95": 0.77,
+                "p99": 1.289,
+                "max": 23.43
+              },
+              "pathfinding": {
+                "requests": 40,
+                "requestsPerSimSec": 1.333,
+                "totalMs": 212.93,
+                "mean": 5.323,
+                "median": 5.263,
+                "p95": 5.747,
+                "p99": 6.209,
+                "max": 6.209,
+                "expandedNodes": 1316,
+                "cacheHits": 0,
+                "cacheMisses": 40,
+                "sharedGoalHits": 0
+              },
+              "occupancy": {
+                "queries": 0,
+                "queriesPerSimSec": 0,
+                "totalQueryMs": 0,
+                "tickMs": {
+                  "mean": null,
+                  "median": null,
+                  "p95": null,
+                  "p99": null,
+                  "max": null
+                },
+                "repaths": 0,
+                "repathsPerSimSec": 0
+              },
+              "activity": {
+                "simulatedEntities": 40,
+                "simulatedAllies": 40,
+                "simulatedEnemies": 0,
+                "renderedFigures": 200,
+                "movingMean": 40,
+                "movingMin": 40,
+                "blockedMean": 0,
+                "blockedMax": 0,
+                "overlapMean": 0,
+                "overlapMax": 0,
+                "overlapRatioMean": 0,
+                "orderRenewals": 40,
+                "casualtyReplenishments": 0
+              },
+              "heapDeltaBytes": 9501880
+            }
+          ],
+          "summary": {
+            "simTickMeanMs": 0.765,
+            "simTickMedianMs": 0.63,
+            "simTickP95Ms": 0.77,
+            "simTickP99Ms": 1.289,
+            "simTickMaxMs": 23.43,
+            "pathRequests": 40,
+            "pathReqPerSimSec": 1.333,
+            "pathTotalMs": 212.717,
+            "pathMeanMs": 5.318,
+            "pathP95Ms": 5.597,
+            "expandedNodes": 1316,
+            "cacheHits": 0,
+            "cacheMisses": 40,
+            "occQueries": 0,
+            "occTotalMs": 0,
+            "occTickMeanMs": null,
+            "occTickP95Ms": null,
+            "occTickP99Ms": null,
+            "repaths": 0,
+            "repathsPerSimSec": 0,
+            "simulatedEntities": 40,
+            "renderedFigures": 200,
+            "movingMean": 40,
+            "blockedMean": 0,
+            "blockedMax": 0,
+            "overlapMean": 0,
+            "overlapMax": 0,
+            "orderRenewals": 40,
+            "casualtyReplenishments": 0,
+            "heapDeltaKB": 9279.18
+          }
+        },
+        "B": {
+          "repetitions": [
+            {
+              "simTickMs": {
+                "mean": 0.656,
+                "median": 0.632,
+                "p95": 0.777,
+                "p99": 1.268,
+                "max": 2.375
+              },
+              "pathfinding": {
+                "requests": 40,
+                "requestsPerSimSec": 1.333,
+                "totalMs": 5.7,
+                "mean": 0.142,
+                "median": 0.13,
+                "p95": 0.206,
+                "p99": 0.212,
+                "max": 0.212,
+                "expandedNodes": 1316,
+                "cacheHits": 0,
+                "cacheMisses": 40,
+                "sharedGoalHits": 0
+              },
+              "occupancy": {
+                "queries": 0,
+                "queriesPerSimSec": 0,
+                "totalQueryMs": 0,
+                "tickMs": {
+                  "mean": null,
+                  "median": null,
+                  "p95": null,
+                  "p99": null,
+                  "max": null
+                },
+                "repaths": 0,
+                "repathsPerSimSec": 0
+              },
+              "activity": {
+                "simulatedEntities": 40,
+                "simulatedAllies": 40,
+                "simulatedEnemies": 0,
+                "renderedFigures": 200,
+                "movingMean": 40,
+                "movingMin": 40,
+                "blockedMean": 0,
+                "blockedMax": 0,
+                "overlapMean": 0,
+                "overlapMax": 0,
+                "overlapRatioMean": 0,
+                "orderRenewals": 40,
+                "casualtyReplenishments": 0
+              },
+              "heapDeltaBytes": 2641728
+            },
+            {
+              "simTickMs": {
+                "mean": 0.663,
+                "median": 0.635,
+                "p95": 0.857,
+                "p99": 1.235,
+                "max": 2.281
+              },
+              "pathfinding": {
+                "requests": 40,
+                "requestsPerSimSec": 1.333,
+                "totalMs": 5.248,
+                "mean": 0.131,
+                "median": 0.125,
+                "p95": 0.177,
+                "p99": 0.183,
+                "max": 0.183,
+                "expandedNodes": 1316,
+                "cacheHits": 0,
+                "cacheMisses": 40,
+                "sharedGoalHits": 0
+              },
+              "occupancy": {
+                "queries": 0,
+                "queriesPerSimSec": 0,
+                "totalQueryMs": 0,
+                "tickMs": {
+                  "mean": null,
+                  "median": null,
+                  "p95": null,
+                  "p99": null,
+                  "max": null
+                },
+                "repaths": 0,
+                "repathsPerSimSec": 0
+              },
+              "activity": {
+                "simulatedEntities": 40,
+                "simulatedAllies": 40,
+                "simulatedEnemies": 0,
+                "renderedFigures": 200,
+                "movingMean": 40,
+                "movingMin": 40,
+                "blockedMean": 0,
+                "blockedMax": 0,
+                "overlapMean": 0,
+                "overlapMax": 0,
+                "overlapRatioMean": 0,
+                "orderRenewals": 40,
+                "casualtyReplenishments": 0
+              },
+              "heapDeltaBytes": 2610776
+            },
+            {
+              "simTickMs": {
+                "mean": 0.648,
+                "median": 0.631,
+                "p95": 0.738,
+                "p99": 1.225,
+                "max": 2.356
+              },
+              "pathfinding": {
+                "requests": 40,
+                "requestsPerSimSec": 1.333,
+                "totalMs": 5.474,
+                "mean": 0.137,
+                "median": 0.129,
+                "p95": 0.171,
+                "p99": 0.237,
+                "max": 0.237,
+                "expandedNodes": 1316,
+                "cacheHits": 0,
+                "cacheMisses": 40,
+                "sharedGoalHits": 0
+              },
+              "occupancy": {
+                "queries": 0,
+                "queriesPerSimSec": 0,
+                "totalQueryMs": 0,
+                "tickMs": {
+                  "mean": null,
+                  "median": null,
+                  "p95": null,
+                  "p99": null,
+                  "max": null
+                },
+                "repaths": 0,
+                "repathsPerSimSec": 0
+              },
+              "activity": {
+                "simulatedEntities": 40,
+                "simulatedAllies": 40,
+                "simulatedEnemies": 0,
+                "renderedFigures": 200,
+                "movingMean": 40,
+                "movingMin": 40,
+                "blockedMean": 0,
+                "blockedMax": 0,
+                "overlapMean": 0,
+                "overlapMax": 0,
+                "overlapRatioMean": 0,
+                "orderRenewals": 40,
+                "casualtyReplenishments": 0
+              },
+              "heapDeltaBytes": 2624744
+            }
+          ],
+          "summary": {
+            "simTickMeanMs": 0.656,
+            "simTickMedianMs": 0.632,
+            "simTickP95Ms": 0.777,
+            "simTickP99Ms": 1.235,
+            "simTickMaxMs": 2.356,
+            "pathRequests": 40,
+            "pathReqPerSimSec": 1.333,
+            "pathTotalMs": 5.474,
+            "pathMeanMs": 0.137,
+            "pathP95Ms": 0.177,
+            "expandedNodes": 1316,
+            "cacheHits": 0,
+            "cacheMisses": 40,
+            "occQueries": 0,
+            "occTotalMs": 0,
+            "occTickMeanMs": null,
+            "occTickP95Ms": null,
+            "occTickP99Ms": null,
+            "repaths": 0,
+            "repathsPerSimSec": 0,
+            "simulatedEntities": 40,
+            "renderedFigures": 200,
+            "movingMean": 40,
+            "blockedMean": 0,
+            "blockedMax": 0,
+            "overlapMean": 0,
+            "overlapMax": 0,
+            "orderRenewals": 40,
+            "casualtyReplenishments": 0,
+            "heapDeltaKB": 2563.227
+          }
+        },
+        "C": {
+          "repetitions": [
+            {
+              "simTickMs": {
+                "mean": 1.011,
+                "median": 0.973,
+                "p95": 1.115,
+                "p99": 1.649,
+                "max": 6.716
+              },
+              "pathfinding": {
+                "requests": 40,
+                "requestsPerSimSec": 1.333,
+                "totalMs": 5.79,
+                "mean": 0.145,
+                "median": 0.136,
+                "p95": 0.185,
+                "p99": 0.278,
+                "max": 0.278,
+                "expandedNodes": 1316,
+                "cacheHits": 0,
+                "cacheMisses": 40,
+                "sharedGoalHits": 0
+              },
+              "occupancy": {
+                "queries": 139046,
+                "queriesPerSimSec": 4634.867,
+                "totalQueryMs": 267.429,
+                "tickMs": {
+                  "mean": 0.149,
+                  "median": 0.142,
+                  "p95": 0.194,
+                  "p99": 0.234,
+                  "max": 0.933
+                },
+                "repaths": 0,
+                "repathsPerSimSec": 0
+              },
+              "activity": {
+                "simulatedEntities": 40,
+                "simulatedAllies": 40,
+                "simulatedEnemies": 0,
+                "renderedFigures": 200,
+                "movingMean": 40,
+                "movingMin": 40,
+                "blockedMean": 0,
+                "blockedMax": 0,
+                "overlapMean": 1.942,
+                "overlapMax": 8,
+                "overlapRatioMean": 0.049,
+                "orderRenewals": 40,
+                "casualtyReplenishments": 0
+              },
+              "heapDeltaBytes": 3289432
+            },
+            {
+              "simTickMs": {
+                "mean": 1.025,
+                "median": 0.978,
+                "p95": 1.165,
+                "p99": 1.741,
+                "max": 9.897
+              },
+              "pathfinding": {
+                "requests": 40,
+                "requestsPerSimSec": 1.333,
+                "totalMs": 10.662,
+                "mean": 0.267,
+                "median": 0.23,
+                "p95": 0.338,
+                "p99": 1.219,
+                "max": 1.219,
+                "expandedNodes": 1316,
+                "cacheHits": 0,
+                "cacheMisses": 40,
+                "sharedGoalHits": 0
+              },
+              "occupancy": {
+                "queries": 139046,
+                "queriesPerSimSec": 4634.867,
+                "totalQueryMs": 267.502,
+                "tickMs": {
+                  "mean": 0.149,
+                  "median": 0.142,
+                  "p95": 0.19,
+                  "p99": 0.246,
+                  "max": 1.122
+                },
+                "repaths": 0,
+                "repathsPerSimSec": 0
+              },
+              "activity": {
+                "simulatedEntities": 40,
+                "simulatedAllies": 40,
+                "simulatedEnemies": 0,
+                "renderedFigures": 200,
+                "movingMean": 40,
+                "movingMin": 40,
+                "blockedMean": 0,
+                "blockedMax": 0,
+                "overlapMean": 1.942,
+                "overlapMax": 8,
+                "overlapRatioMean": 0.049,
+                "orderRenewals": 40,
+                "casualtyReplenishments": 0
+              },
+              "heapDeltaBytes": 4535312
+            },
+            {
+              "simTickMs": {
+                "mean": 1.025,
+                "median": 0.979,
+                "p95": 1.182,
+                "p99": 1.65,
+                "max": 6.705
+              },
+              "pathfinding": {
+                "requests": 40,
+                "requestsPerSimSec": 1.333,
+                "totalMs": 5.912,
+                "mean": 0.148,
+                "median": 0.141,
+                "p95": 0.213,
+                "p99": 0.234,
+                "max": 0.234,
+                "expandedNodes": 1316,
+                "cacheHits": 0,
+                "cacheMisses": 40,
+                "sharedGoalHits": 0
+              },
+              "occupancy": {
+                "queries": 139046,
+                "queriesPerSimSec": 4634.867,
+                "totalQueryMs": 268.549,
+                "tickMs": {
+                  "mean": 0.149,
+                  "median": 0.142,
+                  "p95": 0.188,
+                  "p99": 0.24,
+                  "max": 0.849
+                },
+                "repaths": 0,
+                "repathsPerSimSec": 0
+              },
+              "activity": {
+                "simulatedEntities": 40,
+                "simulatedAllies": 40,
+                "simulatedEnemies": 0,
+                "renderedFigures": 200,
+                "movingMean": 40,
+                "movingMin": 40,
+                "blockedMean": 0,
+                "blockedMax": 0,
+                "overlapMean": 1.942,
+                "overlapMax": 8,
+                "overlapRatioMean": 0.049,
+                "orderRenewals": 40,
+                "casualtyReplenishments": 0
+              },
+              "heapDeltaBytes": -337448
+            }
+          ],
+          "summary": {
+            "simTickMeanMs": 1.025,
+            "simTickMedianMs": 0.978,
+            "simTickP95Ms": 1.165,
+            "simTickP99Ms": 1.65,
+            "simTickMaxMs": 6.716,
+            "pathRequests": 40,
+            "pathReqPerSimSec": 1.333,
+            "pathTotalMs": 5.912,
+            "pathMeanMs": 0.148,
+            "pathP95Ms": 0.213,
+            "expandedNodes": 1316,
+            "cacheHits": 0,
+            "cacheMisses": 40,
+            "occQueries": 139046,
+            "occTotalMs": 267.502,
+            "occTickMeanMs": 0.149,
+            "occTickP95Ms": 0.19,
+            "occTickP99Ms": 0.24,
+            "repaths": 0,
+            "repathsPerSimSec": 0,
+            "simulatedEntities": 40,
+            "renderedFigures": 200,
+            "movingMean": 40,
+            "blockedMean": 0,
+            "blockedMax": 0,
+            "overlapMean": 1.942,
+            "overlapMax": 8,
+            "orderRenewals": 40,
+            "casualtyReplenishments": 0,
+            "heapDeltaKB": 3212.336
+          }
+        }
+      }
+    },
+    "nav-100-congested": {
+      "label": "Dynamic · 100 Congested",
+      "mapId": "nav-perf-open-41x21",
+      "simulatedMultiOwner": false,
+      "configs": {
+        "A": {
+          "repetitions": [
+            {
+              "simTickMs": {
+                "mean": 0.375,
+                "median": 0.328,
+                "p95": 0.432,
+                "p99": 2.165,
+                "max": 3.126
+              },
+              "pathfinding": {
+                "requests": 52,
+                "requestsPerSimSec": 1.733,
+                "totalMs": 49.822,
+                "mean": 0.958,
+                "median": 0.914,
+                "p95": 1.29,
+                "p99": 1.332,
+                "max": 1.332,
+                "expandedNodes": 798,
+                "cacheHits": 0,
+                "cacheMisses": 52,
+                "sharedGoalHits": 0
+              },
+              "occupancy": {
+                "queries": 0,
+                "queriesPerSimSec": 0,
+                "totalQueryMs": 0,
+                "tickMs": {
+                  "mean": null,
+                  "median": null,
+                  "p95": null,
+                  "p99": null,
+                  "max": null
+                },
+                "repaths": 0,
+                "repathsPerSimSec": 0
+              },
+              "activity": {
+                "simulatedEntities": 20,
+                "simulatedAllies": 20,
+                "simulatedEnemies": 0,
+                "renderedFigures": 100,
+                "movingMean": 20,
+                "movingMin": 20,
+                "blockedMean": 0,
+                "blockedMax": 0,
+                "overlapMean": 0,
+                "overlapMax": 0,
+                "overlapRatioMean": 0,
+                "orderRenewals": 52,
+                "casualtyReplenishments": 0
+              },
+              "heapDeltaBytes": 334720
+            },
+            {
+              "simTickMs": {
+                "mean": 0.387,
+                "median": 0.329,
+                "p95": 0.468,
+                "p99": 2.147,
+                "max": 3.721
+              },
+              "pathfinding": {
+                "requests": 52,
+                "requestsPerSimSec": 1.733,
+                "totalMs": 50.179,
+                "mean": 0.965,
+                "median": 0.903,
+                "p95": 1.337,
+                "p99": 2.019,
+                "max": 2.019,
+                "expandedNodes": 798,
+                "cacheHits": 0,
+                "cacheMisses": 52,
+                "sharedGoalHits": 0
+              },
+              "occupancy": {
+                "queries": 0,
+                "queriesPerSimSec": 0,
+                "totalQueryMs": 0,
+                "tickMs": {
+                  "mean": null,
+                  "median": null,
+                  "p95": null,
+                  "p99": null,
+                  "max": null
+                },
+                "repaths": 0,
+                "repathsPerSimSec": 0
+              },
+              "activity": {
+                "simulatedEntities": 20,
+                "simulatedAllies": 20,
+                "simulatedEnemies": 0,
+                "renderedFigures": 100,
+                "movingMean": 20,
+                "movingMin": 20,
+                "blockedMean": 0,
+                "blockedMax": 0,
+                "overlapMean": 0,
+                "overlapMax": 0,
+                "overlapRatioMean": 0,
+                "orderRenewals": 52,
+                "casualtyReplenishments": 0
+              },
+              "heapDeltaBytes": 354424
+            },
+            {
+              "simTickMs": {
+                "mean": 0.403,
+                "median": 0.336,
+                "p95": 0.586,
+                "p99": 2.168,
+                "max": 3.237
+              },
+              "pathfinding": {
+                "requests": 52,
+                "requestsPerSimSec": 1.733,
+                "totalMs": 51.354,
+                "mean": 0.988,
+                "median": 0.948,
+                "p95": 1.349,
+                "p99": 1.436,
+                "max": 1.436,
+                "expandedNodes": 798,
+                "cacheHits": 0,
+                "cacheMisses": 52,
+                "sharedGoalHits": 0
+              },
+              "occupancy": {
+                "queries": 0,
+                "queriesPerSimSec": 0,
+                "totalQueryMs": 0,
+                "tickMs": {
+                  "mean": null,
+                  "median": null,
+                  "p95": null,
+                  "p99": null,
+                  "max": null
+                },
+                "repaths": 0,
+                "repathsPerSimSec": 0
+              },
+              "activity": {
+                "simulatedEntities": 20,
+                "simulatedAllies": 20,
+                "simulatedEnemies": 0,
+                "renderedFigures": 100,
+                "movingMean": 20,
+                "movingMin": 20,
+                "blockedMean": 0,
+                "blockedMax": 0,
+                "overlapMean": 0,
+                "overlapMax": 0,
+                "overlapRatioMean": 0,
+                "orderRenewals": 52,
+                "casualtyReplenishments": 0
+              },
+              "heapDeltaBytes": 294400
+            }
+          ],
+          "summary": {
+            "simTickMeanMs": 0.387,
+            "simTickMedianMs": 0.329,
+            "simTickP95Ms": 0.468,
+            "simTickP99Ms": 2.165,
+            "simTickMaxMs": 3.237,
+            "pathRequests": 52,
+            "pathReqPerSimSec": 1.733,
+            "pathTotalMs": 50.179,
+            "pathMeanMs": 0.965,
+            "pathP95Ms": 1.337,
+            "expandedNodes": 798,
+            "cacheHits": 0,
+            "cacheMisses": 52,
+            "occQueries": 0,
+            "occTotalMs": 0,
+            "occTickMeanMs": null,
+            "occTickP95Ms": null,
+            "occTickP99Ms": null,
+            "repaths": 0,
+            "repathsPerSimSec": 0,
+            "simulatedEntities": 20,
+            "renderedFigures": 100,
+            "movingMean": 20,
+            "blockedMean": 0,
+            "blockedMax": 0,
+            "overlapMean": 0,
+            "overlapMax": 0,
+            "orderRenewals": 52,
+            "casualtyReplenishments": 0,
+            "heapDeltaKB": 326.875
+          }
+        },
+        "B": {
+          "repetitions": [
+            {
+              "simTickMs": {
+                "mean": 0.362,
+                "median": 0.329,
+                "p95": 0.471,
+                "p99": 0.83,
+                "max": 4.711
+              },
+              "pathfinding": {
+                "requests": 52,
+                "requestsPerSimSec": 1.733,
+                "totalMs": 3.05,
+                "mean": 0.059,
+                "median": 0.055,
+                "p95": 0.132,
+                "p99": 0.21,
+                "max": 0.21,
+                "expandedNodes": 460,
+                "cacheHits": 22,
+                "cacheMisses": 30,
+                "sharedGoalHits": 0
+              },
+              "occupancy": {
+                "queries": 0,
+                "queriesPerSimSec": 0,
+                "totalQueryMs": 0,
+                "tickMs": {
+                  "mean": null,
+                  "median": null,
+                  "p95": null,
+                  "p99": null,
+                  "max": null
+                },
+                "repaths": 0,
+                "repathsPerSimSec": 0
+              },
+              "activity": {
+                "simulatedEntities": 20,
+                "simulatedAllies": 20,
+                "simulatedEnemies": 0,
+                "renderedFigures": 100,
+                "movingMean": 20,
+                "movingMin": 20,
+                "blockedMean": 0,
+                "blockedMax": 0,
+                "overlapMean": 0,
+                "overlapMax": 0,
+                "overlapRatioMean": 0,
+                "orderRenewals": 52,
+                "casualtyReplenishments": 0
+              },
+              "heapDeltaBytes": -2261576
+            },
+            {
+              "simTickMs": {
+                "mean": 0.359,
+                "median": 0.324,
+                "p95": 0.485,
+                "p99": 0.803,
+                "max": 1.56
+              },
+              "pathfinding": {
+                "requests": 52,
+                "requestsPerSimSec": 1.733,
+                "totalMs": 4.042,
+                "mean": 0.078,
+                "median": 0.085,
+                "p95": 0.229,
+                "p99": 0.42,
+                "max": 0.42,
+                "expandedNodes": 460,
+                "cacheHits": 22,
+                "cacheMisses": 30,
+                "sharedGoalHits": 0
+              },
+              "occupancy": {
+                "queries": 0,
+                "queriesPerSimSec": 0,
+                "totalQueryMs": 0,
+                "tickMs": {
+                  "mean": null,
+                  "median": null,
+                  "p95": null,
+                  "p99": null,
+                  "max": null
+                },
+                "repaths": 0,
+                "repathsPerSimSec": 0
+              },
+              "activity": {
+                "simulatedEntities": 20,
+                "simulatedAllies": 20,
+                "simulatedEnemies": 0,
+                "renderedFigures": 100,
+                "movingMean": 20,
+                "movingMin": 20,
+                "blockedMean": 0,
+                "blockedMax": 0,
+                "overlapMean": 0,
+                "overlapMax": 0,
+                "overlapRatioMean": 0,
+                "orderRenewals": 52,
+                "casualtyReplenishments": 0
+              },
+              "heapDeltaBytes": -1984296
+            },
+            {
+              "simTickMs": {
+                "mean": 0.364,
+                "median": 0.327,
+                "p95": 0.507,
+                "p99": 0.884,
+                "max": 2.245
+              },
+              "pathfinding": {
+                "requests": 52,
+                "requestsPerSimSec": 1.733,
+                "totalMs": 2.231,
+                "mean": 0.043,
+                "median": 0.046,
+                "p95": 0.096,
+                "p99": 0.12,
+                "max": 0.12,
+                "expandedNodes": 460,
+                "cacheHits": 22,
+                "cacheMisses": 30,
+                "sharedGoalHits": 0
+              },
+              "occupancy": {
+                "queries": 0,
+                "queriesPerSimSec": 0,
+                "totalQueryMs": 0,
+                "tickMs": {
+                  "mean": null,
+                  "median": null,
+                  "p95": null,
+                  "p99": null,
+                  "max": null
+                },
+                "repaths": 0,
+                "repathsPerSimSec": 0
+              },
+              "activity": {
+                "simulatedEntities": 20,
+                "simulatedAllies": 20,
+                "simulatedEnemies": 0,
+                "renderedFigures": 100,
+                "movingMean": 20,
+                "movingMin": 20,
+                "blockedMean": 0,
+                "blockedMax": 0,
+                "overlapMean": 0,
+                "overlapMax": 0,
+                "overlapRatioMean": 0,
+                "orderRenewals": 52,
+                "casualtyReplenishments": 0
+              },
+              "heapDeltaBytes": -2659816
+            }
+          ],
+          "summary": {
+            "simTickMeanMs": 0.362,
+            "simTickMedianMs": 0.327,
+            "simTickP95Ms": 0.485,
+            "simTickP99Ms": 0.83,
+            "simTickMaxMs": 2.245,
+            "pathRequests": 52,
+            "pathReqPerSimSec": 1.733,
+            "pathTotalMs": 3.05,
+            "pathMeanMs": 0.059,
+            "pathP95Ms": 0.132,
+            "expandedNodes": 460,
+            "cacheHits": 22,
+            "cacheMisses": 30,
+            "occQueries": 0,
+            "occTotalMs": 0,
+            "occTickMeanMs": null,
+            "occTickP95Ms": null,
+            "occTickP99Ms": null,
+            "repaths": 0,
+            "repathsPerSimSec": 0,
+            "simulatedEntities": 20,
+            "renderedFigures": 100,
+            "movingMean": 20,
+            "blockedMean": 0,
+            "blockedMax": 0,
+            "overlapMean": 0,
+            "overlapMax": 0,
+            "orderRenewals": 52,
+            "casualtyReplenishments": 0,
+            "heapDeltaKB": -2208.57
+          }
+        },
+        "C": {
+          "repetitions": [
+            {
+              "simTickMs": {
+                "mean": 0.581,
+                "median": 0.514,
+                "p95": 0.838,
+                "p99": 2.158,
+                "max": 7.873
+              },
+              "pathfinding": {
+                "requests": 26,
+                "requestsPerSimSec": 0.867,
+                "totalMs": 1.721,
+                "mean": 0.066,
+                "median": 0.068,
+                "p95": 0.093,
+                "p99": 0.179,
+                "max": 0.179,
+                "expandedNodes": 316,
+                "cacheHits": 5,
+                "cacheMisses": 21,
+                "sharedGoalHits": 0
+              },
+              "occupancy": {
+                "queries": 69057,
+                "queriesPerSimSec": 2301.9,
+                "totalQueryMs": 137.088,
+                "tickMs": {
+                  "mean": 0.076,
+                  "median": 0.065,
+                  "p95": 0.114,
+                  "p99": 0.168,
+                  "max": 2.386
+                },
+                "repaths": 0,
+                "repathsPerSimSec": 0
+              },
+              "activity": {
+                "simulatedEntities": 20,
+                "simulatedAllies": 20,
+                "simulatedEnemies": 0,
+                "renderedFigures": 100,
+                "movingMean": 20,
+                "movingMin": 20,
+                "blockedMean": 0,
+                "blockedMax": 0,
+                "overlapMean": 11.623,
+                "overlapMax": 18,
+                "overlapRatioMean": 0.581,
+                "orderRenewals": 26,
+                "casualtyReplenishments": 0
+              },
+              "heapDeltaBytes": -4321776
+            },
+            {
+              "simTickMs": {
+                "mean": 0.565,
+                "median": 0.513,
+                "p95": 0.735,
+                "p99": 1.784,
+                "max": 5.051
+              },
+              "pathfinding": {
+                "requests": 26,
+                "requestsPerSimSec": 0.867,
+                "totalMs": 1.695,
+                "mean": 0.065,
+                "median": 0.067,
+                "p95": 0.119,
+                "p99": 0.167,
+                "max": 0.167,
+                "expandedNodes": 316,
+                "cacheHits": 5,
+                "cacheMisses": 21,
+                "sharedGoalHits": 0
+              },
+              "occupancy": {
+                "queries": 69057,
+                "queriesPerSimSec": 2301.9,
+                "totalQueryMs": 134.397,
+                "tickMs": {
+                  "mean": 0.075,
+                  "median": 0.064,
+                  "p95": 0.115,
+                  "p99": 0.183,
+                  "max": 1.133
+                },
+                "repaths": 0,
+                "repathsPerSimSec": 0
+              },
+              "activity": {
+                "simulatedEntities": 20,
+                "simulatedAllies": 20,
+                "simulatedEnemies": 0,
+                "renderedFigures": 100,
+                "movingMean": 20,
+                "movingMin": 20,
+                "blockedMean": 0,
+                "blockedMax": 0,
+                "overlapMean": 11.623,
+                "overlapMax": 18,
+                "overlapRatioMean": 0.581,
+                "orderRenewals": 26,
+                "casualtyReplenishments": 0
+              },
+              "heapDeltaBytes": 12060192
+            },
+            {
+              "simTickMs": {
+                "mean": 0.548,
+                "median": 0.509,
+                "p95": 0.65,
+                "p99": 1.662,
+                "max": 4.114
+              },
+              "pathfinding": {
+                "requests": 26,
+                "requestsPerSimSec": 0.867,
+                "totalMs": 1.617,
+                "mean": 0.062,
+                "median": 0.074,
+                "p95": 0.084,
+                "p99": 0.086,
+                "max": 0.086,
+                "expandedNodes": 316,
+                "cacheHits": 5,
+                "cacheMisses": 21,
+                "sharedGoalHits": 0
+              },
+              "occupancy": {
+                "queries": 69057,
+                "queriesPerSimSec": 2301.9,
+                "totalQueryMs": 131.655,
+                "tickMs": {
+                  "mean": 0.073,
+                  "median": 0.064,
+                  "p95": 0.112,
+                  "p99": 0.16,
+                  "max": 0.861
+                },
+                "repaths": 0,
+                "repathsPerSimSec": 0
+              },
+              "activity": {
+                "simulatedEntities": 20,
+                "simulatedAllies": 20,
+                "simulatedEnemies": 0,
+                "renderedFigures": 100,
+                "movingMean": 20,
+                "movingMin": 20,
+                "blockedMean": 0,
+                "blockedMax": 0,
+                "overlapMean": 11.623,
+                "overlapMax": 18,
+                "overlapRatioMean": 0.581,
+                "orderRenewals": 26,
+                "casualtyReplenishments": 0
+              },
+              "heapDeltaBytes": -4522952
+            }
+          ],
+          "summary": {
+            "simTickMeanMs": 0.565,
+            "simTickMedianMs": 0.513,
+            "simTickP95Ms": 0.735,
+            "simTickP99Ms": 1.784,
+            "simTickMaxMs": 5.051,
+            "pathRequests": 26,
+            "pathReqPerSimSec": 0.867,
+            "pathTotalMs": 1.695,
+            "pathMeanMs": 0.065,
+            "pathP95Ms": 0.093,
+            "expandedNodes": 316,
+            "cacheHits": 5,
+            "cacheMisses": 21,
+            "occQueries": 69057,
+            "occTotalMs": 134.397,
+            "occTickMeanMs": 0.075,
+            "occTickP95Ms": 0.114,
+            "occTickP99Ms": 0.168,
+            "repaths": 0,
+            "repathsPerSimSec": 0,
+            "simulatedEntities": 20,
+            "renderedFigures": 100,
+            "movingMean": 20,
+            "blockedMean": 0,
+            "blockedMax": 0,
+            "overlapMean": 11.623,
+            "overlapMax": 18,
+            "orderRenewals": 26,
+            "casualtyReplenishments": 0,
+            "heapDeltaKB": -4220.484
+          }
+        }
+      }
+    },
+    "nav-200-congested": {
+      "label": "Dynamic · 200 Congested",
+      "mapId": "nav-perf-open-45x25",
+      "simulatedMultiOwner": false,
+      "configs": {
+        "A": {
+          "repetitions": [
+            {
+              "simTickMs": {
+                "mean": 0.736,
+                "median": 0.653,
+                "p95": 0.9,
+                "p99": 2.551,
+                "max": 6.223
+              },
+              "pathfinding": {
+                "requests": 108,
+                "requestsPerSimSec": 3.6,
+                "totalMs": 94.249,
+                "mean": 0.873,
+                "median": 0.845,
+                "p95": 1.078,
+                "p99": 1.819,
+                "max": 2.281,
+                "expandedNodes": 1574,
+                "cacheHits": 0,
+                "cacheMisses": 108,
+                "sharedGoalHits": 0
+              },
+              "occupancy": {
+                "queries": 0,
+                "queriesPerSimSec": 0,
+                "totalQueryMs": 0,
+                "tickMs": {
+                  "mean": null,
+                  "median": null,
+                  "p95": null,
+                  "p99": null,
+                  "max": null
+                },
+                "repaths": 0,
+                "repathsPerSimSec": 0
+              },
+              "activity": {
+                "simulatedEntities": 40,
+                "simulatedAllies": 40,
+                "simulatedEnemies": 0,
+                "renderedFigures": 200,
+                "movingMean": 40,
+                "movingMin": 40,
+                "blockedMean": 0,
+                "blockedMax": 0,
+                "overlapMean": 0,
+                "overlapMax": 0,
+                "overlapRatioMean": 0,
+                "orderRenewals": 108,
+                "casualtyReplenishments": 0
+              },
+              "heapDeltaBytes": -13490736
+            },
+            {
+              "simTickMs": {
+                "mean": 0.729,
+                "median": 0.648,
+                "p95": 1.026,
+                "p99": 2.57,
+                "max": 4.346
+              },
+              "pathfinding": {
+                "requests": 108,
+                "requestsPerSimSec": 3.6,
+                "totalMs": 91.417,
+                "mean": 0.846,
+                "median": 0.847,
+                "p95": 1.099,
+                "p99": 1.294,
+                "max": 1.326,
+                "expandedNodes": 1574,
+                "cacheHits": 0,
+                "cacheMisses": 108,
+                "sharedGoalHits": 0
+              },
+              "occupancy": {
+                "queries": 0,
+                "queriesPerSimSec": 0,
+                "totalQueryMs": 0,
+                "tickMs": {
+                  "mean": null,
+                  "median": null,
+                  "p95": null,
+                  "p99": null,
+                  "max": null
+                },
+                "repaths": 0,
+                "repathsPerSimSec": 0
+              },
+              "activity": {
+                "simulatedEntities": 40,
+                "simulatedAllies": 40,
+                "simulatedEnemies": 0,
+                "renderedFigures": 200,
+                "movingMean": 40,
+                "movingMin": 40,
+                "blockedMean": 0,
+                "blockedMax": 0,
+                "overlapMean": 0,
+                "overlapMax": 0,
+                "overlapRatioMean": 0,
+                "orderRenewals": 108,
+                "casualtyReplenishments": 0
+              },
+              "heapDeltaBytes": 1298600
+            },
+            {
+              "simTickMs": {
+                "mean": 0.715,
+                "median": 0.642,
+                "p95": 0.926,
+                "p99": 2.476,
+                "max": 4.421
+              },
+              "pathfinding": {
+                "requests": 108,
+                "requestsPerSimSec": 3.6,
+                "totalMs": 89.999,
+                "mean": 0.833,
+                "median": 0.82,
+                "p95": 1.035,
+                "p99": 1.622,
+                "max": 1.797,
+                "expandedNodes": 1574,
+                "cacheHits": 0,
+                "cacheMisses": 108,
+                "sharedGoalHits": 0
+              },
+              "occupancy": {
+                "queries": 0,
+                "queriesPerSimSec": 0,
+                "totalQueryMs": 0,
+                "tickMs": {
+                  "mean": null,
+                  "median": null,
+                  "p95": null,
+                  "p99": null,
+                  "max": null
+                },
+                "repaths": 0,
+                "repathsPerSimSec": 0
+              },
+              "activity": {
+                "simulatedEntities": 40,
+                "simulatedAllies": 40,
+                "simulatedEnemies": 0,
+                "renderedFigures": 200,
+                "movingMean": 40,
+                "movingMin": 40,
+                "blockedMean": 0,
+                "blockedMax": 0,
+                "overlapMean": 0,
+                "overlapMax": 0,
+                "overlapRatioMean": 0,
+                "orderRenewals": 108,
+                "casualtyReplenishments": 0
+              },
+              "heapDeltaBytes": 1281200
+            }
+          ],
+          "summary": {
+            "simTickMeanMs": 0.729,
+            "simTickMedianMs": 0.648,
+            "simTickP95Ms": 0.926,
+            "simTickP99Ms": 2.551,
+            "simTickMaxMs": 4.421,
+            "pathRequests": 108,
+            "pathReqPerSimSec": 3.6,
+            "pathTotalMs": 91.417,
+            "pathMeanMs": 0.846,
+            "pathP95Ms": 1.078,
+            "expandedNodes": 1574,
+            "cacheHits": 0,
+            "cacheMisses": 108,
+            "occQueries": 0,
+            "occTotalMs": 0,
+            "occTickMeanMs": null,
+            "occTickP95Ms": null,
+            "occTickP99Ms": null,
+            "repaths": 0,
+            "repathsPerSimSec": 0,
+            "simulatedEntities": 40,
+            "renderedFigures": 200,
+            "movingMean": 40,
+            "blockedMean": 0,
+            "blockedMax": 0,
+            "overlapMean": 0,
+            "overlapMax": 0,
+            "orderRenewals": 108,
+            "casualtyReplenishments": 0,
+            "heapDeltaKB": 1251.172
+          }
+        },
+        "B": {
+          "repetitions": [
+            {
+              "simTickMs": {
+                "mean": 0.704,
+                "median": 0.654,
+                "p95": 0.918,
+                "p99": 1.702,
+                "max": 5.966
+              },
+              "pathfinding": {
+                "requests": 108,
+                "requestsPerSimSec": 3.6,
+                "totalMs": 7.337,
+                "mean": 0.068,
+                "median": 0.073,
+                "p95": 0.147,
+                "p99": 0.242,
+                "max": 0.431,
+                "expandedNodes": 844,
+                "cacheHits": 50,
+                "cacheMisses": 58,
+                "sharedGoalHits": 0
+              },
+              "occupancy": {
+                "queries": 0,
+                "queriesPerSimSec": 0,
+                "totalQueryMs": 0,
+                "tickMs": {
+                  "mean": null,
+                  "median": null,
+                  "p95": null,
+                  "p99": null,
+                  "max": null
+                },
+                "repaths": 0,
+                "repathsPerSimSec": 0
+              },
+              "activity": {
+                "simulatedEntities": 40,
+                "simulatedAllies": 40,
+                "simulatedEnemies": 0,
+                "renderedFigures": 200,
+                "movingMean": 40,
+                "movingMin": 40,
+                "blockedMean": 0,
+                "blockedMax": 0,
+                "overlapMean": 0,
+                "overlapMax": 0,
+                "overlapRatioMean": 0,
+                "orderRenewals": 108,
+                "casualtyReplenishments": 0
+              },
+              "heapDeltaBytes": -1674712
+            },
+            {
+              "simTickMs": {
+                "mean": 0.681,
+                "median": 0.647,
+                "p95": 0.835,
+                "p99": 1.457,
+                "max": 3.067
+              },
+              "pathfinding": {
+                "requests": 108,
+                "requestsPerSimSec": 3.6,
+                "totalMs": 4.763,
+                "mean": 0.044,
+                "median": 0.039,
+                "p95": 0.088,
+                "p99": 0.11,
+                "max": 0.771,
+                "expandedNodes": 844,
+                "cacheHits": 50,
+                "cacheMisses": 58,
+                "sharedGoalHits": 0
+              },
+              "occupancy": {
+                "queries": 0,
+                "queriesPerSimSec": 0,
+                "totalQueryMs": 0,
+                "tickMs": {
+                  "mean": null,
+                  "median": null,
+                  "p95": null,
+                  "p99": null,
+                  "max": null
+                },
+                "repaths": 0,
+                "repathsPerSimSec": 0
+              },
+              "activity": {
+                "simulatedEntities": 40,
+                "simulatedAllies": 40,
+                "simulatedEnemies": 0,
+                "renderedFigures": 200,
+                "movingMean": 40,
+                "movingMin": 40,
+                "blockedMean": 0,
+                "blockedMax": 0,
+                "overlapMean": 0,
+                "overlapMax": 0,
+                "overlapRatioMean": 0,
+                "orderRenewals": 108,
+                "casualtyReplenishments": 0
+              },
+              "heapDeltaBytes": -4497608
+            },
+            {
+              "simTickMs": {
+                "mean": 0.709,
+                "median": 0.653,
+                "p95": 1.056,
+                "p99": 1.352,
+                "max": 7.067
+              },
+              "pathfinding": {
+                "requests": 108,
+                "requestsPerSimSec": 3.6,
+                "totalMs": 4.257,
+                "mean": 0.039,
+                "median": 0.04,
+                "p95": 0.09,
+                "p99": 0.116,
+                "max": 0.212,
+                "expandedNodes": 844,
+                "cacheHits": 50,
+                "cacheMisses": 58,
+                "sharedGoalHits": 0
+              },
+              "occupancy": {
+                "queries": 0,
+                "queriesPerSimSec": 0,
+                "totalQueryMs": 0,
+                "tickMs": {
+                  "mean": null,
+                  "median": null,
+                  "p95": null,
+                  "p99": null,
+                  "max": null
+                },
+                "repaths": 0,
+                "repathsPerSimSec": 0
+              },
+              "activity": {
+                "simulatedEntities": 40,
+                "simulatedAllies": 40,
+                "simulatedEnemies": 0,
+                "renderedFigures": 200,
+                "movingMean": 40,
+                "movingMin": 40,
+                "blockedMean": 0,
+                "blockedMax": 0,
+                "overlapMean": 0,
+                "overlapMax": 0,
+                "overlapRatioMean": 0,
+                "orderRenewals": 108,
+                "casualtyReplenishments": 0
+              },
+              "heapDeltaBytes": -9194216
+            }
+          ],
+          "summary": {
+            "simTickMeanMs": 0.704,
+            "simTickMedianMs": 0.653,
+            "simTickP95Ms": 0.918,
+            "simTickP99Ms": 1.457,
+            "simTickMaxMs": 5.966,
+            "pathRequests": 108,
+            "pathReqPerSimSec": 3.6,
+            "pathTotalMs": 4.763,
+            "pathMeanMs": 0.044,
+            "pathP95Ms": 0.09,
+            "expandedNodes": 844,
+            "cacheHits": 50,
+            "cacheMisses": 58,
+            "occQueries": 0,
+            "occTotalMs": 0,
+            "occTickMeanMs": null,
+            "occTickP95Ms": null,
+            "occTickP99Ms": null,
+            "repaths": 0,
+            "repathsPerSimSec": 0,
+            "simulatedEntities": 40,
+            "renderedFigures": 200,
+            "movingMean": 40,
+            "blockedMean": 0,
+            "blockedMax": 0,
+            "overlapMean": 0,
+            "overlapMax": 0,
+            "orderRenewals": 108,
+            "casualtyReplenishments": 0,
+            "heapDeltaKB": -4392.195
+          }
+        },
+        "C": {
+          "repetitions": [
+            {
+              "simTickMs": {
+                "mean": 1.161,
+                "median": 1.076,
+                "p95": 1.376,
+                "p99": 3.383,
+                "max": 6.271
+              },
+              "pathfinding": {
+                "requests": 47,
+                "requestsPerSimSec": 1.567,
+                "totalMs": 5.245,
+                "mean": 0.112,
+                "median": 0.111,
+                "p95": 0.257,
+                "p99": 0.409,
+                "max": 0.409,
+                "expandedNodes": 562,
+                "cacheHits": 8,
+                "cacheMisses": 39,
+                "sharedGoalHits": 0
+              },
+              "occupancy": {
+                "queries": 138908,
+                "queriesPerSimSec": 4630.267,
+                "totalQueryMs": 381.6,
+                "tickMs": {
+                  "mean": 0.212,
+                  "median": 0.209,
+                  "p95": 0.271,
+                  "p99": 0.32,
+                  "max": 1.337
+                },
+                "repaths": 0,
+                "repathsPerSimSec": 0
+              },
+              "activity": {
+                "simulatedEntities": 40,
+                "simulatedAllies": 40,
+                "simulatedEnemies": 0,
+                "renderedFigures": 200,
+                "movingMean": 40,
+                "movingMin": 40,
+                "blockedMean": 0,
+                "blockedMax": 0,
+                "overlapMean": 30.466,
+                "overlapMax": 37,
+                "overlapRatioMean": 0.762,
+                "orderRenewals": 47,
+                "casualtyReplenishments": 0
+              },
+              "heapDeltaBytes": -10485080
+            },
+            {
+              "simTickMs": {
+                "mean": 1.149,
+                "median": 1.067,
+                "p95": 1.342,
+                "p99": 3.295,
+                "max": 5.516
+              },
+              "pathfinding": {
+                "requests": 47,
+                "requestsPerSimSec": 1.567,
+                "totalMs": 3.094,
+                "mean": 0.066,
+                "median": 0.066,
+                "p95": 0.124,
+                "p99": 0.245,
+                "max": 0.245,
+                "expandedNodes": 562,
+                "cacheHits": 8,
+                "cacheMisses": 39,
+                "sharedGoalHits": 0
+              },
+              "occupancy": {
+                "queries": 138908,
+                "queriesPerSimSec": 4630.267,
+                "totalQueryMs": 381.789,
+                "tickMs": {
+                  "mean": 0.212,
+                  "median": 0.207,
+                  "p95": 0.273,
+                  "p99": 0.346,
+                  "max": 1.342
+                },
+                "repaths": 0,
+                "repathsPerSimSec": 0
+              },
+              "activity": {
+                "simulatedEntities": 40,
+                "simulatedAllies": 40,
+                "simulatedEnemies": 0,
+                "renderedFigures": 200,
+                "movingMean": 40,
+                "movingMin": 40,
+                "blockedMean": 0,
+                "blockedMax": 0,
+                "overlapMean": 30.466,
+                "overlapMax": 37,
+                "overlapRatioMean": 0.762,
+                "orderRenewals": 47,
+                "casualtyReplenishments": 0
+              },
+              "heapDeltaBytes": 1216040
+            },
+            {
+              "simTickMs": {
+                "mean": 1.172,
+                "median": 1.065,
+                "p95": 1.736,
+                "p99": 3.468,
+                "max": 5.99
+              },
+              "pathfinding": {
+                "requests": 47,
+                "requestsPerSimSec": 1.567,
+                "totalMs": 2.932,
+                "mean": 0.062,
+                "median": 0.068,
+                "p95": 0.106,
+                "p99": 0.145,
+                "max": 0.145,
+                "expandedNodes": 562,
+                "cacheHits": 8,
+                "cacheMisses": 39,
+                "sharedGoalHits": 0
+              },
+              "occupancy": {
+                "queries": 138908,
+                "queriesPerSimSec": 4630.267,
+                "totalQueryMs": 386.511,
+                "tickMs": {
+                  "mean": 0.215,
+                  "median": 0.207,
+                  "p95": 0.276,
+                  "p99": 0.427,
+                  "max": 1.604
+                },
+                "repaths": 0,
+                "repathsPerSimSec": 0
+              },
+              "activity": {
+                "simulatedEntities": 40,
+                "simulatedAllies": 40,
+                "simulatedEnemies": 0,
+                "renderedFigures": 200,
+                "movingMean": 40,
+                "movingMin": 40,
+                "blockedMean": 0,
+                "blockedMax": 0,
+                "overlapMean": 30.466,
+                "overlapMax": 37,
+                "overlapRatioMean": 0.762,
+                "orderRenewals": 47,
+                "casualtyReplenishments": 0
+              },
+              "heapDeltaBytes": 449128
+            }
+          ],
+          "summary": {
+            "simTickMeanMs": 1.161,
+            "simTickMedianMs": 1.067,
+            "simTickP95Ms": 1.376,
+            "simTickP99Ms": 3.383,
+            "simTickMaxMs": 5.99,
+            "pathRequests": 47,
+            "pathReqPerSimSec": 1.567,
+            "pathTotalMs": 3.094,
+            "pathMeanMs": 0.066,
+            "pathP95Ms": 0.124,
+            "expandedNodes": 562,
+            "cacheHits": 8,
+            "cacheMisses": 39,
+            "occQueries": 138908,
+            "occTotalMs": 381.789,
+            "occTickMeanMs": 0.212,
+            "occTickP95Ms": 0.273,
+            "occTickP99Ms": 0.346,
+            "repaths": 0,
+            "repathsPerSimSec": 0,
+            "simulatedEntities": 40,
+            "renderedFigures": 200,
+            "movingMean": 40,
+            "blockedMean": 0,
+            "blockedMax": 0,
+            "overlapMean": 30.466,
+            "overlapMax": 37,
+            "orderRenewals": 47,
+            "casualtyReplenishments": 0,
+            "heapDeltaKB": 438.602
+          }
+        }
+      }
+    },
+    "nav-hostile-chokepoint": {
+      "label": "Dynamic · Hostile Chokepoint",
+      "mapId": "nav-perf-choke-41x21",
+      "simulatedMultiOwner": false,
+      "configs": {
+        "A": {
+          "repetitions": [
+            {
+              "simTickMs": {
+                "mean": 0.829,
+                "median": 0.763,
+                "p95": 1.062,
+                "p99": 3.152,
+                "max": 6.053
+              },
+              "pathfinding": {
+                "requests": 1004,
+                "requestsPerSimSec": 33.467,
+                "totalMs": 122.576,
+                "mean": 0.122,
+                "median": 0.041,
+                "p95": 0.17,
+                "p99": 2.865,
+                "max": 3.704,
+                "expandedNodes": 3268,
+                "cacheHits": 0,
+                "cacheMisses": 1004,
+                "sharedGoalHits": 0
+              },
+              "occupancy": {
+                "queries": 0,
+                "queriesPerSimSec": 0,
+                "totalQueryMs": 0,
+                "tickMs": {
+                  "mean": null,
+                  "median": null,
+                  "p95": null,
+                  "p99": null,
+                  "max": null
+                },
+                "repaths": 0,
+                "repathsPerSimSec": 0
+              },
+              "activity": {
+                "simulatedEntities": 36,
+                "simulatedAllies": 20,
+                "simulatedEnemies": 16,
+                "renderedFigures": 107.509,
+                "movingMean": 29.189,
+                "movingMin": 23,
+                "blockedMean": 0,
+                "blockedMax": 0,
+                "overlapMean": 0,
+                "overlapMax": 0,
+                "overlapRatioMean": 0,
+                "orderRenewals": 30,
+                "casualtyReplenishments": 49
+              },
+              "heapDeltaBytes": -11631264
+            },
+            {
+              "simTickMs": {
+                "mean": 0.801,
+                "median": 0.723,
+                "p95": 1.113,
+                "p99": 3.149,
+                "max": 6.075
+              },
+              "pathfinding": {
+                "requests": 1004,
+                "requestsPerSimSec": 33.467,
+                "totalMs": 120.207,
+                "mean": 0.12,
+                "median": 0.04,
+                "p95": 0.168,
+                "p99": 2.856,
+                "max": 3.712,
+                "expandedNodes": 3268,
+                "cacheHits": 0,
+                "cacheMisses": 1004,
+                "sharedGoalHits": 0
+              },
+              "occupancy": {
+                "queries": 0,
+                "queriesPerSimSec": 0,
+                "totalQueryMs": 0,
+                "tickMs": {
+                  "mean": null,
+                  "median": null,
+                  "p95": null,
+                  "p99": null,
+                  "max": null
+                },
+                "repaths": 0,
+                "repathsPerSimSec": 0
+              },
+              "activity": {
+                "simulatedEntities": 36,
+                "simulatedAllies": 20,
+                "simulatedEnemies": 16,
+                "renderedFigures": 107.509,
+                "movingMean": 29.189,
+                "movingMin": 23,
+                "blockedMean": 0,
+                "blockedMax": 0,
+                "overlapMean": 0,
+                "overlapMax": 0,
+                "overlapRatioMean": 0,
+                "orderRenewals": 30,
+                "casualtyReplenishments": 49
+              },
+              "heapDeltaBytes": 182376
+            },
+            {
+              "simTickMs": {
+                "mean": 0.792,
+                "median": 0.722,
+                "p95": 1.037,
+                "p99": 2.951,
+                "max": 6.008
+              },
+              "pathfinding": {
+                "requests": 1004,
+                "requestsPerSimSec": 33.467,
+                "totalMs": 119.697,
+                "mean": 0.119,
+                "median": 0.039,
+                "p95": 0.157,
+                "p99": 2.811,
+                "max": 4.347,
+                "expandedNodes": 3268,
+                "cacheHits": 0,
+                "cacheMisses": 1004,
+                "sharedGoalHits": 0
+              },
+              "occupancy": {
+                "queries": 0,
+                "queriesPerSimSec": 0,
+                "totalQueryMs": 0,
+                "tickMs": {
+                  "mean": null,
+                  "median": null,
+                  "p95": null,
+                  "p99": null,
+                  "max": null
+                },
+                "repaths": 0,
+                "repathsPerSimSec": 0
+              },
+              "activity": {
+                "simulatedEntities": 36,
+                "simulatedAllies": 20,
+                "simulatedEnemies": 16,
+                "renderedFigures": 107.509,
+                "movingMean": 29.189,
+                "movingMin": 23,
+                "blockedMean": 0,
+                "blockedMax": 0,
+                "overlapMean": 0,
+                "overlapMax": 0,
+                "overlapRatioMean": 0,
+                "orderRenewals": 30,
+                "casualtyReplenishments": 49
+              },
+              "heapDeltaBytes": -115272
+            }
+          ],
+          "summary": {
+            "simTickMeanMs": 0.801,
+            "simTickMedianMs": 0.723,
+            "simTickP95Ms": 1.062,
+            "simTickP99Ms": 3.149,
+            "simTickMaxMs": 6.053,
+            "pathRequests": 1004,
+            "pathReqPerSimSec": 33.467,
+            "pathTotalMs": 120.207,
+            "pathMeanMs": 0.12,
+            "pathP95Ms": 0.168,
+            "expandedNodes": 3268,
+            "cacheHits": 0,
+            "cacheMisses": 1004,
+            "occQueries": 0,
+            "occTotalMs": 0,
+            "occTickMeanMs": null,
+            "occTickP95Ms": null,
+            "occTickP99Ms": null,
+            "repaths": 0,
+            "repathsPerSimSec": 0,
+            "simulatedEntities": 36,
+            "renderedFigures": 107.509,
+            "movingMean": 29.189,
+            "blockedMean": 0,
+            "blockedMax": 0,
+            "overlapMean": 0,
+            "overlapMax": 0,
+            "orderRenewals": 30,
+            "casualtyReplenishments": 49,
+            "heapDeltaKB": -112.57
+          }
+        },
+        "B": {
+          "repetitions": [
+            {
+              "simTickMs": {
+                "mean": 0.726,
+                "median": 0.7,
+                "p95": 0.845,
+                "p99": 1.471,
+                "max": 4.064
+              },
+              "pathfinding": {
+                "requests": 957,
+                "requestsPerSimSec": 31.9,
+                "totalMs": 11.247,
+                "mean": 0.012,
+                "median": 0.006,
+                "p95": 0.031,
+                "p99": 0.111,
+                "max": 0.288,
+                "expandedNodes": 1049,
+                "cacheHits": 657,
+                "cacheMisses": 232,
+                "sharedGoalHits": 216
+              },
+              "occupancy": {
+                "queries": 0,
+                "queriesPerSimSec": 0,
+                "totalQueryMs": 0,
+                "tickMs": {
+                  "mean": null,
+                  "median": null,
+                  "p95": null,
+                  "p99": null,
+                  "max": null
+                },
+                "repaths": 0,
+                "repathsPerSimSec": 0
+              },
+              "activity": {
+                "simulatedEntities": 36,
+                "simulatedAllies": 20,
+                "simulatedEnemies": 16,
+                "renderedFigures": 107.507,
+                "movingMean": 29.172,
+                "movingMin": 23,
+                "blockedMean": 0,
+                "blockedMax": 0,
+                "overlapMean": 0,
+                "overlapMax": 0,
+                "overlapRatioMean": 0,
+                "orderRenewals": 30,
+                "casualtyReplenishments": 52
+              },
+              "heapDeltaBytes": -6506664
+            },
+            {
+              "simTickMs": {
+                "mean": 0.715,
+                "median": 0.697,
+                "p95": 0.821,
+                "p99": 1.362,
+                "max": 2.409
+              },
+              "pathfinding": {
+                "requests": 957,
+                "requestsPerSimSec": 31.9,
+                "totalMs": 10.583,
+                "mean": 0.011,
+                "median": 0.007,
+                "p95": 0.026,
+                "p99": 0.112,
+                "max": 0.291,
+                "expandedNodes": 1049,
+                "cacheHits": 657,
+                "cacheMisses": 232,
+                "sharedGoalHits": 216
+              },
+              "occupancy": {
+                "queries": 0,
+                "queriesPerSimSec": 0,
+                "totalQueryMs": 0,
+                "tickMs": {
+                  "mean": null,
+                  "median": null,
+                  "p95": null,
+                  "p99": null,
+                  "max": null
+                },
+                "repaths": 0,
+                "repathsPerSimSec": 0
+              },
+              "activity": {
+                "simulatedEntities": 36,
+                "simulatedAllies": 20,
+                "simulatedEnemies": 16,
+                "renderedFigures": 107.507,
+                "movingMean": 29.172,
+                "movingMin": 23,
+                "blockedMean": 0,
+                "blockedMax": 0,
+                "overlapMean": 0,
+                "overlapMax": 0,
+                "overlapRatioMean": 0,
+                "orderRenewals": 30,
+                "casualtyReplenishments": 52
+              },
+              "heapDeltaBytes": 7057040
+            },
+            {
+              "simTickMs": {
+                "mean": 0.737,
+                "median": 0.702,
+                "p95": 0.893,
+                "p99": 1.469,
+                "max": 3.668
+              },
+              "pathfinding": {
+                "requests": 957,
+                "requestsPerSimSec": 31.9,
+                "totalMs": 10.952,
+                "mean": 0.011,
+                "median": 0.007,
+                "p95": 0.029,
+                "p99": 0.112,
+                "max": 0.281,
+                "expandedNodes": 1049,
+                "cacheHits": 657,
+                "cacheMisses": 232,
+                "sharedGoalHits": 216
+              },
+              "occupancy": {
+                "queries": 0,
+                "queriesPerSimSec": 0,
+                "totalQueryMs": 0,
+                "tickMs": {
+                  "mean": null,
+                  "median": null,
+                  "p95": null,
+                  "p99": null,
+                  "max": null
+                },
+                "repaths": 0,
+                "repathsPerSimSec": 0
+              },
+              "activity": {
+                "simulatedEntities": 36,
+                "simulatedAllies": 20,
+                "simulatedEnemies": 16,
+                "renderedFigures": 107.507,
+                "movingMean": 29.172,
+                "movingMin": 23,
+                "blockedMean": 0,
+                "blockedMax": 0,
+                "overlapMean": 0,
+                "overlapMax": 0,
+                "overlapRatioMean": 0,
+                "orderRenewals": 30,
+                "casualtyReplenishments": 52
+              },
+              "heapDeltaBytes": -9347928
+            }
+          ],
+          "summary": {
+            "simTickMeanMs": 0.726,
+            "simTickMedianMs": 0.7,
+            "simTickP95Ms": 0.845,
+            "simTickP99Ms": 1.469,
+            "simTickMaxMs": 3.668,
+            "pathRequests": 957,
+            "pathReqPerSimSec": 31.9,
+            "pathTotalMs": 10.952,
+            "pathMeanMs": 0.011,
+            "pathP95Ms": 0.029,
+            "expandedNodes": 1049,
+            "cacheHits": 657,
+            "cacheMisses": 232,
+            "occQueries": 0,
+            "occTotalMs": 0,
+            "occTickMeanMs": null,
+            "occTickP95Ms": null,
+            "occTickP99Ms": null,
+            "repaths": 0,
+            "repathsPerSimSec": 0,
+            "simulatedEntities": 36,
+            "renderedFigures": 107.507,
+            "movingMean": 29.172,
+            "blockedMean": 0,
+            "blockedMax": 0,
+            "overlapMean": 0,
+            "overlapMax": 0,
+            "orderRenewals": 30,
+            "casualtyReplenishments": 52,
+            "heapDeltaKB": -6354.164
+          }
+        },
+        "C": {
+          "repetitions": [
+            {
+              "simTickMs": {
+                "mean": 1.417,
+                "median": 1.071,
+                "p95": 3.414,
+                "p99": 4.802,
+                "max": 12.037
+              },
+              "pathfinding": {
+                "requests": 313,
+                "requestsPerSimSec": 10.433,
+                "totalMs": 3.02,
+                "mean": 0.01,
+                "median": 0.007,
+                "p95": 0.02,
+                "p99": 0.049,
+                "max": 0.158,
+                "expandedNodes": 139,
+                "cacheHits": 286,
+                "cacheMisses": 27,
+                "sharedGoalHits": 35
+              },
+              "occupancy": {
+                "queries": 106355,
+                "queriesPerSimSec": 3545.167,
+                "totalQueryMs": 297.776,
+                "tickMs": {
+                  "mean": 0.165,
+                  "median": 0.158,
+                  "p95": 0.212,
+                  "p99": 0.267,
+                  "max": 1.613
+                },
+                "repaths": 342,
+                "repathsPerSimSec": 11.4
+              },
+              "activity": {
+                "simulatedEntities": 36,
+                "simulatedAllies": 20,
+                "simulatedEnemies": 16,
+                "renderedFigures": 107.322,
+                "movingMean": 22.643,
+                "movingMin": 20,
+                "blockedMean": 19.078,
+                "blockedMax": 20,
+                "overlapMean": 24.001,
+                "overlapMax": 25,
+                "overlapRatioMean": 1.069,
+                "orderRenewals": 1,
+                "casualtyReplenishments": 71
+              },
+              "heapDeltaBytes": -5552552
+            },
+            {
+              "simTickMs": {
+                "mean": 1.391,
+                "median": 1.05,
+                "p95": 3.409,
+                "p99": 4.687,
+                "max": 6.912
+              },
+              "pathfinding": {
+                "requests": 313,
+                "requestsPerSimSec": 10.433,
+                "totalMs": 2.782,
+                "mean": 0.009,
+                "median": 0.007,
+                "p95": 0.018,
+                "p99": 0.027,
+                "max": 0.147,
+                "expandedNodes": 139,
+                "cacheHits": 286,
+                "cacheMisses": 27,
+                "sharedGoalHits": 35
+              },
+              "occupancy": {
+                "queries": 106355,
+                "queriesPerSimSec": 3545.167,
+                "totalQueryMs": 295.698,
+                "tickMs": {
+                  "mean": 0.164,
+                  "median": 0.158,
+                  "p95": 0.212,
+                  "p99": 0.256,
+                  "max": 0.785
+                },
+                "repaths": 342,
+                "repathsPerSimSec": 11.4
+              },
+              "activity": {
+                "simulatedEntities": 36,
+                "simulatedAllies": 20,
+                "simulatedEnemies": 16,
+                "renderedFigures": 107.322,
+                "movingMean": 22.643,
+                "movingMin": 20,
+                "blockedMean": 19.078,
+                "blockedMax": 20,
+                "overlapMean": 24.001,
+                "overlapMax": 25,
+                "overlapRatioMean": 1.069,
+                "orderRenewals": 1,
+                "casualtyReplenishments": 71
+              },
+              "heapDeltaBytes": 8684728
+            },
+            {
+              "simTickMs": {
+                "mean": 1.385,
+                "median": 1.051,
+                "p95": 3.389,
+                "p99": 4.755,
+                "max": 7.13
+              },
+              "pathfinding": {
+                "requests": 313,
+                "requestsPerSimSec": 10.433,
+                "totalMs": 2.739,
+                "mean": 0.009,
+                "median": 0.006,
+                "p95": 0.019,
+                "p99": 0.051,
+                "max": 0.152,
+                "expandedNodes": 139,
+                "cacheHits": 286,
+                "cacheMisses": 27,
+                "sharedGoalHits": 35
+              },
+              "occupancy": {
+                "queries": 106355,
+                "queriesPerSimSec": 3545.167,
+                "totalQueryMs": 293.628,
+                "tickMs": {
+                  "mean": 0.163,
+                  "median": 0.159,
+                  "p95": 0.208,
+                  "p99": 0.244,
+                  "max": 1.199
+                },
+                "repaths": 342,
+                "repathsPerSimSec": 11.4
+              },
+              "activity": {
+                "simulatedEntities": 36,
+                "simulatedAllies": 20,
+                "simulatedEnemies": 16,
+                "renderedFigures": 107.322,
+                "movingMean": 22.643,
+                "movingMin": 20,
+                "blockedMean": 19.078,
+                "blockedMax": 20,
+                "overlapMean": 24.001,
+                "overlapMax": 25,
+                "overlapRatioMean": 1.069,
+                "orderRenewals": 1,
+                "casualtyReplenishments": 71
+              },
+              "heapDeltaBytes": 8602912
+            }
+          ],
+          "summary": {
+            "simTickMeanMs": 1.391,
+            "simTickMedianMs": 1.051,
+            "simTickP95Ms": 3.409,
+            "simTickP99Ms": 4.755,
+            "simTickMaxMs": 7.13,
+            "pathRequests": 313,
+            "pathReqPerSimSec": 10.433,
+            "pathTotalMs": 2.782,
+            "pathMeanMs": 0.009,
+            "pathP95Ms": 0.019,
+            "expandedNodes": 139,
+            "cacheHits": 286,
+            "cacheMisses": 27,
+            "occQueries": 106355,
+            "occTotalMs": 295.698,
+            "occTickMeanMs": 0.164,
+            "occTickP95Ms": 0.212,
+            "occTickP99Ms": 0.256,
+            "repaths": 342,
+            "repathsPerSimSec": 11.4,
+            "simulatedEntities": 36,
+            "renderedFigures": 107.322,
+            "movingMean": 22.643,
+            "blockedMean": 19.078,
+            "blockedMax": 20,
+            "overlapMean": 24.001,
+            "overlapMax": 25,
+            "orderRenewals": 1,
+            "casualtyReplenishments": 71,
+            "heapDeltaKB": 8401.281
+          }
+        }
+      }
+    },
+    "nav-large-battlefield": {
+      "label": "Dynamic · Large Battlefield",
+      "mapId": "sc-55x25",
+      "simulatedMultiOwner": false,
+      "configs": {
+        "A": {
+          "repetitions": [
+            {
+              "simTickMs": {
+                "mean": 1.518,
+                "median": 1.394,
+                "p95": 2.236,
+                "p99": 3.605,
+                "max": 9.437
+              },
+              "pathfinding": {
+                "requests": 2025,
+                "requestsPerSimSec": 67.5,
+                "totalMs": 215.75,
+                "mean": 0.107,
+                "median": 0.043,
+                "p95": 0.137,
+                "p99": 1.323,
+                "max": 7.155,
+                "expandedNodes": 5539,
+                "cacheHits": 0,
+                "cacheMisses": 2025,
+                "sharedGoalHits": 0
+              },
+              "occupancy": {
+                "queries": 0,
+                "queriesPerSimSec": 0,
+                "totalQueryMs": 0,
+                "tickMs": {
+                  "mean": null,
+                  "median": null,
+                  "p95": null,
+                  "p99": null,
+                  "max": null
+                },
+                "repaths": 0,
+                "repathsPerSimSec": 0
+              },
+              "activity": {
+                "simulatedEntities": 54,
+                "simulatedAllies": 30,
+                "simulatedEnemies": 24,
+                "renderedFigures": 165.494,
+                "movingMean": 47.433,
+                "movingMin": 39,
+                "blockedMean": 0,
+                "blockedMax": 0,
+                "overlapMean": 0,
+                "overlapMax": 0,
+                "overlapRatioMean": 0,
+                "orderRenewals": 58,
+                "casualtyReplenishments": 58
+              },
+              "heapDeltaBytes": -2088608
+            },
+            {
+              "simTickMs": {
+                "mean": 1.604,
+                "median": 1.411,
+                "p95": 2.608,
+                "p99": 5.542,
+                "max": 11.105
+              },
+              "pathfinding": {
+                "requests": 2025,
+                "requestsPerSimSec": 67.5,
+                "totalMs": 222.647,
+                "mean": 0.11,
+                "median": 0.043,
+                "p95": 0.154,
+                "p99": 1.33,
+                "max": 6.318,
+                "expandedNodes": 5539,
+                "cacheHits": 0,
+                "cacheMisses": 2025,
+                "sharedGoalHits": 0
+              },
+              "occupancy": {
+                "queries": 0,
+                "queriesPerSimSec": 0,
+                "totalQueryMs": 0,
+                "tickMs": {
+                  "mean": null,
+                  "median": null,
+                  "p95": null,
+                  "p99": null,
+                  "max": null
+                },
+                "repaths": 0,
+                "repathsPerSimSec": 0
+              },
+              "activity": {
+                "simulatedEntities": 54,
+                "simulatedAllies": 30,
+                "simulatedEnemies": 24,
+                "renderedFigures": 165.506,
+                "movingMean": 47.433,
+                "movingMin": 39,
+                "blockedMean": 0,
+                "blockedMax": 0,
+                "overlapMean": 0,
+                "overlapMax": 0,
+                "overlapRatioMean": 0,
+                "orderRenewals": 58,
+                "casualtyReplenishments": 59
+              },
+              "heapDeltaBytes": -3010136
+            },
+            {
+              "simTickMs": {
+                "mean": 1.477,
+                "median": 1.372,
+                "p95": 2.154,
+                "p99": 3.485,
+                "max": 8.648
+              },
+              "pathfinding": {
+                "requests": 2025,
+                "requestsPerSimSec": 67.5,
+                "totalMs": 210.117,
+                "mean": 0.104,
+                "median": 0.042,
+                "p95": 0.134,
+                "p99": 1.343,
+                "max": 6.422,
+                "expandedNodes": 5539,
+                "cacheHits": 0,
+                "cacheMisses": 2025,
+                "sharedGoalHits": 0
+              },
+              "occupancy": {
+                "queries": 0,
+                "queriesPerSimSec": 0,
+                "totalQueryMs": 0,
+                "tickMs": {
+                  "mean": null,
+                  "median": null,
+                  "p95": null,
+                  "p99": null,
+                  "max": null
+                },
+                "repaths": 0,
+                "repathsPerSimSec": 0
+              },
+              "activity": {
+                "simulatedEntities": 54,
+                "simulatedAllies": 30,
+                "simulatedEnemies": 24,
+                "renderedFigures": 165.484,
+                "movingMean": 47.433,
+                "movingMin": 39,
+                "blockedMean": 0,
+                "blockedMax": 0,
+                "overlapMean": 0,
+                "overlapMax": 0,
+                "overlapRatioMean": 0,
+                "orderRenewals": 58,
+                "casualtyReplenishments": 59
+              },
+              "heapDeltaBytes": -4577840
+            }
+          ],
+          "summary": {
+            "simTickMeanMs": 1.518,
+            "simTickMedianMs": 1.394,
+            "simTickP95Ms": 2.236,
+            "simTickP99Ms": 3.605,
+            "simTickMaxMs": 9.437,
+            "pathRequests": 2025,
+            "pathReqPerSimSec": 67.5,
+            "pathTotalMs": 215.75,
+            "pathMeanMs": 0.107,
+            "pathP95Ms": 0.137,
+            "expandedNodes": 5539,
+            "cacheHits": 0,
+            "cacheMisses": 2025,
+            "occQueries": 0,
+            "occTotalMs": 0,
+            "occTickMeanMs": null,
+            "occTickP95Ms": null,
+            "occTickP99Ms": null,
+            "repaths": 0,
+            "repathsPerSimSec": 0,
+            "simulatedEntities": 54,
+            "renderedFigures": 165.494,
+            "movingMean": 47.433,
+            "blockedMean": 0,
+            "blockedMax": 0,
+            "overlapMean": 0,
+            "overlapMax": 0,
+            "orderRenewals": 58,
+            "casualtyReplenishments": 59,
+            "heapDeltaKB": -2939.586
+          }
+        },
+        "B": {
+          "repetitions": [
+            {
+              "simTickMs": {
+                "mean": 1.363,
+                "median": 1.328,
+                "p95": 1.556,
+                "p99": 2.249,
+                "max": 3.885
+              },
+              "pathfinding": {
+                "requests": 1967,
+                "requestsPerSimSec": 65.567,
+                "totalMs": 20.388,
+                "mean": 0.01,
+                "median": 0.006,
+                "p95": 0.025,
+                "p99": 0.067,
+                "max": 0.196,
+                "expandedNodes": 2460,
+                "cacheHits": 1079,
+                "cacheMisses": 581,
+                "sharedGoalHits": 301
+              },
+              "occupancy": {
+                "queries": 0,
+                "queriesPerSimSec": 0,
+                "totalQueryMs": 0,
+                "tickMs": {
+                  "mean": null,
+                  "median": null,
+                  "p95": null,
+                  "p99": null,
+                  "max": null
+                },
+                "repaths": 0,
+                "repathsPerSimSec": 0
+              },
+              "activity": {
+                "simulatedEntities": 54,
+                "simulatedAllies": 30,
+                "simulatedEnemies": 24,
+                "renderedFigures": 165.527,
+                "movingMean": 47.482,
+                "movingMin": 40,
+                "blockedMean": 0,
+                "blockedMax": 0,
+                "overlapMean": 0,
+                "overlapMax": 0,
+                "overlapRatioMean": 0,
+                "orderRenewals": 58,
+                "casualtyReplenishments": 59
+              },
+              "heapDeltaBytes": -1560384
+            },
+            {
+              "simTickMs": {
+                "mean": 1.423,
+                "median": 1.348,
+                "p95": 1.699,
+                "p99": 3.138,
+                "max": 9.524
+              },
+              "pathfinding": {
+                "requests": 1967,
+                "requestsPerSimSec": 65.567,
+                "totalMs": 21.711,
+                "mean": 0.011,
+                "median": 0.006,
+                "p95": 0.027,
+                "p99": 0.082,
+                "max": 0.208,
+                "expandedNodes": 2460,
+                "cacheHits": 1079,
+                "cacheMisses": 581,
+                "sharedGoalHits": 301
+              },
+              "occupancy": {
+                "queries": 0,
+                "queriesPerSimSec": 0,
+                "totalQueryMs": 0,
+                "tickMs": {
+                  "mean": null,
+                  "median": null,
+                  "p95": null,
+                  "p99": null,
+                  "max": null
+                },
+                "repaths": 0,
+                "repathsPerSimSec": 0
+              },
+              "activity": {
+                "simulatedEntities": 54,
+                "simulatedAllies": 30,
+                "simulatedEnemies": 24,
+                "renderedFigures": 165.516,
+                "movingMean": 47.482,
+                "movingMin": 40,
+                "blockedMean": 0,
+                "blockedMax": 0,
+                "overlapMean": 0,
+                "overlapMax": 0,
+                "overlapRatioMean": 0,
+                "orderRenewals": 58,
+                "casualtyReplenishments": 60
+              },
+              "heapDeltaBytes": 14792568
+            },
+            {
+              "simTickMs": {
+                "mean": 1.371,
+                "median": 1.324,
+                "p95": 1.617,
+                "p99": 2.235,
+                "max": 9.888
+              },
+              "pathfinding": {
+                "requests": 1967,
+                "requestsPerSimSec": 65.567,
+                "totalMs": 20.734,
+                "mean": 0.011,
+                "median": 0.006,
+                "p95": 0.025,
+                "p99": 0.082,
+                "max": 0.212,
+                "expandedNodes": 2460,
+                "cacheHits": 1079,
+                "cacheMisses": 581,
+                "sharedGoalHits": 301
+              },
+              "occupancy": {
+                "queries": 0,
+                "queriesPerSimSec": 0,
+                "totalQueryMs": 0,
+                "tickMs": {
+                  "mean": null,
+                  "median": null,
+                  "p95": null,
+                  "p99": null,
+                  "max": null
+                },
+                "repaths": 0,
+                "repathsPerSimSec": 0
+              },
+              "activity": {
+                "simulatedEntities": 54,
+                "simulatedAllies": 30,
+                "simulatedEnemies": 24,
+                "renderedFigures": 165.524,
+                "movingMean": 47.482,
+                "movingMin": 40,
+                "blockedMean": 0,
+                "blockedMax": 0,
+                "overlapMean": 0,
+                "overlapMax": 0,
+                "overlapRatioMean": 0,
+                "orderRenewals": 58,
+                "casualtyReplenishments": 59
+              },
+              "heapDeltaBytes": -1754336
+            }
+          ],
+          "summary": {
+            "simTickMeanMs": 1.371,
+            "simTickMedianMs": 1.328,
+            "simTickP95Ms": 1.617,
+            "simTickP99Ms": 2.249,
+            "simTickMaxMs": 9.524,
+            "pathRequests": 1967,
+            "pathReqPerSimSec": 65.567,
+            "pathTotalMs": 20.734,
+            "pathMeanMs": 0.011,
+            "pathP95Ms": 0.025,
+            "expandedNodes": 2460,
+            "cacheHits": 1079,
+            "cacheMisses": 581,
+            "occQueries": 0,
+            "occTotalMs": 0,
+            "occTickMeanMs": null,
+            "occTickP95Ms": null,
+            "occTickP99Ms": null,
+            "repaths": 0,
+            "repathsPerSimSec": 0,
+            "simulatedEntities": 54,
+            "renderedFigures": 165.524,
+            "movingMean": 47.482,
+            "blockedMean": 0,
+            "blockedMax": 0,
+            "overlapMean": 0,
+            "overlapMax": 0,
+            "orderRenewals": 58,
+            "casualtyReplenishments": 59,
+            "heapDeltaKB": -1523.812
+          }
+        },
+        "C": {
+          "repetitions": [
+            {
+              "simTickMs": {
+                "mean": 1.921,
+                "median": 1.797,
+                "p95": 2.63,
+                "p99": 3.922,
+                "max": 7.873
+              },
+              "pathfinding": {
+                "requests": 880,
+                "requestsPerSimSec": 29.333,
+                "totalMs": 14.072,
+                "mean": 0.016,
+                "median": 0.008,
+                "p95": 0.055,
+                "p99": 0.114,
+                "max": 0.167,
+                "expandedNodes": 2011,
+                "cacheHits": 459,
+                "cacheMisses": 414,
+                "sharedGoalHits": 39
+              },
+              "occupancy": {
+                "queries": 145891,
+                "queriesPerSimSec": 4863.033,
+                "totalQueryMs": 337.763,
+                "tickMs": {
+                  "mean": 0.188,
+                  "median": 0.182,
+                  "p95": 0.241,
+                  "p99": 0.296,
+                  "max": 1.539
+                },
+                "repaths": 86,
+                "repathsPerSimSec": 2.867
+              },
+              "activity": {
+                "simulatedEntities": 54,
+                "simulatedAllies": 30,
+                "simulatedEnemies": 24,
+                "renderedFigures": 165.312,
+                "movingMean": 41.1,
+                "movingMin": 35,
+                "blockedMean": 6.044,
+                "blockedMax": 9,
+                "overlapMean": 15.302,
+                "overlapMax": 23,
+                "overlapRatioMean": 0.374,
+                "orderRenewals": 41,
+                "casualtyReplenishments": 76
+              },
+              "heapDeltaBytes": -8039360
+            },
+            {
+              "simTickMs": {
+                "mean": 1.964,
+                "median": 1.807,
+                "p95": 2.854,
+                "p99": 4.228,
+                "max": 8.877
+              },
+              "pathfinding": {
+                "requests": 880,
+                "requestsPerSimSec": 29.333,
+                "totalMs": 14.676,
+                "mean": 0.017,
+                "median": 0.008,
+                "p95": 0.056,
+                "p99": 0.14,
+                "max": 0.212,
+                "expandedNodes": 2011,
+                "cacheHits": 459,
+                "cacheMisses": 414,
+                "sharedGoalHits": 39
+              },
+              "occupancy": {
+                "queries": 145891,
+                "queriesPerSimSec": 4863.033,
+                "totalQueryMs": 346.823,
+                "tickMs": {
+                  "mean": 0.193,
+                  "median": 0.183,
+                  "p95": 0.253,
+                  "p99": 0.318,
+                  "max": 3.887
+                },
+                "repaths": 86,
+                "repathsPerSimSec": 2.867
+              },
+              "activity": {
+                "simulatedEntities": 54,
+                "simulatedAllies": 30,
+                "simulatedEnemies": 24,
+                "renderedFigures": 165.301,
+                "movingMean": 41.1,
+                "movingMin": 35,
+                "blockedMean": 6.044,
+                "blockedMax": 9,
+                "overlapMean": 15.302,
+                "overlapMax": 23,
+                "overlapRatioMean": 0.374,
+                "orderRenewals": 41,
+                "casualtyReplenishments": 75
+              },
+              "heapDeltaBytes": 6072536
+            },
+            {
+              "simTickMs": {
+                "mean": 1.98,
+                "median": 1.794,
+                "p95": 2.901,
+                "p99": 5.103,
+                "max": 9.761
+              },
+              "pathfinding": {
+                "requests": 880,
+                "requestsPerSimSec": 29.333,
+                "totalMs": 15.758,
+                "mean": 0.018,
+                "median": 0.009,
+                "p95": 0.059,
+                "p99": 0.14,
+                "max": 0.93,
+                "expandedNodes": 2011,
+                "cacheHits": 459,
+                "cacheMisses": 414,
+                "sharedGoalHits": 39
+              },
+              "occupancy": {
+                "queries": 145891,
+                "queriesPerSimSec": 4863.033,
+                "totalQueryMs": 351.324,
+                "tickMs": {
+                  "mean": 0.195,
+                  "median": 0.183,
+                  "p95": 0.254,
+                  "p99": 0.44,
+                  "max": 2.669
+                },
+                "repaths": 86,
+                "repathsPerSimSec": 2.867
+              },
+              "activity": {
+                "simulatedEntities": 54,
+                "simulatedAllies": 30,
+                "simulatedEnemies": 24,
+                "renderedFigures": 165.368,
+                "movingMean": 41.1,
+                "movingMin": 35,
+                "blockedMean": 6.044,
+                "blockedMax": 9,
+                "overlapMean": 15.302,
+                "overlapMax": 23,
+                "overlapRatioMean": 0.374,
+                "orderRenewals": 41,
+                "casualtyReplenishments": 76
+              },
+              "heapDeltaBytes": 5678272
+            }
+          ],
+          "summary": {
+            "simTickMeanMs": 1.964,
+            "simTickMedianMs": 1.797,
+            "simTickP95Ms": 2.854,
+            "simTickP99Ms": 4.228,
+            "simTickMaxMs": 8.877,
+            "pathRequests": 880,
+            "pathReqPerSimSec": 29.333,
+            "pathTotalMs": 14.676,
+            "pathMeanMs": 0.017,
+            "pathP95Ms": 0.056,
+            "expandedNodes": 2011,
+            "cacheHits": 459,
+            "cacheMisses": 414,
+            "occQueries": 145891,
+            "occTotalMs": 346.823,
+            "occTickMeanMs": 0.193,
+            "occTickP95Ms": 0.253,
+            "occTickP99Ms": 0.318,
+            "repaths": 86,
+            "repathsPerSimSec": 2.867,
+            "simulatedEntities": 54,
+            "renderedFigures": 165.312,
+            "movingMean": 41.1,
+            "blockedMean": 6.044,
+            "blockedMax": 9,
+            "overlapMean": 15.302,
+            "overlapMax": 23,
+            "orderRenewals": 41,
+            "casualtyReplenishments": 76,
+            "heapDeltaKB": 5545.188
+          }
+        }
+      }
+    },
+    "nav-4p-movement-stress": {
+      "label": "Dynamic · 4P Movement Stress (Simulated)",
+      "mapId": "ta-41x21",
+      "simulatedMultiOwner": true,
+      "configs": {
+        "A": {
+          "repetitions": [
+            {
+              "simTickMs": {
+                "mean": 1.06,
+                "median": 0.918,
+                "p95": 1.878,
+                "p99": 3.389,
+                "max": 8.935
+              },
+              "pathfinding": {
+                "requests": 1420,
+                "requestsPerSimSec": 47.333,
+                "totalMs": 166.568,
+                "mean": 0.117,
+                "median": 0.044,
+                "p95": 0.331,
+                "p99": 1.557,
+                "max": 2.795,
+                "expandedNodes": 4829,
+                "cacheHits": 0,
+                "cacheMisses": 1420,
+                "sharedGoalHits": 0
+              },
+              "occupancy": {
+                "queries": 0,
+                "queriesPerSimSec": 0,
+                "totalQueryMs": 0,
+                "tickMs": {
+                  "mean": null,
+                  "median": null,
+                  "p95": null,
+                  "p99": null,
+                  "max": null
+                },
+                "repaths": 0,
+                "repathsPerSimSec": 0
+              },
+              "activity": {
+                "simulatedEntities": 44,
+                "simulatedAllies": 28,
+                "simulatedEnemies": 16,
+                "renderedFigures": 155.772,
+                "movingMean": 41.941,
+                "movingMin": 37,
+                "blockedMean": 0,
+                "blockedMax": 0,
+                "overlapMean": 0,
+                "overlapMax": 0,
+                "overlapRatioMean": 0,
+                "orderRenewals": 58,
+                "casualtyReplenishments": 23
+              },
+              "heapDeltaBytes": -5946984
+            },
+            {
+              "simTickMs": {
+                "mean": 0.994,
+                "median": 0.907,
+                "p95": 1.585,
+                "p99": 2.533,
+                "max": 4.094
+              },
+              "pathfinding": {
+                "requests": 1420,
+                "requestsPerSimSec": 47.333,
+                "totalMs": 156.222,
+                "mean": 0.11,
+                "median": 0.042,
+                "p95": 0.304,
+                "p99": 1.526,
+                "max": 1.781,
+                "expandedNodes": 4829,
+                "cacheHits": 0,
+                "cacheMisses": 1420,
+                "sharedGoalHits": 0
+              },
+              "occupancy": {
+                "queries": 0,
+                "queriesPerSimSec": 0,
+                "totalQueryMs": 0,
+                "tickMs": {
+                  "mean": null,
+                  "median": null,
+                  "p95": null,
+                  "p99": null,
+                  "max": null
+                },
+                "repaths": 0,
+                "repathsPerSimSec": 0
+              },
+              "activity": {
+                "simulatedEntities": 44,
+                "simulatedAllies": 28,
+                "simulatedEnemies": 16,
+                "renderedFigures": 155.772,
+                "movingMean": 41.941,
+                "movingMin": 37,
+                "blockedMean": 0,
+                "blockedMax": 0,
+                "overlapMean": 0,
+                "overlapMax": 0,
+                "overlapRatioMean": 0,
+                "orderRenewals": 58,
+                "casualtyReplenishments": 23
+              },
+              "heapDeltaBytes": 9846048
+            },
+            {
+              "simTickMs": {
+                "mean": 1.027,
+                "median": 0.919,
+                "p95": 1.741,
+                "p99": 2.738,
+                "max": 4.078
+              },
+              "pathfinding": {
+                "requests": 1420,
+                "requestsPerSimSec": 47.333,
+                "totalMs": 159.495,
+                "mean": 0.112,
+                "median": 0.044,
+                "p95": 0.339,
+                "p99": 1.546,
+                "max": 1.795,
+                "expandedNodes": 4829,
+                "cacheHits": 0,
+                "cacheMisses": 1420,
+                "sharedGoalHits": 0
+              },
+              "occupancy": {
+                "queries": 0,
+                "queriesPerSimSec": 0,
+                "totalQueryMs": 0,
+                "tickMs": {
+                  "mean": null,
+                  "median": null,
+                  "p95": null,
+                  "p99": null,
+                  "max": null
+                },
+                "repaths": 0,
+                "repathsPerSimSec": 0
+              },
+              "activity": {
+                "simulatedEntities": 44,
+                "simulatedAllies": 28,
+                "simulatedEnemies": 16,
+                "renderedFigures": 155.772,
+                "movingMean": 41.941,
+                "movingMin": 37,
+                "blockedMean": 0,
+                "blockedMax": 0,
+                "overlapMean": 0,
+                "overlapMax": 0,
+                "overlapRatioMean": 0,
+                "orderRenewals": 58,
+                "casualtyReplenishments": 23
+              },
+              "heapDeltaBytes": -6644432
+            }
+          ],
+          "summary": {
+            "simTickMeanMs": 1.027,
+            "simTickMedianMs": 0.918,
+            "simTickP95Ms": 1.741,
+            "simTickP99Ms": 2.738,
+            "simTickMaxMs": 4.094,
+            "pathRequests": 1420,
+            "pathReqPerSimSec": 47.333,
+            "pathTotalMs": 159.495,
+            "pathMeanMs": 0.112,
+            "pathP95Ms": 0.331,
+            "expandedNodes": 4829,
+            "cacheHits": 0,
+            "cacheMisses": 1420,
+            "occQueries": 0,
+            "occTotalMs": 0,
+            "occTickMeanMs": null,
+            "occTickP95Ms": null,
+            "occTickP99Ms": null,
+            "repaths": 0,
+            "repathsPerSimSec": 0,
+            "simulatedEntities": 44,
+            "renderedFigures": 155.772,
+            "movingMean": 41.941,
+            "blockedMean": 0,
+            "blockedMax": 0,
+            "overlapMean": 0,
+            "overlapMax": 0,
+            "orderRenewals": 58,
+            "casualtyReplenishments": 23,
+            "heapDeltaKB": -5807.602
+          }
+        },
+        "B": {
+          "repetitions": [
+            {
+              "simTickMs": {
+                "mean": 0.925,
+                "median": 0.887,
+                "p95": 1.087,
+                "p99": 1.898,
+                "max": 4.061
+              },
+              "pathfinding": {
+                "requests": 1338,
+                "requestsPerSimSec": 44.6,
+                "totalMs": 11.767,
+                "mean": 0.009,
+                "median": 0.005,
+                "p95": 0.03,
+                "p99": 0.074,
+                "max": 0.166,
+                "expandedNodes": 1417,
+                "cacheHits": 988,
+                "cacheMisses": 240,
+                "sharedGoalHits": 652
+              },
+              "occupancy": {
+                "queries": 0,
+                "queriesPerSimSec": 0,
+                "totalQueryMs": 0,
+                "tickMs": {
+                  "mean": null,
+                  "median": null,
+                  "p95": null,
+                  "p99": null,
+                  "max": null
+                },
+                "repaths": 0,
+                "repathsPerSimSec": 0
+              },
+              "activity": {
+                "simulatedEntities": 44,
+                "simulatedAllies": 28,
+                "simulatedEnemies": 16,
+                "renderedFigures": 155.792,
+                "movingMean": 41.877,
+                "movingMin": 37,
+                "blockedMean": 0,
+                "blockedMax": 0,
+                "overlapMean": 0,
+                "overlapMax": 0,
+                "overlapRatioMean": 0,
+                "orderRenewals": 58,
+                "casualtyReplenishments": 24
+              },
+              "heapDeltaBytes": 7354288
+            },
+            {
+              "simTickMs": {
+                "mean": 0.949,
+                "median": 0.892,
+                "p95": 1.19,
+                "p99": 1.873,
+                "max": 8.013
+              },
+              "pathfinding": {
+                "requests": 1338,
+                "requestsPerSimSec": 44.6,
+                "totalMs": 12.742,
+                "mean": 0.01,
+                "median": 0.005,
+                "p95": 0.032,
+                "p99": 0.075,
+                "max": 0.639,
+                "expandedNodes": 1417,
+                "cacheHits": 988,
+                "cacheMisses": 240,
+                "sharedGoalHits": 652
+              },
+              "occupancy": {
+                "queries": 0,
+                "queriesPerSimSec": 0,
+                "totalQueryMs": 0,
+                "tickMs": {
+                  "mean": null,
+                  "median": null,
+                  "p95": null,
+                  "p99": null,
+                  "max": null
+                },
+                "repaths": 0,
+                "repathsPerSimSec": 0
+              },
+              "activity": {
+                "simulatedEntities": 44,
+                "simulatedAllies": 28,
+                "simulatedEnemies": 16,
+                "renderedFigures": 155.792,
+                "movingMean": 41.877,
+                "movingMin": 37,
+                "blockedMean": 0,
+                "blockedMax": 0,
+                "overlapMean": 0,
+                "overlapMax": 0,
+                "overlapRatioMean": 0,
+                "orderRenewals": 58,
+                "casualtyReplenishments": 24
+              },
+              "heapDeltaBytes": 7351464
+            },
+            {
+              "simTickMs": {
+                "mean": 0.971,
+                "median": 0.931,
+                "p95": 1.193,
+                "p99": 1.907,
+                "max": 6.385
+              },
+              "pathfinding": {
+                "requests": 1338,
+                "requestsPerSimSec": 44.6,
+                "totalMs": 12.424,
+                "mean": 0.009,
+                "median": 0.006,
+                "p95": 0.031,
+                "p99": 0.075,
+                "max": 0.18,
+                "expandedNodes": 1417,
+                "cacheHits": 988,
+                "cacheMisses": 240,
+                "sharedGoalHits": 652
+              },
+              "occupancy": {
+                "queries": 0,
+                "queriesPerSimSec": 0,
+                "totalQueryMs": 0,
+                "tickMs": {
+                  "mean": null,
+                  "median": null,
+                  "p95": null,
+                  "p99": null,
+                  "max": null
+                },
+                "repaths": 0,
+                "repathsPerSimSec": 0
+              },
+              "activity": {
+                "simulatedEntities": 44,
+                "simulatedAllies": 28,
+                "simulatedEnemies": 16,
+                "renderedFigures": 155.792,
+                "movingMean": 41.877,
+                "movingMin": 37,
+                "blockedMean": 0,
+                "blockedMax": 0,
+                "overlapMean": 0,
+                "overlapMax": 0,
+                "overlapRatioMean": 0,
+                "orderRenewals": 58,
+                "casualtyReplenishments": 24
+              },
+              "heapDeltaBytes": -9017432
+            }
+          ],
+          "summary": {
+            "simTickMeanMs": 0.949,
+            "simTickMedianMs": 0.892,
+            "simTickP95Ms": 1.19,
+            "simTickP99Ms": 1.898,
+            "simTickMaxMs": 6.385,
+            "pathRequests": 1338,
+            "pathReqPerSimSec": 44.6,
+            "pathTotalMs": 12.424,
+            "pathMeanMs": 0.009,
+            "pathP95Ms": 0.031,
+            "expandedNodes": 1417,
+            "cacheHits": 988,
+            "cacheMisses": 240,
+            "occQueries": 0,
+            "occTotalMs": 0,
+            "occTickMeanMs": null,
+            "occTickP95Ms": null,
+            "occTickP99Ms": null,
+            "repaths": 0,
+            "repathsPerSimSec": 0,
+            "simulatedEntities": 44,
+            "renderedFigures": 155.792,
+            "movingMean": 41.877,
+            "blockedMean": 0,
+            "blockedMax": 0,
+            "overlapMean": 0,
+            "overlapMax": 0,
+            "orderRenewals": 58,
+            "casualtyReplenishments": 24,
+            "heapDeltaKB": 7179.164
+          }
+        },
+        "C": {
+          "repetitions": [
+            {
+              "simTickMs": {
+                "mean": 1.528,
+                "median": 1.394,
+                "p95": 2.34,
+                "p99": 3.54,
+                "max": 6.893
+              },
+              "pathfinding": {
+                "requests": 786,
+                "requestsPerSimSec": 26.2,
+                "totalMs": 13.489,
+                "mean": 0.017,
+                "median": 0.011,
+                "p95": 0.05,
+                "p99": 0.097,
+                "max": 0.154,
+                "expandedNodes": 2508,
+                "cacheHits": 307,
+                "cacheMisses": 415,
+                "sharedGoalHits": 76
+              },
+              "occupancy": {
+                "queries": 144118,
+                "queriesPerSimSec": 4803.933,
+                "totalQueryMs": 361.998,
+                "tickMs": {
+                  "mean": 0.201,
+                  "median": 0.194,
+                  "p95": 0.283,
+                  "p99": 0.328,
+                  "max": 1.79
+                },
+                "repaths": 106,
+                "repathsPerSimSec": 3.533
+              },
+              "activity": {
+                "simulatedEntities": 44,
+                "simulatedAllies": 28,
+                "simulatedEnemies": 16,
+                "renderedFigures": 155.875,
+                "movingMean": 41.713,
+                "movingMin": 38,
+                "blockedMean": 6.203,
+                "blockedMax": 13,
+                "overlapMean": 18.421,
+                "overlapMax": 24,
+                "overlapRatioMean": 0.442,
+                "orderRenewals": 44,
+                "casualtyReplenishments": 18
+              },
+              "heapDeltaBytes": 792992
+            },
+            {
+              "simTickMs": {
+                "mean": 1.57,
+                "median": 1.4,
+                "p95": 2.446,
+                "p99": 4.06,
+                "max": 10.032
+              },
+              "pathfinding": {
+                "requests": 786,
+                "requestsPerSimSec": 26.2,
+                "totalMs": 13.587,
+                "mean": 0.017,
+                "median": 0.011,
+                "p95": 0.051,
+                "p99": 0.092,
+                "max": 0.15,
+                "expandedNodes": 2508,
+                "cacheHits": 307,
+                "cacheMisses": 415,
+                "sharedGoalHits": 76
+              },
+              "occupancy": {
+                "queries": 144118,
+                "queriesPerSimSec": 4803.933,
+                "totalQueryMs": 367.235,
+                "tickMs": {
+                  "mean": 0.204,
+                  "median": 0.194,
+                  "p95": 0.285,
+                  "p99": 0.342,
+                  "max": 2.571
+                },
+                "repaths": 106,
+                "repathsPerSimSec": 3.533
+              },
+              "activity": {
+                "simulatedEntities": 44,
+                "simulatedAllies": 28,
+                "simulatedEnemies": 16,
+                "renderedFigures": 155.875,
+                "movingMean": 41.713,
+                "movingMin": 38,
+                "blockedMean": 6.203,
+                "blockedMax": 13,
+                "overlapMean": 18.421,
+                "overlapMax": 24,
+                "overlapRatioMean": 0.442,
+                "orderRenewals": 44,
+                "casualtyReplenishments": 18
+              },
+              "heapDeltaBytes": -34736
+            },
+            {
+              "simTickMs": {
+                "mean": 1.553,
+                "median": 1.401,
+                "p95": 2.51,
+                "p99": 3.679,
+                "max": 8.29
+              },
+              "pathfinding": {
+                "requests": 786,
+                "requestsPerSimSec": 26.2,
+                "totalMs": 14.2,
+                "mean": 0.018,
+                "median": 0.012,
+                "p95": 0.054,
+                "p99": 0.095,
+                "max": 0.125,
+                "expandedNodes": 2508,
+                "cacheHits": 307,
+                "cacheMisses": 415,
+                "sharedGoalHits": 76
+              },
+              "occupancy": {
+                "queries": 144118,
+                "queriesPerSimSec": 4803.933,
+                "totalQueryMs": 368.71,
+                "tickMs": {
+                  "mean": 0.205,
+                  "median": 0.194,
+                  "p95": 0.285,
+                  "p99": 0.365,
+                  "max": 1.869
+                },
+                "repaths": 106,
+                "repathsPerSimSec": 3.533
+              },
+              "activity": {
+                "simulatedEntities": 44,
+                "simulatedAllies": 28,
+                "simulatedEnemies": 16,
+                "renderedFigures": 155.875,
+                "movingMean": 41.713,
+                "movingMin": 38,
+                "blockedMean": 6.203,
+                "blockedMax": 13,
+                "overlapMean": 18.421,
+                "overlapMax": 24,
+                "overlapRatioMean": 0.442,
+                "orderRenewals": 44,
+                "casualtyReplenishments": 18
+              },
+              "heapDeltaBytes": -15088352
+            }
+          ],
+          "summary": {
+            "simTickMeanMs": 1.553,
+            "simTickMedianMs": 1.4,
+            "simTickP95Ms": 2.446,
+            "simTickP99Ms": 3.679,
+            "simTickMaxMs": 8.29,
+            "pathRequests": 786,
+            "pathReqPerSimSec": 26.2,
+            "pathTotalMs": 13.587,
+            "pathMeanMs": 0.017,
+            "pathP95Ms": 0.051,
+            "expandedNodes": 2508,
+            "cacheHits": 307,
+            "cacheMisses": 415,
+            "occQueries": 144118,
+            "occTotalMs": 367.235,
+            "occTickMeanMs": 0.204,
+            "occTickP95Ms": 0.285,
+            "occTickP99Ms": 0.342,
+            "repaths": 106,
+            "repathsPerSimSec": 3.533,
+            "simulatedEntities": 44,
+            "renderedFigures": 155.875,
+            "movingMean": 41.713,
+            "blockedMean": 6.203,
+            "blockedMax": 13,
+            "overlapMean": 18.421,
+            "overlapMax": 24,
+            "orderRenewals": 44,
+            "casualtyReplenishments": 18,
+            "heapDeltaKB": -33.922
+          }
+        }
+      }
+    }
+  },
+  "simulatedGuestReconciliation": {
+    "note": "Local simulated host-to-guest snapshot reconciliation at 260ms host broadcast cadence (not live WebRTC)",
+    "configs": {
+      "A": {
+        "snapshotsReceived": 57,
+        "meanPacketBytes": 21133.263,
+        "guestCorrections": {
+          "samples": 2508,
+          "distanceTiles": {
+            "samples": 2508,
+            "total": 272.094,
+            "mean": 0.108,
+            "min": 0,
+            "max": 0.584
+          },
+          "snapsOver2_5Tiles": 0
+        }
+      },
+      "B": {
+        "snapshotsReceived": 57,
+        "meanPacketBytes": 21100.561,
+        "guestCorrections": {
+          "samples": 2508,
+          "distanceTiles": {
+            "samples": 2508,
+            "total": 274.303,
+            "mean": 0.109,
+            "min": 0,
+            "max": 0.584
+          },
+          "snapsOver2_5Tiles": 0
+        }
+      },
+      "C": {
+        "snapshotsReceived": 57,
+        "meanPacketBytes": 20788.947,
+        "guestCorrections": {
+          "samples": 2508,
+          "distanceTiles": {
+            "samples": 2508,
+            "total": 130.667,
+            "mean": 0.052,
+            "min": 0,
+            "max": 0.491
+          },
+          "snapsOver2_5Tiles": 0
+        }
+      }
+    }
+  }
+}
