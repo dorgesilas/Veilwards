@@ -356,7 +356,7 @@ function benchmarkStepDynamicScenario(run){
  }
  for(const entry of dyn.schedules){
   if(nowSim<entry.nextCheckAt)continue;
-  const u=state.squads[entry.id];
+  const u=typeof squadById==='function'?squadById(entry.id):state.squads[entry.id];
   if(!u||!u.alive||u.retired){entry.nextCheckAt=nowSim+entry.renewInterval;continue;}
   const goal=entry.waypoints[entry.wpIndex];
   const arrived=Math.hypot(u.x-goal.x,u.z-goal.z)<1.6;

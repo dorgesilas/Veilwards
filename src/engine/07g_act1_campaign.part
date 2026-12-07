@@ -1408,6 +1408,7 @@ function syncAct1CampaignGuest(pkt,prevNodeId=null){
   if(typeof applyStageMap==='function')applyStageMap(ctx.mapId);
   if(typeof invalidateNavigationCache==='function')invalidateNavigationCache();
   if(typeof clearNavSpatialGrid==='function')clearNavSpatialGrid();
+  if(typeof clearWalkingVisuals==='function')clearWalkingVisuals();
   if(expeditionChanged)clearViewerControls();
   stopViewerFocus(true,true,'campaign-node-change');
   if(typeof cancelSessionInput==='function')cancelSessionInput();
@@ -1643,6 +1644,7 @@ function activateViewerCampaignNode(nodeId,owner=net.slot,options=null){
   campaignCaptureSimGlobals(act1Campaign.nodeContexts.get(act1ActiveContextNodeId));
  }
  if(typeof clearNavSpatialGrid==='function')clearNavSpatialGrid();
+ if(typeof clearWalkingVisuals==='function')clearWalkingVisuals();
  campaignInstallSimGlobals(ctx);
  act1Campaign.viewerNodeId=nodeId;
  // Update viewer Three.js lighting, terrain batches, and camera ONLY for the locally rendered node.
@@ -1996,6 +1998,7 @@ function cleanupAct1Campaign(){
  if(typeof installNavigationCacheState==='function')installNavigationCacheState();
  if(typeof invalidateNavigationCache==='function')invalidateNavigationCache();
  if(typeof clearNavSpatialGrid==='function')clearNavSpatialGrid();
+ if(typeof clearWalkingVisuals==='function')clearWalkingVisuals();
  const panel=$('campaignPanel');
  if(panel)panel.hidden=true;
 }

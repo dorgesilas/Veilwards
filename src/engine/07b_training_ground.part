@@ -237,6 +237,7 @@ let individualDemoStep=0,individualLoadedDemo=null;
 let individualDemoOrigins=[];
 function loadIndividualDemo(kind){
  if(!state.training||net.mode!=='solo')return false;
+ if(typeof cleanupMovementLab==='function'){cleanupMovementLab();if(typeof syncMovementLabControls==='function')syncMovementLabControls();}
  $('trainingClearAll').onclick();
  $('trainingEnemyAttacks').checked=false;$('trainingEnemyAttacks').onchange();
  $('trainingInvincible').checked=true;$('trainingInvincible').onchange();
@@ -630,6 +631,10 @@ function syncMovementLabControls(){
 function movementLabClearField(useChokeMap=false){
  if(!state?.training||net.mode!=='solo')return false;
  stopViewerFocus(false,false,'movement-lab-scenario');
+ if(typeof individualLoadedDemo!=='undefined')individualLoadedDemo=null;
+ if(typeof individualDemoOrigins!=='undefined')individualDemoOrigins=[];
+ if(typeof coordinatedStationDebug!=='undefined')coordinatedStationDebug=false;
+ if($('individualStationDebug'))$('individualStationDebug').checked=false;
  state.pendingSecondaryArrows=[];state.squads=[];state.enemies=[];state.effects=[];state.strikes=[];state.terrainImpacts=[];state.skillAreas=[];state.nextId=0;
  state.trainingCustomObstacles=!!useChokeMap;
  if(useChokeMap&&typeof applyStageMap==='function')applyStageMap('nav-lab-choke');

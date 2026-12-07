@@ -379,7 +379,9 @@ window.__VEILWARDS_DEV__={read:()=>state,selection:()=>({ids:selectedCommandable
  setReceiverPolicy:on=>setSelectiveReceiverPolicy(on),terrainMode:activeTerrainMode,
  setTerrainBatching:on=>{terrainBatchingEnabled=!!on;},
  figureSilhouetteMode:activeFigureSilhouetteMode,
- setFigureSilhouetteInstancing:on=>{figureSilhouetteInstancingEnabled=!!on;},benchmark:benchmarkDev};
+ setFigureSilhouetteInstancing:on=>{figureSilhouetteInstancingEnabled=!!on;},
+ individualAnimationMode:()=>individualAnimationMode,
+ setIndividualAnimationMode:mode=>setIndividualAnimationMode(mode),benchmark:benchmarkDev};
 function blockStoppedSessionInput(event){
  if(!net.frameFatal)return;
  event.preventDefault();event.stopImmediatePropagation();
@@ -393,9 +395,10 @@ canvas.addEventListener('webglcontextlost',onRendererContextLost);
 canvas.addEventListener('webglcontextrestored',onRendererContextRestored);
 const bootParams=new URLSearchParams(window.location.search);
 const developmentDiagnostics=bootParams.get('benchmark')==='1'||bootParams.get('diagnostics')==='1';
-// Explicit viewer-local opt-in for normal Solo, host and guest sessions.
+// Viewer-local animation mode defaults to OPT01-C09 (warband-anchoring); ?anim= overrides for diagnostics.
 const requestedIndividualAnimation=bootParams.get('anim');
-if(requestedIndividualAnimation&&setIndividualAnimationMode(requestedIndividualAnimation))$('individualAnimationMode').value=individualAnimationMode;
+if(requestedIndividualAnimation)setIndividualAnimationMode(requestedIndividualAnimation);
+if($('individualAnimationMode'))$('individualAnimationMode').value=individualAnimationMode;
 $('startShowcase').onclick=localMutationHandler('local-showcase-start',startVisualShowcase);
 reset();lobbyButtons();resize();
 syncFullscreenControls();

@@ -13,6 +13,7 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parent
 BUILD_ID = "v4.49"
+EXPERIMENTAL_BUILD_ID = "INT-ACT-I-01-P02"
 ENGINE_ORDER = (
     "01_scene_assets_and_unit_meshes.part",
     "02_terrain_state_draft_and_shop.part",
@@ -42,16 +43,19 @@ def source_revision(root):
         commit = subprocess.check_output(
             ["git", "rev-parse", "--verify", "HEAD"], cwd=root, text=True, stderr=subprocess.DEVNULL,
         ).strip()
+        runtime_tree = subprocess.check_output(
+            ["git", "rev-parse", "--verify", "HEAD:src"], cwd=root, text=True, stderr=subprocess.DEVNULL,
+        ).strip()
         status = subprocess.check_output(
             ["git", "status", "--porcelain", "--untracked-files=no"], cwd=root, text=True, stderr=subprocess.DEVNULL,
         )
-        return {"commit": commit, "dirty": bool(status)}
+        return {"commit": commit, "dirty": bool(status), "buildId": EXPERIMENTAL_BUILD_ID, "runtimeTree": runtime_tree}
     except (OSError, subprocess.CalledProcessError):
         commit = os.environ.get("VEILWARDS_SOURCE_COMMIT", "")
         if re.fullmatch(r"[0-9a-f]{40}", commit):
             # package_release.py passes the identity of its clean Git archive.
-            return {"commit": commit, "dirty": False}
-        return {"commit": None, "dirty": None}
+            return {"commit": commit, "dirty": False, "buildId": EXPERIMENTAL_BUILD_ID, "runtimeTree": None}
+        return {"commit": None, "dirty": None, "buildId": EXPERIMENTAL_BUILD_ID, "runtimeTree": None}
 
 
 def render(source):
@@ -92,8 +96,13 @@ def render(source):
             info.external_attr = 0o644 << 16
             archive.writestr(info, payload, compress_type=ZIP_DEFLATED, compresslevel=9)
 
-    data[f"Veilwards_{BUILD_ID}_Solo.html"] = solo.encode("utf-8")
-    data[f"Veilwards_{BUILD_ID}_Itch_Multiplayer.zip"] = buffer.getvalue()
+    solo_bytes = solo.encode("utf-8")
+    zip_bytes = buffer.getvalue()
+    # Owner-facing P02 experimental artifacts (unique identities) + internal v4.49 aliases for test tooling.
+    data[f"Veilwards_{EXPERIMENTAL_BUILD_ID}_Solo.html"] = solo_bytes
+    data[f"Veilwards_{EXPERIMENTAL_BUILD_ID}_Itch_Multiplayer.zip"] = zip_bytes
+    data[f"Veilwards_{BUILD_ID}_Solo.html"] = solo_bytes
+    data[f"Veilwards_{BUILD_ID}_Itch_Multiplayer.zip"] = zip_bytes
     return data
 
 

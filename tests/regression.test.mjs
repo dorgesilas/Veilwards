@@ -51,7 +51,7 @@ function makeHarness(){
   project:(x,y,z)=>({x:20+x*40,y:30+z*35-y*38}),
   world:(x,y,z)=>[x-9,y,z-7],
   draw:(shape,x,y,z,sx,sy,sz,color)=>draws.push({kind:'mesh',shape,x,y,z,sx,sy,sz,color}),
-  renderAppearance:null,cube:'cube',shadowDisk:'shadowDisk',soldier:(...args)=>draws.push({kind:'figure',args}),otherAllyColor:()=>null,
+  renderAppearance:null,cube:'cube',shadowDisk:'shadowDisk',figurePaintCache:new Map(),soldier:(...args)=>draws.push({kind:'figure',args}),drawIndependentBanner:(...args)=>draws.push({kind:'independent-banner',args}),otherAllyColor:()=>null,
   ALLY_COLORS:['#466cff','#e52c48','#9be83a','#e638d0'],
   fkeys:{z:'shield',x:'balanced',c:'spear'},
   p2pSend:(name,payload,peer)=>sent.push({name,payload,peer}),
@@ -1036,6 +1036,13 @@ test('v4.14 guest packets contain run metadata but never the authoritative check
 test('regiment draws only surviving members and keeps the central banner while alive',()=>{
  const h=makeHarness(),a=h.api;a.reset();a.recruit(0,'regiment','lancer');
  const regiment=a.getUnit(0);regiment.soldiers=3;h.draws.length=0;
+ a.drawSquad(regiment,1.5);
+ const c09Figures=h.draws.filter(d=>d.kind==='figure');
+ assert.equal(c09Figures.length,3,'dead soldiers are no longer drawn as living members');
+ assert.equal(h.draws.filter(d=>d.kind==='independent-banner').length,1,'C09 default renders one independent regiment banner');
+ assert.ok(c09Figures.every(d=>d.args[5]===false&&d.args[12]===false));
+ assert.equal(new Set(c09Figures.map(d=>`${Math.round(d.args[0]*100)},${Math.round(d.args[2]*100)}`)).size,3);
+ runInContext("setIndividualAnimationMode('original')",h.ctx);h.draws.length=0;
  a.drawSquad(regiment,1.5);
  const figures=h.draws.filter(d=>d.kind==='figure');
  assert.equal(figures.length,3,'dead soldiers are no longer drawn as living members');
