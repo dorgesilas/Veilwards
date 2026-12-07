@@ -587,13 +587,65 @@ function buildBannerDesigns(settings,teamColor=null){
  return designs;
 }
 
+let bannerViewYaw,bannerViewTime,bannerViewCos,bannerViewSin;
+const fadedPoleGeometries=new Map();
+const fadedPoleMatrix=new THREE.Matrix4(),fadedPoleScale=new THREE.Vector3(),fadedPoleColor=new THREE.Color();
+let fadedPoleBatch=null,fadedPoleCount=0;
+
+function drawFadedPole(x,y,z,end,heading,scale,teamColor){
+ if(!fadedPoleCount){
+  const painted=paintedUnitGeometry(cube,heading);
+  let geometry=fadedPoleGeometries.get(painted);
+  if(!geometry){
+   geometry=painted.clone();
+   const positions=geometry.getAttribute('position'),shades=painted.getAttribute('color');
+   const rgba=new Float32Array(positions.count*4);
+   for(let i=0;i<positions.count;i++)
+    rgba.set([shades.getX(i),shades.getY(i),shades.getZ(i),positions.getY(i)+.5],i*4);
+   geometry.setAttribute('color',new THREE.BufferAttribute(rgba,4));
+   fadedPoleGeometries.set(painted,geometry);
+  }
+  if(!fadedPoleBatch||fadedPoleBatch.instanceMatrix.count<state.squads.length){
+   const material=fadedPoleBatch?.material??new THREE.MeshBasicMaterial({
+    vertexColors:true,transparent:true,depthWrite:false,side:THREE.BackSide,toneMapped:false
+   });
+   if(fadedPoleBatch){scene.remove(fadedPoleBatch);fadedPoleBatch.dispose();}
+   // The illustrated cube's triangles face inward. BackSide draws its exterior
+   // once so the far face does not accumulate a second layer of alpha.
+   fadedPoleBatch=new THREE.InstancedMesh(geometry,material,Math.max(16,state.squads.length));
+   fadedPoleBatch.frustumCulled=false;
+   fadedPoleBatch.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+   scene.add(fadedPoleBatch);
+  }else fadedPoleBatch.geometry=geometry;
+ }
+ fadedPoleScale.set(.035*scale,end-y,BANNER_POLE_DEPTH*scale);
+ fadedPoleMatrix.makeRotationY(heading).scale(fadedPoleScale).setPosition(x,(y+end)/2,z);
+ fadedPoleBatch.setMatrixAt(fadedPoleCount,fadedPoleMatrix);
+ fadedPoleBatch.setColorAt(fadedPoleCount++,fadedPoleColor.set(teamTint('#ead8b2',teamColor)));
+}
+
 function beginBannerFrame(){
  bannerFrame++;
+ fadedPoleCount=0;
  bannerUploads=0;bannerCpuMs=0;
  bannerTime=performance.now()/1000;
+ if(usesConsolidatedAnimation()){
+  const aim=cameraRig.yaw+.38;
+  bannerViewYaw=bannerViewYaw===undefined?aim:stepAngle(bannerViewYaw,aim,2.6*clamp(bannerTime-bannerViewTime,0,.06));
+  bannerViewTime=bannerTime;
+  bannerViewCos=Math.cos(bannerViewYaw);bannerViewSin=Math.sin(bannerViewYaw);
+ }else bannerViewYaw=undefined;
 }
 
 function finishBannerFrame(){
+ if(fadedPoleBatch){
+  fadedPoleBatch.visible=fadedPoleCount>0;
+  fadedPoleBatch.count=fadedPoleCount;
+  if(fadedPoleCount){
+   uploadFigureSphereAttribute(fadedPoleBatch.instanceMatrix,fadedPoleCount);
+   uploadFigureSphereAttribute(fadedPoleBatch.instanceColor,fadedPoleCount);
+  }
+ }
  for(const [id,entry] of bannerCloths){
   if(entry.frame===bannerFrame)continue;
   scene.remove(entry.cloth);entry.cloth.geometry.dispose();bannerCloths.delete(id);
@@ -606,6 +658,7 @@ function finishBannerFrame(){
 }
 
 function clearBannerCloths(){
+ if(fadedPoleBatch)fadedPoleBatch.visible=false;
  for(const {cloth} of bannerCloths.values()){
   scene.remove(cloth);
   cloth.geometry.dispose();
@@ -636,7 +689,17 @@ function deformBanner(entry,id,amplitude,speed){
  if(amplitude)bannerUploads++;
 }
 
-function drawAppearanceBanner(part,family,type,classColor,id,x,y,z,heading,scale,appearance,teamColor,showcase){
+function drawIndependentBanner(s,x,y,z,color,teamColor,appearance){
+ const regiment=s.archetype==='regiment',scale=.515*(regiment?1.09:1);
+ const heading=bannerViewYaw??s.heading??0;
+ const part=(mesh,px,py,pz,sx,sy,sz,tint)=>{
+  draw(mesh,x+px*scale,y+py*scale,z+pz*scale,sx*scale,sy*scale,sz*scale,
+   teamColor?teamTint(tint,teamColor,false):tint,heading,true);
+ };
+ drawAppearanceBanner(part,regiment?'regiment':'warband',s.type,color,s.id,x,y,z,heading,scale,appearance,teamColor,false,true);
+}
+
+function drawAppearanceBanner(part,family,type,classColor,id,x,y,z,heading,scale,appearance,teamColor,showcase,independent=false){
  if(family==='regiment'&&showcase&&appearance?.bannerMode==='legacy'){
   drawRegimentBanner(part,classColor);
   return;
@@ -646,11 +709,23 @@ function drawAppearanceBanner(part,family,type,classColor,id,x,y,z,heading,scale
   productionBannerDesigns.set(teamColor,buildBannerDesigns(PRODUCTION_BANNERS,teamColor));
  const designs=appearance?bannerDesigns:productionBannerDesigns.get(teamColor);
  const vertical=family==='warband',design=designs[family][type];
- const {width,height,pole}=design,base=.435,top=pole-(vertical?.11:.10);
- const poleX=vertical?-.16:-.11,depth=-.025;
+ const {width,height,pole}=design,top=pole-(vertical?.11:.10);
+ let base=independent?.76:.435;
+ if(independent&&usesBattlefieldReadabilityAnimation()){
+  const ground=groundAtWorld(x,z),tip=y+pole*scale;
+  const floor=ground-tileCompressionAt(Math.round(x+MAP_CENTER.x),Math.round(z+(H-1)/2),state.time);
+  if(floor<tip){
+   const midpoint=(floor+tip)/2;
+   drawFadedPole(x,floor,z,midpoint,heading,scale,teamColor);
+   base=(midpoint-y)/scale;
+  }
+ }
+ const poleX=independent?0:vertical?-.16:-.11,depth=independent?0:-.025;
  const left=vertical?poleX-width/2:poleX;
  part(cube,poleX,(base+pole)/2,depth,.035,pole-base,BANNER_POLE_DEPTH,'#ead8b2');
- if(vertical)part(cube,poleX,top+.01,depth,width+.12,.035,WARBAND_CROSSBAR_DEPTH,'#ead8b2');
+ const viewYaw=!showcase?bannerViewYaw:undefined;
+ if(vertical)part(cube,poleX,top+.01,depth,width+.12,.035,WARBAND_CROSSBAR_DEPTH,'#ead8b2',null,'main',null,
+  viewYaw===undefined?0:viewYaw-heading);
  part(ball,poleX,pole+.014,depth,.058,.060,.058,'#fff0cf');
 
  let entry=bannerCloths.get(id);
@@ -665,8 +740,15 @@ function drawAppearanceBanner(part,family,type,classColor,id,x,y,z,heading,scale
  entry.frame=bannerFrame;
  const {cloth}=entry,co=Math.cos(heading),si=Math.sin(heading);
  const clothDepth=vertical?depth+WARBAND_HEM_OFFSET:depth;
- cloth.position.set(x+(left*co+clothDepth*si)*scale,y+top*scale,z+(-left*si+clothDepth*co)*scale);
- cloth.rotation.y=heading;
+ if(viewYaw===undefined){
+  cloth.position.set(x+(left*co+clothDepth*si)*scale,y+top*scale,z+(-left*si+clothDepth*co)*scale);
+ }else{
+  // The cloth and crossbar pivot about the pole, whose base follows the bearer.
+  const hem=clothDepth-depth,edge=left-poleX;
+  cloth.position.set(x+(poleX*co+depth*si+edge*bannerViewCos+hem*bannerViewSin)*scale,y+top*scale,
+   z+(-poleX*si+depth*co-edge*bannerViewSin+hem*bannerViewCos)*scale);
+ }
+ cloth.rotation.y=viewYaw??heading;
  cloth.scale.set(width*scale,height*scale,scale);
  const started=benchmarkCapture?performance.now():0;
  deformBanner(entry,id,showcase?(settings.bannerAnimated?settings.bannerAmplitude:0):(settings.bannerAmplitude||PRODUCTION_BANNERS.bannerAmplitude),settings.bannerSpeed);

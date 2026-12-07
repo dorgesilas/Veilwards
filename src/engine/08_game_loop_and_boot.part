@@ -393,6 +393,9 @@ canvas.addEventListener('webglcontextlost',onRendererContextLost);
 canvas.addEventListener('webglcontextrestored',onRendererContextRestored);
 const bootParams=new URLSearchParams(window.location.search);
 const developmentDiagnostics=bootParams.get('benchmark')==='1'||bootParams.get('diagnostics')==='1';
+// Explicit viewer-local opt-in for normal Solo, host and guest sessions.
+const requestedIndividualAnimation=bootParams.get('anim');
+if(requestedIndividualAnimation&&setIndividualAnimationMode(requestedIndividualAnimation))$('individualAnimationMode').value=individualAnimationMode;
 $('startShowcase').onclick=localMutationHandler('local-showcase-start',startVisualShowcase);
 reset();lobbyButtons();resize();
 syncFullscreenControls();
