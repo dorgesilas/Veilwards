@@ -374,7 +374,9 @@ test('ACT-I-01B-C02 Acceptance 1, 4, 5: unmodified Solo HTML Campaign menu launc
  }finally{await context.close();}
 });
 
-test('ACT-I-01B-C02 Acceptance 2, 3, 6: unmodified Solo HTML Campaign Lone Hero Focus WASD, exit-to-RTS handoff, and Wilderness node transition',{timeout:280000},async()=>{
+// INT-ACT-I-01-P01: Under NAV-01 allied overlap, marching Bran & Wren on identical coordinates
+// (z=10) extends Beachhead round-trip from ~52s to ~67s sim time (~300s real time under SwiftShader).
+test('ACT-I-01B-C02 Acceptance 2, 3, 6: unmodified Solo HTML Campaign Lone Hero Focus WASD, exit-to-RTS handoff, and Wilderness node transition',{timeout:480000},async()=>{
  const {context,page,errors}=await openPlayablePage(`${baseUrl}/solo`,{width:960,height:540});
  try{
  await page.waitForSelector('#startAct1Campaign',{state:'visible'});
@@ -397,7 +399,7 @@ test('ACT-I-01B-C02 Acceptance 2, 3, 6: unmodified Solo HTML Campaign Lone Hero 
  await page.waitForFunction(()=>{
   const st=window.__VEILWARDS_DEV__.read();
   return st.pointControl?.objectives?.find(o=>o.id==='bh-ridge')?.completed;
- },undefined,{timeout:160000});
+ },undefined,{timeout:240000});
 
  // Return squads to Landing Camp / West Extraction (4,10) to recruit a Lone Hero via real UI click
  await page.evaluate(()=>{
@@ -407,7 +409,7 @@ test('ACT-I-01B-C02 Acceptance 2, 3, 6: unmodified Solo HTML Campaign Lone Hero 
  await page.waitForFunction(()=>{
   const b=document.querySelector('[data-camp-recruit="lone:vanguard"]');
   return b&&!b.disabled;
- },undefined,{timeout:120000});
+ },undefined,{timeout:180000});
  await page.click('[data-camp-recruit="lone:vanguard"]');
  await waitRaf(page,2);
 
