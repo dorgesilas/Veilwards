@@ -883,11 +883,18 @@ const dispatch=(h,type,props)=>{
 };
 test('mouse battlefield drag pans camera without accidentally commanding movement',()=>{
  const h=makeHarness(),a=h.api;a.reset();a.recruit(0,'hero','archer');a.select(0);
+ // RTS-CTRL-01 B02: desktop LMB drag performs box selection, never camera pan or move orders.
  dispatch(h,'pointerdown',{clientX:5,clientY:6});
  dispatch(h,'pointermove',{clientX:80,clientY:35});
  dispatch(h,'pointerup',{clientX:80,clientY:35});
- assert.ok(h.ctx.cameraOperations.some(x=>x[0]==='pan'));
+ assert.equal(h.ctx.cameraOperations.some(x=>x[0]==='pan'),false,'desktop LMB drag must not pan camera');
  assert.equal(a.getRoute(0).length,0,'drag must not issue a move command');
+ // Middle-mouse drag and touch drag retain camera panning without commanding movement.
+ dispatch(h,'pointerdown',{pointerId:2,button:1,buttons:4,clientX:5,clientY:6});
+ dispatch(h,'pointermove',{pointerId:2,button:1,buttons:4,clientX:80,clientY:35});
+ dispatch(h,'pointerup',{pointerId:2,button:1,buttons:0,clientX:80,clientY:35});
+ assert.ok(h.ctx.cameraOperations.some(x=>x[0]==='pan'),'middle-mouse drag still pans camera');
+ assert.equal(a.getRoute(0).length,0,'middle-mouse drag must not issue a move command');
  dispatch(h,'pointerdown',{clientX:2,clientY:3});
  dispatch(h,'pointerup',{clientX:2,clientY:3});
  assert.ok(a.getRoute(0).length>0,'a click still orders a move to empty terrain');
@@ -4368,7 +4375,11 @@ test('v4.45 selection: actual pointer release carries Shift without changing cam
  const h=groupControls(),second=h.add();Object.assign(h.a.getUnit(second),{x:13,z:9});h.choose([0]);
  const p=h.pointerHandlers,evt={pointerId:7,clientX:540,clientY:321,button:0,shiftKey:true,pointerType:'mouse',cancelable:true,preventDefault(){}};
  p.get('pointerdown')(evt);p.get('pointerup')(evt);assert.deepEqual(h.ids(),[0,second]);
+ // RTS-CTRL-01 B02: Shift+LMB drag performs additive box selection (no camera pan), while middle-mouse drag still pans without altering selection.
  const before=h.ids();p.get('pointerdown')({...evt,pointerId:8});p.get('pointermove')({...evt,pointerId:8,clientX:580});p.get('pointerup')({...evt,pointerId:8,clientX:580});
+ assert.deepEqual(h.ids(),before);assert.equal(h.ctx.cameraOperations.some(x=>x[0]==='pan'),false);
+ const mid={pointerId:9,clientX:540,clientY:321,button:1,buttons:4,shiftKey:true,pointerType:'mouse',cancelable:true,preventDefault(){}};
+ p.get('pointerdown')(mid);p.get('pointermove')({...mid,clientX:580});p.get('pointerup')({...mid,clientX:580,buttons:0});
  assert.deepEqual(h.ids(),before);assert.ok(h.ctx.cameraOperations.some(x=>x[0]==='pan'));
 });
 test('v4.45 selection: Shift card activation toggles while ordinary activation stays single',()=>{

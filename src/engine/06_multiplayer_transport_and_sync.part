@@ -73,7 +73,8 @@ function admitFocusSnapshot(packet,peer){
 function packState(){
  return {...(net.mode==='host'?{...focusSnapshot(),...loneCastSnapshot()}:{}),cadenceVersion:1,ordinaryById:Object.fromEntries(state.squads.map(u=>[u.id,ordinaryActionStats(u)])),expeditionRecoveryVersion:1,expeditionRecovery:{...expeditionRecovery()},lifecycleVersion:1,recoveryById:Object.fromEntries(state.squads.map(u=>[u.id,{lifecycle:armyLifecycle(u),dbnoRemaining:u.dbnoRemaining,resurrectionProgress:u.resurrectionProgress,respawnRemaining:u.respawnRemaining,rescueHelperCount:u.rescueHelperCount,assistTargetId:u.assistTargetId,pendingAssistTargetId:u.pendingAssistTargetId,respawnProtectionRemaining:u.respawnProtectionRemaining}])),wireVersion:10,navigationVersion:2,manualTargetVersion:1,tacticalVersion:1,defensiveConfig:{...TACTICAL_CONFIG},
   tacticalModesById:Object.fromEntries(state.squads.filter(s=>s.alive&&!s.retired).map(s=>[s.id,squadTacticalMode(s)])),
-  tacticalOrdersById:Object.fromEntries(state.squads.filter(s=>s.alive&&!s.retired&&s.tacticalOrder).map(s=>[s.id,{kind:s.tacticalOrder.kind,targetId:s.tacticalOrder.targetId,destination:{...s.tacticalOrder.destination},anchor:s.tacticalOrder.anchor?{...s.tacticalOrder.anchor}:undefined,engagementTargetId:s.tacticalOrder.engagementTargetId,stage:s.tacticalOrder.stage}])),
+  tacticalOrdersById:Object.fromEntries(state.squads.filter(s=>s.alive&&!s.retired&&s.tacticalOrder).map(s=>[s.id,{kind:s.tacticalOrder.kind,targetId:s.tacticalOrder.targetId,destination:{...s.tacticalOrder.destination},anchor:s.tacticalOrder.anchor?{...s.tacticalOrder.anchor}:undefined,engagementTargetId:s.tacticalOrder.engagementTargetId,stage:s.tacticalOrder.stage,...(s.tacticalOrder.targetIds?{targetIds:s.tacticalOrder.targetIds.slice(0,typeof MAX_GROUP_TARGETS==='number'?MAX_GROUP_TARGETS:64)}:{})}])),
+  ...(state.squads.some(s=>s.alive&&!s.retired&&s.orderQueue?.length)?{orderQueuesById:Object.fromEntries(state.squads.filter(s=>s.alive&&!s.retired&&s.orderQueue?.length).map(s=>[s.id,s.orderQueue.slice(0,typeof MAX_ORDER_QUEUE==='number'?MAX_ORDER_QUEUE:12).map(q=>q.type==='attackGroup'?{type:'attackGroup',targetIds:(q.targetIds||[]).slice(0,typeof MAX_GROUP_TARGETS==='number'?MAX_GROUP_TARGETS:64)}:q.type==='attack'?{type:'attack',targetId:q.targetId,x:q.x,z:q.z}:q.type==='tactical'?{type:'tactical',mode:q.mode,x:q.x,z:q.z}:{type:'move',x:q.x,z:q.z})]))}:{}),
   run:publicRunState(state.run),phase:state.phase,time:state.time,wave:state.wave,beacon:state.beacon,maxBeacon:state.maxBeacon,
   paused:state.paused,speed:state.speed,ended:state.ended,win:state.win,
   squads:state.squads.map(packSquad),enemies:state.enemies.map(packEnemy),
@@ -233,11 +234,27 @@ function useGuestState(packet){
   const order=packet.tacticalOrdersById?.[s.id];
   const focusMetadata=packet.focusById?.[s.id];
   s.tacticalMode=net.tacticalSupported&&validTacticalMode(packet.tacticalModesById?.[s.id])?packet.tacticalModesById[s.id]:'neutral';
-  if((state.phase==='combat'||(['shop','reward'].includes(state.phase)&&order?.kind!=='manualAttack'))&&s.alive&&!s.retired&&['manualAttack','attackMove','defend'].includes(order?.kind)&&
+  if((state.phase==='combat'||(['shop','reward'].includes(state.phase)&&!['manualAttack','attackGroup'].includes(order?.kind)))&&s.alive&&!s.retired&&['manualAttack','attackGroup','attackMove','defend'].includes(order?.kind)&&
      Number.isInteger(order.destination?.x)&&Number.isInteger(order.destination?.z)&&!blocked(order.destination.x,order.destination.z)){
    s.tacticalOrder={kind:order.kind,targetId:order.targetId,destination:{...order.destination},stage:order.stage,engagementTargetId:order.engagementTargetId};
+   if(order.kind==='attackGroup'&&Array.isArray(order.targetIds))s.tacticalOrder.targetIds=order.targetIds.filter(id=>Number.isSafeInteger(id)&&id>0).slice(0,typeof MAX_GROUP_TARGETS==='number'?MAX_GROUP_TARGETS:64);
    if(squadTacticalMode(s)==='defend')s.tacticalOrder.anchor={...order.destination};
   }else delete s.tacticalOrder;
+  const rawQueue=state.phase==='combat'&&s.alive&&!s.retired?packet.orderQueuesById?.[s.id]:null;
+  if(Array.isArray(rawQueue)&&rawQueue.length){
+   const q=[];
+   for(const item of rawQueue.slice(0,typeof MAX_ORDER_QUEUE==='number'?MAX_ORDER_QUEUE:12)){
+    if(!item||typeof item!=='object')continue;
+    if(item.type==='move'&&Number.isInteger(item.x)&&Number.isInteger(item.z))q.push({type:'move',x:item.x,z:item.z});
+    else if(item.type==='tactical'&&validTacticalMode(item.mode)&&Number.isInteger(item.x)&&Number.isInteger(item.z))q.push({type:'tactical',mode:item.mode,x:item.x,z:item.z});
+    else if(item.type==='attack'&&Number.isSafeInteger(item.targetId)&&item.targetId>0)q.push({type:'attack',targetId:item.targetId,x:item.x,z:item.z});
+    else if(item.type==='attackGroup'&&Array.isArray(item.targetIds)){
+     const ids=item.targetIds.filter(id=>Number.isSafeInteger(id)&&id>0).slice(0,typeof MAX_GROUP_TARGETS==='number'?MAX_GROUP_TARGETS:64);
+     if(ids.length)q.push({type:'attackGroup',targetIds:ids});
+    }
+   }
+   if(q.length)s.orderQueue=q;else delete s.orderQueue;
+  }else delete s.orderQueue;
   if(activeIds.has(s.id)){
    const focus=focusView.session;
    if(focus?.squad.id!==s.id||!focusMetadata||focus.generation!==focusMetadata.generation||!olderFocusOrdinary(focus,focusMetadata))
@@ -505,25 +522,31 @@ function configureActions(room){
   }else if(a.type==='assist'&&rescueTrace){
    rescueTraceEvent('manual-assist',{owner,helperId:Number.isSafeInteger(msg.squadId)?msg.squadId:null,
     targetId:Number.isSafeInteger(a.targetId)?a.targetId:null,result:'ownership'});
-  }else if(['move','hold','attack','tactical','formation','skill'].includes(a.type)&&Number.isInteger(msg.squadId)&&squadById(msg.squadId)?.owner===owner){
+  }else if(['move','hold','attack','attackGroup','tactical','formation','skill'].includes(a.type)&&Number.isInteger(msg.squadId)&&squadById(msg.squadId)?.owner===owner){
    const s=squadById(msg.squadId);
    const focus=focusSessionFor(s);
-   const moveOrder=['move','hold','attack','tactical'].includes(a.type);
+   const moveOrder=['move','hold','attack','attackGroup','tactical'].includes(a.type);
    const seq=Number.isSafeInteger(msg.seq)&&msg.seq>0?msg.seq:null;
-   const accepted=state.phase==='combat'&&!state.ended&&!battlefieldRecoveryPaused()&&!!s?.alive&&!s.retired&&(!focus||focus.detached)&&
+   const queueFlag=a.queue===undefined||typeof a.queue==='boolean';
+   const queuing=a.queue===true&&['move','attack','attackGroup','tactical'].includes(a.type)&&squadHasActiveOrder(s);
+   const accepted=queueFlag&&state.phase==='combat'&&!state.ended&&!battlefieldRecoveryPaused()&&!!s?.alive&&!s.retired&&(!focus||focus.detached)&&
     (!moveOrder||seq===null||seq>(s.lastMoveSeq||0))&&
-    (a.type!=='attack'||(seq!==null&&validManualTarget(s,a,owner)))&&
-    (a.type!=='tactical'||(seq!==null&&validTacticalDestination(s,a,owner)))&&
-    (a.type!=='formation'||['shield','balanced','spear'].includes(a.key))&&
-    (a.type!=='move'||(Number.isInteger(a.x)&&Number.isInteger(a.z)&&a.x>=0&&a.x<W&&a.z>=0&&a.z<H&&!blocked(a.x,a.z)&&
-       (pf(s,{x:a.x,z:a.z}).length>0||dist(s,{x:a.x,z:a.z})<=.65)));
+    (!queuing||((!['attack','attackGroup','tactical'].includes(a.type)||seq!==null)&&(s.orderQueue?.length||0)<MAX_ORDER_QUEUE&&!!sanitizeQueuedOrder(s,a)))&&
+    (queuing||(
+     (a.type!=='attack'||(seq!==null&&validManualTarget(s,a,owner)))&&
+     (a.type!=='attackGroup'||(seq!==null&&validAttackGroupOrder(s,a,owner)))&&
+     (a.type!=='tactical'||(seq!==null&&validTacticalDestination(s,a,owner)))&&
+     (a.type!=='formation'||['shield','balanced','spear'].includes(a.key))&&
+     (a.type!=='move'||(Number.isInteger(a.x)&&Number.isInteger(a.z)&&a.x>=0&&a.x<W&&a.z>=0&&a.z<H&&!blocked(a.x,a.z)&&
+        (pf(s,{x:a.x,z:a.z}).length>0||dist(s,{x:a.x,z:a.z})<=.65)))
+    ));
    if(accepted){
     if(focus?.detached)endHeroFocus(focus,'peer-resumed-rts');
     applyAction(msg.squadId,a,owner);
     if(moveOrder&&seq!==null)s.lastMoveSeq=seq;
    }
    if(moveOrder&&seq!==null)p2pSend('orderAck',{seq,squadId:msg.squadId,accepted},peerId);
-  }else if(['move','hold','attack','tactical'].includes(a.type)&&Number.isInteger(msg.squadId)&&Number.isSafeInteger(msg.seq)&&msg.seq>0){
+  }else if(['move','hold','attack','attackGroup','tactical'].includes(a.type)&&Number.isInteger(msg.squadId)&&Number.isSafeInteger(msg.seq)&&msg.seq>0){
    // Reject cross-node / non-owned sequenced orders explicitly so Guest rolls back cleanly.
    p2pSend('orderAck',{seq:msg.seq,squadId:msg.squadId,accepted:false},peerId);
   }
@@ -571,7 +594,7 @@ function configureActions(room){
    if(!ownerNodeId||!act1Campaign.nodeContexts.has(ownerNodeId))return;
    // Reject stale commands tagged for a previous battlefield node.
    if(typeof msg.nodeId==='string'&&msg.nodeId!==ownerNodeId){
-    const moveOrder=['move','hold','attack','tactical'].includes(a.type);
+    const moveOrder=['move','hold','attack','attackGroup','tactical'].includes(a.type);
     if(moveOrder&&Number.isInteger(msg.squadId)&&Number.isSafeInteger(msg.seq)&&msg.seq>0){
      p2pSend('orderAck',{seq:msg.seq,squadId:msg.squadId,accepted:false},peerId);
     }

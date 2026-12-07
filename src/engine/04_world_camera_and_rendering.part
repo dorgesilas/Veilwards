@@ -2388,19 +2388,47 @@ function drawDefensiveAreas(){
  const preview=defensivePlacementPreview();
  if(preview&&(!assigned||dist(assigned.anchor,preview.anchor)>.01))drawDefensiveCircle(preview,true);
 }
-function drawManualTargetOrder(){
- const s=squadById(selected),o=s?.tacticalOrder;
- if(state.phase!=='combat'||!s?.alive||s.retired||!owns(s.id)||!o||net.pendingMoves.has(s.id))return;
- const target=manualOrderTarget(s),point=target||o.destination;
+function drawTargetRingAt(point,color,alpha,lineWidth=1.4,dashed=false,radius=.35){
  if(!point)return;
- // Confirmed orders only. No armed tactical modes or guest target prediction.
- fxCtx.save();fxCtx.strokeStyle=target?'#ef9186':'#e4bf83';fxCtx.globalAlpha=.65;fxCtx.lineWidth=1.4;
+ fxCtx.save();fxCtx.strokeStyle=color;fxCtx.globalAlpha=alpha;fxCtx.lineWidth=lineWidth;
+ if(dashed)fxCtx.setLineDash([4,3]);
  fxCtx.beginPath();
  for(let i=0;i<=24;i++){
-  const angle=i*Math.PI*2/24,p=project(point.x+Math.cos(angle)*.35,terrain(point.x,point.z)+.10,point.z+Math.sin(angle)*.35);
+  const angle=i*Math.PI*2/24,p=project(point.x+Math.cos(angle)*radius,terrain(point.x,point.z)+.10,point.z+Math.sin(angle)*radius);
   if(i===0)fxCtx.moveTo(p.x,p.y);else fxCtx.lineTo(p.x,p.y);
  }
  fxCtx.closePath();fxCtx.stroke();fxCtx.restore();
+}
+function drawManualTargetOrder(){
+ if(state.phase!=='combat')return;
+ const drawnSecondary=new Set(),drawnPrimary=new Set();
+ const selectedList=selectedCommandableSquads();
+ const focus=squadById(selected);
+ const inspect=selectedList.length?selectedList:(focus&&focus.alive&&!focus.retired&&owns(focus.id)?[focus]:[]);
+ for(const s of inspect){
+  const o=s?.tacticalOrder;
+  if(!o||net.pendingMoves.has(s.id))continue;
+  if(o.kind==='attackGroup'){
+   const primary=manualOrderTarget(s);
+   if(primary&&!drawnPrimary.has(primary.id)){
+    drawnPrimary.add(primary.id);
+    drawTargetRingAt(primary,'#ef9186',.78,1.7,false,.38);
+   }
+   for(const id of o.targetIds||[]){
+    if(drawnPrimary.has(id)||drawnSecondary.has(id))continue;
+    const e=typeof liveEnemyById==='function'?liveEnemyById(id):state.enemies.find(x=>x.id===id&&x.hp>0&&!x.dormant);
+    if(!e)continue;
+    drawnSecondary.add(id);
+    drawTargetRingAt(e,'#f4b07c',.48,1.25,true,.34);
+   }
+   continue;
+  }
+  if(s.id!==selected)continue;
+  const target=manualOrderTarget(s),point=target||o.destination;
+  if(!point)continue;
+  // Confirmed orders only. No armed tactical modes or guest target prediction.
+  drawTargetRingAt(point,target?'#ef9186':'#e4bf83',.65,1.4,false,.35);
+ }
 }
 function drawSelectedUnitCircle(){
  if(state.phase!=='combat'&&state.phase!=='showcase')return;
@@ -2545,23 +2573,85 @@ function drawOwnedPaths(scale){
   if(!shouldDrawOwnedPath(s))continue;
   let route=s.route||[];
   const intended=localMoveTargets.get(s.id);
-  if(intended&&dist(s,intended)<.23){localMoveTargets.delete(s.id);if(!route.length)continue}
-  else if(net.mode==='guest'&&intended){
+  if(intended&&dist(s,intended)<.23){localMoveTargets.delete(s.id);}
+  else if(net.mode==='guest'&&intended&&!s.orderQueue?.length){
    const rest=pf(s,intended,undefined,undefined,'guestIntendedPreview');
    if(rest.length)route=rest;
   }
-  if(!route.length)continue;
   const color=s.type==='knight'?'#91b9b3':(colors[s.type]||'#a7d8cb');
-  const destination=route[route.length-1];
-  if(isSquadSelected(s.id))tintGroundTile(destination.x,destination.z,color,.10,.16);
-  fxCtx.save();fxCtx.globalAlpha=.13;fxCtx.strokeStyle=color;
-  fxCtx.lineWidth=.8+.8*scale;fxCtx.lineCap='round';fxCtx.lineJoin='round';
-  fxCtx.setLineDash([4.5*scale,7*scale]);
-  fxCtx.lineDashOffset=-performance.now()*.005*scale;
-  const start=project(s.x,terrain(s.x,s.z)+.14,s.z);
-  fxCtx.beginPath();fxCtx.moveTo(start.x,start.y);
-  for(const tile of route){const pt=project(tile.x,terrain(tile.x,tile.z)+.14,tile.z);fxCtx.lineTo(pt.x,pt.y)}
-  fxCtx.stroke();fxCtx.restore();
+  if(route.length){
+   const destination=route[route.length-1];
+   if(isSquadSelected(s.id))tintGroundTile(destination.x,destination.z,color,.10,.16);
+   fxCtx.save();fxCtx.globalAlpha=.13;fxCtx.strokeStyle=color;
+   fxCtx.lineWidth=.8+.8*scale;fxCtx.lineCap='round';fxCtx.lineJoin='round';
+   fxCtx.setLineDash([4.5*scale,7*scale]);
+   fxCtx.lineDashOffset=-performance.now()*.005*scale;
+   const start=project(s.x,terrain(s.x,s.z)+.14,s.z);
+   fxCtx.beginPath();fxCtx.moveTo(start.x,start.y);
+   for(const tile of route){const pt=project(tile.x,terrain(tile.x,tile.z)+.14,tile.z);fxCtx.lineTo(pt.x,pt.y)}
+   fxCtx.stroke();fxCtx.restore();
+  }
+  // Lightweight queued-order chain visualization (strictly zero per-frame pathfinding).
+  if(s.orderQueue?.length&&isSquadSelected(s.id)){
+   let anchor=route.length?route[route.length-1]:(manualOrderTarget(s)||s.tacticalOrder?.destination||s);
+   for(const q of s.orderQueue){
+    let nextPt=null,isCombat=false;
+    if(q.type==='move'||q.type==='tactical'){
+     nextPt={x:q.x,z:q.z};
+    }else if(q.type==='attack'){
+     const target=typeof liveEnemyById==='function'?liveEnemyById(q.targetId):state.enemies.find(e=>e.id===q.targetId&&e.hp>0&&!e.dormant);
+     if(!target)continue;
+     nextPt=target;isCombat=true;
+     drawTargetRingAt(target,'#ef9186',.38,1.15,true,.30);
+    }else if(q.type==='attackGroup'){
+     const targets=(q.targetIds||[]).map(id=>typeof liveEnemyById==='function'?liveEnemyById(id):state.enemies.find(e=>e.id===id&&e.hp>0&&!e.dormant)).filter(Boolean);
+     if(!targets.length)continue;
+     targets.sort((a,b)=>dist(anchor,a)-dist(anchor,b)||a.id-b.id);
+     nextPt=targets[0];isCombat=true;
+     for(const t of targets)drawTargetRingAt(t,'#f4b07c',.34,1.1,true,.29);
+    }
+    if(!nextPt)continue;
+    const from=project(anchor.x,terrain(anchor.x,anchor.z)+.15,anchor.z);
+    const to=project(nextPt.x,terrain(nextPt.x,nextPt.z)+.15,nextPt.z);
+    fxCtx.save();
+    fxCtx.globalAlpha=isCombat?.34:.28;
+    fxCtx.strokeStyle=isCombat?'#ef9186':color;
+    fxCtx.lineWidth=.9+.65*scale;
+    fxCtx.setLineDash([3.5*scale,4.5*scale]);
+    fxCtx.beginPath();fxCtx.moveTo(from.x,from.y);fxCtx.lineTo(to.x,to.y);fxCtx.stroke();
+    fxCtx.setLineDash([]);
+    fxCtx.fillStyle=isCombat?'#ef9186':color;
+    fxCtx.globalAlpha=isCombat?.55:.46;
+    const r=2.6*scale;
+    fxCtx.beginPath();fxCtx.arc(to.x,to.y,r,0,Math.PI*2);fxCtx.fill();
+    fxCtx.restore();
+    anchor=nextPt;
+   }
+  }
+ }
+}
+function drawRtsDragOverlay(scale=1){
+ if(state?.phase!=='combat'||typeof cameraGesture==='undefined'||!cameraGesture?.dragged)return;
+ if(!cameraGesture.boxSelect&&!cameraGesture.groupTarget)return;
+ if(typeof screenRectFromPoints!=='function')return;
+ const rect=screenRectFromPoints(cameraGesture.start,cameraGesture.last);
+ if(rect.w<2&&rect.h<2)return;
+ const isGroup=!!cameraGesture.groupTarget;
+ fxCtx.save();
+ fxCtx.fillStyle=isGroup?'rgba(239,130,118,.13)':'rgba(148,224,210,.13)';
+ fxCtx.strokeStyle=isGroup?'rgba(244,154,138,.88)':'rgba(176,240,228,.86)';
+ fxCtx.lineWidth=Math.max(1.2,1.5*scale);
+ fxCtx.fillRect(rect.minX,rect.minY,rect.w,rect.h);
+ fxCtx.strokeRect(rect.minX+.5,rect.minY+.5,Math.max(0,rect.w-1),Math.max(0,rect.h-1));
+ fxCtx.restore();
+ if(isGroup&&typeof liveEnemiesInRect==='function'){
+  for(const e of liveEnemiesInRect(cameraGesture.start,cameraGesture.last)){
+   drawTargetRingAt(e,'#ef9186',.68,1.5,false,.38);
+  }
+ }else if(!isGroup&&typeof controllableSquadsInRect==='function'){
+  for(const s of controllableSquadsInRect(cameraGesture.start,cameraGesture.last)){
+   drawTargetRingAt(s,'#9be7da',.62,1.5,false,.44);
+  }
  }
 }
 // Only the LOCAL owner's formations show numbered slot badges. Other owners
@@ -2880,6 +2970,7 @@ function renderVectorFX(){
  drawSelectedUnitCircle();
  if(usesBattlefieldReadabilityAnimation())drawFieldHealthPills();
  drawManualTargetOrder();
+ drawRtsDragOverlay(scale);
  drawHeroFocusAim();
  renderSkillTimelineFx();
  drawWhirlwindSwordTrail(scale);

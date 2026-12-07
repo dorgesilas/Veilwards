@@ -1500,9 +1500,90 @@ function skill(id,which=0,directedHeading,focusGeneration){
  s[cdKey]=activeSkillCooldown(which===0?s.cd:which===1?11:which===2?15:22);notify(`${s.name} · ${skillName}!`,1.3);dirty=true
 }
 // Tactical modes are independent of formation and of the viewer's armed choice.
+const MAX_ORDER_QUEUE=12,MAX_GROUP_TARGETS=64;
+function liveEnemyById(id){
+ return Number.isSafeInteger(id)&&id>0?state.enemies.find(e=>e.id===id&&e.hp>0&&!e.dormant)||null:null;
+}
+function enemyGroundTile(e){
+ const cx=clamp(Math.round(e.x),0,W-1),cz=clamp(Math.round(e.z),0,H-1);
+ if(!blocked(cx,cz))return {x:cx,z:cz};
+ let best=null,bestD=Infinity;
+ for(let dz=-1;dz<=1;dz++)for(let dx=-1;dx<=1;dx++){
+  const nx=cx+dx,nz=cz+dz;
+  if(nx<0||nx>=W||nz<0||nz>=H||blocked(nx,nz))continue;
+  const d=dist({x:nx,z:nz},e);
+  if(d<bestD){bestD=d;best={x:nx,z:nz};}
+ }
+ return best||{x:cx,z:cz};
+}
+function sanitizeAttackGroupIds(ids){
+ if(!Array.isArray(ids))return [];
+ const out=[],seen=new Set();
+ for(const raw of ids){
+  if(out.length>=MAX_GROUP_TARGETS)break;
+  if(!Number.isSafeInteger(raw)||raw<=0||seen.has(raw))continue;
+  if(!liveEnemyById(raw))continue;
+  seen.add(raw);out.push(raw);
+ }
+ return out;
+}
+function clearOrderQueue(s){
+ if(s?.orderQueue)delete s.orderQueue;
+}
+function squadHasActiveOrder(s){
+ return !!((s?.route&&s.route.length>0)||s?.tacticalOrder);
+}
+function queuedOrderOrigin(s){
+ const q=s?.orderQueue;
+ if(q?.length){
+  for(let i=q.length-1;i>=0;i--){
+   const item=q[i];
+   if((item.type==='move'||item.type==='tactical')&&Number.isInteger(item.x)&&Number.isInteger(item.z))return {x:item.x,z:item.z};
+   if(item.type==='attack'){
+    const e=liveEnemyById(item.targetId);
+    if(e)return enemyGroundTile(e);
+    if(Number.isInteger(item.x)&&Number.isInteger(item.z)&&!blocked(item.x,item.z))return {x:item.x,z:item.z};
+   }
+   if(item.type==='attackGroup'){
+    const e=(item.targetIds||[]).map(liveEnemyById).find(Boolean);
+    if(e)return enemyGroundTile(e);
+   }
+  }
+ }
+ if(s?.route?.length)return s.route[s.route.length-1];
+ if(s?.tacticalOrder?.destination)return s.tacticalOrder.destination;
+ return s;
+}
+function sanitizeQueuedOrder(s,a){
+ if(!s||!a||typeof a!=='object')return null;
+ if(a.type==='move'){
+  if(!Number.isInteger(a.x)||!Number.isInteger(a.z)||a.x<0||a.x>=W||a.z<0||a.z>=H||blocked(a.x,a.z))return null;
+  const origin=queuedOrderOrigin(s);
+  if(dist(origin,a)>.65&&!pf(origin,a).length)return null;
+  return {type:'move',x:a.x,z:a.z};
+ }
+ if(a.type==='tactical'){
+  if(!validTacticalMode(a.mode)||!Number.isInteger(a.x)||!Number.isInteger(a.z)||a.x<0||a.x>=W||a.z<0||a.z>=H||blocked(a.x,a.z))return null;
+  const origin=queuedOrderOrigin(s);
+  if(dist(origin,a)>.65&&!pf(origin,a).length)return null;
+  return {type:'tactical',mode:a.mode,x:a.x,z:a.z};
+ }
+ if(a.type==='attack'){
+  const e=liveEnemyById(a.targetId);
+  if(!e)return null;
+  const tile=Number.isInteger(a.x)&&Number.isInteger(a.z)&&!blocked(a.x,a.z)?{x:a.x,z:a.z}:enemyGroundTile(e);
+  return {type:'attack',targetId:e.id,x:tile.x,z:tile.z};
+ }
+ if(a.type==='attackGroup'){
+  const targetIds=sanitizeAttackGroupIds(a.targetIds);
+  if(!targetIds.length)return null;
+  return {type:'attackGroup',targetIds};
+ }
+ return null;
+}
 function manualOrderTarget(s){
  const o=s?.tacticalOrder;
- return o?.kind==='manualAttack'&&o.stage==='target'?state.enemies.find(e=>e.id===o.targetId&&e.hp>0)||null:null;
+ return (o?.kind==='manualAttack'||o?.kind==='attackGroup')&&o.stage==='target'?liveEnemyById(o.targetId):null;
 }
 function tacticalCombatTarget(s){
  if(!s?.tacticalOrder)return null;
@@ -1516,10 +1597,15 @@ function validTacticalDestination(s,a,owner){
 function validManualTarget(s,a,owner){
  return net.mode!=='guest'&&state.phase==='combat'&&!state.ended&&!!s?.alive&&!s.retired&&s.owner===owner&&
   a?.type==='attack'&&(a.mode===undefined||validTacticalMode(a.mode))&&Number.isSafeInteger(a.targetId)&&a.targetId>0&&
-  Number.isInteger(a.x)&&Number.isInteger(a.z)&&!blocked(a.x,a.z)&&state.enemies.some(e=>e.id===a.targetId&&e.hp>0);
+  Number.isInteger(a.x)&&Number.isInteger(a.z)&&!blocked(a.x,a.z)&&!!liveEnemyById(a.targetId);
 }
-function clearTacticalOrder(s){
+function validAttackGroupOrder(s,a,owner){
+ return net.mode!=='guest'&&state.phase==='combat'&&!state.ended&&!!s?.alive&&!s.retired&&s.owner===owner&&
+  a?.type==='attackGroup'&&sanitizeAttackGroupIds(a.targetIds).length>0;
+}
+function clearTacticalOrder(s,preserveQueue=false){
  if(!s)return;
+ if(!preserveQueue)clearOrderQueue(s);
  s.tacticalMode='neutral';
  if(!s.tacticalOrder)return;
  delete s.tacticalOrder;s.route=[];
@@ -1536,37 +1622,97 @@ function assignedTacticalOrder(mode,destination){
 }
 function resumeAssignedTacticalOrder(s){
  const previous=s.tacticalOrder,mode=squadTacticalMode(s);
- if(mode==='neutral'){clearTacticalOrder(s);return;}
+ if(mode==='neutral'){clearTacticalOrder(s,!!s.orderQueue?.length);return;}
  s.tacticalOrder=assignedTacticalOrder(mode,previous.anchor||previous.destination);s.route=[];
 }
 function suspendTacticalOrders(){
  disarmTacticalCommand();
- // Between waves the map/positions are unchanged: keep assigned modes/anchors.
+ // Between waves the map/positions are unchanged: keep assigned modes/anchors,
+ // but clear stale combat command queues and enemy group-target sets.
  for(const s of state?.squads||[]){
+  clearOrderQueue(s);
   if(!s.alive||s.retired||s.assistTargetId!==undefined){clearTacticalOrder(s);continue;}
   const o=s.tacticalOrder;if(!o)continue;
-  if(o.kind==='manualAttack')resumeAssignedTacticalOrder(s);
+  if(o.kind==='attackGroup')clearTacticalOrder(s);
+  else if(o.kind==='manualAttack')resumeAssignedTacticalOrder(s);
   else if(o.engagementTargetId!==undefined){delete o.engagementTargetId;o.stage='return';s.route=[];delete o.goalX;delete o.goalZ;}
  }
  net.pendingTargets.clear();
 }
-function applyManualTarget(s,a,owner){
+function applyManualTarget(s,a,owner,fromQueue=false){
  if(!validManualTarget(s,a,owner))return false;
- const mode=a.mode??squadTacticalMode(s),previous=s.tacticalOrder;
+ if(!fromQueue)clearOrderQueue(s);
+ const mode=fromQueue?'neutral':(a.mode??squadTacticalMode(s)),previous=s.tacticalOrder;
  // Ordinary targeting overrides the enemy, not the squad's fixed base order.
  // Explicitly armed Attack-Move/Defense still designates a new destination.
- const base=a.mode===undefined&&mode!=='neutral'&&previous?(previous.anchor||previous.destination):a;
+ const base=!fromQueue&&a.mode===undefined&&mode!=='neutral'&&previous?(previous.anchor||previous.destination):a;
  const destination={x:base.x,z:base.z};s.tacticalMode=mode;
  s.tacticalOrder={kind:'manualAttack',targetId:a.targetId,destination,stage:'target'};
  if(mode==='defend')s.tacticalOrder.anchor={...destination};
  localMoveTargets.delete(s.id);s.route=[];updateManualTargetOrder(s);dirty=true;return true;
 }
-function applyTacticalDestination(s,a,owner){
+function applyAttackGroup(s,a,owner,fromQueue=false){
+ if(!validAttackGroupOrder(s,a,owner))return false;
+ const targetIds=sanitizeAttackGroupIds(a.targetIds);
+ const candidates=targetIds.map(liveEnemyById).filter(Boolean).sort((x,y)=>dist(s,x)-dist(s,y)||x.id-y.id);
+ const first=candidates[0];
+ if(!first)return false;
+ if(!fromQueue)clearOrderQueue(s);
+ s.tacticalMode='neutral';
+ s.tacticalOrder={kind:'attackGroup',targetIds,targetId:first.id,destination:enemyGroundTile(first),stage:'target'};
+ localMoveTargets.delete(s.id);s.route=[];updateManualTargetOrder(s);dirty=true;return true;
+}
+function applyTacticalDestination(s,a,owner,fromQueue=false){
  if(!validTacticalDestination(s,a,owner))return false;
- clearTacticalOrder(s);s.tacticalMode=a.mode;localMoveTargets.delete(s.id);
+ clearTacticalOrder(s,fromQueue);s.tacticalMode=a.mode;localMoveTargets.delete(s.id);
  if(a.mode==='neutral')move(s,a.x,a.z);
  else{s.tacticalOrder=assignedTacticalOrder(a.mode,{x:a.x,z:a.z});updateManualTargetOrder(s);}
  dirty=true;return true;
+}
+function enqueueSquadOrder(s,a,owner){
+ if(!s||!s.alive||s.retired||s.owner!==owner)return false;
+ if(!squadHasActiveOrder(s)){
+  const immediate={...a};delete immediate.queue;
+  return applyAction(s.id,immediate,owner);
+ }
+ if((s.orderQueue?.length||0)>=MAX_ORDER_QUEUE)return false;
+ const entry=sanitizeQueuedOrder(s,a);
+ if(!entry)return false;
+ (s.orderQueue??=[]).push(entry);
+ dirty=true;
+ return true;
+}
+function advanceOrderQueue(s){
+ if(net.mode==='guest'||!s?.alive||s.retired||focusSessionFor(s)||s.skillCast||s.assistTargetId!==undefined)return false;
+ // Preserve active movement (including while temporarily NAV-01 hostile-blocked) and active tactical orders.
+ if(squadHasActiveOrder(s)||!s.orderQueue?.length)return false;
+ while(s.orderQueue?.length){
+  const next=s.orderQueue.shift();
+  if(!s.orderQueue.length)delete s.orderQueue;
+  if(next.type==='move'){
+   if(blocked(next.x,next.z))continue;
+   if(dist(s,next)<.025)continue;
+   if(move(s,next.x,next.z)){
+    if(s.route.length){dirty=true;return true;}
+   }
+   continue;
+  }
+  if(next.type==='attack'){
+   const target=liveEnemyById(next.targetId);
+   if(!target)continue;
+   const tile=enemyGroundTile(target);
+   if(applyManualTarget(s,{type:'attack',targetId:target.id,x:tile.x,z:tile.z},s.owner,true)&&squadHasActiveOrder(s))return true;
+   continue;
+  }
+  if(next.type==='attackGroup'){
+   if(applyAttackGroup(s,next,s.owner,true)&&squadHasActiveOrder(s))return true;
+   continue;
+  }
+  if(next.type==='tactical'){
+   if(applyTacticalDestination(s,next,s.owner,true)&&squadHasActiveOrder(s))return true;
+  }
+ }
+ return false;
 }
 // Navigation tolerances only: these never change the strict combat range gate.
 const PURSUIT_REPLAN_SECONDS=.25,PURSUIT_RANGE_INSET=.12;
@@ -1666,9 +1812,33 @@ function updateManualTargetOrder(s){
  if(net.mode==='guest'||!s.tacticalOrder)return;
  if(!s.alive||s.retired){clearTacticalOrder(s);return;}
  let o=s.tacticalOrder;
+ if(o.kind==='attackGroup'){
+  const current=manualOrderTarget(s);
+  // Retain committed target until defeated/invalid (no continuous retargeting on distance changes).
+  if(current&&pursueTacticalTarget(s,o,current)){
+   o.destination=enemyGroundTile(current);
+   return;
+  }
+  const aliveIds=[];
+  for(const id of o.targetIds||[])if(liveEnemyById(id))aliveIds.push(id);
+  o.targetIds=aliveIds;
+  const candidates=aliveIds.map(liveEnemyById).filter(Boolean).sort((a,b)=>dist(s,a)-dist(s,b)||a.id-b.id);
+  for(const candidate of candidates){
+   if(current&&candidate.id===current.id)continue;
+   delete o.goalX;delete o.goalZ;o.inAttackPosition=false;
+   if(pursueTacticalTarget(s,o,candidate)){
+    o.targetId=candidate.id;
+    o.destination=enemyGroundTile(candidate);
+    return;
+   }
+  }
+  clearTacticalOrder(s,true);
+  return;
+ }
  if(o.kind==='manualAttack'){
   const target=manualOrderTarget(s);
   if(target&&pursueTacticalTarget(s,o,target))return;
+  if(s.orderQueue?.length){clearTacticalOrder(s,true);return;}
   // Neutral stops on target loss. The other modes resume the fixed issued tile.
   resumeAssignedTacticalOrder(s);o=s.tacticalOrder;if(!o)return;
  }
@@ -1690,24 +1860,32 @@ function applyLocalSquadAction(sid,a){
  }
  if(!owns(sid)||state.phase!=='combat'||state.ended)return false;
  const s=squadById(sid);
- if(['move','hold','attack','tactical'].includes(a.type)&&(!s.alive||s.retired))return false;
+ if(['move','hold','attack','attackGroup','tactical'].includes(a.type)&&(!s.alive||s.retired))return false;
+ const queuing=a.queue===true&&squadHasActiveOrder(s);
+ if(queuing&&(s.orderQueue?.length||0)>=MAX_ORDER_QUEUE){notify(`Command queue full (${MAX_ORDER_QUEUE} max).`,1.3);return false;}
  if(a.type==='tactical'){
   if(net.mode==='guest'&&!net.tacticalSupported){notify('This host does not support tactical modes.',1.8);return false;}
-  if(!validTacticalMode(a.mode)||!Number.isInteger(a.x)||!Number.isInteger(a.z)||blocked(a.x,a.z)||(!pf(s,a).length&&dist(s,a)>.65))return false;
+  const origin=queuing?queuedOrderOrigin(s):s;
+  if(!validTacticalMode(a.mode)||!Number.isInteger(a.x)||!Number.isInteger(a.z)||blocked(a.x,a.z)||(!pf(origin,a).length&&dist(origin,a)>.65))return false;
  }
  if(a.type==='attack'){
   if(a.mode!==undefined&&(!validTacticalMode(a.mode)||(net.mode==='guest'&&!net.tacticalSupported))){notify('This host does not support that tactical mode.',1.8);return false;}
   if(net.mode==='guest'&&!net.manualTargetSupported){notify('This host does not support manual targeting.',1.8);return false;}
-  if(!Number.isSafeInteger(a.targetId)||a.targetId<=0||!state.enemies.some(e=>e.id===a.targetId&&e.hp>0)||!Number.isInteger(a.x)||!Number.isInteger(a.z)||blocked(a.x,a.z))return false;
+  if(!Number.isSafeInteger(a.targetId)||a.targetId<=0||!liveEnemyById(a.targetId)||!Number.isInteger(a.x)||!Number.isInteger(a.z)||blocked(a.x,a.z))return false;
   if(net.mode==='guest'&&!net.tacticalSupported)notify('Legacy host: target-loss behavior requires a v4.43 host.',2);
+ }
+ if(a.type==='attackGroup'){
+  if(net.mode==='guest'&&!net.manualTargetSupported){notify('This host does not support manual targeting.',1.8);return false;}
+  if(!sanitizeAttackGroupIds(a.targetIds).length)return false;
  }
  if(a.type==='move'){
   if(!Number.isInteger(a.x)||!Number.isInteger(a.z)||blocked(a.x,a.z))return false;
-  if(!pf(s,a).length&&dist(s,a)>.65){notify('Cannot reach that tile.',1);return false;}
-  if(net.mode!=='guest')localMoveTargets.set(sid,{x:a.x,z:a.z});
+  const origin=queuing?queuedOrderOrigin(s):s;
+  if(!pf(origin,a).length&&dist(origin,a)>.65){notify('Cannot reach that tile.',1);return false;}
+  if(net.mode!=='guest'&&!queuing)localMoveTargets.set(sid,{x:a.x,z:a.z});
  }else if(a.type==='hold')localMoveTargets.delete(sid);
  const issued=net.mode==='guest'?sendGuestCommand(sid,a):applyAction(sid,a,net.slot);
- if(issued&&['move','hold','attack','tactical'].includes(a.type)){disarmTacticalCommand();updateTacticalDock();}
+ if(issued&&['move','hold','attack','attackGroup','tactical'].includes(a.type)){disarmTacticalCommand();updateTacticalDock();}
  return issued;
 }
 function predictGuestOrder(sid,a,seq){
@@ -1715,6 +1893,8 @@ function predictGuestOrder(sid,a,seq){
  // still come from the host's state. Each prediction expires if the host rejects it.
  if(!['move','hold'].includes(a.type))return true;
  const s=squadById(sid);if(!s?.alive||s.retired)return false;
+ // Queued moves appended behind an active order wait for authoritative snapshot confirmation.
+ if(a.queue===true&&squadHasActiveOrder(s))return true;
  let route=[];
  if(a.type==='move'){
   if(!Number.isInteger(a.x)||!Number.isInteger(a.z)||blocked(a.x,a.z))return false;
@@ -1738,15 +1918,19 @@ function sendGuestCommand(sid,a){
  if(net.mode!=='guest'||!net.hostPeer){notify('Still waiting for a host connection.',2);return false;}
  // Only the room creator decides authoritative combat. A guest predicts the
  // visual route of their OWN squad and sends the same command to that host.
- const sequenced=['move','hold','attack','tactical'].includes(a.type);
+ const sequenced=['move','hold','attack','attackGroup','tactical'].includes(a.type);
  if(sequenced&&net.nextMoveSeq>=Number.MAX_SAFE_INTEGER){notify('The order sequence limit has been reached.',2);return false;}
  const seq=sequenced?++net.nextMoveSeq:undefined;
- if(a.type==='attack'||a.type==='tactical'){
+ const s=Number.isInteger(sid)?squadById(sid):null;
+ const queuing=a.queue===true&&squadHasActiveOrder(s);
+ if(a.type==='attack'||a.type==='attackGroup'||a.type==='tactical'){
   if(a.type==='tactical'&&!net.tacticalSupported){notify('This host does not support tactical modes.',1.8);return false;}
-  if(a.type==='attack'&&!net.manualTargetSupported){notify('This host does not support manual targeting.',1.8);return false;}
-  const old=net.pendingMoves.get(sid);if(old)discardGuestMove(sid,old.seq);
-  net.pendingTargets.set(sid,{seq,issuedAt:performance.now()});
- }else if(sequenced)net.pendingTargets.delete(sid);
+  if((a.type==='attack'||a.type==='attackGroup')&&!net.manualTargetSupported){notify('This host does not support manual targeting.',1.8);return false;}
+  if(!queuing){
+   const old=net.pendingMoves.get(sid);if(old)discardGuestMove(sid,old.seq);
+   net.pendingTargets.set(sid,{seq,issuedAt:performance.now()});
+  }
+ }else if(sequenced&&!queuing)net.pendingTargets.delete(sid);
  if(seq!==undefined&&!predictGuestOrder(sid,a,seq))return false;
  const sent=p2pSend('cmd',{squadId:sid,action:a,...(seq!==undefined?{seq}:{}),...(state?.campaignNodeId?{nodeId:state.campaignNodeId}:{})},net.hostPeer);
  if(sent===false){
@@ -1757,8 +1941,13 @@ function sendGuestCommand(sid,a){
  return true;
 }
 function applyAction(sid,a,owner=net.slot){if(net.frameFatal||!a||net.mode==='guest'||battlefieldRecoveryPaused()||state.phase!=='combat'||state.ended)return;const s=squadById(sid);if(a.type==='assist')return commandArmyAssist(sid,a.targetId,owner);if(a.type==='skip-dbno')return skipArmyDBNO(sid,owner);if(!s||!s.alive||s.retired||s.owner!==owner||focusSessionFor(s))return;
- if(a.type==='attack'||a.type==='tactical'){
-  const accepted=a.type==='attack'?applyManualTarget(s,a,owner):applyTacticalDestination(s,a,owner);
+ if(a.queue===true&&['move','attack','attackGroup','tactical'].includes(a.type)){
+  const accepted=enqueueSquadOrder(s,a,owner);
+  if(accepted)overrideArmyAssist(s);
+  return accepted;
+ }
+ if(a.type==='attack'||a.type==='attackGroup'||a.type==='tactical'){
+  const accepted=a.type==='attack'?applyManualTarget(s,a,owner):a.type==='attackGroup'?applyAttackGroup(s,a,owner):applyTacticalDestination(s,a,owner);
   if(accepted)overrideArmyAssist(s);
   return accepted;
  }
@@ -1898,7 +2087,7 @@ function updateCombatInterval(dt,uncappedDelta=dt,frameRespawns){if(net.mode==='
  try{
  for(const s of state.squads){if(!s.alive||s.retired){clearTacticalOrder(s);continue;}s.motion+=dt*((s.moveVelocity||0)>.09?6.2:2.5);s.flash=Math.max(0,s.flash-dt);s.attackPulse=Math.max(0,(s.attackPulse||0)-dt);
   if(s.assistTargetId!==undefined){deferOrdinaryAction(s,'assisting');updateArmyRegeneration(s);continue;}
-  const hadOrder=!!(s.route?.length||s.tacticalOrder||s.skillCast||s.skillRequested!==undefined);
+  const hadOrder=!!(s.route?.length||s.tacticalOrder||s.orderQueue?.length||s.skillCast||s.skillRequested!==undefined);
   if(s.archetype==='lone')phase2UpdateLoneCast(s,dt);
   updateQueuedActiveSkill(s);
   const focus=focusSessionFor(s);
@@ -1906,6 +2095,7 @@ function updateCombatInterval(dt,uncappedDelta=dt,frameRespawns){if(net.mode==='
   if(!focus){
    updateManualTargetOrder(s);
    if(!s.skillCast)stepSquadMovement(s,dt);
+   advanceOrderQueue(s);
   }
   stepStanceTransition(s,dt);
   const marked=manualOrderTarget(s);
