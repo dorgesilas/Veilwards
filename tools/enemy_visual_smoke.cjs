@@ -4,7 +4,7 @@ const path = require('node:path');
 const { chromium } = require('playwright-core');
 
 const root = path.resolve(__dirname, '..');
-const artifact = process.env.ENEMY_VISUAL_HTML || path.join(root, 'dist', 'Veilwards_EN-VIS-01-P01_Solo.html');
+const artifact = process.env.ENEMY_VISUAL_HTML || path.join(root, 'dist', 'Veilwards_EN-VIS-01-P01-C01_Solo.html');
 const base = process.argv[2] || 'http://127.0.0.1:3000/';
 const evidence = process.argv[3] || path.join(root, 'test-results', 'enemy-visual');
 const screenshot = (page, name) => page.screenshot({ path: path.join(evidence, name + '.png') });
@@ -41,9 +41,20 @@ async function main() {
     }
     await offline.locator('#enemyLabTactical').click();
     await offline.locator('#enemyLabTarget').selectOption('1');
+    await offline.locator('#enemyLabInvincible').check();
+    assert.ok(await offline.evaluate(() => {
+      const state = window.__VEILWARDS_DEV__.read();
+      return [...state.squads, ...state.enemies].every(unit => unit.invulnerable);
+    }));
     await offline.locator('#enemyLabHealth').fill('33');
     assert.equal(await offline.locator('#enemyLabCount').textContent(), '3 enemies · 4 living models');
     await offline.locator('#enemyLabResetCombat').click();
+    assert.equal(await offline.locator('#enemyLabInvincible').isChecked(), true);
+    await offline.locator('#enemyLabInvincible').uncheck();
+    assert.ok(await offline.evaluate(() => {
+      const state = window.__VEILWARDS_DEV__.read();
+      return [...state.squads, ...state.enemies].every(unit => !unit.invulnerable);
+    }));
     assert.equal(await offline.locator('#enemyLabCount').textContent(), '3 enemies · 6 living models');
     await offline.locator('#enemyLabMode').selectOption('original');
     assert.equal(await offline.locator('#enemyLabCount').textContent(), '3 enemies · 3 living models');
@@ -58,6 +69,7 @@ async function main() {
     assert.equal(await offline.evaluate(() => window.__VEILWARDS_DEV__.training().dummyCount), 8);
     await offline.locator('#resetBtn').click();
     assert.equal(await offline.locator('#enemyLabCount').textContent(), '3 enemies · 6 living models');
+    await offline.locator('#enemyLabInvincible').check();
     await offline.locator('#enemyLabAllies summary').click();
     await offline.locator('#trainingUnit').selectOption('regiment:vanguard');
     await offline.locator('#trainingPlace').click();
@@ -65,6 +77,9 @@ async function main() {
     const canvas = await offline.locator('#scene').boundingBox();
     await offline.mouse.click(canvas.x + tile.x, canvas.y + tile.y);
     assert.equal(await offline.evaluate(() => window.__VEILWARDS_DEV__.training().squadCount), 3);
+    assert.ok(await offline.evaluate(() => window.__VEILWARDS_DEV__.read().squads.every(unit => unit.invulnerable)));
+    await offline.locator('[data-kind="wisp"]').click();
+    assert.ok(await offline.evaluate(() => window.__VEILWARDS_DEV__.read().enemies.every(unit => unit.invulnerable)));
     await context.close();
 
     const page = await browser.newPage({ viewport: { width: 900, height: 560 } });
@@ -98,6 +113,15 @@ async function main() {
       lab.draw();
       const modeSwitchUnchanged = unchanged === JSON.stringify(lab.authority());
 
+      const swordSweep = [0, .24, .62, 1].map(phase => lab.swordSweep(phase));
+      lab.prepare('combat', 6);
+      lab.invincible(true);
+      for (let i = 0; i < 240; i++) lab.step(1 / 30, false);
+      const protectedDuel = {
+        enemyAttacks: lab.authority().ledger.filter(event => event[0] === 'attack' && event[1] === 'enemy').length,
+        alliedAttacks: lab.authority().ledger.filter(event => event[0] === 'attack' && event[1] === 'main').length,
+        unchangedHP: [...lab.state().squads, ...lab.state().enemies].every(unit => unit.hp === unit.maxHp),
+      };
       const scenarios = {};
       let elevation = null;
       for (const workload of ['combat', 'turns', 'dense', 'elevation']) {
@@ -132,7 +156,7 @@ async function main() {
       }
       lab.clear();
       lab.draw();
-      return { stats, thresholds, falling, dead, restored, modeSwitchUnchanged, sections, scenarios, elevation, cleared: lab.checkStats() };
+      return { stats, thresholds, falling, dead, restored, modeSwitchUnchanged, sections, swordSweep, protectedDuel, scenarios, elevation, cleared: lab.checkStats() };
     });
     assert.deepEqual(findings.stats.map(entry => entry.slice(0, 4)), [[45, 7, 1.8, .95], [55, 7, 1.2, 1.2], [120, 11, .82, 1.3]]);
     assert.deepEqual(findings.thresholds, [[3, 2, 1], [2, 2, 1], [2, 1, 1], [1, 1, 1], [0, 0, 0]]);
@@ -142,6 +166,12 @@ async function main() {
     assert.equal(findings.restored.enemies, 6);
     assert.equal(findings.modeSwitchUnchanged, true);
     assert.deepEqual(findings.sections.map(model => model.scale), [.90, 1.20, 1.50]);
+    assert.deepEqual(findings.sections.map(model => model.equipment), [[], ['sword'], []]);
+    assert.ok(findings.sections.every(model => model.accentOnlyRed));
+    assert.ok(findings.protectedDuel.unchangedHP);
+    assert.ok(findings.protectedDuel.enemyAttacks > 0 && findings.protectedDuel.alliedAttacks > 0);
+    assert.ok(findings.swordSweep[1].yaw > 1 && findings.swordSweep[2].yaw < -.5);
+    assert.ok(Math.abs(findings.swordSweep[0].yaw - findings.swordSweep[3].yaw) < 1e-10);
     for (const scenario of Object.values(findings.scenarios)) assert.equal(scenario.equal, true);
     assert.ok(findings.scenarios.combat.damageEvents > 0);
     assert.ok(findings.scenarios.dense.nav.routing);

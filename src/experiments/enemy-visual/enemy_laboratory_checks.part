@@ -4,12 +4,24 @@ if(enemyLabTestMode)window.__ENEMY_VISUAL_LAB__={
  modes:setEnemyVisualMode, prepare:enemyLabPrepareScenario, focus:enemyLabFocus,
  draw:()=>render(null), lineup:enemyLabLineup, clear:enemyLabClear, hp:enemyLabSetHealth,
  fractions:enemyVisualExpectedModels, radius:navFootprintRadius,
+ invincible:enemyLabSetInvincible, swordSweep:enemyVisualSwordSweep,
  state:()=>state, rig:benchmarkRig, environment:()=>benchmarkEnvironment(null),
  checkStats:()=>enemyLabRenderStats(),
  pose:e=>enemyVisualGroups.get(e.id)?.members.map(m=>({...m})),
  sections:()=>[...enemyVisualModels].map(([kind,parts])=>({
   kind,scale:enemyVisualProfiles[kind].scale,height:enemyVisualReferenceHeight*enemyVisualProfiles[kind].scale,
-  sections:parts.length,triangles:parts.reduce((n,p)=>n+p.geometry.attributes.position.count/3,0)
+  sections:parts.length,equipment:parts.flatMap(part=>part.equipment?[part.equipment]:[]),
+  accentOnlyRed:parts.every(({geometry})=>{
+   const colors=geometry.getAttribute('color');
+   for(let i=0;i<colors.count;i++){
+    const r=colors.getX(i),g=colors.getY(i),b=colors.getZ(i);
+    const neutral=r===g&&g===b;
+    const red=r>.9&&g<.08&&b<.08;
+    if(!neutral&&!red)return false;
+   }
+   return true;
+  }),
+  triangles:parts.reduce((n,p)=>n+p.geometry.attributes.position.count/3,0)
  })),
  step:(dt=1/30,draw=true)=>{stepEnemyLaboratory();update(dt);if(draw)render(null);},
  authority:()=>({
