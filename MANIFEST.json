@@ -1,0 +1,54 @@
+{
+  "package": "INT-ACT-I-RTS-CTRL-01-C03",
+  "amendments": [
+    "Owner Amendment 01 (multi-card manual rearrangement & mobile touch card drag)"
+  ],
+  "status": "experimental-owner-acceptance",
+  "productionRelease": false,
+  "builtAtUtc": "2026-12-08T18:13:25Z",
+  "source": {
+    "repository": "dorgesilas/Veilwards",
+    "branch": "integration/act-i-foundations",
+    "commit": "5ece0f9bfd0f0feecf949baebf921098f49e305f",
+    "runtimeSrcTree": "49a0aa4e3bec693fcdbdfa765b63453efdae4717",
+    "checkpointTag": "checkpoint/int-act-i-rts-ctrl-01-c03",
+    "previousCheckpoint": "bbc92706c8e7ba9f4212c56c4a49f2639ac73d25",
+    "dirty": false
+  },
+  "compatibility": {
+    "wireVersion": 10,
+    "protocol": 438
+  },
+  "artifacts": {
+    "solo": {
+      "filename": "Veilwards_INT-ACT-I-RTS-CTRL-01-C03_Solo.html",
+      "bytes": 1224614,
+      "sha256": "ad2b612549a4976b130a04f9e92d58c274f854a7e4971334099078614b0a1dac"
+    },
+    "multiplayerItchZip": {
+      "filename": "Veilwards_INT-ACT-I-RTS-CTRL-01-C03_Itch_Multiplayer.zip",
+      "bytes": 341245,
+      "sha256": "07612ecf284b3435963cbff64736839a01c65bd186219250cfa497d67f318a66"
+    }
+  },
+  "verification": {
+    "regressionSuite": "1147/1147 pass",
+    "benchmarkSuite": "32/32 pass",
+    "batch1NumericalParity": "pass",
+    "specializedNodeSuites": "32/32 pass (rts-ctrl-01 14/14, combined-anim-nav-campaign, navigation-occupancy, individual-animation)",
+    "browserSuites": {
+      "rtsCtrl01": "4/4 pass (B01-B04, C01, C02, C03 + Amendment 01 Desktop & Mobile Touch)",
+      "pointControl": "3/3 pass",
+      "rescueAssistance": "3/3 pass (1 env-gated TURN skip)",
+      "act1Campaign": "5/5 pass",
+      "act1Coop": "1/1 pass (real RTCPeerConnection DataChannel)",
+      "act1C02Acceptance": "4/4 pass (unmodified Solo HTML + unpacked Multiplayer ZIP)"
+    },
+    "headlessPerfSanity": {
+      "outpost07C09SimMeanMs": 0.409,
+      "outpost07C09SimP95Ms": 0.643,
+      "campaignMultiNodeSimMeanMs": 0.451,
+      "campaignMultiNodeSimP95Ms": 0.594
+    }
+  }
+}
