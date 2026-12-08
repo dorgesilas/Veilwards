@@ -1,0 +1,98 @@
+// Opt-in fixed-step capture for comparable browser measurements and assertions.
+const enemyLabTestMode=bootParams.get('enemyLabTest')==='1';
+if(enemyLabTestMode)window.__ENEMY_VISUAL_LAB__={
+ modes:setEnemyVisualMode, prepare:enemyLabPrepareScenario, focus:enemyLabFocus,
+ draw:()=>render(null), lineup:enemyLabLineup, clear:enemyLabClear, hp:enemyLabSetHealth,
+ fractions:enemyVisualExpectedModels, radius:navFootprintRadius,
+ state:()=>state, rig:benchmarkRig, environment:()=>benchmarkEnvironment(null),
+ checkStats:()=>enemyLabRenderStats(),
+ pose:e=>enemyVisualGroups.get(e.id)?.members.map(m=>({...m})),
+ sections:()=>[...enemyVisualModels].map(([kind,parts])=>({
+  kind,scale:enemyVisualProfiles[kind].scale,height:enemyVisualReferenceHeight*enemyVisualProfiles[kind].scale,
+  sections:parts.length,triangles:parts.reduce((n,p)=>n+p.geometry.attributes.position.count/3,0)
+ })),
+ step:(dt=1/30,draw=true)=>{stepEnemyLaboratory();update(dt);if(draw)render(null);},
+ authority:()=>({
+  time:state.time,map:activeMapId,defeated:state.defeated,nav:[navOptimizationEnabled,navOccupancyEnabled],
+  enemies:state.enemies.map(e=>[e.id,e.kind,e.x,e.z,e.hp,e.damage,e.speed,e.rate,e.attack,e.attackPulse,e.heading,e.route.map(p=>[p.x,p.z]),e.navOccupancyMult,e.navHostileBlocked]),
+  allies:state.squads.map(u=>[u.id,u.x,u.z,u.hp,u.alive,u.soldiers,u.attack,u.route.map(p=>[p.x,p.z])]),
+  ledger:combatLedger().events.map(e=>[e.event,e.kind,e.time,e.actorId,e.targetId,e.amount,e.actionId])
+ }),
+ measure:enemyLabMeasure
+};
+
+function enemyLabRenderStats(){
+ let enemies=0,allies=0;
+ for(const e of state.enemies)if(e.hp>0&&(enemyVisualMode==='original'||!enemyVisualHasRemodel(e)))enemies++;
+ enemies+=enemyVisualLiving;
+ for(const u of state.squads)if(u.alive&&!u.retired)allies+=(u.soldiers||0)+Number(u.archetype!=='regiment');
+ return {enemies,falling:enemyVisualFalling,allies,total:enemies+allies+enemyVisualFalling,
+  batches:enemyVisualBatches.size,groups:enemyVisualGroups.size,modelGeometries:enemyVisualModels.size*5,
+  programs:renderer.info.programs?.length??0,
+  cachedMaterials:materialCache.size+paintedVertexMaterialCache.size,
+  cachedPaintedGeometries:paintedUnitGeometryCache.size,
+  capacity:[...enemyVisualBatches.values()].reduce((n,b)=>n+b.instanceMatrix.count,0),
+  ledger:state.combatLedger?.events.length??0};
+}
+
+function enemyLabResourceStats(){
+ const materials=new Set();
+ scene.traverse(object=>{
+  if(object.material)for(const material of [object.material].flat())materials.add(material);
+ });
+ return {...enemyLabRenderStats(),sceneMaterials:materials.size,geometries:renderer.info.memory.geometries,heap:benchmarkReadMemory()};
+}
+
+async function enemyLabMeasure({mode,workload,quantity,frames,warmup=10,stepsPerFrame=1,shadows=false,shadowSize,resolution='performance'}){
+ if(!enemyLabTestMode)throw new Error('Enable fixed-step test mode to capture.');
+ setEnemyVisualMode(mode);
+ enemyLabPrepareScenario(workload,quantity);
+ benchmarkSetShadow(shadows);
+ if(shadowSize)benchmarkResizeShadowMap(shadowSize,shadowSize);
+ renderResolutionPreference=resolution;
+ const dt=1/30;
+ const populations={activeEnemies:new BenchmarkStats(),enemies:new BenchmarkStats(),falling:new BenchmarkStats(),
+  allies:new BenchmarkStats(),total:new BenchmarkStats(),parts:new BenchmarkStats()};
+ const nextFrame=()=>new Promise(resolve=>requestAnimationFrame(resolve));
+ function tick(){
+  for(let step=0;step<stepsPerFrame;step++){stepEnemyLaboratory();update(dt);}
+ }
+ render(null);
+ const initial=enemyLabResourceStats();
+ for(let n=0;n<warmup;n++){await nextFrame();tick();render(null);}
+ const start=performance.now();
+ const capture=new BenchmarkCapture(start,3_600_000);
+ let report;
+ try{
+  for(let n=0;n<frames;n++){
+   await nextFrame();
+   const begin=performance.now();
+   capture.callbacks.record(begin);
+   capture.pathScope='authoritativeSimulation';
+   benchmarkCapture=capture;
+   const simBefore=state.time;
+   tick();
+   const draw=performance.now();
+   capture.add('authoritativeSimulation',draw-begin);
+   capture.pathScope=null;
+   capture.progression(dt*stepsPerFrame,dt*stepsPerFrame,true,1,simBefore,state.time);
+   capture.sampleActivity();
+   capture.renders.record(draw);
+   render(capture);
+   const population=enemyLabRenderStats();
+   populations.activeEnemies.add(state.enemies.reduce((n,e)=>n+Number(e.hp>0),0));
+   for(const key of ['enemies','falling','allies','total'])populations[key].add(population[key]);
+   populations.parts.add(enemyVisualParts);
+   capture.observe(performance.now());
+  }
+ }finally{
+  benchmarkCapture=null;
+  report=capture.close(performance.now());
+ }
+ const end=enemyLabResourceStats();
+ const rig=benchmarkRig(),scheduledEnemies=state.enemies.length;
+ enemyLabClear();render(null);
+ const cleared=enemyLabResourceStats();
+ return {mode,workload,quantity,scheduledEnemies,frames,warmup,stepsPerFrame,rig,initial,end,cleared,
+  populations:Object.fromEntries(Object.entries(populations).map(([k,v])=>[k,v.report()])),capture:report};
+}

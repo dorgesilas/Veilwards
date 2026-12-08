@@ -1,0 +1,97 @@
+"""Build the offline EN-VIS-01-P01 Solo laboratory from the shared engine."""
+import argparse
+from base64 import b64encode
+import hashlib
+import json
+from pathlib import Path
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from build import ENGINE_ORDER, source_revision  # noqa: E402
+
+LAB = ROOT / "src" / "experiments" / "enemy-visual"
+ARTIFACT = "Veilwards_EN-VIS-01-P01_Solo.html"
+THREE_HASHES = {
+    "three.core.min.js": "61ba0df005b05991361d040d8ff670e1aadfd0ce7aeebd1fdb0725957a8957de",
+    "three.module.min.js": "e2b5ee6bccd38fd6d8a2428546b83c5f2426d84b152ef82be8055556e3b40eb6",
+}
+
+
+def one_replace(source, match, replacement):
+    if source.count(match) != 1:
+        raise ValueError(f"Expected exactly one insertion point for {match!r}")
+    return source.replace(match, replacement, 1)
+
+
+def offline_three(directory):
+    code = {}
+    for name, expected in THREE_HASHES.items():
+        payload = (directory / name).read_bytes()
+        if hashlib.sha256(payload).hexdigest() != expected:
+            raise ValueError(f"{name} differs from the pinned Three.js 0.180.0 npm package")
+        code[name] = b64encode(payload).decode("ascii")
+    return """
+const threeScript = text => URL.createObjectURL(new Blob([text], {type:'text/javascript'}));
+const threeCore = threeScript(atob('%s'));
+const threeModule = threeScript(atob('%s').replaceAll('./three.core.min.js', threeCore));
+const THREE = await import(threeModule);
+URL.revokeObjectURL(threeModule);
+URL.revokeObjectURL(threeCore);
+""" % (code["three.core.min.js"], code["three.module.min.js"])
+
+
+def build(three_directory, output):
+    source = ROOT / "src"
+    revision = {**source_revision(ROOT), "buildId": "EN-VIS-01-P01"}
+    engine = "".join((source / "engine" / part).read_text(encoding="utf-8") for part in ENGINE_ORDER)
+    engine = one_replace(
+        engine,
+        "import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js';",
+        offline_three(three_directory),
+    )
+    engine = one_replace(
+        engine, "  updateViewerFocusInput();\n  if(guest)",
+        "  updateViewerFocusInput();\n  stepEnemyLaboratory();\n  if(guest)",
+    )
+    engine = one_replace(
+        engine,
+        "state.phase==='showcase'?scenario.showcase:!scenario.showcase&&(developmentDiagnostics||scenario.armies||scenario.dynamic)",
+        "scenario.armies||scenario.dynamic",
+    )
+    experiment = "\n".join((LAB / part).read_text(encoding="utf-8") for part in (
+        "enemy_visual.part", "enemy_laboratory.part", "enemy_laboratory_checks.part",
+    ))
+    engine = one_replace(
+        engine, "scheduleFrame();\n})();",
+        experiment + "\nstartEnemyLaboratory();\nif(!enemyLabTestMode)scheduleFrame();\n})();",
+    )
+    html = (source / "index.template.html").read_text(encoding="utf-8")
+    css = (source / "styles.css").read_text(encoding="utf-8") + (LAB / "laboratory.css").read_text(encoding="utf-8")
+    html = one_replace(html, "{{INLINE_CSS}}", css)
+    html = one_replace(html, "<title>Veilwards — INT-ACT-I-01-P02 Combined Foundations (Experimental)</title>",
+                       "<title>Veilwards — Enemy Visual Laboratory</title>")
+    html = one_replace(html, '<div class="flowScreen" id="mainMenu">', '<div class="flowScreen" id="mainMenu" hidden inert>')
+    html = one_replace(html, '<div id="trainingControls" class="trainingControls">',
+                       '<div id="trainingControls" class="trainingControls">\n' + (LAB / "laboratory.html").read_text(encoding="utf-8"))
+    engine = "const BENCHMARK_BUILD=" + json.dumps(revision, separators=(",", ":")) + ";\n" + engine
+    script = ("<script>window.VEILWARDS_BUILD_MODE='solo';</script>\n"
+              '<script type="module">\n' + engine + "\n</script>")
+    html = one_replace(html, '<script type="module" src="game3d.mjs"></script>', script)
+    license_text = (three_directory.parent / "LICENSE").read_text(encoding="utf-8")
+    html = one_replace(html, "</body>", "<!-- Three.js 0.180.0 license\n" + license_text + "\n-->\n</body>")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_bytes(html.encode("utf-8"))
+    print(f"Built {output} ({len(html.encode('utf-8')):,} bytes)")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--three-build-dir", type=Path, required=True)
+    parser.add_argument("--output", type=Path, default=ROOT / "dist" / ARTIFACT)
+    args = parser.parse_args()
+    build(args.three_build_dir, args.output)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,30 @@
+.enemy-visual-lab .brand small{color:#f5a39e;white-space:nowrap}
+.enemy-visual-lab #combatRecorderHud,.enemy-visual-lab #netPerf:empty,
+.enemy-visual-lab .boss,.enemy-visual-lab .wavebox,.enemy-visual-lab #upgradeBagToggle,
+.enemy-visual-lab #mainMenu,.enemy-visual-lab #lobby,.enemy-visual-lab #draftScreen,
+.enemy-visual-lab #shopScreen,.enemy-visual-lab #intermissionScreen,.enemy-visual-lab #rewardScreen,
+.enemy-visual-lab #trainingControls>.enemyLabDormant,.enemy-visual-lab label:has(>#benchmarkNextWave){display:none!important}
+.enemy-visual-lab .hudPanels .trainingPanel{
+ background:#15232cf2;border-color:#87717a;color:#f2e9e7;
+ width:min(246px,44cqw);max-height:100%;border-radius:12px
+}
+.enemy-visual-lab .trainingPanel .trainingPanelTop{background:#15232c;color:#ffb2a9;padding-bottom:7px}
+.enemyLab{display:grid;gap:9px}
+.enemyLabModes,.enemyLabSpawn,.enemyLabInspect,#enemyLabScenarios[open],#enemyLabAlliedControls{
+ display:grid;gap:5px;min-width:0
+}
+.enemyLab label{color:#c0c9d0;font-size:.93em}
+.enemyLab input[type=number]{width:100%;background:#20353f;color:#fff;border:1px solid #658392;border-radius:6px;padding:5px}
+.enemyLab input[type=range],.enemyLab input[type=checkbox]{accent-color:#ec847d;min-width:0}
+.enemyLabGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+.enemyLab details{padding:6px 0;border-top:1px solid #60717b}
+.enemyLab details summary{cursor:pointer;color:#f5d6d0}
+.enemyLabHealth{display:flex;justify-content:space-between}
+.enemyLabHealth output{color:#ffb2a9}
+#enemyLabSpawnButtons button{border-color:#987781;background:#41313c}
+#enemyLabSpawnButtons button:is(:hover,:focus-visible){background:#754955}
+.enemyLab small{font-variant-numeric:tabular-nums}
+.enemy-visual-lab :is(button,select,input,summary):focus-visible{outline:2px solid #ffac96;outline-offset:2px}
+@media(pointer:coarse){
+ .enemy-visual-lab .hudPanels .trainingPanel{width:min(220px,45cqw)}
+}

@@ -1,0 +1,42 @@
+<div class="enemyLab">
+ <div class="enemyLabModes">
+  <label for="enemyLabMode">Presentation</label>
+  <select id="enemyLabMode">
+   <option value="full">Redesigned · Individual</option>
+   <option value="basic">Redesigned · Basic</option>
+   <option value="original">Original</option>
+  </select>
+ </div>
+ <div class="enemyLabSpawn">
+  <label for="enemyLabQuantity">Enemy quantity</label>
+  <input id="enemyLabQuantity" type="number" min="1" max="200" value="1">
+  <div id="enemyLabSpawnButtons" class="enemyLabGrid">
+   <button type="button" data-kind="swift">Swift</button><button type="button" data-kind="wisp">Wisp</button>
+   <button type="button" data-kind="brute">Brute</button><button type="button" data-kind="mixed">Mixed</button>
+  </div>
+  <label class="trainingToggle"><input id="enemyLabAggressive" type="checkbox"> Enemy aggression</label>
+ </div>
+ <div class="enemyLabInspect">
+  <label for="enemyLabTarget">Inspect enemy</label>
+  <select id="enemyLabTarget"></select>
+  <div class="enemyLabHealth"><label for="enemyLabHealth">Set health</label><output id="enemyLabHealthValue">100%</output></div>
+  <input id="enemyLabHealth" type="range" min="0" max="100" step="1" value="100">
+  <div class="enemyLabGrid"><button type="button" id="enemyLabClose">Close-up</button><button type="button" id="enemyLabTactical">Tactical view</button></div>
+ </div>
+ <details id="enemyLabAllies"><summary>Allied deployment</summary><div id="enemyLabAlliedControls"></div></details>
+ <details id="enemyLabScenarios"><summary>Scenarios</summary>
+  <label for="enemyLabScenario">Workload</label>
+  <select id="enemyLabScenario">
+   <option value="idle">Stationary enemies</option><option value="march">Mass movement</option>
+   <option value="turns">Repeated direction changes</option><option value="combat">Sustained combat</option>
+   <option value="mixed">Mixed allied and enemy movement</option><option value="dense">Dense movement and collision</option>
+   <option value="casualties">Repeated casualties and cleanup</option><option value="stress">Extended mixed stress</option>
+   <option value="elevation">Elevation crossing</option>
+  </select>
+  <button type="button" id="enemyLabLoad">Replace field with scenario</button>
+ </details>
+ <div class="enemyLabGrid">
+  <button type="button" id="enemyLabResetCombat">Reset combat</button><button type="button" id="enemyLabClear">Clear enemies</button>
+ </div>
+ <small id="enemyLabCount" role="status"></small>
+</div>

@@ -5,8 +5,11 @@ const CAMERA_DEFAULT_SPAN=16.6,CAMERA_MIN_SPAN=7.3,CAMERA_MAX_SPAN=27;
 const FOCUS_CAMERA_DEFAULT_SPAN=9.2;
 const CAMERA_RADIUS=Math.hypot(16,20),CAMERA_HEIGHT=17;
 const cameraRig={x:0,z:0,yaw:Math.atan2(16,20),span:CAMERA_DEFAULT_SPAN};
+function minimumBattlefieldCameraSpan(){
+ return typeof enemyLaboratoryMinCameraSpan==='function'?enemyLaboratoryMinCameraSpan():CAMERA_MIN_SPAN;
+}
 function clampCameraPose(){
- cameraRig.span=clamp(cameraRig.span,CAMERA_MIN_SPAN,CAMERA_MAX_SPAN);
+ cameraRig.span=clamp(cameraRig.span,minimumBattlefieldCameraSpan(),CAMERA_MAX_SPAN);
  cameraRig.x=clamp(cameraRig.x,-(W-1)/2-1.2,(W-1)/2+1.2);
  cameraRig.z=clamp(cameraRig.z,-(H-1)/2-1.2,(H-1)/2+1.2);
 }
@@ -144,7 +147,7 @@ function panCameraPixels(previous,next){
 function zoomCameraAt(factor,p){
  cancelCameraCenter();
  const a=cameraScreenGround(p),old=cameraRig.span;
- cameraRig.span=clamp(old*factor,CAMERA_MIN_SPAN,CAMERA_MAX_SPAN);
+ cameraRig.span=clamp(old*factor,minimumBattlefieldCameraSpan(),CAMERA_MAX_SPAN);
  if(Math.abs(cameraRig.span-old)<1e-5)return;
  resize();
  const b=cameraScreenGround(p);
@@ -2263,6 +2266,7 @@ function drawSquad(s,t){
  const health=clamp(s.hp/s.maxHp,0,1);draw(cube,x,baseY+1.36,z,.64,.045,.09,'#2e454e');if(health>.001)draw(cube,x-.32+.32*health,baseY+1.37,z,.64*health,.055,.10,health>.35?'#8ce5b9':'#ec9f88');
 }
 function drawEnemy(e,t){
+ if(typeof enemyVisualHasRemodel==='function'&&enemyVisualHasRemodel(e)){drawEnemyVisual(e,t);return;}
  // Defeated Training records remain available to Reset Combat, not rendering.
  if(e.hp<=0)return;
  const walk=walkingVisual(e,true);
@@ -2832,15 +2836,15 @@ function drawFieldHealthPills(){
  const width=clamp(pixelsPerTile*.82,18,clamp(w*.046,18,44));
  const height=clamp(pixelsPerTile*.13,4.5,w<760?5.5:6.5);
  const radius=height/2,offset=clamp(pixelsPerTile*.30,5,19);
- fxCtx.save();fxCtx.strokeStyle='#f1f6f5';fxCtx.lineWidth=1;
- for(const s of state.squads){
-  if(s.retired||!s.alive)continue;
-  const anchor=project(s.x,terrain(s.x,s.z),s.z);
+ fxCtx.save();fxCtx.lineWidth=1;
+ const drawPill=(unit,outline)=>{
+  const anchor=project(unit.x,terrain(unit.x,unit.z),unit.z);
   const x=anchor.x-width/2,y=anchor.y+offset;
-  if(x<-width||x>w||y<-height||y>h)continue;
-  const health=clamp(s.hp/s.maxHp,0,1),critical=health>0&&health<=.25;
+  if(x<-width||x>w||y<-height||y>h)return;
+  const health=clamp(unit.hp/unit.maxHp,0,1),critical=health>0&&health<=.25;
   const fill=critical?'#f26969':health<.55?'#e5b365':'#80bda7';
   fxCtx.globalAlpha=critical?1:.80;
+  fxCtx.strokeStyle=outline;
   fxCtx.fillStyle=health===1?fill:critical?'#4e2930':'#182932';
   fxCtx.beginPath();fxCtx.roundRect(x,y,width,height,radius);fxCtx.fill();
   if(health>0&&health<1){
@@ -2849,6 +2853,12 @@ function drawFieldHealthPills(){
    fxCtx.fillRect(x,y,width*health,height);fxCtx.restore();
   }
   fxCtx.stroke();
+ };
+ if(usesBattlefieldReadabilityAnimation())for(const s of state.squads){
+  if(!s.retired&&s.alive)drawPill(s,'#f1f6f5');
+ }
+ if(typeof enemyVisualHasRemodel==='function'&&enemyVisualMode!=='original')for(const e of state.enemies){
+  if(e.hp>0&&enemyVisualHasRemodel(e))drawPill(e,'#ff3948');
  }
  fxCtx.restore();
 }
@@ -2878,7 +2888,7 @@ function renderVectorFX(){
  drawOccupancyFootprints(scale);
  drawDownedRescueOverlay(scale);
  drawSelectedUnitCircle();
- if(usesBattlefieldReadabilityAnimation())drawFieldHealthPills();
+ if(usesBattlefieldReadabilityAnimation()||(typeof enemyVisualMode!=='undefined'&&enemyVisualMode!=='original'))drawFieldHealthPills();
  drawManualTargetOrder();
  drawHeroFocusAim();
  renderSkillTimelineFx();
@@ -3002,9 +3012,20 @@ function render(capture=null){
  instanceSelectedOutline=usesOccupationAnimation()&&state.phase==='combat';drawTerrain(shadowMeshVariant);
  const outlined=state.squads.find(s=>s.id===selected&&s.alive&&!s.retired&&owns(s.id));
  if(outlined)selectedOutlineColor=colors[outlined.type]||'#a9e7f1';
+ const hasEnemyVisuals=typeof beginEnemyVisualFrame==='function'&&enemyVisualMode!=='original';
+ let enemyVisualCpuMs=0;
+ if(hasEnemyVisuals)beginEnemyVisualFrame(state.time);
  const pieces=[...state.enemies.map(e=>({d:e.x+e.z,e,type:'enemy'})),...state.squads.map(s=>({d:s.x+s.z,e:s,type:'squad'}))];
- for(const p of pieces){p.type==='squad'?drawSquad(p.e,state.time):drawEnemy(p.e,state.time)}
+ for(const p of pieces){
+  if(p.type==='squad')drawSquad(p.e,state.time);
+  else if(capture&&hasEnemyVisuals){
+   const started=performance.now();drawEnemy(p.e,state.time);enemyVisualCpuMs+=performance.now()-started;
+  }else drawEnemy(p.e,state.time);
+ }
  if(state?.pointControl&&typeof drawPointControlDormantEnemies==='function')drawPointControlDormantEnemies(state.time);
+ const enemyVisualFinish=capture&&hasEnemyVisuals?performance.now():0;
+ const enemyVisualCasters=hasEnemyVisuals?finishEnemyVisualFrame(state.time,capture):0;
+ if(enemyVisualFinish)capture.add('enemyVisualPoseAndUpload',enemyVisualCpuMs+performance.now()-enemyVisualFinish);
  finishBannerFrame();
  if(capture){capture.stat('animatedBannerCloths',bannerUploads);capture.stat('appearanceBannerCpuMs',bannerCpuMs);}
  for(const cache of WALK_VISUAL_CACHES)for(const [id,v] of cache)if(v.frame!==walkVisualFrame)cache.delete(id);
@@ -3016,7 +3037,7 @@ function render(capture=null){
   if(capture)capture.add('diagnosticMeshPolicy',performance.now()-variantStarted);
  }
  const sphereInstanceCasters=shadowsEnabled?sphereInstances:0;
- lastShadowCasterCount=sphereInstanceCasters+(shadowsEnabled?figureSilhouetteFrame.instances:0);
+ lastShadowCasterCount=enemyVisualCasters+sphereInstanceCasters+(shadowsEnabled?figureSilhouetteFrame.instances:0);
  if(shadowsEnabled)for(const [key,pool] of dynamicPools){const used=usedPools.get(key)||0;
   for(let i=0;i<used;i++)if(pool[i].castShadow)lastShadowCasterCount++;
  }
