@@ -1,0 +1,280 @@
+{
+  "package": "INT-NAV-01-C01",
+  "amendments": [
+    "Owner Amendment 01 (Coordinated Marching Speed)"
+  ],
+  "status": "experimental-owner-acceptance",
+  "productionRelease": false,
+  "builtAtUtc": "2026-12-08T19:09:09Z",
+  "source": {
+    "repository": "dorgesilas/Veilwards",
+    "branch": "integration/act-i-foundations",
+    "commit": "9fe67ebcac4db05f931b13b3433c0988d2d8976b",
+    "runtimeSrcTree": "542c451773b8e002089c3cc347b7d170a481160f",
+    "checkpointTag": "checkpoint/int-nav-01-c01",
+    "previousCheckpoint": "5ece0f9bfd0f0feecf949baebf921098f49e305f",
+    "dirty": false
+  },
+  "compatibility": {
+    "wireVersion": 10,
+    "protocol": 438
+  },
+  "artifacts": {
+    "solo": {
+      "filename": "Veilwards_INT-NAV-01-C01_Solo.html",
+      "bytes": 1233221,
+      "sha256": "8976306afdad43c2f15f1e591fe64bde3fe2a9a05b38ecdef1c3248363de5214"
+    },
+    "multiplayerItchZip": {
+      "filename": "Veilwards_INT-NAV-01-C01_Itch_Multiplayer.zip",
+      "bytes": 343831,
+      "sha256": "e3bbe5110d0aea54ea085a25595758fe598e4e5a0d89db12e48822eb2142a67e"
+    }
+  },
+  "verification": {
+    "regressionSuite": "1147/1147 pass",
+    "benchmarkSuite": "32/32 pass",
+    "batch1NumericalParity": "pass",
+    "specializedNodeSuites": "37/37 pass (coordinated-marching 5/5, navigation-occupancy 8/8, rts-ctrl-01 14/14, combined-anim-nav-campaign, individual-animation)",
+    "browserSuites": {
+      "rtsCtrl01": "4/4 pass (B01-B04, C01, C02, C03 + Amendment 01 Desktop & Mobile Touch)",
+      "pointControl": "3/3 pass",
+      "act1Coop": "1/1 pass (real RTCPeerConnection DataChannel)"
+    },
+    "navDynamicPerfLab": {
+      "outpost07C09SimMeanMs": 0.458,
+      "outpost07C09SimP95Ms": 0.795,
+      "campaignMultiNodeSimMeanMs": 0.461,
+      "campaignMultiNodeSimP95Ms": 0.629,
+      "campaignMultiNodeSimP99Ms": 1.107,
+      "repaths": 0
+    },
+    "comparativeSummary": [
+      {
+        "scenario": "1_two_armies_open",
+        "baseline": {
+          "crossings": 0,
+          "groupCompleteSec": 14,
+          "anyOverlapSec": 0,
+          "totalPenaltySec": 0,
+          "mutualSlowdownSec": 0,
+          "simMeanMs": 0.198,
+          "simP95Ms": 0.447,
+          "simP99Ms": 1.294,
+          "repaths": 0
+        },
+        "corrected": {
+          "crossings": 0,
+          "groupCompleteSec": 14,
+          "anyOverlapSec": 0,
+          "totalPenaltySec": 0,
+          "mutualSlowdownSec": 0,
+          "simMeanMs": 0.224,
+          "simP95Ms": 0.453,
+          "simP99Ms": 1.102,
+          "repaths": 0
+        }
+      },
+      {
+        "scenario": "2_three_armies_crossing",
+        "baseline": {
+          "crossings": 0,
+          "groupCompleteSec": 24.05,
+          "anyOverlapSec": 17.35,
+          "totalPenaltySec": 37.25,
+          "mutualSlowdownSec": 17.3,
+          "simMeanMs": 0.171,
+          "simP95Ms": 0.255,
+          "simP99Ms": 0.401,
+          "repaths": 0
+        },
+        "corrected": {
+          "crossings": 0,
+          "groupCompleteSec": 14,
+          "anyOverlapSec": 0.05,
+          "totalPenaltySec": 0.05,
+          "mutualSlowdownSec": 0,
+          "simMeanMs": 0.228,
+          "simP95Ms": 0.322,
+          "simP99Ms": 0.485,
+          "repaths": 0
+        }
+      },
+      {
+        "scenario": "3_four_armies_open",
+        "baseline": {
+          "crossings": 3,
+          "groupCompleteSec": 29.35,
+          "anyOverlapSec": 26.85,
+          "totalPenaltySec": 59.85,
+          "mutualSlowdownSec": 25.65,
+          "simMeanMs": 0.211,
+          "simP95Ms": 0.327,
+          "simP99Ms": 0.465,
+          "repaths": 0
+        },
+        "corrected": {
+          "crossings": 0,
+          "groupCompleteSec": 15.15,
+          "anyOverlapSec": 0.85,
+          "totalPenaltySec": 0.85,
+          "mutualSlowdownSec": 0,
+          "simMeanMs": 0.312,
+          "simP95Ms": 0.412,
+          "simP99Ms": 1.772,
+          "repaths": 0
+        }
+      },
+      {
+        "scenario": "4_four_armies_reversal",
+        "baseline": {
+          "crossings": 5,
+          "groupCompleteSec": 25,
+          "anyOverlapSec": 21.5,
+          "totalPenaltySec": 49.9,
+          "mutualSlowdownSec": 19.65,
+          "simMeanMs": 0.211,
+          "simP95Ms": 0.32,
+          "simP99Ms": 0.677,
+          "repaths": 0
+        },
+        "corrected": {
+          "crossings": 0,
+          "groupCompleteSec": 12.35,
+          "anyOverlapSec": 0,
+          "totalPenaltySec": 0,
+          "mutualSlowdownSec": 0,
+          "simMeanMs": 0.342,
+          "simP95Ms": 0.614,
+          "simP99Ms": 2.159,
+          "repaths": 0
+        }
+      },
+      {
+        "scenario": "5_mixed_archetypes_speeds",
+        "baseline": {
+          "crossings": 5,
+          "groupCompleteSec": 16.85,
+          "anyOverlapSec": 3.35,
+          "totalPenaltySec": 6.65,
+          "mutualSlowdownSec": 3.3,
+          "simMeanMs": 0.288,
+          "simP95Ms": 0.565,
+          "simP99Ms": 0.794,
+          "repaths": 0
+        },
+        "corrected": {
+          "crossings": 0,
+          "groupCompleteSec": 15.5,
+          "anyOverlapSec": 0.15,
+          "totalPenaltySec": 0.15,
+          "mutualSlowdownSec": 0,
+          "simMeanMs": 0.347,
+          "simP95Ms": 0.597,
+          "simP99Ms": 0.717,
+          "repaths": 0
+        }
+      },
+      {
+        "scenario": "6_narrow_chokepoint_1tile",
+        "baseline": {
+          "crossings": 4,
+          "groupCompleteSec": 25.55,
+          "anyOverlapSec": 19.6,
+          "totalPenaltySec": 47.05,
+          "mutualSlowdownSec": 19.4,
+          "simMeanMs": 0.225,
+          "simP95Ms": 0.338,
+          "simP99Ms": 0.591,
+          "repaths": 0
+        },
+        "corrected": {
+          "crossings": 1,
+          "groupCompleteSec": 14.95,
+          "anyOverlapSec": 1.35,
+          "totalPenaltySec": 1,
+          "mutualSlowdownSec": 0,
+          "simMeanMs": 0.342,
+          "simP95Ms": 0.641,
+          "simP99Ms": 1.265,
+          "repaths": 0
+        }
+      },
+      {
+        "scenario": "7_queued_group_march",
+        "baseline": {
+          "crossings": 2,
+          "groupCompleteSec": 17.65,
+          "anyOverlapSec": 1,
+          "totalPenaltySec": 2.8,
+          "mutualSlowdownSec": 1,
+          "simMeanMs": 0.178,
+          "simP95Ms": 0.29,
+          "simP99Ms": 0.45,
+          "repaths": 0
+        },
+        "corrected": {
+          "crossings": 0,
+          "groupCompleteSec": 16.95,
+          "anyOverlapSec": 0,
+          "totalPenaltySec": 0,
+          "mutualSlowdownSec": 0,
+          "simMeanMs": 0.207,
+          "simP95Ms": 0.301,
+          "simP99Ms": 0.484,
+          "repaths": 0
+        }
+      },
+      {
+        "scenario": "8_attack_move_combat_interrupt",
+        "baseline": {
+          "crossings": 1,
+          "groupCompleteSec": 21.6,
+          "anyOverlapSec": 9.2,
+          "totalPenaltySec": 14.95,
+          "mutualSlowdownSec": 5.7,
+          "simMeanMs": 0.211,
+          "simP95Ms": 0.384,
+          "simP99Ms": 0.655,
+          "repaths": 0
+        },
+        "corrected": {
+          "crossings": 0,
+          "groupCompleteSec": 16.35,
+          "anyOverlapSec": 0,
+          "totalPenaltySec": 0,
+          "mutualSlowdownSec": 0,
+          "simMeanMs": 0.268,
+          "simP95Ms": 0.405,
+          "simP99Ms": 1.411,
+          "repaths": 0
+        }
+      },
+      {
+        "scenario": "9_independent_crossing_control",
+        "baseline": {
+          "crossings": 0,
+          "groupCompleteSec": 11.35,
+          "anyOverlapSec": 1.45,
+          "totalPenaltySec": 2.9,
+          "mutualSlowdownSec": 1.4,
+          "simMeanMs": 0.127,
+          "simP95Ms": 0.214,
+          "simP99Ms": 0.395,
+          "repaths": 0
+        },
+        "corrected": {
+          "crossings": 0,
+          "groupCompleteSec": 11.35,
+          "anyOverlapSec": 1.45,
+          "totalPenaltySec": 2.9,
+          "mutualSlowdownSec": 1.4,
+          "simMeanMs": 0.123,
+          "simP95Ms": 0.186,
+          "simP99Ms": 0.28,
+          "repaths": 0
+        }
+      }
+    ]
+  }
+}
