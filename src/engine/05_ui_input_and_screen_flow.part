@@ -842,7 +842,7 @@ function rmbClickAt(p,queue=false){
  return commandAt(p,true,null,null,false,null,queue);
 }
 function spacedSquadDestinations(squads,destination,queuing=false){
- const order=[...squads].sort((a,b)=>(a.id===selected?-1:b.id===selected?1:a.id-b.id));
+ const order=[...squads].sort((a,b)=>a.id-b.id);
  const selectedIds=new Set(order.map(s=>s.id)),reserved=[];
  for(const s of state.squads)if(s.alive&&!s.retired&&!selectedIds.has(s.id)){
   const end=s.orderQueue?.length&&typeof queuedOrderOrigin==='function'?queuedOrderOrigin(s):(s.tacticalOrder?.anchor||s.tacticalOrder?.destination||s.route?.at(-1)||s);
@@ -861,7 +861,7 @@ function spacedSquadDestinations(squads,destination,queuing=false){
  const localRadius=Math.max(5,Math.ceil(Math.sqrt(order.length+reserved.length)*2.2)+2);
  let tiles=localRadius*2<Math.max(W,H)?collectRing(localRadius):collectRing(Infinity);
  let expanded=localRadius*2>=Math.max(W,H);
- const result=new Map();
+ const assignable=[],pickedSlots=[];
  for(const s of order){
   const origin=queuing&&typeof queuedOrderOrigin==='function'?queuedOrderOrigin(s):s;
   let tile=tiles.find(p=>reserved.every(q=>dist(p,q)>=GROUP_DESTINATION_GAP)&&
@@ -871,11 +871,69 @@ function spacedSquadDestinations(squads,destination,queuing=false){
    tile=tiles.find(p=>reserved.every(q=>dist(p,q)>=GROUP_DESTINATION_GAP)&&
     (dist(origin,p)<=.65||pf(origin,p).length>0));
   }
-  if(tile){result.set(s.id,{...tile});reserved.push(tile);}
+  if(tile){assignable.push({s,origin});pickedSlots.push({...tile});reserved.push(tile);}
  }
+ const n=assignable.length,result=new Map();
+ if(n<=1){
+  if(n===1)result.set(assignable[0].s.id,{...pickedSlots[0]});
+  return result;
+ }
+ // Stage 2: Crossing-aware minimum squared-distance matching between the n squads
+ // and n mutually spaced destination slots. Provably eliminates straight-line path
+ // crossings, front-to-back swapping on reversals, and lateral lane swaps.
+ const cost=Array.from({length:n},()=>new Float64Array(n));
+ for(let i=0;i<n;i++){
+  const o=assignable[i].origin;
+  for(let j=0;j<n;j++){
+   const t=pickedSlots[j];
+   const reachable=i===j||dist(o,t)<=.65||pf(o,t).length>0;
+   if(!reachable){cost[i][j]=Infinity;continue;}
+   const dx=t.x-o.x,dz=t.z-o.z;
+   cost[i][j]=dx*dx+dz*dz;
+  }
+ }
+ const perm=Array.from({length:n},(_,i)=>i);
+ if(n<=8){
+  const total=1<<n;
+  const dp=new Float64Array(total);dp.fill(Infinity);dp[0]=0;
+  const choice=new Int8Array(total);choice.fill(-1);
+  for(let mask=0;mask<total-1;mask++){
+   const base=dp[mask];
+   if(!Number.isFinite(base))continue;
+   let i=0,m=mask;while(m){i+=m&1;m>>=1;}
+   const row=cost[i];
+   for(let j=0;j<n;j++){
+    if(mask&(1<<j))continue;
+    const c=row[j];
+    if(!Number.isFinite(c))continue;
+    const nextMask=mask|(1<<j),cand=base+c;
+    if(cand<dp[nextMask]-1e-9){dp[nextMask]=cand;choice[nextMask]=j;}
+   }
+  }
+  if(Number.isFinite(dp[total-1])){
+   let mask=total-1;
+   for(let i=n-1;i>=0;i--){
+    const j=choice[mask];
+    perm[i]=j;
+    mask^=(1<<j);
+   }
+  }
+ }else{
+  for(let pass=0;pass<4;pass++){
+   let improved=false;
+   for(let a=0;a<n;a++)for(let b=a+1;b<n;b++){
+    const pa=perm[a],pb=perm[b];
+    if(cost[a][pb]+cost[b][pa]<cost[a][pa]+cost[b][pb]-1e-6){
+     perm[a]=pb;perm[b]=pa;improved=true;
+    }
+   }
+   if(!improved)break;
+  }
+ }
+ for(let i=0;i<n;i++)result.set(assignable[i].s.id,{...pickedSlots[perm[i]]});
  return result;
 }
-let keepArmedWhileShift=false;
+let keepArmedWhileShift=false,localMarchGroupSeq=0;
 function issueArmedBattlefieldOrder(a,keepArmed=false){
  return runLocalMutation('local-group-order',applyArmedBattlefieldOrder,a,keepArmed);
 }
@@ -889,10 +947,26 @@ function applyArmedBattlefieldOrder(a,keepArmed=false){
  if(!squads.length){keepArmedWhileShift=false;disarmTacticalCommand();updateTacticalDock();return false;}
  const spaced=squads.length>1&&(a.type==='move'||a.type==='tactical'||(a.type==='attack'&&a.mode!==undefined&&mode!=='neutral'))?
   spacedSquadDestinations(squads,a,a.queue===true):null;
+ const coordinatedMove=!!spaced&&spaced.size>1&&(a.type==='move'||(a.type==='tactical'&&a.mode==='attackMove'));
+ let marchMeta=null;
+ if(coordinatedMove){
+  const marchGroupId=++localMarchGroupSeq;
+  let cx=0,cz=0,count=0;
+  for(const s of squads){
+   if(!spaced.has(s.id))continue;
+   const o=a.queue===true&&typeof queuedOrderOrigin==='function'?queuedOrderOrigin(s):s;
+   cx+=o.x;cz+=o.z;count++;
+  }
+  if(count>0){cx/=count;cz/=count;}
+  let dx=a.x-cx,dz=a.z-cz,len=Math.hypot(dx,dz);
+  if(len>1e-5){dx=Math.round(dx/len*1000)/1000;dz=Math.round(dz/len*1000)/1000;}
+  else{dx=1;dz=0;}
+  marchMeta={marchGroupId,marchDirX:dx,marchDirZ:dz};
+ }
  let issued=0;
  for(const s of squads){
   if(spaced&&!spaced.has(s.id))continue;
-  const command={...a,...(spaced?spaced.get(s.id):{})};
+  const command={...a,...(spaced?spaced.get(s.id):{}),...(marchMeta||{})};
   if(command.type==='attack'&&mode==='neutral'){
    delete command.mode;
    // Legacy hosts already accept these coordinates. Current hosts preserve

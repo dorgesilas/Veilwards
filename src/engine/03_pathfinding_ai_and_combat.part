@@ -418,6 +418,100 @@ const navSpatial={
  gw:0,gh:0,allyBuckets:[],enemyBuckets:[],
  touchedAlly:[],touchedEnemy:[],inTick:false,built:false,contextState:null
 };
+const NAV_ROW_LEAD_HYSTERESIS=.14;
+const navMarchGroups=new Map();
+function navValidMarchGroupId(id){return Number.isSafeInteger(id)&&id>0;}
+function navMarchGroupKey(owner,groupId){return `${owner}:${groupId}`;}
+function clearSquadMarchGroup(s){
+ if(!s)return;
+ delete s.marchGroup;
+ delete s._navRowLeader;
+ delete s._navRowScore;
+}
+function assignSquadMarchGroup(s,owner,groupId,kind,destX,destZ,dirX,dirZ){
+ if(!s||!navValidMarchGroupId(groupId)){clearSquadMarchGroup(s);return;}
+ let dx=Number.isFinite(dirX)?dirX:destX-s.x;
+ let dz=Number.isFinite(dirZ)?dirZ:destZ-s.z;
+ const len=Math.hypot(dx,dz);
+ if(len>1e-5){dx/=len;dz/=len;}else{dx=1;dz=0;}
+ s.marchGroup={id:navMarchGroupKey(owner,groupId),kind,goalX:destX,goalZ:destZ,dirX:dx,dirZ:dz};
+ s._navRowLeader=false;
+}
+function navMarchGroupActiveParticipant(s){
+ if(!s?.marchGroup||!navEntityActive(s,'ally'))return false;
+ if(typeof focusSessionFor==='function'&&focusSessionFor(s))return false;
+ if(s.assistTargetId!==undefined||s.skillCast)return false;
+ if(s.marchGroup.kind==='move')return (s.route?.length||0)>0;
+ if(s.marchGroup.kind==='attackMove'){
+  const o=s.tacticalOrder;
+  return !!o&&o.kind==='attackMove'&&!o.arrived&&o.stage!=='engage'&&o.stage!=='idle'&&o.stage!=='blocked';
+ }
+ return false;
+}
+function rebuildNavMarchGroups(){
+ navMarchGroups.clear();
+ const squads=state?.squads||[];
+ for(let i=0;i<squads.length;i++){
+  const s=squads[i];
+  if(!s?.marchGroup)continue;
+  if(!navEntityActive(s,'ally')||(typeof focusSessionFor==='function'&&focusSessionFor(s))||s.assistTargetId!==undefined){
+   clearSquadMarchGroup(s);continue;
+  }
+  if(s.marchGroup.kind==='move'&&!(s.route?.length>0)){
+   clearSquadMarchGroup(s);continue;
+  }
+  if(s.marchGroup.kind==='attackMove'){
+   const o=s.tacticalOrder;
+   if(!o||o.kind!=='attackMove'||o.arrived||o.stage==='idle'||o.stage==='blocked'){
+    clearSquadMarchGroup(s);continue;
+   }
+   if(o.stage==='engage'){
+    // Suspend speed cap & right-of-way during combat engagement; keep marchGroup so resuming restores coordination.
+    s._navRowLeader=false;
+    continue;
+   }
+  }
+  if(s.skillCast){s._navRowLeader=false;continue;}
+  const gid=s.marchGroup.id;
+  let grp=navMarchGroups.get(gid);
+  if(!grp){
+   grp={count:0,minNormalSpeed:Infinity,sumDirX:0,sumDirZ:0,fallbackDirX:s.marchGroup.dirX||1,fallbackDirZ:s.marchGroup.dirZ||0,members:[]};
+   navMarchGroups.set(gid,grp);
+  }
+  grp.count++;
+  const spd=marchMaxSpeed(s);
+  if(spd<grp.minNormalSpeed)grp.minNormalSpeed=spd;
+  const wp=s.route?.[0];
+  let ux=wp?wp.x-s.x:s.marchGroup.goalX-s.x,uz=wp?wp.z-s.z:s.marchGroup.goalZ-s.z;
+  const ulen=Math.hypot(ux,uz);
+  if(ulen>1e-5){grp.sumDirX+=ux/ulen;grp.sumDirZ+=uz/ulen;}
+  grp.members.push(s);
+ }
+ for(const grp of navMarchGroups.values()){
+  let gx=grp.sumDirX,gz=grp.sumDirZ,glen=Math.hypot(gx,gz);
+  if(glen>.25){gx/=glen;gz/=glen;}
+  else{gx=grp.fallbackDirX;gz=grp.fallbackDirZ;}
+  grp.dirX=gx;grp.dirZ=gz;
+  for(let i=0;i<grp.members.length;i++){
+   const s=grp.members[i];
+   const stalled=!!s.navHostileBlocked&&(s.moveVelocity||0)<.05;
+   const prog=s.x*gx+s.z*gz;
+   s._navRowScore=prog+(s._navRowLeader?NAV_ROW_LEAD_HYSTERESIS:0)-(stalled?100:0);
+  }
+ }
+}
+function navMarchGroupStats(gid){
+ if(!gid)return null;
+ if(!navSpatial.inTick||navSpatial.contextState!==state)rebuildNavMarchGroups();
+ return navMarchGroups.get(gid)||null;
+}
+function effectiveMarchMaxSpeed(s){
+ const base=marchMaxSpeed(s);
+ if(!navMarchGroupActiveParticipant(s))return base;
+ const grp=navMarchGroupStats(s.marchGroup.id);
+ if(!grp||grp.count<2)return base;
+ return Math.min(base,grp.minNormalSpeed);
+}
 function clearNavSpatialGrid(){
  for(let i=0;i<navSpatial.touchedAlly.length;i++)navSpatial.allyBuckets[navSpatial.touchedAlly[i]].length=0;
  for(let i=0;i<navSpatial.touchedEnemy.length;i++)navSpatial.enemyBuckets[navSpatial.touchedEnemy[i]].length=0;
@@ -425,6 +519,7 @@ function clearNavSpatialGrid(){
  navSpatial.inTick=false;
  navSpatial.built=false;
  navSpatial.contextState=null;
+ navMarchGroups.clear();
 }
 function navSpatialCellIndex(x,z){
  const bx=clamp(Math.floor(x/NAV_CELL_SIZE),0,navSpatial.gw-1);
@@ -469,6 +564,7 @@ function rebuildNavSpatialGrid(){
 function beginNavSpatialTick(){
  if(navTelemetry.recordTicks)navTelemetry.tickOccMs=0;
  rebuildNavSpatialGrid();
+ rebuildNavMarchGroups();
  navSpatial.inTick=true;
 }
 function endNavSpatialTick(){
@@ -498,12 +594,15 @@ function navAlliedSpeedMultiplier(entity,x=entity.x,z=entity.z,selfId=entity.id,
  if(!navOccupancyEnabled)return 1;
  const t0=navTelemetry.recordTicks?performance.now():0;
  navTelemetry.occupancyQueries++;
- if(!navSpatial.inTick||navSpatial.contextState!==state)rebuildNavSpatialGrid();
+ if(!navSpatial.inTick||navSpatial.contextState!==state){rebuildNavSpatialGrid();rebuildNavMarchGroups();}
  const rSelf=navFootprintRadius(entity,side);
  const buckets=side==='ally'?navSpatial.allyBuckets:navSpatial.enemyBuckets;
  const gw=navSpatial.gw,gh=navSpatial.gh;
  const cx=Math.floor(x/NAV_CELL_SIZE),cz=Math.floor(z/NAV_CELL_SIZE);
- let overlapping=false;
+ const selfCoordinated=side==='ally'&&navMarchGroupActiveParticipant(entity);
+ const selfGid=selfCoordinated?entity.marchGroup.id:null;
+ const selfScore=selfCoordinated&&Number.isFinite(entity._navRowScore)?entity._navRowScore:0;
+ let mustYield=false,sharedOverlap=false;
  outer:for(let dz=-1;dz<=1;dz++){
   const bz=cz+dz;if(bz<0||bz>=gh)continue;
   const row=bz*gw;
@@ -517,16 +616,29 @@ function navAlliedSpeedMultiplier(entity,x=entity.x,z=entity.z,selfId=entity.id,
     if(!navEntityActive(other,side))continue;
     const sumR=rSelf+navFootprintRadius(other,side);
     const ox=x-other.x,oz=z-other.z;
-    if(ox*ox+oz*oz<sumR*sumR-1e-9){overlapping=true;break outer;}
+    if(ox*ox+oz*oz<sumR*sumR-1e-9){
+     if(selfCoordinated&&other.marchGroup?.id===selfGid&&navMarchGroupActiveParticipant(other)){
+      sharedOverlap=true;
+      const otherScore=Number.isFinite(other._navRowScore)?other._navRowScore:0;
+      if(otherScore>selfScore+1e-9||(Math.abs(otherScore-selfScore)<=1e-9&&other.id<entity.id)){
+       mustYield=true;break outer;
+      }
+     }else{
+      mustYield=true;break outer;
+     }
+    }
    }
   }
+ }
+ if(selfCoordinated&&navSpatial.inTick&&x===entity.x&&z===entity.z){
+  entity._navRowLeader=sharedOverlap&&!mustYield;
  }
  if(navTelemetry.recordTicks){
   const elapsed=performance.now()-t0;
   navTelemetry.occupancyQueryMs+=elapsed;
   navTelemetry.tickOccMs+=elapsed;
  }
- return overlapping?1-navAlliedPenalty(entity,side):1;
+ return mustYield?1-navAlliedPenalty(entity,side):1;
 }
 function navPointHostileBlocker(x,z,currX,currZ,rSelf,selfSide){
  const t0=navTelemetry.recordTicks?performance.now():0;
@@ -819,19 +931,20 @@ function beginMarchTurn(s,heading){
  s.turnDuration=profile.turn*(.55+turn/Math.PI*.8);
  if(s.turnProgress>=1)s.heading=heading;
 }
-function stepSquadMovement(s,dt){return stepMarchRoute(s,dt,marchProfile(s),marchMaxSpeed(s),s.tacticalOrder?.rollingGoal===true);}
+function stepSquadMovement(s,dt){return stepMarchRoute(s,dt,marchProfile(s),effectiveMarchMaxSpeed(s),s.tacticalOrder?.rollingGoal===true);}
 // Shared turning/acceleration movement controller. No full-speed teleporting
 // on the first frame for either team; host alone evaluates authoritative travel.
 function stepMarchRoute(s,dt,profile,maxSpeed,rollingEnd=false){
  s.moveVelocity=Math.max(0,s.moveVelocity||0);
  const next=s.route?.[0];
  if(!next){
+  if(s.marchGroup?.kind==='move')clearSquadMarchGroup(s);
   s.moveVelocity=Math.max(0,s.moveVelocity-profile.brake*dt);
   if(navOccupancyEnabled){s.navOccupancyMult=navAlliedSpeedMultiplier(s);s.navHostileBlocked=false;}
   return;
  }
  const distance=Math.hypot(next.x-s.x,next.z-s.z);
- if(distance<.025){s.x=next.x;s.z=next.z;s.route.shift();s.navBlockedTime=0;s.navRepathStrikes=0;return;}
+ if(distance<.025){s.x=next.x;s.z=next.z;s.route.shift();if(!s.route.length&&s.marchGroup?.kind==='move')clearSquadMarchGroup(s);s.navBlockedTime=0;s.navRepathStrikes=0;return;}
  const desired=Math.atan2(next.x-s.x,next.z-s.z);
  // Start a new maneuver only for an actual tile-direction change.
  if(Math.abs(angleDelta(s.turnTo??s.heading??0,desired))>.34){
@@ -866,7 +979,7 @@ function stepMarchRoute(s,dt,profile,maxSpeed,rollingEnd=false){
  const targetX=reached?next.x:s.x+(next.x-s.x)/distance*step;
  const targetZ=reached?next.z:s.z+(next.z-s.z)/distance*step;
  if(!navOccupancyEnabled){
-  if(reached){s.x=next.x;s.z=next.z;s.route.shift();}
+  if(reached){s.x=next.x;s.z=next.z;s.route.shift();if(!s.route.length&&s.marchGroup?.kind==='move')clearSquadMarchGroup(s);}
   else{s.x=targetX;s.z=targetZ;}
   return;
  }
@@ -875,7 +988,7 @@ function stepMarchRoute(s,dt,profile,maxSpeed,rollingEnd=false){
  s.x=res.x;s.z=res.z;s.navHostileBlocked=res.blocked;
  navSpatialUpdateEntity(s,side);
  if(!res.blocked&&reached){
-  s.x=next.x;s.z=next.z;s.route.shift();s.navBlockedTime=0;s.navRepathStrikes=0;
+  s.x=next.x;s.z=next.z;s.route.shift();if(!s.route.length&&s.marchGroup?.kind==='move')clearSquadMarchGroup(s);s.navBlockedTime=0;s.navRepathStrikes=0;
   navSpatialUpdateEntity(s,side);
  }else if(res.blocked){
   if(res.slid){
@@ -1583,19 +1696,29 @@ function queuedOrderOrigin(s){
  if(s?.tacticalOrder?.destination)return s.tacticalOrder.destination;
  return s;
 }
+function attachQueuedMarchMeta(entry,a){
+ if(!entry||!a||!navValidMarchGroupId(a.marchGroupId))return entry;
+ Object.defineProperty(entry,'marchGroupId',{value:a.marchGroupId,enumerable:false,configurable:true});
+ if(Number.isFinite(a.marchDirX)&&Number.isFinite(a.marchDirZ)){
+  Object.defineProperty(entry,'marchDirX',{value:a.marchDirX,enumerable:false,configurable:true});
+  Object.defineProperty(entry,'marchDirZ',{value:a.marchDirZ,enumerable:false,configurable:true});
+ }
+ return entry;
+}
 function sanitizeQueuedOrder(s,a){
  if(!s||!a||typeof a!=='object')return null;
  if(a.type==='move'){
   if(!Number.isInteger(a.x)||!Number.isInteger(a.z)||a.x<0||a.x>=W||a.z<0||a.z>=H||blocked(a.x,a.z))return null;
   const origin=queuedOrderOrigin(s);
   if(dist(origin,a)>.65&&!pf(origin,a).length)return null;
-  return {type:'move',x:a.x,z:a.z};
+  return attachQueuedMarchMeta({type:'move',x:a.x,z:a.z},a);
  }
  if(a.type==='tactical'){
   if(!validTacticalMode(a.mode)||!Number.isInteger(a.x)||!Number.isInteger(a.z)||a.x<0||a.x>=W||a.z<0||a.z>=H||blocked(a.x,a.z))return null;
   const origin=queuedOrderOrigin(s);
   if(dist(origin,a)>.65&&!pf(origin,a).length)return null;
-  return {type:'tactical',mode:a.mode,x:a.x,z:a.z};
+  const entry={type:'tactical',mode:a.mode,x:a.x,z:a.z};
+  return a.mode==='attackMove'?attachQueuedMarchMeta(entry,a):entry;
  }
  if(a.type==='attack'){
   const e=targetableEnemyById(a.targetId);
@@ -1635,6 +1758,7 @@ function validAttackGroupOrder(s,a,owner){
 function clearTacticalOrder(s,preserveQueue=false){
  if(!s)return;
  if(!preserveQueue)clearOrderQueue(s);
+ clearSquadMarchGroup(s);
  s.tacticalMode='neutral';
  if(!s.tacticalOrder)return;
  delete s.tacticalOrder;s.route=[];
@@ -1660,6 +1784,7 @@ function suspendTacticalOrders(){
  // but clear stale combat command queues and enemy group-target sets.
  for(const s of state?.squads||[]){
   clearOrderQueue(s);
+  clearSquadMarchGroup(s);
   if(!s.alive||s.retired||s.assistTargetId!==undefined){clearTacticalOrder(s);continue;}
   const o=s.tacticalOrder;if(!o)continue;
   if(o.kind==='attackGroup')clearTacticalOrder(s);
@@ -1671,6 +1796,7 @@ function suspendTacticalOrders(){
 function applyManualTarget(s,a,owner,fromQueue=false){
  if(!validManualTarget(s,a,owner))return false;
  if(!fromQueue)clearOrderQueue(s);
+ clearSquadMarchGroup(s);
  const mode=fromQueue?(a.mode!==undefined&&validTacticalMode(a.mode)?a.mode:'neutral'):(a.mode??squadTacticalMode(s)),previous=s.tacticalOrder;
  // Ordinary targeting overrides the enemy, not the squad's fixed base order.
  // Explicitly armed Attack-Move/Defense still designates a new destination.
@@ -1687,6 +1813,7 @@ function applyAttackGroup(s,a,owner,fromQueue=false){
  const first=candidates[0];
  if(!first)return false;
  if(!fromQueue)clearOrderQueue(s);
+ clearSquadMarchGroup(s);
  s.tacticalMode='neutral';
  s.tacticalOrder={kind:'attackGroup',targetIds,targetId:first.id,destination:enemyGroundTile(first),stage:'target'};
  localMoveTargets.delete(s.id);s.route=[];updateManualTargetOrder(s);dirty=true;return true;
@@ -1694,8 +1821,16 @@ function applyAttackGroup(s,a,owner,fromQueue=false){
 function applyTacticalDestination(s,a,owner,fromQueue=false){
  if(!validTacticalDestination(s,a,owner))return false;
  clearTacticalOrder(s,fromQueue);s.tacticalMode=a.mode;localMoveTargets.delete(s.id);
- if(a.mode==='neutral')move(s,a.x,a.z);
- else{s.tacticalOrder=assignedTacticalOrder(a.mode,{x:a.x,z:a.z});updateManualTargetOrder(s);}
+ if(a.mode==='neutral'){
+  move(s,a.x,a.z);
+  if(s.route.length&&navValidMarchGroupId(a.marchGroupId))assignSquadMarchGroup(s,owner,a.marchGroupId,'move',a.x,a.z,a.marchDirX,a.marchDirZ);
+ }else{
+  s.tacticalOrder=assignedTacticalOrder(a.mode,{x:a.x,z:a.z});
+  updateManualTargetOrder(s);
+  if(a.mode==='attackMove'&&navValidMarchGroupId(a.marchGroupId)&&s.tacticalOrder&&!s.tacticalOrder.arrived){
+   assignSquadMarchGroup(s,owner,a.marchGroupId,'attackMove',a.x,a.z,a.marchDirX,a.marchDirZ);
+  }
+ }
  dirty=true;return true;
 }
 function enqueueSquadOrder(s,a,owner){
@@ -1723,7 +1858,10 @@ function advanceOrderQueue(s){
    if(dist(s,next)<.025){if(tacticalOrderFinished(s))clearTacticalOrder(s,true);continue;}
    clearTacticalOrder(s,true);
    if(move(s,next.x,next.z)){
-    if(s.route.length){dirty=true;return true;}
+    if(s.route.length){
+     if(navValidMarchGroupId(next.marchGroupId))assignSquadMarchGroup(s,s.owner,next.marchGroupId,'move',next.x,next.z,next.marchDirX,next.marchDirZ);
+     dirty=true;return true;
+    }
    }
    continue;
   }
@@ -2012,6 +2150,7 @@ function applyAction(sid,a,owner=net.slot){if(net.frameFatal||!a||net.mode==='gu
  if(a.type==='move'){
   if(!Number.isInteger(a.x)||!Number.isInteger(a.z)||!move(s,a.x,a.z))return false;
   const route=s.route;clearTacticalOrder(s);s.route=route;
+  if(s.route.length&&navValidMarchGroupId(a.marchGroupId))assignSquadMarchGroup(s,owner,a.marchGroupId,'move',a.x,a.z,a.marchDirX,a.marchDirZ);
   overrideArmyAssist(s);return true;
  }
  if(a.type==='formation'&&s.archetype==='hero')change(sid,a.key);
