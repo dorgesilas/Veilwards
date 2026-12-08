@@ -11,6 +11,7 @@ if(enemyLabTestMode)window.__ENEMY_VISUAL_LAB__={
  sections:()=>[...enemyVisualModels].map(([kind,parts])=>({
   kind,scale:enemyVisualProfiles[kind].scale,height:enemyVisualReferenceHeight*enemyVisualProfiles[kind].scale,
   sections:parts.length,equipment:parts.flatMap(part=>part.equipment?[part.equipment]:[]),
+  eye:enemyLabEyeShape(parts),
   accentOnlyRed:parts.every(({geometry})=>{
    const colors=geometry.getAttribute('color');
    for(let i=0;i<colors.count;i++){
@@ -32,6 +33,25 @@ if(enemyLabTestMode)window.__ENEMY_VISUAL_LAB__={
  }),
  measure:enemyLabMeasure
 };
+
+function enemyLabEyeShape(parts){
+ const points=new Map();
+ for(const {geometry} of parts){
+  const colors=geometry.getAttribute('color'),positions=geometry.getAttribute('position');
+  for(let i=0;i<colors.count;i++){
+   if(colors.getX(i)===colors.getY(i))continue;
+   const point=[positions.getX(i),positions.getY(i),positions.getZ(i)];
+   points.set(String(point),point);
+  }
+ }
+ const vertices=[...points.values()];
+ const center=vertices.find(([x,y,z])=>x===0&&vertices.filter(point=>point[1]===y&&point[2]===z).length===3);
+ if(!center)return {vertices:vertices.length,center:null,circular:false};
+ const perimeter=vertices.filter(point=>point!==center);
+ const radius=Math.max(...perimeter.map(([x,y])=>Math.hypot(x,y-center[1])));
+ return {vertices:vertices.length,center,radius,circular:perimeter.every(([x,y,z])=>
+  Math.abs(Math.hypot(x,y-center[1])-radius)<.00001&&z===center[2])};
+}
 
 function enemyLabRenderStats(){
  let enemies=0,allies=0;

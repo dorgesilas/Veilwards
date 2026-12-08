@@ -1,6 +1,7 @@
 // Local fixture controls and direct boot. The model module does not depend on this file.
 const enemyLabKinds=['swift','wisp','brute'];
-const enemyLabMaxCount=200;
+const enemyLabMaxCount=200,enemyLabRetaliationWindow=3;
+let enemyLabAttackers=new WeakMap();
 let enemyLabScript=null,enemyLabPickerKey='',enemyLabNextHud=0;
 const enemyLabMap='enemy-visual-elevation';
 registerPointControlMap({
@@ -40,7 +41,10 @@ function enemyLabRefresh(){
 function enemyLabSetHealth(e,fraction){
  const hp=e.maxHp*clamp(fraction,0,1);
  if(hp<e.hp)hurt(e,e.hp-hp);
- else if(hp>e.hp){e.hp=hp;e.flash=0;}
+ else if(hp>e.hp){
+  if(e.hp<=0)enemyLabAttackers.delete(e);
+  e.hp=hp;e.flash=0;
+ }
  dirty=true;
 }
 function enemyLabSpawn(kind,quantity,points){
@@ -71,6 +75,26 @@ function enemyLabClear(){
  clearWalkingVisuals();clearNavSpatialGrid();
  enemyLabRefresh();dirty=true;
 }
+// Lab guards only respond to real hits. Damage immunity can absorb the hit
+// without preventing the defender from recognizing its source.
+function enemyLabRememberAttacker(enemy,ally){
+ if(!ally.alive||ally.retired||ally.owner!==0)return;
+ let attackers=enemyLabAttackers.get(enemy);
+ if(!attackers){attackers=new Map();enemyLabAttackers.set(enemy,attackers);}
+ attackers.set(ally,state.time+enemyLabRetaliationWindow);
+}
+function enemyLabRetaliationTarget(enemy,range){
+ const attackers=enemyLabAttackers.get(enemy);
+ if(!attackers)return null;
+ let target=null,nearest=range;
+ for(const [ally,until] of attackers){
+  if(until<=state.time||!ally.alive||ally.retired){attackers.delete(ally);continue;}
+  const distance=dist(enemy,ally);
+  if(distance<nearest){target=ally;nearest=distance;}
+ }
+ return target;
+}
+
 function enemyLabSetAggression(on){
  $('trainingEnemyAttacks').checked=on;
  $('trainingEnemyAttacks').onchange();
@@ -100,7 +124,7 @@ function enemyLabLineup(){
  enemyLabSetAggression(false);
  enemyLabPickerKey='';
  enemyLabRefresh();$('enemyLabTarget').value=String(ids[0]);enemyLabRefresh();
- notify('Swift · Wisp · Brute. Toggle Enemy aggression to begin combat.',3);
+ notify('Swift · Wisp · Brute. Enable aggression for pursuit.',3);
  syncHUD();
 }
 
@@ -194,7 +218,7 @@ function stepEnemyLaboratory(){
 
 function startEnemyLaboratory(){
  stage.classList.add('enemy-visual-lab');
- document.querySelector('.brand small').textContent='EN-VIS-01 · P01-C01';
+ document.querySelector('.brand small').textContent='EN-VIS-01 · P01-C02';
  $('trainingPanel').setAttribute('aria-label','Enemy Visual Laboratory');
  $('trainingPanel').querySelector('.trainingPanelTop strong').textContent='ENEMY VISUAL LAB';
  $('trainingPanel').querySelector('.trainingPanelTop strong').title='Enemy Visual Training Ground';
@@ -246,6 +270,7 @@ function startEnemyLaboratory(){
   if(benchmarkRun)return;
   resetEnemyVisualPresentation();
   resetTrainingCombatTest();
+  enemyLabAttackers=new WeakMap();
   for(const e of state.enemies){e.attackPulse=0;resetUnitNavigationState(e);}
   if(enemyLabScript){enemyLabScript.phase=0;enemyLabScript.next=0;}
   enemyLabRefresh();
