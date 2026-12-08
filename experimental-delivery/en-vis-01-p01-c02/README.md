@@ -13,3 +13,5 @@ With **Enemy aggression** unchecked, a guard holds position and retaliates again
 The protected guard landed three retaliation strikes on its attacker. The test recorded no unprovoked strikes and no pursuit after the attacker withdrew. Browser traces showed support steps during turns for each archetype and identical gameplay outcomes across the three presentation modes. [Smoke results](smoke.json)
 
 [Source commit](https://github.com/dorgesilas/Veilwards/commit/86d3b9cd7444154c8367d8d086dfe5c74169a815) · [Controls, integration and limitations](../../docs/enemy-visual-laboratory.md) · [Offline boot and SHA-256](offline-boot.json)
+
+[Focused benchmark report](benchmark.md) · [Raw capture data](benchmark.json)
