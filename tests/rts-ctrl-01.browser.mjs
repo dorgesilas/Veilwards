@@ -26,11 +26,54 @@ async function startServer() {
 window.__rtsProbe = {
   getPhase: () => state?.phase,
   isTraining: () => !!state?.training,
+  isCampaign: () => !!state?.campaign,
+  getCampaignNode: () => (typeof exportCampaignLedgerSnapshot === 'function' ? exportCampaignLedgerSnapshot()?.viewerNodeId : null),
   isPaused: () => !!state?.paused,
+  getArmedMode: () => armedTacticalMode,
   getGesture: () => cameraGesture ? { boxSelect: !!cameraGesture.boxSelect, groupTarget: !!cameraGesture.groupTarget, dragged: !!cameraGesture.dragged } : null,
   getSelected: () => [...selectedSquadIds].sort((a,b) => a - b),
   getCamera: () => ({ x: cameraRig.x, z: cameraRig.z }),
-  getSquads: () => state.squads.map(s => ({ id: s.id, x: s.x, z: s.z, routeLen: s.route.length, tacticalOrder: s.tacticalOrder || null, orderQueue: s.orderQueue || [] })),
+  getSquads: () => state.squads.map(s => ({ id: s.id, x: s.x, z: s.z, alive: s.alive, routeLen: s.route.length, tacticalMode: s.tacticalMode, tacticalOrder: s.tacticalOrder || null, orderQueue: s.orderQueue || [] })),
+  getEnemies: () => state.enemies.map(e => ({ id: e.id, x: e.x, z: e.z, hp: e.hp, kind: e.kind, dormant: !!e.dormant })),
+  projectClient: (x, z, yOff = 0.52) => {
+    const rect = canvas.getBoundingClientRect();
+    const p = project(x, terrain(x, z) + yOff, z);
+    return { x: rect.left + p.x, y: rect.top + p.y, cx: p.x, cy: p.y };
+  },
+  panCameraTo: (wx, wz) => {
+    cameraRig.x = wx - MAP_CENTER.x; cameraRig.z = wz - MAP_CENTER.z;
+    updateCameraPose();
+    dirty = true;
+    render();
+    return { x: cameraRig.x, z: cameraRig.z };
+  },
+  isBlocked: (x, z) => blocked(x, z),
+  setVirtualCursor: (active, x, y) => {
+    virtualCursor.active = !!active;
+    if (Number.isFinite(x)) virtualCursor.x = x;
+    if (Number.isFinite(y)) virtualCursor.y = y;
+    virtualCursor.overHud = false;
+    return { active: virtualCursor.active, x: virtualCursor.x, y: virtualCursor.y };
+  },
+  countReddishFxPixelsInBox: (cx, cy, r = 36) => {
+    render();
+    const dpr = Math.max(1, fxLayer.width / Math.max(1, playableView.w));
+    const sx = Math.max(0, Math.floor((cx - r) * dpr));
+    const sy = Math.max(0, Math.floor((cy - r) * dpr));
+    const sw = Math.min(fxLayer.width - sx, Math.ceil(r * 2 * dpr));
+    const sh = Math.min(fxLayer.height - sy, Math.ceil(r * 2 * dpr));
+    if (sw <= 0 || sh <= 0) return 0;
+    const data = fxCtx.getImageData(sx, sy, sw, sh).data;
+    let count = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i + 3] > 60 && data[i] > 180 && data[i] > data[i + 2] + 35) count++;
+    }
+    return count;
+  },
+  stepCombat: (ticks, dt = 0.05) => {
+    for (let i = 0; i < ticks; i++) updateCombatInterval(dt);
+    dirty = true;
+  },
   setupScene: () => {
     state.paused = false;
     state.squads = [];
@@ -254,3 +297,278 @@ test('RTS-CTRL-01 browser: LMB box selection, middle-mouse pan, RMB enemy group 
     server.close();
   }
 });
+
+test('RTS-CTRL-01-C01 Act I Campaign browser acceptance: real menu launch, LMB box select, RMB enemy group targeting (single/multi/virtual cursor/HUD release + target progression), and Shift Attack Move queuing (LMB/RMB + mixed + combat resumption)', async t => {
+  const { server, url } = await startServer();
+  let browser;
+  const errors = [];
+  try {
+    browser = await chromium.launch(launchOptions);
+    const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+    page.on('pageerror', err => errors.push(`pageerror: ${err.message}`));
+    page.on('console', msg => { if (msg.type() === 'error') errors.push(`console.error: ${msg.text()}`); });
+
+    // Launch ACTUAL Act I Campaign from the normal main menu
+    await page.goto(url, { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => !!window.__rtsProbe, null, { timeout: 20000 });
+    await page.waitForSelector('#startAct1Campaign', { timeout: 20000 });
+    await page.click('#startAct1Campaign');
+    await page.waitForFunction(
+      () => window.__rtsProbe?.getPhase() === 'combat' && window.__rtsProbe?.isCampaign() && window.__rtsProbe?.getCampaignNode() === 'beachhead',
+      null,
+      { timeout: 25000 }
+    );
+    await page.waitForTimeout(250);
+
+    // Inspect initial Campaign armies and living Landing Ridge enemies (no scene overwrite!)
+    const initial = await page.evaluate(() => {
+      const squads = window.__rtsProbe.getSquads();
+      const enemies = window.__rtsProbe.getEnemies().filter(e => e.hp > 0 && !e.dormant);
+      return { squads, enemies, cam: window.__rtsProbe.getCamera() };
+    });
+    assert.ok(initial.squads.length >= 2, `Act I Beachhead starts with multiple armies (got ${initial.squads.length})`);
+    assert.ok(initial.enemies.length >= 3, `Act I Beachhead starts with living Landing Ridge enemies (got ${initial.enemies.length})`);
+    const s0Id = initial.squads[0].id;
+    const allIds = initial.squads.map(s => s.id).sort((a, b) => a - b);
+
+    // 1) LMB box selection in actual Act I Campaign (multi-army, no camera pan, no accidental move)
+    const squadBox = await page.evaluate(() => {
+      const sqs = window.__rtsProbe.getSquads();
+      const pts = sqs.map(s => window.__rtsProbe.projectClient(s.x, s.z, 0.45));
+      return {
+        minX: Math.min(...pts.map(p => p.x)) - 45,
+        maxX: Math.max(...pts.map(p => p.x)) + 45,
+        minY: Math.min(...pts.map(p => p.y)) - 45,
+        maxY: Math.max(...pts.map(p => p.y)) + 45,
+        camBefore: window.__rtsProbe.getCamera(),
+      };
+    });
+    await page.mouse.move(squadBox.minX, squadBox.minY);
+    await page.mouse.down({ button: 'left' });
+    await page.mouse.move(squadBox.maxX, squadBox.maxY, { steps: 6 });
+    await page.mouse.up({ button: 'left' });
+    const afterLmbBox = await page.evaluate(() => ({
+      selected: window.__rtsProbe.getSelected(),
+      cam: window.__rtsProbe.getCamera(),
+      routes: window.__rtsProbe.getSquads().map(s => s.routeLen),
+    }));
+    assert.deepEqual(afterLmbBox.selected, allIds, 'Campaign LMB box selects all starting armies');
+    assert.ok(Math.hypot(afterLmbBox.cam.x - squadBox.camBefore.x, afterLmbBox.cam.z - squadBox.camBefore.z) < 0.05, 'Campaign LMB box does not pan camera');
+    assert.ok(afterLmbBox.routes.every(r => r === 0), 'Campaign LMB box does not issue accidental movement');
+
+    // 2) C01-B: Shift + LMB Attack Move queuing on actual Beachhead (single army first)
+    // Click squad 0 card or select squad 0 cleanly by clicking it, then arm Attack Move with Z
+    const s0Screen = await page.evaluate(id => {
+      const s = window.__rtsProbe.getSquads().find(x => x.id === id);
+      return window.__rtsProbe.projectClient(s.x, s.z, 0.45);
+    }, s0Id);
+    await page.mouse.click(s0Screen.x, s0Screen.y, { button: 'left' });
+    assert.deepEqual(await page.evaluate(() => window.__rtsProbe.getSelected()), [s0Id], 'clicking army selects single Campaign army');
+
+    // Pick two walkable open tiles ahead of starting position on Beachhead
+    const amPoints = await page.evaluate(id => {
+      const s = window.__rtsProbe.getSquads().find(x => x.id === id);
+      const sx = Math.round(s.x), sz = Math.round(s.z);
+      const pickOpen = (tx, tz) => {
+        const sceneEl = document.getElementById('scene');
+        for (let r = 0; r <= 5; r++) {
+          for (let dz = -r; dz <= r; dz++) {
+            for (let dx = -r; dx <= r; dx++) {
+              const x = tx + dx, z = tz + dz;
+              if (window.__rtsProbe.isBlocked(x, z)) continue;
+              const p = window.__rtsProbe.projectClient(x, z, 0);
+              if (document.elementFromPoint(p.x, p.y) === sceneEl) return { x, z };
+            }
+          }
+        }
+        return { x: tx, z: tz };
+      };
+      const wp1 = pickOpen(sx + 3, sz);
+      const wp2 = pickOpen(sx + 6, sz);
+      const wp3 = pickOpen(sx + 4, sz + 2);
+      return {
+        wp1, wp2, wp3,
+        p1: window.__rtsProbe.projectClient(wp1.x, wp1.z, 0),
+        p2: window.__rtsProbe.projectClient(wp2.x, wp2.z, 0),
+        p3: window.__rtsProbe.projectClient(wp3.x, wp3.z, 0),
+      };
+    }, s0Id);
+
+    // Press Z (Attack Move), hold Shift, LMB click wp1, LMB click wp2, release Shift
+    await page.keyboard.press('z');
+    assert.equal(await page.evaluate(() => window.__rtsProbe.getArmedMode()), 'attackMove', 'Z arms Attack Move in Campaign');
+    await page.keyboard.down('Shift');
+    await page.mouse.click(amPoints.p1.x, amPoints.p1.y, { button: 'left' });
+    const afterFirstShiftAm = await page.evaluate(id => ({
+      armed: window.__rtsProbe.getArmedMode(),
+      squad: window.__rtsProbe.getSquads().find(s => s.id === id),
+    }), s0Id);
+    assert.equal(afterFirstShiftAm.armed, 'attackMove', 'Attack Move stays armed while Shift is held');
+    assert.equal(afterFirstShiftAm.squad.tacticalOrder?.kind, 'attackMove', 'first Shift+LMB starts active attackMove');
+    assert.deepEqual(afterFirstShiftAm.squad.tacticalOrder?.destination, amPoints.wp1, 'first waypoint is wp1');
+
+    await page.mouse.click(amPoints.p2.x, amPoints.p2.y, { button: 'left' });
+    const afterSecondShiftAm = await page.evaluate(id => ({
+      armed: window.__rtsProbe.getArmedMode(),
+      squad: window.__rtsProbe.getSquads().find(s => s.id === id),
+    }), s0Id);
+    assert.equal(afterSecondShiftAm.armed, 'attackMove', 'Attack Move still armed after second Shift+LMB');
+    assert.deepEqual(afterSecondShiftAm.squad.tacticalOrder?.destination, amPoints.wp1, 'wp1 MUST NOT be skipped or replaced by wp2');
+    assert.equal(afterSecondShiftAm.squad.orderQueue.length, 1, 'wp2 queued behind wp1');
+    assert.deepEqual(afterSecondShiftAm.squad.orderQueue[0], { type: 'tactical', mode: 'attackMove', x: amPoints.wp2.x, z: amPoints.wp2.z });
+
+    await page.keyboard.up('Shift');
+    assert.equal(await page.evaluate(() => window.__rtsProbe.getArmedMode()), 'neutral', 'releasing Shift disarms Attack Move');
+
+    // Execute simulation over time and verify sequential arrival at wp1 THEN wp2
+    const seqResult = await page.evaluate(({ id, wp1, wp2 }) => {
+      let visited1 = false, visited2 = false;
+      for (let i = 0; i < 360; i++) {
+        window.__rtsProbe.stepCombat(1, 0.05);
+        const s = window.__rtsProbe.getSquads().find(u => u.id === id);
+        if (Math.hypot(s.x - wp1.x, s.z - wp1.z) < 0.35) visited1 = true;
+        if (visited1 && Math.hypot(s.x - wp2.x, s.z - wp2.z) < 0.2 && s.orderQueue.length === 0) {
+          visited2 = true;
+          break;
+        }
+      }
+      return { visited1, visited2, final: window.__rtsProbe.getSquads().find(u => u.id === id) };
+    }, { id: s0Id, wp1: amPoints.wp1, wp2: amPoints.wp2 });
+    assert.equal(seqResult.visited1, true, 'Campaign army sequentially arrives at first Attack Move destination wp1');
+    assert.equal(seqResult.visited2, true, 'Campaign army then advances to and arrives at queued Attack Move destination wp2');
+
+    // Mixed sequence in Campaign: ordinary Move (RMB) -> Shift+RMB Attack Move -> Shift+RMB ordinary Move
+    const mixPts = await page.evaluate(({ wp1, wp2, wp3 }) => ({
+      p1: window.__rtsProbe.projectClient(wp1.x, wp1.z, 0),
+      p2: window.__rtsProbe.projectClient(wp2.x, wp2.z, 0),
+      p3: window.__rtsProbe.projectClient(wp3.x, wp3.z, 0),
+    }), { wp1: amPoints.wp1, wp2: amPoints.wp2, wp3: amPoints.wp3 });
+    await page.mouse.click(mixPts.p1.x, mixPts.p1.y, { button: 'right' });
+    await page.keyboard.press('z');
+    await page.keyboard.down('Shift');
+    await page.mouse.click(mixPts.p2.x, mixPts.p2.y, { button: 'right' });
+    await page.keyboard.up('Shift');
+    await page.keyboard.down('Shift');
+    await page.mouse.click(mixPts.p3.x, mixPts.p3.y, { button: 'right' });
+    await page.keyboard.up('Shift');
+    const mixQueue = await page.evaluate(id => window.__rtsProbe.getSquads().find(u => u.id === id).orderQueue, s0Id);
+    assert.deepEqual(mixQueue, [
+      { type: 'tactical', mode: 'attackMove', x: amPoints.wp2.x, z: amPoints.wp2.z },
+      { type: 'move', x: amPoints.wp3.x, z: amPoints.wp3.z },
+    ], 'Campaign Move -> Shift+RMB Attack Move -> Shift+RMB Move preserves exact mixed queue');
+    // Stop cleanly before RMB enemy group test
+    await page.keyboard.press('h');
+
+    // 3) C01-A: RMB drag enemy group targeting on ACTUAL Beachhead Landing Ridge enemies!
+    // Pan camera to view the Landing Ridge enemies cleanly, select all armies via Ctrl+A
+    await page.keyboard.down('Control');
+    await page.keyboard.press('a');
+    await page.keyboard.up('Control');
+    assert.deepEqual(await page.evaluate(() => window.__rtsProbe.getSelected()), allIds, 'Ctrl+A selects all Campaign armies');
+
+    const ridgeBox = await page.evaluate(() => {
+      const enemies = window.__rtsProbe.getEnemies().filter(e => e.hp > 0 && !e.dormant);
+      const cx = enemies.reduce((a, e) => a + e.x, 0) / enemies.length;
+      const cz = enemies.reduce((a, e) => a + e.z, 0) / enemies.length;
+      window.__rtsProbe.panCameraTo(cx, cz);
+      const pts = enemies.map(e => ({ id: e.id, ...window.__rtsProbe.projectClient(e.x, e.z, 0.52) }));
+      return {
+        enemyIds: enemies.map(e => e.id).sort((a, b) => a - b),
+        pts,
+        minX: Math.min(...pts.map(p => p.x)) - 40,
+        maxX: Math.max(...pts.map(p => p.x)) + 40,
+        minY: Math.min(...pts.map(p => p.y)) - 40,
+        maxY: Math.max(...pts.map(p => p.y)) + 40,
+      };
+    });
+
+    // Real desktop RMB drag around all 3 Landing Ridge enemies
+    await page.mouse.move(ridgeBox.minX, ridgeBox.minY);
+    await page.mouse.down({ button: 'right' });
+    await page.mouse.move(ridgeBox.maxX, ridgeBox.maxY, { steps: 8 });
+    await page.waitForTimeout(60);
+    const duringRmbDrag = await page.evaluate(({ maxX, maxY, minX, minY }) => {
+      const g = window.__rtsProbe.getGesture();
+      const rect = document.getElementById('scene').getBoundingClientRect();
+      return {
+        groupTarget: !!g?.groupTarget,
+        dragged: !!g?.dragged,
+        rectPixels: window.__rtsProbe.countReddishFxPixelsInBox((minX + maxX) / 2 - rect.left, (minY + maxY) / 2 - rect.top, Math.max(40, Math.abs(maxX - minX) / 2 + 16)),
+      };
+    }, ridgeBox);
+    assert.equal(duringRmbDrag.groupTarget, true, 'Campaign RMB drag activates groupTarget');
+    assert.equal(duringRmbDrag.dragged, true, 'Campaign RMB drag passes threshold');
+    assert.ok(duringRmbDrag.rectPixels > 20, `Campaign RMB drag renders visible targeting rectangle pixels (got ${duringRmbDrag.rectPixels})`);
+
+    await page.mouse.up({ button: 'right' });
+    await page.waitForTimeout(80);
+
+    const afterCampaignRmb = await page.evaluate(({ enemyIds, firstPt }) => {
+      const squads = window.__rtsProbe.getSquads();
+      return {
+        squads: squads.map(s => ({ id: s.id, kind: s.tacticalOrder?.kind || null, targetId: s.tacticalOrder?.targetId || null, targetIds: s.tacticalOrder?.targetIds || [] })),
+        ringPixels: window.__rtsProbe.countReddishFxPixelsInBox(firstPt.cx, firstPt.cy, 44),
+        expectedIds: enemyIds,
+      };
+    }, { enemyIds: ridgeBox.enemyIds, firstPt: ridgeBox.pts[0] });
+
+    for (const s of afterCampaignRmb.squads) {
+      assert.equal(s.kind, 'attackGroup', `Campaign army ${s.id} accepted authoritative attackGroup`);
+      assert.deepEqual([...s.targetIds].sort((a, b) => a - b), ridgeBox.enemyIds, `Campaign army ${s.id} marked all 3 Landing Ridge enemies`);
+      assert.ok(ridgeBox.enemyIds.includes(s.targetId), `Campaign army ${s.id} committed to a marked enemy`);
+    }
+    assert.ok(afterCampaignRmb.ringPixels > 12, `Marked Campaign enemies display visible target rings (got ${afterCampaignRmb.ringPixels} px)`);
+
+    // 4) Fullscreen virtual cursor RMB drag in actual Act I Campaign
+    await page.keyboard.press('h');
+    const vcResult = await page.evaluate(box => {
+      // Seed virtual cursor at top-left of ridgeBox and simulate Pointer Lock relative drag
+      const rect = document.getElementById('scene').getBoundingClientRect();
+      const startX = box.minX - rect.left, startY = box.minY - rect.top;
+      const endX = box.maxX - rect.left, endY = box.maxY - rect.top;
+      window.__rtsProbe.setVirtualCursor(true, startX, startY);
+      const canvas = document.getElementById('scene');
+      canvas.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 91, pointerType: 'mouse', button: 2, buttons: 2, clientX: box.minX, clientY: box.minY, cancelable: true }));
+      const steps = 6;
+      for (let i = 1; i <= steps; i++) {
+        canvas.dispatchEvent(new PointerEvent('pointermove', {
+          pointerId: 91, pointerType: 'mouse', button: 2, buttons: 2,
+          movementX: (endX - startX) / steps, movementY: (endY - startY) / steps,
+          cancelable: true,
+        }));
+      }
+      canvas.dispatchEvent(new PointerEvent('pointerup', { pointerId: 91, pointerType: 'mouse', button: 2, buttons: 0, cancelable: true }));
+      window.__rtsProbe.setVirtualCursor(false);
+      return window.__rtsProbe.getSquads().map(s => ({ id: s.id, kind: s.tacticalOrder?.kind || null, targetIds: s.tacticalOrder?.targetIds || [] }));
+    }, ridgeBox);
+    for (const s of vcResult) {
+      assert.equal(s.kind, 'attackGroup', `Fullscreen virtual cursor RMB drag issued attackGroup to Campaign army ${s.id}`);
+      assert.deepEqual([...s.targetIds].sort((a, b) => a - b), ridgeBox.enemyIds);
+    }
+
+    // 5) Step combat over time and verify armies actually engage, defeat first marked target, and advance to remaining marked enemies!
+    const combatProgress = await page.evaluate(enemyIds => {
+      const seenTargets = new Set();
+      let minRemaining = enemyIds.length;
+      for (let i = 0; i < 650; i++) {
+        window.__rtsProbe.stepCombat(1, 0.05);
+        for (const s of window.__rtsProbe.getSquads()) {
+          if (s.tacticalOrder?.kind === 'attackGroup' && s.tacticalOrder.targetId) seenTargets.add(s.tacticalOrder.targetId);
+        }
+        const aliveMarked = window.__rtsProbe.getEnemies().filter(e => enemyIds.includes(e.id) && e.hp > 0).length;
+        minRemaining = Math.min(minRemaining, aliveMarked);
+        if (aliveMarked === 0) break;
+      }
+      return { seenTargets: [...seenTargets], minRemaining };
+    }, ridgeBox.enemyIds);
+    assert.ok(combatProgress.seenTargets.length >= 2, `Campaign armies progressed across multiple marked enemies (committed targets: ${combatProgress.seenTargets.join(',')})`);
+    assert.equal(combatProgress.minRemaining, 0, 'Campaign armies defeated all marked Landing Ridge enemies through attackGroup progression');
+
+    assert.deepEqual(errors, [], 'zero console/page errors during Act I Campaign RTS-CTRL-01-C01 test');
+    t.diagnostic('Act I Campaign RTS-CTRL-01-C01 browser acceptance passed cleanly with zero console/page errors');
+  } finally {
+    if (browser) await browser.close();
+    server.close();
+  }
+});
+

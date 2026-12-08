@@ -1530,8 +1530,14 @@ function sanitizeAttackGroupIds(ids){
 function clearOrderQueue(s){
  if(s?.orderQueue)delete s.orderQueue;
 }
+function tacticalOrderFinished(s){
+ const o=s?.tacticalOrder;
+ return !!o&&o.kind==='attackMove'&&o.arrived===true&&o.stage==='idle'&&o.engagementTargetId===undefined&&!(s.route&&s.route.length>0);
+}
 function squadHasActiveOrder(s){
- return !!((s?.route&&s.route.length>0)||s?.tacticalOrder);
+ if(s?.route&&s.route.length>0)return true;
+ if(!s?.tacticalOrder)return false;
+ return !tacticalOrderFinished(s);
 }
 function queuedOrderOrigin(s){
  const q=s?.orderQueue;
@@ -1550,6 +1556,7 @@ function queuedOrderOrigin(s){
    }
   }
  }
+ if((s?.tacticalOrder?.kind==='attackMove'||s?.tacticalOrder?.kind==='defend')&&!tacticalOrderFinished(s)&&s.tacticalOrder.destination)return s.tacticalOrder.destination;
  if(s?.route?.length)return s.route[s.route.length-1];
  if(s?.tacticalOrder?.destination)return s.tacticalOrder.destination;
  return s;
@@ -1572,7 +1579,7 @@ function sanitizeQueuedOrder(s,a){
   const e=liveEnemyById(a.targetId);
   if(!e)return null;
   const tile=Number.isInteger(a.x)&&Number.isInteger(a.z)&&!blocked(a.x,a.z)?{x:a.x,z:a.z}:enemyGroundTile(e);
-  return {type:'attack',targetId:e.id,x:tile.x,z:tile.z};
+  return {type:'attack',targetId:e.id,x:tile.x,z:tile.z,...(a.mode!==undefined&&validTacticalMode(a.mode)?{mode:a.mode}:{})};
  }
  if(a.type==='attackGroup'){
   const targetIds=sanitizeAttackGroupIds(a.targetIds);
@@ -1642,7 +1649,7 @@ function suspendTacticalOrders(){
 function applyManualTarget(s,a,owner,fromQueue=false){
  if(!validManualTarget(s,a,owner))return false;
  if(!fromQueue)clearOrderQueue(s);
- const mode=fromQueue?'neutral':(a.mode??squadTacticalMode(s)),previous=s.tacticalOrder;
+ const mode=fromQueue?(a.mode!==undefined&&validTacticalMode(a.mode)?a.mode:'neutral'):(a.mode??squadTacticalMode(s)),previous=s.tacticalOrder;
  // Ordinary targeting overrides the enemy, not the squad's fixed base order.
  // Explicitly armed Attack-Move/Defense still designates a new destination.
  const base=!fromQueue&&a.mode===undefined&&mode!=='neutral'&&previous?(previous.anchor||previous.destination):a;
@@ -1691,7 +1698,8 @@ function advanceOrderQueue(s){
   if(!s.orderQueue.length)delete s.orderQueue;
   if(next.type==='move'){
    if(blocked(next.x,next.z))continue;
-   if(dist(s,next)<.025)continue;
+   if(dist(s,next)<.025){if(tacticalOrderFinished(s))clearTacticalOrder(s,true);continue;}
+   clearTacticalOrder(s,true);
    if(move(s,next.x,next.z)){
     if(s.route.length){dirty=true;return true;}
    }
@@ -1701,7 +1709,8 @@ function advanceOrderQueue(s){
    const target=liveEnemyById(next.targetId);
    if(!target)continue;
    const tile=enemyGroundTile(target);
-   if(applyManualTarget(s,{type:'attack',targetId:target.id,x:tile.x,z:tile.z},s.owner,true)&&squadHasActiveOrder(s))return true;
+   const cmd={type:'attack',targetId:target.id,x:tile.x,z:tile.z,...(next.mode!==undefined?{mode:next.mode}:{})};
+   if(applyManualTarget(s,cmd,s.owner,true)&&squadHasActiveOrder(s))return true;
    continue;
   }
   if(next.type==='attackGroup'){
@@ -1844,10 +1853,10 @@ function updateManualTargetOrder(s){
  }
  updateAssignedTacticalOrder(s,o);
 }
-function action(sid,a){
- return runLocalMutation('local-squad-action',applyLocalSquadAction,sid,a);
+function action(sid,a,keepArmed=false){
+ return runLocalMutation('local-squad-action',applyLocalSquadAction,sid,a,keepArmed);
 }
-function applyLocalSquadAction(sid,a){
+function applyLocalSquadAction(sid,a,keepArmed=false){
  const focus=viewerFocusSession();
  if(focus)return sid===focus.squad.id&&a.type==='skill'?requestFocusSkill(focus,a.which):false;
  if(['assist','skip-dbno'].includes(a.type)){
@@ -1885,7 +1894,7 @@ function applyLocalSquadAction(sid,a){
   if(net.mode!=='guest'&&!queuing)localMoveTargets.set(sid,{x:a.x,z:a.z});
  }else if(a.type==='hold')localMoveTargets.delete(sid);
  const issued=net.mode==='guest'?sendGuestCommand(sid,a):applyAction(sid,a,net.slot);
- if(issued&&['move','hold','attack','attackGroup','tactical'].includes(a.type)){disarmTacticalCommand();updateTacticalDock();}
+ if(issued&&!keepArmed&&['move','hold','attack','attackGroup','tactical'].includes(a.type)){disarmTacticalCommand();updateTacticalDock();}
  return issued;
 }
 function predictGuestOrder(sid,a,seq){

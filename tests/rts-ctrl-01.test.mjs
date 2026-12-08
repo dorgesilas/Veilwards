@@ -349,10 +349,28 @@ function createRtsHarness() {
     }
   };
 
+  const keyup = (key, props = {}) => {
+    for (const fn of windowHandlers.get('keyup') || []) {
+      fn({ key, code: props.code || '', shiftKey: false, ctrlKey: false, altKey: false, metaKey: false, preventDefault() {}, ...props });
+    }
+  };
+
+  const windowEvent = (type, props = {}) => {
+    for (const fn of windowHandlers.get(type) || []) {
+      fn({
+        pointerId: 1, pointerType: 'mouse', button: 0, buttons: type === 'pointerup' ? 0 : (props.button === 2 ? 2 : 1),
+        clientX: 0, clientY: 0, target: $('hudOverlay'),
+        altKey: false, shiftKey: false, ctrlKey: false, metaKey: false,
+        cancelable: true, preventDefault() {},
+        ...props,
+      });
+    }
+  };
+
   return {
     ctx, pointerHandlers, windowHandlers, docHandlers, sent, fxOps, cameraOperations,
     advanceNow: ms => { nowMs += ms; },
-    startFlatCombat, addSquad, addEnemy, step, pointer, keydown, project,
+    startFlatCombat, addSquad, addEnemy, step, pointer, keydown, keyup, windowEvent, project,
   };
 }
 
@@ -727,3 +745,180 @@ test('RTS-CTRL-01 B04: Drag cancellation safety, zero per-frame pathfinding in q
   assert.equal(gOrder.kind, 'attackGroup', 'Guest restores active attackGroup order');
   assert.deepEqual(gOrder.targetIds, [e1, e2], 'Guest restores active attackGroup targetIds');
 });
+
+test('RTS-CTRL-01-C01-B: Shift Attack Move queuing (LMB & RMB), mode preservation, sequential execution, combat interruption/resumption, mixed sequences, multi-army spacing, and Wire v10 guest sync', () => {
+  const h = createRtsHarness();
+  h.startFlatCombat();
+  const s0 = h.addSquad(0, 2, 7, { type: 'archer', range: 3.5, damage: 45 });
+  const s1 = h.addSquad(0, 2, 9, { type: 'vanguard', range: 1.2, damage: 30 });
+  const eMid = h.addEnemy(701, 6, 4, 35, { damage: 0 });
+  h.addEnemy(799, 17, 13, 500, { damage: 0 }); // keep combat phase active after eMid is defeated
+  runInContext(`replaceViewerSelection([${s0}], ${s0});`, h.ctx);
+
+  // 1) Arm Attack Move (Z), Shift+LMB waypoint A (6,7), Shift+LMB waypoint B (11,7), release Shift
+  h.keydown('z', { code: 'KeyZ' });
+  assert.equal(runInContext('armedTacticalMode', h.ctx), 'attackMove', 'Z arms attackMove');
+  const wpA = h.project(6, 0, 7);
+  const wpB = h.project(11, 0, 7);
+  const wpC = h.project(11, 0, 3);
+  h.pointer('pointerdown', { pointerId: 40, button: 0, buttons: 1, shiftKey: true, clientX: wpA.x, clientY: wpA.y });
+  h.pointer('pointerup', { pointerId: 40, button: 0, buttons: 0, shiftKey: true, clientX: wpA.x, clientY: wpA.y });
+  assert.equal(runInContext('armedTacticalMode', h.ctx), 'attackMove', 'Shift+LMB keeps attackMove armed');
+  assert.deepEqual(plain(runInContext(`squadById(${s0}).tacticalOrder?.destination`, h.ctx)), { x: 6, z: 7 }, 'first Shift+LMB sets active attackMove to A');
+  assert.equal(runInContext(`squadById(${s0}).orderQueue`, h.ctx), undefined, 'no extra queue entry yet for active order');
+
+  h.pointer('pointerdown', { pointerId: 41, button: 0, buttons: 1, shiftKey: true, clientX: wpB.x, clientY: wpB.y });
+  h.pointer('pointerup', { pointerId: 41, button: 0, buttons: 0, shiftKey: true, clientX: wpB.x, clientY: wpB.y });
+  assert.equal(runInContext('armedTacticalMode', h.ctx), 'attackMove', 'second Shift+LMB still keeps attackMove armed');
+  assert.deepEqual(plain(runInContext(`squadById(${s0}).tacticalOrder?.destination`, h.ctx)), { x: 6, z: 7 }, 'active destination A must NOT be replaced by B');
+  assert.deepEqual(plain(runInContext(`squadById(${s0}).orderQueue`, h.ctx)), [{ type: 'tactical', mode: 'attackMove', x: 11, z: 7 }], 'B is queued as attackMove behind A');
+
+  // Releasing Shift disarms cleanly without altering active or queued orders
+  h.keyup('Shift');
+  assert.equal(runInContext('armedTacticalMode', h.ctx), 'neutral', 'releasing Shift disarms tactical mode');
+
+  // 2) Step through A: squad engages en-route enemy eMid (6,4), kills it, resumes A (6,7), then advances to B (11,7)
+  let visitedA = false, engagedMid = false;
+  for (let i = 0; i < 420; i++) {
+    h.step(1, 0.05);
+    const snap = plain(runInContext(`(() => { const s = squadById(${s0}); return { x: s.x, z: s.z, stage: s.tacticalOrder?.stage, arrived: !!s.tacticalOrder?.arrived, dest: s.tacticalOrder?.destination, qLen: s.orderQueue?.length || 0, eHp: state.enemies.find(e=>e.id===${eMid})?.hp ?? 0 }; })()`, h.ctx));
+    if (snap.stage === 'engage') engagedMid = true;
+    if (Math.hypot(snap.x - 6, snap.z - 7) < 0.25) visitedA = true;
+    if (visitedA && Math.hypot(snap.x - 11, snap.z - 7) < 0.05 && snap.arrived && snap.qLen === 0) break;
+  }
+  assert.equal(engagedMid, true, 'attackMove engages enemy encountered along the route');
+  assert.equal(visitedA, true, 'squad reaches intermediate attackMove destination A without skipping it');
+  assert.equal(runInContext(`(state.enemies.find(e=>e.id===${eMid})?.hp ?? 0) <= 0`, h.ctx), true, 'en-route enemy was defeated');
+  const afterAB = plain(runInContext(`(() => { const s = squadById(${s0}); return { x: s.x, z: s.z, qLen: s.orderQueue?.length || 0, arrived: s.tacticalOrder?.arrived }; })()`, h.ctx));
+  assert.ok(Math.hypot(afterAB.x - 11, afterAB.z - 7) < 0.15, 'squad sequentially arrives at queued attackMove destination B');
+  assert.equal(afterAB.qLen, 0, 'queue drains after B completes');
+  assert.equal(afterAB.arrived, true, 'final attackMove remains arrived');
+
+  // 3) Mixed sequence: Move -> Attack Move -> Move (verifies finished attackMove yields to queued Move without pulling back)
+  const pM1 = h.project(9, 0, 7);
+  const pAM = h.project(9, 0, 4);
+  const pM2 = h.project(6, 0, 4);
+  h.advanceNow(150);
+  // Ordinary RMB move to (9,7)
+  h.pointer('pointerdown', { pointerId: 42, button: 2, buttons: 2, clientX: pM1.x, clientY: pM1.y });
+  h.pointer('pointerup', { pointerId: 42, button: 2, buttons: 0, clientX: pM1.x, clientY: pM1.y });
+  // Arm Z + Shift+RMB Attack Move to (9,4)
+  h.keydown('z', { code: 'KeyZ' });
+  h.advanceNow(150);
+  h.pointer('pointerdown', { pointerId: 43, button: 2, buttons: 2, shiftKey: true, clientX: pAM.x, clientY: pAM.y });
+  h.pointer('pointerup', { pointerId: 43, button: 2, buttons: 0, shiftKey: true, clientX: pAM.x, clientY: pAM.y });
+  assert.equal(runInContext('armedTacticalMode', h.ctx), 'attackMove', 'Shift+RMB keeps attackMove armed');
+  h.keyup('Shift');
+  assert.equal(runInContext('armedTacticalMode', h.ctx), 'neutral', 'Shift keyup disarms after Shift+RMB');
+  // Shift+RMB ordinary Move to (6,4)
+  h.advanceNow(150);
+  h.pointer('pointerdown', { pointerId: 44, button: 2, buttons: 2, shiftKey: true, clientX: pM2.x, clientY: pM2.y });
+  h.pointer('pointerup', { pointerId: 44, button: 2, buttons: 0, shiftKey: true, clientX: pM2.x, clientY: pM2.y });
+
+  const mixedQ = plain(runInContext(`squadById(${s0}).orderQueue`, h.ctx));
+  assert.deepEqual(mixedQ, [
+    { type: 'tactical', mode: 'attackMove', x: 9, z: 4 },
+    { type: 'move', x: 6, z: 4 },
+  ], 'Move -> Attack Move -> Move queues both entries with preserved types');
+
+  let hitM1 = false, hitAM = false;
+  for (let i = 0; i < 360; i++) {
+    h.step(1, 0.05);
+    const s = plain(runInContext(`(() => { const u = squadById(${s0}); return { x: u.x, z: u.z, kind: u.tacticalOrder?.kind || null, qLen: u.orderQueue?.length || 0, rLen: u.route.length }; })()`, h.ctx));
+    if (Math.hypot(s.x - 9, s.z - 7) < 0.25) hitM1 = true;
+    if (hitM1 && Math.hypot(s.x - 9, s.z - 4) < 0.25) hitAM = true;
+    if (hitAM && Math.hypot(s.x - 6, s.z - 4) < 0.15 && s.rLen === 0 && s.qLen === 0) break;
+  }
+  assert.equal(hitM1, true, 'mixed sequence reaches initial Move tile');
+  assert.equal(hitAM, true, 'mixed sequence reaches intermediate Attack Move tile');
+  const endMixed = plain(runInContext(`(() => { const u = squadById(${s0}); return { x: u.x, z: u.z, order: u.tacticalOrder || null }; })()`, h.ctx));
+  assert.ok(Math.hypot(endMixed.x - 6, endMixed.z - 4) < 0.15, 'mixed sequence finishes at final Move tile');
+  assert.equal(endMixed.order, null, 'final ordinary Move clears prior finished attackMove tacticalOrder');
+
+  // 4) Standard non-Shift replacement clears existing queue & replaces order
+  h.keydown('z', { code: 'KeyZ' });
+  h.pointer('pointerdown', { pointerId: 45, button: 0, buttons: 1, shiftKey: true, clientX: wpA.x, clientY: wpA.y });
+  h.pointer('pointerup', { pointerId: 45, button: 0, buttons: 0, shiftKey: true, clientX: wpA.x, clientY: wpA.y });
+  h.pointer('pointerdown', { pointerId: 46, button: 0, buttons: 1, shiftKey: true, clientX: wpB.x, clientY: wpB.y });
+  h.pointer('pointerup', { pointerId: 46, button: 0, buttons: 0, shiftKey: true, clientX: wpB.x, clientY: wpB.y });
+  assert.equal(runInContext(`squadById(${s0}).orderQueue.length`, h.ctx), 1);
+  // Non-shift LMB replaces immediately and disarms
+  h.pointer('pointerdown', { pointerId: 47, button: 0, buttons: 1, shiftKey: false, clientX: wpC.x, clientY: wpC.y });
+  h.pointer('pointerup', { pointerId: 47, button: 0, buttons: 0, shiftKey: false, clientX: wpC.x, clientY: wpC.y });
+  assert.equal(runInContext('armedTacticalMode', h.ctx), 'neutral', 'non-Shift click disarms tactical mode');
+  assert.equal(runInContext(`squadById(${s0}).orderQueue`, h.ctx), undefined, 'non-Shift click clears queued orders');
+  assert.deepEqual(plain(runInContext(`squadById(${s0}).tacticalOrder?.destination`, h.ctx)), { x: 11, z: 3 }, 'non-Shift click replaces destination');
+
+  // 5) Multi-army Shift Attack Move destination spacing
+  runInContext(`replaceViewerSelection([${s0}, ${s1}], ${s0});`, h.ctx);
+  h.keydown('z', { code: 'KeyZ' });
+  const multiA = h.project(12, 0, 8), multiB = h.project(15, 0, 8);
+  h.pointer('pointerdown', { pointerId: 48, button: 0, buttons: 1, shiftKey: true, clientX: multiA.x, clientY: multiA.y });
+  h.pointer('pointerup', { pointerId: 48, button: 0, buttons: 0, shiftKey: true, clientX: multiA.x, clientY: multiA.y });
+  h.pointer('pointerdown', { pointerId: 49, button: 0, buttons: 1, shiftKey: true, clientX: multiB.x, clientY: multiB.y });
+  h.pointer('pointerup', { pointerId: 49, button: 0, buttons: 0, shiftKey: true, clientX: multiB.x, clientY: multiB.y });
+  h.keyup('Shift');
+  const d0 = plain(runInContext(`squadById(${s0}).orderQueue?.[0]`, h.ctx));
+  const d1 = plain(runInContext(`squadById(${s1}).orderQueue?.[0]`, h.ctx));
+  assert.equal(d0.type, 'tactical'); assert.equal(d0.mode, 'attackMove');
+  assert.equal(d1.type, 'tactical'); assert.equal(d1.mode, 'attackMove');
+  assert.ok(Math.hypot(d0.x - d1.x, d0.z - d1.z) >= 1.0, 'multi-army queued attackMove assigns distinct spaced tiles');
+
+  // 6) Host/Guest Wire v10 validation of queued attackMove orders
+  const sGuest = h.addSquad(1, 3, 11);
+  runInContext(`net.mode = 'host'; net.slot = 0; net.peers.set('peer-g', 1);`, h.ctx);
+  h.sent.length = 0;
+  runInContext(`acts.cmd.onMessage({ squadId: ${sGuest}, seq: 1, action: { type: 'tactical', mode: 'attackMove', x: 7, z: 11 } }, { peerId: 'peer-g' });`, h.ctx);
+  assert.equal(h.sent.at(-1).payload.accepted, true, 'Host accepts guest initial attackMove');
+  runInContext(`acts.cmd.onMessage({ squadId: ${sGuest}, seq: 2, action: { type: 'tactical', mode: 'attackMove', x: 11, z: 11, queue: true } }, { peerId: 'peer-g' });`, h.ctx);
+  assert.equal(h.sent.at(-1).payload.accepted, true, 'Host accepts guest queued attackMove');
+  const pkt = plain(runInContext('packState()', h.ctx));
+  assert.deepEqual(pkt.orderQueuesById[sGuest], [{ type: 'tactical', mode: 'attackMove', x: 11, z: 11 }], 'Wire v10 snapshot carries queued attackMove');
+});
+
+test('RTS-CTRL-01-C01-A: RMB enemy group targeting survives lostpointercapture, HUD-edge release, upper-body box drags, and fractional DPI rect', () => {
+  const h = createRtsHarness();
+  h.startFlatCombat();
+  const s0 = h.addSquad(0, 3, 7, { type: 'archer', range: 4.5, damage: 30 });
+  const s1 = h.addSquad(0, 3, 9, { type: 'vanguard', range: 1.2, damage: 30 });
+  const e1 = h.addEnemy(801, 9, 6, 80, { damage: 0 });
+  const e2 = h.addEnemy(802, 11, 6, 80, { damage: 0 });
+  runInContext(`replaceViewerSelection([${s0}, ${s1}], ${s0});`, h.ctx);
+
+  // 1) lostpointercapture mid-drag + release over HUD (window pointerup) must STILL mark and attack enclosed enemies
+  const e1P = h.project(9, 0.52, 6), e2P = h.project(11, 0.52, 6);
+  h.advanceNow(150);
+  h.pointer('pointerdown', { pointerId: 60, button: 2, buttons: 2, clientX: e1P.x - 30, clientY: e1P.y - 30 });
+  h.pointer('pointermove', { pointerId: 60, button: 2, buttons: 2, clientX: e1P.x + 10, clientY: e1P.y + 10 });
+  // Simulate capture drop (even with buttons: 0 as some browsers emit on lostpointercapture)
+  h.pointer('lostpointercapture', { pointerId: 60, button: 2, buttons: 0 });
+  assert.ok(runInContext('cameraGesture?.groupTarget', h.ctx), 'lostpointercapture does NOT cancel active mouse RMB drag');
+  // Continue drag & release over HUD via window capture listeners
+  h.windowEvent('pointermove', { pointerId: 60, button: 2, buttons: 2, clientX: e2P.x + 30, clientY: e2P.y + 30 });
+  h.windowEvent('pointerup', { pointerId: 60, button: 2, buttons: 0, clientX: e2P.x + 30, clientY: e2P.y + 30 });
+
+  assert.equal(runInContext(`squadById(${s0}).tacticalOrder?.kind`, h.ctx), 'attackGroup', 'HUD-released RMB drag issues attackGroup to squad 0');
+  assert.equal(runInContext(`squadById(${s1}).tacticalOrder?.kind`, h.ctx), 'attackGroup', 'HUD-released RMB drag issues attackGroup to squad 1');
+  assert.deepEqual(plain(runInContext(`squadById(${s0}).tacticalOrder?.targetIds`, h.ctx)), [e1, e2]);
+
+  // 2) Tight drag touching only an enemy's upper bodyPickEllipse still captures that enemy
+  runInContext(`clearTacticalOrder(squadById(${s0})); clearTacticalOrder(squadById(${s1}));`, h.ctx);
+  const area = plain(runInContext(`bodyPickEllipse(9, 0, 6, 1, false, false)`, h.ctx));
+  // Place box strictly above e1's center/base points but intersecting the top edge of its body ellipse
+  const tightHits = plain(runInContext(`liveEnemiesInRect({x:${area.center.x - 6},y:${area.center.y - area.ry - 4}},{x:${area.center.x + 6},y:${area.center.y - area.ry + 3}}).map(e=>e.id)`, h.ctx));
+  assert.deepEqual(tightHits, [e1], 'body-ellipse intersection matches tight upper-silhouette drags');
+
+  // 3) Fractional rect.left / rect.top (e.g., Windows 125% DPI) never cancels active drag via canvasPos
+  let resizeCalls = 0;
+  h.ctx.resize = () => { resizeCalls++; runInContext('cancelViewportGestures()', h.ctx); };
+  h.ctx.canvas.getBoundingClientRect = () => ({ left: 0.4, top: 0.4, width: 960.2, height: 540.2, right: 960.6, bottom: 540.6 });
+  h.ctx.playableView = { left: 0, top: 0, w: 960, h: 540 };
+  h.ctx.viewportNeedsMeasure = false;
+  h.advanceNow(150);
+  h.pointer('pointerdown', { pointerId: 61, button: 2, buttons: 2, clientX: e1P.x - 25, clientY: e1P.y - 25 });
+  h.pointer('pointermove', { pointerId: 61, button: 2, buttons: 2, clientX: e2P.x + 25, clientY: e2P.y + 25 });
+  h.pointer('pointerup', { pointerId: 61, button: 2, buttons: 0, clientX: e2P.x + 25, clientY: e2P.y + 25 });
+  assert.equal(resizeCalls, 0, 'fractional DPI rect.left/top does not trigger spurious resize/cancelViewportGestures');
+  assert.equal(runInContext(`squadById(${s0}).tacticalOrder?.kind`, h.ctx), 'attackGroup', 'RMB drag completes cleanly under fractional DPI rect');
+});
+

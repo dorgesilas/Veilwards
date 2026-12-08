@@ -390,7 +390,7 @@ formationDismiss.addEventListener('wheel',e=>e.preventDefault(),{passive:false})
 function canvasPos(e){
  const rect=canvas.getBoundingClientRect();
  if(viewportNeedsMeasure||Math.round(rect.width)!==playableView.w||Math.round(rect.height)!==playableView.h||
-    rect.left!==playableView.left||rect.top!==playableView.top)resize(rect);
+    Math.round(rect.left)!==playableView.left||Math.round(rect.top)!==playableView.top)resize(rect);
  if(typeof virtualCursor!=='undefined'&&virtualCursor.active){
   return {x:virtualCursor.x,y:virtualCursor.y};
  }
@@ -498,7 +498,7 @@ function updateTacticalDock(){
 function armTacticalMode(mode){
  if(!validTacticalMode(mode))return;
  if(mode!=='neutral'&&net.mode==='guest'&&!net.tacticalSupported)return notify('These modes require a v4.43 host.',1.8);
- armedTacticalMode=mode;hover=null;dirty=true;updateTacticalDock();
+ keepArmedWhileShift=false;armedTacticalMode=mode;hover=null;dirty=true;updateTacticalDock();
 }
 for(const mode of TACTICAL_MODES)$('tactical-'+mode).onclick=()=>armTacticalMode(mode);
 function defensivePlacementPreview(){
@@ -568,6 +568,11 @@ function pointInScreenRect(pt,rect){
  return !!pt&&Number.isFinite(pt.x)&&Number.isFinite(pt.y)&&
   pt.x>=rect.minX&&pt.x<=rect.maxX&&pt.y>=rect.minY&&pt.y<=rect.maxY;
 }
+function ellipseIntersectsScreenRect(area,rect){
+ if(!area?.center||!Number.isFinite(area.center.x)||!Number.isFinite(area.center.y)||!(area.rx>0)||!(area.ry>0))return false;
+ const nx=clamp(area.center.x,rect.minX,rect.maxX),ny=clamp(area.center.y,rect.minY,rect.maxY);
+ return Math.hypot((nx-area.center.x)/area.rx,(ny-area.center.y)/area.ry)<=1;
+}
 function controllableSquadsInRect(a,b){
  if(state?.phase!=='combat')return [];
  const rect=screenRectFromPoints(a,b);
@@ -577,7 +582,8 @@ function controllableSquadsInRect(a,b){
   // Strictly army-level authoritative position, never individual cosmetic soldiers.
   const y=terrain(s.x,s.z);
   const center=project(s.x,y+.45,s.z),base=project(s.x,y,s.z);
-  if(pointInScreenRect(center,rect)||pointInScreenRect(base,rect))hits.push(s);
+  const area=bodyPickEllipse(s.x,y,s.z,s.archetype==='lone'?1.22:1,true,false);
+  if(pointInScreenRect(center,rect)||pointInScreenRect(base,rect)||ellipseIntersectsScreenRect(area,rect))hits.push(s);
  }
  return hits.sort((x,y)=>x.id-y.id);
 }
@@ -588,8 +594,10 @@ function liveEnemiesInRect(a,b){
  for(const e of state.enemies||[]){
   if(!e||e.hp<=0||e.dormant)continue;
   const y=terrain(e.x,e.z);
+  const scale=e.kind==='brute'?1.28:e.kind==='swift'?.90:1;
   const center=project(e.x,y+.52,e.z),base=project(e.x,y,e.z);
-  if(pointInScreenRect(center,rect)||pointInScreenRect(base,rect))hits.push(e);
+  const area=bodyPickEllipse(e.x,y,e.z,scale,false,false);
+  if(pointInScreenRect(center,rect)||pointInScreenRect(base,rect)||ellipseIntersectsScreenRect(area,rect))hits.push(e);
  }
  return hits.sort((x,y)=>x.id-y.id);
 }
@@ -621,13 +629,14 @@ function rmbClickAt(p,queue=false){
  if(net.frameFatal)return false;
  if(state.phase==='showcase')return showcaseCommandAt(p,true,null);
  if(viewerFocusSession())return false;
- if(state.phase!=='combat'){disarmTacticalCommand();return false;}
+ if(state.phase!=='combat'){keepArmedWhileShift=false;disarmTacticalCommand();return false;}
  const enemy=findEnemy(p);
  if(enemy){
   const dest=typeof enemyGroundTile==='function'?enemyGroundTile(enemy):{x:Math.round(enemy.x),z:Math.round(enemy.z)};
   const cmd=tacticalBattlefieldAction(dest,enemy,false);
   if(queue)cmd.queue=true;
-  return issueArmedBattlefieldOrder(cmd);
+  const keepArmed=queue===true&&armedTacticalMode!=='neutral';
+  return issueArmedBattlefieldOrder(cmd,keepArmed);
  }
  return commandAt(p,true,null,null,false,null,queue);
 }
@@ -665,17 +674,18 @@ function spacedSquadDestinations(squads,destination,queuing=false){
  }
  return result;
 }
-function issueArmedBattlefieldOrder(a){
- return runLocalMutation('local-group-order',applyArmedBattlefieldOrder,a);
+let keepArmedWhileShift=false;
+function issueArmedBattlefieldOrder(a,keepArmed=false){
+ return runLocalMutation('local-group-order',applyArmedBattlefieldOrder,a,keepArmed);
 }
-function applyArmedBattlefieldOrder(a){
+function applyArmedBattlefieldOrder(a,keepArmed=false){
  if(viewerFocusSession())return false;
  if(!['move','hold','attack','attackGroup','tactical'].includes(a?.type)||
     (!['hold','attackGroup'].includes(a.type)&&(!Number.isInteger(a.x)||!Number.isInteger(a.z)||blocked(a.x,a.z)))){
-  disarmTacticalCommand();updateTacticalDock();return false;
+  keepArmedWhileShift=false;disarmTacticalCommand();updateTacticalDock();return false;
  }
  reconcileViewerControls();const squads=selectedCommandableSquads(),mode=armedTacticalMode;
- if(!squads.length){disarmTacticalCommand();updateTacticalDock();return false;}
+ if(!squads.length){keepArmedWhileShift=false;disarmTacticalCommand();updateTacticalDock();return false;}
  const spaced=squads.length>1&&(a.type==='move'||a.type==='tactical'||(a.type==='attack'&&a.mode!==undefined&&mode!=='neutral'))?
   spacedSquadDestinations(squads,a,a.queue===true):null;
  let issued=0;
@@ -689,11 +699,15 @@ function applyArmedBattlefieldOrder(a){
    const base=s.tacticalOrder?.anchor||s.tacticalOrder?.destination;
    if(!command.queue&&base&&squadTacticalMode(s)!=='neutral'){command.x=base.x;command.z=base.z;}
   }
-  if(action(s.id,command))issued++;
+  if(action(s.id,command,keepArmed))issued++;
  }
- // Input is one-shot even on partial/zero acceptance. Assignments are untouched
- // by a cancellation; per-squad guest prediction/ack cleanup stays unchanged.
- disarmTacticalCommand();updateTacticalDock();
+ // Input is one-shot unless Shift is held to queue repeated armed orders;
+ // releasing Shift disarms the mode cleanly without altering assigned orders.
+ if(keepArmed&&armedTacticalMode!=='neutral'){
+  keepArmedWhileShift=true;updateTacticalDock();
+ }else{
+  keepArmedWhileShift=false;disarmTacticalCommand();updateTacticalDock();
+ }
  if(issued<squads.length)notify(`Orders issued: ${issued}/${squads.length}. Some squads or destinations were unavailable.`,1.8);
  return issued>0;
 }
@@ -701,8 +715,8 @@ function commandAt(p,forced=false,pressedId=null,pressedEnemy=null,toggle=false,
  if(net.frameFatal)return false;
  if(state.phase==='showcase')return showcaseCommandAt(p,forced,pressedId);
  if(viewerFocusSession())return false;
- if(state.phase!=='combat'){disarmTacticalCommand();return false;}
- if(state.training&&trainingPlacementArmed&&!forced){disarmTacticalCommand();const tile=pickTile(p);if(tile)trainingSpawnAt(tile.x,tile.z);else notify('Tap a tile within the training field.',1.5);return;}
+ if(state.phase!=='combat'){keepArmedWhileShift=false;disarmTacticalCommand();return false;}
+ if(state.training&&trainingPlacementArmed&&!forced){keepArmedWhileShift=false;disarmTacticalCommand();const tile=pickTile(p);if(tile)trainingSpawnAt(tile.x,tile.z);else notify('Tap a tile within the training field.',1.5);return;}
  // Tapping a moving figure should select the unit beneath the original press,
  // even if it has marched away before pointerup. Right-click forces a ground
  // order (bypassing selection/targeting) using the one-shot armed mode.
@@ -724,6 +738,7 @@ function commandAt(p,forced=false,pressedId=null,pressedEnemy=null,toggle=false,
  }
  const clicked=!forced&&pressed?.alive&&!pressed.retired?pressed:picked?.unit;
  if(clicked){setSelected(clicked.id,toggle);return}
+ const keepArmed=queue===true&&armedTacticalMode!=='neutral';
  // Press-lock enemies too. A dead/removed pressed enemy consumes the tap.
  if(!forced){
   const enemy=pressedEnemy!==null?state.enemies.find(e=>e.id===pressedEnemy.id&&e.hp>0):picked?.enemy;
@@ -731,17 +746,18 @@ function commandAt(p,forced=false,pressedId=null,pressedEnemy=null,toggle=false,
    if(enemy){const destination=pressedEnemy?.destination||{x:Math.round(enemy.x),z:Math.round(enemy.z)};
     const cmd=tacticalBattlefieldAction(destination,enemy);
     if(queue)cmd.queue=true;
-    issueArmedBattlefieldOrder(cmd);}
-   if(!enemy){disarmTacticalCommand();updateTacticalDock();}
+    issueArmedBattlefieldOrder(cmd,keepArmed);}
+   if(!enemy&&!keepArmed){keepArmedWhileShift=false;disarmTacticalCommand();updateTacticalDock();}
    return;
   }
  }
  if(tile&&!blocked(tile.x,tile.z)){
   const cmd=tacticalBattlefieldAction({x:tile.x,z:tile.z},null,forced);
   if(queue)cmd.queue=true;
-  return issueArmedBattlefieldOrder(cmd);
+  return issueArmedBattlefieldOrder(cmd,keepArmed);
  }
- disarmTacticalCommand();updateTacticalDock();notify('That tile is blocked or outside the battlefield.',1.2);return false;
+ if(!keepArmed){keepArmedWhileShift=false;disarmTacticalCommand();updateTacticalDock();}
+ notify('That tile is blocked or outside the battlefield.',1.2);return false;
 }
 // Camera gestures are intentionally decoupled from click orders. Any drag,
 // pinch or two-finger twist cancels the tap, including when over a soldier.
@@ -762,6 +778,7 @@ function cancelViewportGestures(){
 }
 function cancelSessionInput(){
  cancelViewportGestures();
+ keepArmedWhileShift=false;
  trainingPlacementArmed=false;disarmTacticalCommand();
 }
 function gesturePair(){
@@ -1108,8 +1125,8 @@ if(typeof document!=='undefined'&&document.addEventListener){
 if(typeof window!=='undefined'&&typeof getDesktopCameraDiagnostics==='function'){
  window.__veilwardsCameraDiag=getDesktopCameraDiagnostics;
 }
-canvas.addEventListener('mousedown',e=>{if(e.button===1&&e.cancelable)e.preventDefault();});
-canvas.addEventListener('auxclick',e=>{if(e.button===1&&e.cancelable)e.preventDefault();});
+canvas.addEventListener('mousedown',e=>{if((e.button===1||e.button===2)&&e.cancelable)e.preventDefault();});
+canvas.addEventListener('auxclick',e=>{if((e.button===1||e.button===2)&&e.cancelable)e.preventDefault();});
 canvas.addEventListener('pointerdown',e=>{
  if(net.frameFatal)return;
  const vcActive=typeof virtualCursor!=='undefined'&&virtualCursor.active;
@@ -1175,7 +1192,7 @@ canvas.addEventListener('pointerdown',e=>{
   cameraGesture={pid:e.pointerId,button:e.button,pointerType:e.pointerType,start:p,last:p,dragDist:0,pressedId:unit?.id??null,
    pressedDowned:downed?.id??null,
    pressedEnemy:enemy?{id:enemy.id,destination:{x:Math.round(enemy.x),z:Math.round(enemy.z)}}:null,dragged:false,
-   orbit:!!e.altKey,middlePan:isMiddle&&!e.altKey,boxSelect,groupTarget,multi:false,pair:null,toggle:!!e.shiftKey,queue:!!e.shiftKey};
+   orbit:!!e.altKey,middlePan:isMiddle&&!e.altKey,boxSelect,groupTarget,virtual:vcActive,multi:false,pair:null,toggle:!!e.shiftKey,queue:!!e.shiftKey};
  }else if(cameraGesture){
   cameraGesture.multi=true;cameraGesture.dragged=true;cameraGesture.boxSelect=false;cameraGesture.groupTarget=false;cameraGesture.pair=gesturePair();
  }
@@ -1318,22 +1335,24 @@ function finishCanvasPointer(e,cancelled=false){
   releaseFocusMouse(cancelled?'cancel':'release');
   return;
  }
- const p=canvasPos(e),known=activeCanvasPointers.has(e.pointerId);
+ const g=cameraGesture;
+ const known=activeCanvasPointers.has(e.pointerId)||!!(g?.virtual&&g.pid===e.pointerId&&typeof virtualCursor!=='undefined'&&virtualCursor.active);
  if(!known){
-  if(cancelled&&cameraGesture?.pid===e.pointerId)clearStaleCanvasPointers('cancelled-unknown-pid');
+  if(cancelled&&g?.pid===e.pointerId)clearStaleCanvasPointers('cancelled-unknown-pid');
   return;
  }
- const g=cameraGesture;
  activeCanvasPointers.delete(e.pointerId);
  const hadRtsDrag=!!(g&&(g.boxSelect||g.groupTarget)&&g.dragged);
  if(!activeCanvasPointers.size)cameraGesture=null;
  else if(cameraGesture){cameraGesture.multi=true;cameraGesture.dragged=true;cameraGesture.boxSelect=false;cameraGesture.groupTarget=false;cameraGesture.pair=gesturePair();}
+ const rawP=canvasPos(e);
+ const p=Number.isFinite(rawP?.x)&&Number.isFinite(rawP?.y)?rawP:(g?.last||rawP);
  if(!cancelled&&g&&!g.multi&&g.pid===e.pointerId){
   if(g.boxSelect){
    if(g.dragged){
     applyBoxSelection(g.start,p,g.toggle||!!e.shiftKey);
    }else if(Math.hypot(p.x-g.start.x,p.y-g.start.y)<10){
-    commandAt(p,false,g.pressedId,g.pressedEnemy,g.toggle,g.pressedDowned);
+    commandAt(p,false,g.pressedId,g.pressedEnemy,g.toggle,g.pressedDowned,g.toggle||!!e.shiftKey);
    }
   }else if(g.groupTarget){
    virtualRightHandledAt=performance.now();
@@ -1343,16 +1362,38 @@ function finishCanvasPointer(e,cancelled=false){
     rmbClickAt(p,g.queue||!!e.shiftKey);
    }
   }else if(g.button!==1&&!g.dragged&&Math.hypot(p.x-g.start.x,p.y-g.start.y)<(e.pointerType==='touch'?20:10)){
-   commandAt(p,false,g.pressedId,g.pressedEnemy,g.toggle,g.pressedDowned);
+   commandAt(p,false,g.pressedId,g.pressedEnemy,g.toggle,g.pressedDowned,g.toggle||!!e.shiftKey);
   }
  }
- if(cancelled||g?.dragged||g?.multi){disarmTacticalCommand();updateTacticalDock();}
+ if(cancelled||g?.dragged||g?.multi){keepArmedWhileShift=false;disarmTacticalCommand();updateTacticalDock();}
  if(hadRtsDrag)dirty=true;
  hover=null;
 }
+function updateWindowRtsDrag(e){
+ if(!cameraGesture||cameraGesture.pid!==e.pointerId||cameraGesture.multi||!(cameraGesture.boxSelect||cameraGesture.groupTarget))return false;
+ if(e.pointerType==='mouse'&&Number.isInteger(e.buttons)){
+  if((cameraGesture.button===0&&!(e.buttons&1))||(cameraGesture.button===2&&!(e.buttons&2))){
+   finishCanvasPointer(e,true);
+   return true;
+  }
+ }
+ const raw=canvasPos(e);
+ const p={x:clamp(raw.x,0,playableView.w),y:clamp(raw.y,0,playableView.h)};
+ activeCanvasPointers.set(e.pointerId,p);
+ cameraGesture.last=p;
+ if(Math.hypot(p.x-cameraGesture.start.x,p.y-cameraGesture.start.y)>RTS_DRAG_THRESHOLD)cameraGesture.dragged=true;
+ if(cameraGesture.dragged){hover=null;dirty=true;}
+ return true;
+}
 canvas.addEventListener('pointerup',localMutationHandler('local-battlefield-pointer',finishCanvasPointer));
 canvas.addEventListener('pointercancel',e=>finishCanvasPointer(e,true));
-canvas.addEventListener('lostpointercapture',e=>finishCanvasPointer(e,true));
+canvas.addEventListener('lostpointercapture',e=>{
+ // Mouse RTS box-select / RMB group-target drags are tracked on window as well,
+ // so dropping pointer capture (Pointer Lock, HUD overlay, macOS contextmenu)
+ // must not discard an active drag before pointerup.
+ if(cameraGesture&&cameraGesture.pid===e.pointerId&&(cameraGesture.boxSelect||cameraGesture.groupTarget)&&e.pointerType!=='touch')return;
+ finishCanvasPointer(e,true);
+});
 // MouseEvent is delivered for each button release. PointerEvent is only
 // delivered when the final button in a mouse chord is released.
 window.addEventListener('mouseup',e=>{if(e.button===0)releaseFocusMouse('release');},true);
@@ -1399,6 +1440,7 @@ if(typeof window!=='undefined'&&window.addEventListener){
   if(typeof virtualCursor!=='undefined'&&virtualCursor.active)return;
   if(e.pointerType==='touch')return;
   if(e.target===canvas)return;
+  if(updateWindowRtsDrag(e))return;
   if(e.target===stage||(typeof gameRoot!=='undefined'&&e.target===gameRoot)){
    const p=canvasPos(e);
    if(p.x>=0&&p.x<=playableView.w&&p.y>=0&&p.y<=playableView.h){
@@ -1408,6 +1450,15 @@ if(typeof window!=='undefined'&&window.addEventListener){
    }
   }
   if(typeof cancelDesktopEdgePan==='function')cancelDesktopEdgePan();
+ },true);
+ window.addEventListener('pointerup',e=>{
+  if(e.target===canvas)return;
+  if(cameraGesture&&cameraGesture.pid===e.pointerId&&(cameraGesture.boxSelect||cameraGesture.groupTarget)){
+   localMutationHandler('local-battlefield-pointer',finishCanvasPointer)(e);
+  }
+ },true);
+ window.addEventListener('contextmenu',e=>{
+  if(cameraGesture?.button===2||performance.now()-virtualRightHandledAt<120)e.preventDefault();
  },true);
  window.addEventListener('focus',()=>{
   clearStaleCanvasPointers('window-focus');
@@ -1676,7 +1727,7 @@ $('resetBtn').onclick=$('playAgain').onclick=()=>{
  if(net.frameFatal)return exitFrameFailure();
  return runLocalMutation('local-return-to-menu',net.mode==='guest'||net.mode==='host'?leaveLocal:reset);
 };
-window.addEventListener('keyup',e=>{const k=e.key.toLowerCase();focusView.keys.delete(k);if(typeof desktopCameraKeys!=='undefined')desktopCameraKeys.delete(k);});
+window.addEventListener('keyup',e=>{const k=e.key.toLowerCase();focusView.keys.delete(k);if(typeof desktopCameraKeys!=='undefined')desktopCameraKeys.delete(k);if(k==='shift'&&keepArmedWhileShift){keepArmedWhileShift=false;disarmTacticalCommand();updateTacticalDock();}});
 window.addEventListener('blur',()=>typeof handleWindowBlur==='function'?handleWindowBlur():(focusView.lastMouse=null,cancelViewportGestures()));
 window.addEventListener('keydown',e=>{
  if(net.frameFatal)return;
@@ -1737,7 +1788,7 @@ window.addEventListener('keydown',e=>{
  }
  if(k==='escape'&&e.repeat)return;
  if(k==='escape'&&cameraGesture&&(cameraGesture.boxSelect||cameraGesture.groupTarget)){e.preventDefault();clearStaleCanvasPointers('escape-rts-drag');return;}
- if(k==='escape'&&armedTacticalMode!=='neutral'){e.preventDefault();disarmTacticalCommand();updateTacticalDock();return;}
+ if(k==='escape'&&armedTacticalMode!=='neutral'){e.preventDefault();keepArmedWhileShift=false;disarmTacticalCommand();updateTacticalDock();return;}
 
  if(['home','arrowup','arrowdown','arrowleft','arrowright','[',']','+','-','='].includes(k)){
   e.preventDefault();
