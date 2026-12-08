@@ -139,13 +139,29 @@ const MAX_CONTROL_GROUPS=8; // Independent of MAX_SLOTS deployment capacity.
 const controlGroups=Array.from({length:MAX_CONTROL_GROUPS},()=>new Set());
 const rosterOrder=[];
 const knownControlSquads=new Set();
+const rosterArrangedLeft=new Set(),rosterArrangedRight=new Set();
+let rosterAutoArrangeLocked=false;
 let controlRunId=null,controlOwner=0,initialSelectionPending=true;
 const GROUP_DESTINATION_GAP=1.25; // Center spacing at command time; no formation/stat change.
+function isMobileTouchLayout(){
+ return typeof window!=='undefined'&&typeof window.matchMedia==='function'&&window.matchMedia('(pointer:coarse)').matches;
+}
+function isRosterAutoArrangeLocked(){return rosterAutoArrangeLocked;}
+function setRosterAutoArrangeLocked(locked){
+ rosterAutoArrangeLocked=!!locked;
+ if(typeof syncRosterLockUI==='function')syncRosterLockUI();
+ return rosterAutoArrangeLocked;
+}
+function toggleRosterAutoArrangeLock(){
+ return setRosterAutoArrangeLocked(!rosterAutoArrangeLocked);
+}
 function commandableSquad(s){return !!s?.alive&&!s.retired&&s.owner===net.slot;}
 function clearViewerControls(){
  cancelSessionInput();
  selectedSquadIds.clear();for(const group of controlGroups)group.clear();knownControlSquads.clear();rosterOrder.length=0;
+ rosterArrangedLeft.clear();rosterArrangedRight.clear();rosterAutoArrangeLocked=false;
  controlRunId=state?.campaign?.expeditionId??state?.run?.id??null;controlOwner=net.slot;initialSelectionPending=true;selected=-1;disarmTacticalCommand();
+ if(typeof syncRosterLockUI==='function')syncRosterLockUI();
 }
 function squadControlGroup(id){const index=controlGroups.findIndex(group=>group.has(id));return index<0?null:index+1;}
 function controlGroupMembers(number){
@@ -181,15 +197,84 @@ function reconcileViewerControls(){
  }
  const deployments=own.filter(s=>s.cost>0),deploymentIds=new Set(deployments.map(s=>s.id));
  for(let i=rosterOrder.length-1;i>=0;i--)if(!deploymentIds.has(rosterOrder[i]))rosterOrder.splice(i,1);
+ for(const id of [...rosterArrangedLeft])if(!deploymentIds.has(id))rosterArrangedLeft.delete(id);
+ for(const id of [...rosterArrangedRight])if(!deploymentIds.has(id))rosterArrangedRight.delete(id);
  for(const s of deployments)if(!rosterOrder.includes(s.id))insertRosterDeployment(s);
  if(initialSelectionPending&&own.some(s=>s.alive)){replaceViewerSelection([own.find(s=>s.alive).id]);}
  if(previousFocus!==selected||previousCount!==selectedSquadIds.size)disarmTacticalCommand();
 }
+function arrangeRosterForGroupChange(targetGroup,prevRefs){
+ if(rosterAutoArrangeLocked||isMobileTouchLayout()||rosterOrder.length<2)return false;
+ const nextRefs=new Map();
+ for(const id of rosterOrder){
+  const s=squadById(id);
+  nextRefs.set(id,s?rosterGroupReference(s):Infinity);
+ }
+ const affectedGroups=new Set();
+ for(const id of rosterOrder){
+  const prev=prevRefs.get(id),next=nextRefs.get(id);
+  if(next===targetGroup)affectedGroups.add(targetGroup);
+  if(prev!==next){
+   rosterArrangedLeft.delete(id);
+   rosterArrangedRight.delete(id);
+   if(Number.isFinite(next))affectedGroups.add(next);
+  }
+ }
+ if(!affectedGroups.size)return false;
+ for(const id of rosterOrder){
+  const ref=nextRefs.get(id);
+  if(!Number.isFinite(ref)||!affectedGroups.has(ref))continue;
+  if(ref<=2){rosterArrangedLeft.add(id);rosterArrangedRight.delete(id);}
+  else{rosterArrangedRight.add(id);rosterArrangedLeft.delete(id);}
+ }
+ const leftBuckets=new Map(),rightBuckets=new Map(),middle=[];
+ for(const id of rosterOrder){
+  const ref=nextRefs.get(id);
+  if(rosterArrangedLeft.has(id)&&Number.isFinite(ref)&&ref<=2){
+   if(!leftBuckets.has(ref))leftBuckets.set(ref,[]);
+   leftBuckets.get(ref).push(id);
+  }else if(rosterArrangedRight.has(id)&&Number.isFinite(ref)&&ref>=3){
+   if(!rightBuckets.has(ref))rightBuckets.set(ref,[]);
+   rightBuckets.get(ref).push(id);
+  }else{
+   middle.push(id);
+  }
+ }
+ const nextOrder=[];
+ for(const g of [...leftBuckets.keys()].sort((a,b)=>a-b))nextOrder.push(...leftBuckets.get(g));
+ nextOrder.push(...middle);
+ for(const g of [...rightBuckets.keys()].sort((a,b)=>a-b))nextOrder.push(...rightBuckets.get(g));
+ const changed=nextOrder.some((id,i)=>id!==rosterOrder[i]);
+ if(changed){rosterOrder.splice(0,rosterOrder.length,...nextOrder);dirty=true;}
+ return changed;
+}
+function moveRosterCards(movingIds,rawInsertSlot){
+ if(!Array.isArray(movingIds)||!movingIds.length||rosterOrder.length<2)return false;
+ const validSet=new Set(movingIds.filter(id=>rosterOrder.includes(id)));
+ if(!validSet.size)return false;
+ const block=rosterOrder.filter(id=>validSet.has(id));
+ const slot=clamp(Math.round(rawInsertSlot),0,rosterOrder.length);
+ let beforeCount=0;
+ for(let i=0;i<slot;i++)if(!validSet.has(rosterOrder[i]))beforeCount++;
+ const remaining=rosterOrder.filter(id=>!validSet.has(id));
+ const nextOrder=[...remaining.slice(0,beforeCount),...block,...remaining.slice(beforeCount)];
+ const changed=nextOrder.some((id,i)=>id!==rosterOrder[i]);
+ if(!changed)return false;
+ rosterOrder.splice(0,rosterOrder.length,...nextOrder);
+ // Manual placement becomes the new baseline for unaffected cards until a future group change.
+ rosterArrangedLeft.clear();rosterArrangedRight.clear();
+ dirty=true;
+ return true;
+}
 function assignControlGroup(number,add=false){
  if(!Number.isInteger(number)||number<1||number>MAX_CONTROL_GROUPS)return false;
- reconcileViewerControls();const ids=selectedCommandableSquads().map(s=>s.id),target=controlGroups[number-1];
+ reconcileViewerControls();
+ const prevRefs=new Map();
+ for(const id of rosterOrder){const s=squadById(id);prevRefs.set(id,s?rosterGroupReference(s):Infinity);}
+ const ids=selectedCommandableSquads().map(s=>s.id),target=controlGroups[number-1];
  if(!add)target.clear();
  for(const id of ids){for(const group of controlGroups)group.delete(id);target.add(id);}
+ arrangeRosterForGroupChange(number,prevRefs);
  disarmTacticalCommand();dirty=true;return true;
 }
 function selectedCommandableSquads(){
@@ -204,9 +289,9 @@ function deploymentOf(s){return s?.archetype==='regiment'&&s.regimentHalf===1?sq
 function owns(id){const s=squadById(id);return !!s&&!s.retired&&s.owner===net.slot}
 function usedSlots(owner){return ownSquads(owner).reduce((n,s)=>n+s.cost,0)}
 function freeSlots(owner){return isTrainingGround()?Infinity:Math.max(0,MAX_SLOTS-usedSlots(owner))}
-// Explicit viewer-local card order. Only newly discovered deployments insert;
-// group reassignment never sorts this array. Future manual card switching can
-// edit this list without touching simulation IDs or group membership.
+// Explicit viewer-local card order. Newly discovered deployments insert cleanly;
+// relevant control-group assignments rearrange unlocked desktop cards while manual
+// drags remain authoritative until another relevant group assignment or manual move.
 function rosterGroupReference(s){
  const family=s.archetype==='regiment'?[s,partnerOf(s)].filter(Boolean):[s];
  const numbers=family.map(t=>squadControlGroup(t.id)).filter(Number.isInteger);

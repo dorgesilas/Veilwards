@@ -895,10 +895,11 @@ test('mouse battlefield drag pans camera without accidentally commanding movemen
  dispatch(h,'pointerup',{pointerId:2,button:1,buttons:0,clientX:80,clientY:35});
  assert.ok(h.ctx.cameraOperations.some(x=>x[0]==='pan'),'middle-mouse drag still pans camera');
  assert.equal(a.getRoute(0).length,0,'middle-mouse drag must not issue a move command');
- // RTS-CTRL-01-C02-B: neutral desktop LMB on empty ground issues no move; RMB and touch tap still move.
+ // RTS-CTRL-01-C02-B / C03-A: neutral desktop LMB on empty ground issues no move and clears selection; RMB and touch tap still move.
  dispatch(h,'pointerdown',{pointerId:3,clientX:2,clientY:3});
  dispatch(h,'pointerup',{pointerId:3,clientX:2,clientY:3});
  assert.equal(a.getRoute(0).length,0,'neutral desktop LMB on empty terrain must not issue a move');
+ a.select(0);
  dispatch(h,'pointerdown',{pointerId:4,button:2,buttons:2,clientX:2,clientY:3});
  dispatch(h,'pointerup',{pointerId:4,button:2,buttons:0,clientX:2,clientY:3});
  assert.ok(a.getRoute(0).length>0,'desktop RMB click orders a move to empty terrain');
@@ -4456,7 +4457,7 @@ test('v4.45 groups: recruiting into a full group roster never displaces custom g
 test('v4.45 groups: numbered recall selects the saved IDs rather than the visible card positions',()=>{
  const h=groupControls(),alpha=h.add('vanguard',0,'regiment'),last=h.add('archer');h.choose([0,alpha+1]);groupKey(h,3,{ctrlKey:true});
  groupKey(h,3);assert.deepEqual(h.ids(),[0,alpha+1]);assert.ok(!h.ids().includes(last));assert.ok(!h.ids().includes(alpha));
- assert.equal(h.a.slotAssignments()[0].id,0);assert.deepEqual(Array.from(h.a.deploymentRoster(),s=>s.id),[0,alpha,last]);
+ assert.equal(h.a.slotAssignments()[0].id,alpha);assert.deepEqual(Array.from(h.a.deploymentRoster(),s=>s.id),[alpha,last,0]);
 });
 test('v4.45 groups: touch Set/Add buttons are one-use assignment actions and recall the same membership',()=>{
  const h=groupControls(),second=h.add();h.choose([0,second]);h.dom.el('controlGroupAction').value='replace';
@@ -4778,7 +4779,7 @@ test('v4.45.1 insertion example 5: retire Kael then insert one Regiment 2/5 card
  assert.deepEqual(h.a.squads().slice(0,oldIds.length).map(s=>s.id),oldIds);assert.equal(h.a.usedSlots(0),4);assert.equal(h.a.getUnit(alpha+1).cost,0);
 });
 test('v4.45.1 insertion example 6: unusual manual groups use minimum inversions without moving existing cards',()=>{
- const h=organizationControls();h.add();h.add('archer');h.add('healer');for(const [id,n] of [[0,8],[1,1],[2,2],[3,4]])assign4451(h,n,[id]);
+ const h=organizationControls();h.ctx.setRosterAutoArrangeLocked(true);h.add();h.add('archer');h.add('healer');for(const [id,n] of [[0,8],[1,1],[2,2],[3,4]])assign4451(h,n,[id]);
  assert.deepEqual(h.order(),[0,1,2,3]);const added=h.add();assert.equal(h.a.squadControlGroup(added),3);assert.deepEqual(h.order(),[0,1,2,added,3]);
  assert.deepEqual(h.order().filter(id=>id!==added),[0,1,2,3]);
 });

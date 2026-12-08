@@ -243,8 +243,9 @@ function createRtsHarness() {
     },
     listen: (label, fn) => fn,
     syncPerformanceLabAccess: noop,
-    formationLayout: () => ({ soldiers: [[0, 0]], hero: [0, 0] }),
+    formationLayout: () => ({ soldiers: [[0, 0], [0, 0], [0, 0], [0, 0]], hero: [0, 0] }),
     formationMemberOffset: () => ({ x: 0, z: 0 }),
+    stanceLocalOffset: () => [0, 0],
     turnHopHeight: () => 0,
     stopFailedFrame: (label, err) => { throw err; },
     runLocalMutation: (label, fn, ...args) => fn(...args),
@@ -1104,19 +1105,21 @@ test('RTS-CTRL-01-C02-B: Desktop LMB is selection-only in neutral mode while RMB
   const e1 = h.addEnemy(901, 10, 7, 100, { damage: 0 });
   runInContext(`replaceViewerSelection([${s0}], ${s0});`, h.ctx);
 
-  // 1) Neutral desktop LMB click on empty ground -> NO movement, selection preserved
+  // 1) Neutral desktop LMB click on empty ground -> NO movement, clears selection (C03-A)
   const groundP = h.project(7, 0, 9);
   h.pointer('pointerdown', { pointerId: 80, pointerType: 'mouse', button: 0, buttons: 1, clientX: groundP.x, clientY: groundP.y });
   h.pointer('pointerup', { pointerId: 80, pointerType: 'mouse', button: 0, buttons: 0, clientX: groundP.x, clientY: groundP.y });
   assert.equal(runInContext(`squadById(${s0}).route.length`, h.ctx), 0, 'neutral desktop LMB on ground issues NO move');
-  assert.deepEqual(plain(runInContext('[...selectedSquadIds]', h.ctx)), [s0], 'neutral desktop LMB preserves selection');
+  assert.deepEqual(plain(runInContext('[...selectedSquadIds]', h.ctx)), [], 'neutral desktop LMB on empty ground clears selection under C03-A');
 
-  // 2) Neutral desktop LMB click on enemy -> NO attack, NO movement
+  // 2) Neutral desktop LMB click on enemy -> NO attack, NO movement (preserves selection)
+  runInContext(`replaceViewerSelection([${s0}], ${s0});`, h.ctx);
   const enemyP = h.project(10, 0.52, 7);
   h.pointer('pointerdown', { pointerId: 81, pointerType: 'mouse', button: 0, buttons: 1, clientX: enemyP.x, clientY: enemyP.y });
   h.pointer('pointerup', { pointerId: 81, pointerType: 'mouse', button: 0, buttons: 0, clientX: enemyP.x, clientY: enemyP.y });
   assert.equal(runInContext(`squadById(${s0}).tacticalOrder`, h.ctx), undefined, 'neutral desktop LMB on enemy issues NO attack');
   assert.equal(runInContext(`squadById(${s0}).route.length`, h.ctx), 0, 'neutral desktop LMB on enemy issues NO move');
+  assert.deepEqual(plain(runInContext('[...selectedSquadIds]', h.ctx)), [s0], 'neutral desktop LMB on enemy preserves selection');
 
   // 3) Desktop LMB click & Shift+LMB click on friendly army -> select & additive toggle
   const s1P = h.project(5, 0.55, 7);
@@ -1229,5 +1232,289 @@ test('RTS-CTRL-01-C02-C: Same-Regiment Q/E field labels only pair detachments of
   runInContext(`squadById(${regB_bravo}).retired = true;`, h.ctx);
   assert.equal(labelOf(regB_alpha), '1', 'surviving half reverts to plain group number once partner is retired');
 });
+
+test('RTS-CTRL-01-C03-A: Empty-ground and empty-box deselection preserves active orders/queues/groups, Shift preserves selection, RMB no-ops with empty selection, and reconciliation never auto-reselects', () => {
+  const h = createRtsHarness();
+  h.startFlatCombat();
+  const s0 = h.addSquad(0, 3, 7, { type: 'vanguard' });
+  const s1 = h.addSquad(0, 5, 7, { type: 'archer', range: 4 });
+  runInContext(`
+    obstacles.add('12,9');
+    reconcileViewerControls();
+    replaceViewerSelection([${s0}, ${s1}], ${s0});
+    assignControlGroup(2, false);
+    action(${s0}, { type: 'move', x: 8, z: 7 });
+    action(${s0}, { type: 'move', x: 10, z: 7, queue: true });
+  `, h.ctx);
+  const routeBefore = runInContext(`squadById(${s0}).route.length`, h.ctx);
+  assert.ok(routeBefore > 0, 's0 has active movement route before deselection');
+
+  // 1) Shift+LMB on empty walkable terrain preserves selection
+  const walkP = h.project(7, 0, 10);
+  h.pointer('pointerdown', { pointerId: 201, pointerType: 'mouse', button: 0, buttons: 1, shiftKey: true, clientX: walkP.x, clientY: walkP.y });
+  h.pointer('pointerup', { pointerId: 201, pointerType: 'mouse', button: 0, buttons: 0, shiftKey: true, clientX: walkP.x, clientY: walkP.y });
+  assert.deepEqual(plain(runInContext('[...selectedSquadIds].sort((a,b)=>a-b)', h.ctx)), [s0, s1], 'Shift+LMB on empty terrain preserves selection');
+
+  // 2) Empty additive LMB box preserves selection
+  const boxA = h.project(14, 0, 11), boxB = h.project(16, 0, 12);
+  h.pointer('pointerdown', { pointerId: 202, pointerType: 'mouse', button: 0, buttons: 1, shiftKey: true, clientX: boxA.x, clientY: boxA.y });
+  h.pointer('pointermove', { pointerId: 202, pointerType: 'mouse', button: 0, buttons: 1, shiftKey: true, clientX: boxB.x, clientY: boxB.y });
+  h.pointer('pointerup', { pointerId: 202, pointerType: 'mouse', button: 0, buttons: 0, shiftKey: true, clientX: boxB.x, clientY: boxB.y });
+  assert.deepEqual(plain(runInContext('[...selectedSquadIds].sort((a,b)=>a-b)', h.ctx)), [s0, s1], 'empty additive LMB box preserves selection');
+
+  // 3) Neutral LMB click on empty walkable terrain clears selection without cancelling routes, queues, or control groups
+  h.pointer('pointerdown', { pointerId: 203, pointerType: 'mouse', button: 0, buttons: 1, clientX: walkP.x, clientY: walkP.y });
+  h.pointer('pointerup', { pointerId: 203, pointerType: 'mouse', button: 0, buttons: 0, clientX: walkP.x, clientY: walkP.y });
+  assert.deepEqual(plain(runInContext('[...selectedSquadIds]', h.ctx)), [], 'neutral LMB on empty walkable ground clears selection');
+  assert.equal(runInContext('selected', h.ctx), -1, 'focused squad cleared to -1');
+  assert.equal(runInContext(`squadById(${s0}).route.length`, h.ctx), routeBefore, 'deselection preserves active route');
+  assert.deepEqual(plain(runInContext(`squadById(${s0}).orderQueue`, h.ctx)), [{ type: 'move', x: 10, z: 7 }], 'deselection preserves command queue');
+  assert.deepEqual(plain(runInContext('controlGroupMembers(2)', h.ctx)), [s0, s1], 'deselection preserves control group membership');
+
+  // 4) reconcileViewerControls() MUST NOT auto-reselect after intentional deselection
+  runInContext('reconcileViewerControls();', h.ctx);
+  assert.deepEqual(plain(runInContext('[...selectedSquadIds]', h.ctx)), [], 'reconcileViewerControls does not auto-reselect after deselection');
+  assert.equal(runInContext('selected', h.ctx), -1);
+
+  // 5) RMB click with no selected armies issues NO orders
+  h.advanceNow(150);
+  const s1RouteBefore = runInContext(`squadById(${s1}).route.length`, h.ctx);
+  h.pointer('pointerdown', { pointerId: 204, pointerType: 'mouse', button: 2, buttons: 2, clientX: walkP.x, clientY: walkP.y });
+  h.pointer('pointerup', { pointerId: 204, pointerType: 'mouse', button: 2, buttons: 0, clientX: walkP.x, clientY: walkP.y });
+  assert.equal(runInContext(`squadById(${s1}).route.length`, h.ctx), s1RouteBefore, 'RMB with empty selection issues zero orders');
+
+  // 6) Neutral LMB click on empty blocked terrain clears selection
+  runInContext(`replaceViewerSelection([${s0}], ${s0});`, h.ctx);
+  const blockedP = h.project(12, 0, 9);
+  h.pointer('pointerdown', { pointerId: 205, pointerType: 'mouse', button: 0, buttons: 1, clientX: blockedP.x, clientY: blockedP.y });
+  h.pointer('pointerup', { pointerId: 205, pointerType: 'mouse', button: 0, buttons: 0, clientX: blockedP.x, clientY: blockedP.y });
+  assert.deepEqual(plain(runInContext('[...selectedSquadIds]', h.ctx)), [], 'neutral LMB on empty blocked terrain clears selection');
+
+  // 7) Non-additive empty LMB box selection clears selection
+  runInContext(`replaceViewerSelection([${s0}, ${s1}], ${s1});`, h.ctx);
+  h.pointer('pointerdown', { pointerId: 206, pointerType: 'mouse', button: 0, buttons: 1, clientX: boxA.x, clientY: boxA.y });
+  h.pointer('pointermove', { pointerId: 206, pointerType: 'mouse', button: 0, buttons: 1, clientX: boxB.x, clientY: boxB.y });
+  h.pointer('pointerup', { pointerId: 206, pointerType: 'mouse', button: 0, buttons: 0, clientX: boxB.x, clientY: boxB.y });
+  assert.deepEqual(plain(runInContext('[...selectedSquadIds]', h.ctx)), [], 'empty non-additive LMB box clears selection');
+  assert.equal(runInContext('selected', h.ctx), -1);
+});
+
+test('RTS-CTRL-01-C03-B: Tab / Shift+Tab cycles focused army in visible roster order (Q before E, wrapping both ways) without mutating selection/camera/orders and preserves UI accessibility', () => {
+  const h = createRtsHarness();
+  h.startFlatCombat();
+  h.ctx.isTrainingGround = () => true;
+  const warband = h.addSquad(0, 3, 7, { archetype: 'hero', type: 'vanguard' });
+  const regAlpha = h.addSquad(0, 5, 7, { archetype: 'regiment', type: 'archer' });
+  const regBravo = regAlpha + 1;
+  const lone = h.addSquad(0, 7, 7, { archetype: 'lone', type: 'vanguard' });
+  runInContext(`
+    reconcileViewerControls();
+    action(${warband}, { type: 'move', x: 9, z: 7 });
+    replaceViewerSelection([${warband}, ${regAlpha}, ${regBravo}, ${lone}], ${warband});
+  `, h.ctx);
+  const camBefore = plain(runInContext('({ x: cameraRig.x, z: cameraRig.z, dist: cameraRig.dist })', h.ctx));
+  const groupsBefore = plain(runInContext('controlGroups.map(g => [...g])', h.ctx));
+  const routeBefore = runInContext(`squadById(${warband}).route.length`, h.ctx);
+
+  // Forward cycle: warband -> regAlpha (Q) -> regBravo (E) -> lone -> wraps to warband
+  const visitedFwd = [];
+  for (let i = 0; i < 4; i++) {
+    h.keydown('Tab', { code: 'Tab' });
+    visitedFwd.push(runInContext('selected', h.ctx));
+  }
+  assert.deepEqual(visitedFwd, [regAlpha, regBravo, lone, warband], 'Tab cycles in roster order with Regiment Q before E and wraps');
+
+  // Reverse cycle: Shift+Tab wraps back: warband -> lone -> regBravo (E) -> regAlpha (Q) -> warband
+  const visitedRev = [];
+  for (let i = 0; i < 4; i++) {
+    h.keydown('Tab', { code: 'Tab', shiftKey: true });
+    visitedRev.push(runInContext('selected', h.ctx));
+  }
+  assert.deepEqual(visitedRev, [lone, regBravo, regAlpha, warband], 'Shift+Tab cycles in reverse roster order and wraps');
+
+  // Selection set, control groups, camera, and active orders remain untouched
+  assert.deepEqual(plain(runInContext('[...selectedSquadIds].sort((a,b)=>a-b)', h.ctx)), [warband, regAlpha, regBravo, lone]);
+  assert.deepEqual(plain(runInContext('({ x: cameraRig.x, z: cameraRig.z, dist: cameraRig.dist })', h.ctx)), camBefore);
+  assert.deepEqual(plain(runInContext('controlGroups.map(g => [...g])', h.ctx)), groupsBefore);
+  assert.equal(runInContext(`squadById(${warband}).route.length`, h.ctx), routeBefore);
+
+  // Manual card reorder changes visible roster order -> Tab follows NEW visible roster order!
+  runInContext(`moveRosterCards([${lone}], 0);`, h.ctx); // [lone, warband, regAlpha/regBravo]
+  runInContext(`selected = ${lone};`, h.ctx);
+  h.keydown('Tab', { code: 'Tab' });
+  assert.equal(runInContext('selected', h.ctx), warband, 'Tab follows updated manual rosterOrder');
+  // Formation & skill commands operate on the newly focused Warband
+  h.keydown('z', { code: 'KeyZ', shiftKey: true });
+  assert.equal(runInContext(`squadById(${warband}).formation`, h.ctx), 'shield', 'formation command targets newly focused squad');
+
+  // No-op when fewer than two commandable armies are selected
+  runInContext(`replaceViewerSelection([${warband}], ${warband});`, h.ctx);
+  h.keydown('Tab', { code: 'Tab' });
+  assert.equal(runInContext('selected', h.ctx), warband, 'Tab is a no-op with single selection');
+  runInContext(`replaceViewerSelection([], -1);`, h.ctx);
+  h.keydown('Tab', { code: 'Tab' });
+  assert.equal(runInContext('selected', h.ctx), -1, 'Tab is a no-op with empty selection');
+
+  // Accessibility: Tab does NOT hijack focus when active element is a text input or inside an open dialog/panel
+  runInContext(`replaceViewerSelection([${warband}, ${lone}], ${warband});`, h.ctx);
+  h.ctx.document.activeElement = { tagName: 'INPUT', type: 'text', closest: () => null };
+  h.keydown('Tab', { code: 'Tab' });
+  assert.equal(runInContext('selected', h.ctx), warband, 'Tab preserved inside text input');
+  h.ctx.document.activeElement = { tagName: 'BUTTON', closest: sel => sel.includes('dialog') ? {} : null };
+  h.keydown('Tab', { code: 'Tab' });
+  assert.equal(runInContext('selected', h.ctx), warband, 'Tab preserved inside dialog');
+  h.ctx.document.activeElement = h.ctx.canvas;
+});
+
+test('RTS-CTRL-01-C03-C & C03-E: Dynamic roster arrangement passes all 4 owner examples, higher groups 5/8, Regiment min-ref & indirect eviction, lock/unlock, mobile coarse disable, and Wire v10 isolation', () => {
+  const freshFour = () => {
+    const h = createRtsHarness();
+    h.startFlatCombat();
+    h.ctx.isTrainingGround = () => true;
+    const A = h.addSquad(0, 2, 7, { archetype: 'hero', type: 'vanguard', name: 'A' });
+    const B = h.addSquad(0, 4, 7, { archetype: 'hero', type: 'lancer', name: 'B' });
+    const C = h.addSquad(0, 6, 7, { archetype: 'hero', type: 'archer', name: 'C' });
+    const D = h.addSquad(0, 8, 7, { archetype: 'hero', type: 'healer', name: 'D' });
+    runInContext('reconcileViewerControls();', h.ctx);
+    return { h, A, B, C, D, order: () => plain(runInContext('rosterOrder', h.ctx)) };
+  };
+
+  // Owner Example 1: [A(1), B(2), C(3), D(4)] -> assign A, D to group 1 -> [A, D, B, C]
+  {
+    const { h, A, B, C, D, order } = freshFour();
+    assert.deepEqual(order(), [A, B, C, D]);
+    runInContext(`replaceViewerSelection([${A}, ${D}], ${A}); assignControlGroup(1, false);`, h.ctx);
+    assert.deepEqual(order(), [A, D, B, C], 'Owner Example 1: assign A, D to group 1 -> [A, D, B, C]');
+  }
+
+  // Owner Example 2: [A(1), B(2), C(3), D(4)] -> assign A, D to group 4 -> [B, C, A, D]
+  {
+    const { h, A, B, C, D, order } = freshFour();
+    runInContext(`replaceViewerSelection([${A}, ${D}], ${A}); assignControlGroup(4, false);`, h.ctx);
+    assert.deepEqual(order(), [B, C, A, D], 'Owner Example 2: assign A, D to group 4 -> [B, C, A, D]');
+  }
+
+  // Owner Example 3: [A(1), B(2), C(3), D(4)] -> assign A, D to group 3 -> [B, C, A, D]
+  {
+    const { h, A, B, C, D, order } = freshFour();
+    runInContext(`replaceViewerSelection([${A}, ${D}], ${A}); assignControlGroup(3, false);`, h.ctx);
+    assert.deepEqual(order(), [B, C, A, D], 'Owner Example 3: assign A, D to group 3 -> [B, C, A, D]');
+  }
+
+  // Owner Example 4: [A(1), B(2), C(3), D(4)] -> assign A, C to group 3 -> [B, D, A, C]
+  {
+    const { h, A, B, C, D, order } = freshFour();
+    runInContext(`replaceViewerSelection([${A}, ${C}], ${A}); assignControlGroup(3, false);`, h.ctx);
+    assert.deepEqual(order(), [B, D, A, C], 'Owner Example 4: assign A, C to group 3 -> [B, D, A, C]');
+  }
+
+  // Multiple higher-numbered blocks (5 and 8): lower higher-numbered block precedes higher (5 before 8)
+  {
+    const { h, A, B, C, D, order } = freshFour();
+    runInContext(`replaceViewerSelection([${A}], ${A}); assignControlGroup(8, false);`, h.ctx);
+    assert.deepEqual(order(), [B, C, D, A], 'assign A to group 8 -> [B, C, D, A]');
+    runInContext(`replaceViewerSelection([${B}], ${B}); assignControlGroup(5, false);`, h.ctx);
+    assert.deepEqual(order(), [C, D, B, A], 'assign B to group 5 -> group 5 precedes group 8: [C, D, B, A]');
+  }
+
+  // Regiment min-number reference & indirect recalculation when lowest membership is evicted
+  {
+    const h = createRtsHarness();
+    h.startFlatCombat();
+    h.ctx.isTrainingGround = () => true;
+    const regQ = h.addSquad(0, 2, 7, { archetype: 'regiment', type: 'vanguard' });
+    const regE = regQ + 1;
+    const w1 = h.addSquad(0, 4, 7, { archetype: 'hero', type: 'lancer' });
+    const w2 = h.addSquad(0, 6, 7, { archetype: 'hero', type: 'archer' });
+    runInContext('reconcileViewerControls();', h.ctx);
+    // Initial: reg(1/2), w1(3), w2(4) -> [regQ, w1, w2]
+    assert.deepEqual(plain(runInContext('rosterOrder', h.ctx)), [regQ, w1, w2]);
+    // Assign regE to group 4 -> regQ still in group 1 so effective ref stays 1 (left!)
+    runInContext(`replaceViewerSelection([${regE}], ${regE}); assignControlGroup(4, false);`, h.ctx);
+    assert.equal(runInContext(`rosterGroupReference(squadById(${regQ}))`, h.ctx), 1);
+    assert.deepEqual(plain(runInContext('rosterOrder', h.ctx)), [regQ, w1, w2]);
+    // Now overwrite group 1 with w2 ONLY -> regQ is indirectly evicted from group 1, leaving regE in group 4!
+    // Effective ref of Regiment shifts from 1 -> 4, so w2 moves left (group 1) and Regiment moves right (group 4)!
+    runInContext(`replaceViewerSelection([${w2}], ${w2}); assignControlGroup(1, false);`, h.ctx);
+    assert.equal(runInContext(`rosterGroupReference(squadById(${regQ}))`, h.ctx), 4, 'Regiment effective ref updates to 4 after Q eviction');
+    assert.deepEqual(plain(runInContext('rosterOrder', h.ctx)), [w2, w1, regQ], 'Regiment indirectly shifts right to group 4 while w2 moves left to group 1');
+  }
+
+  // C03-E Lock & Unlock + Mobile coarse pointer disable + Wire v10 / Protocol 438 isolation
+  {
+    const { h, A, B, C, D, order } = freshFour();
+    assert.equal(runInContext('isRosterAutoArrangeLocked()', h.ctx), false, 'auto-arrange starts unlocked');
+    runInContext('setRosterAutoArrangeLocked(true);', h.ctx);
+    assert.equal(runInContext('isRosterAutoArrangeLocked()', h.ctx), true);
+    // While locked, control group assignment still updates membership but NEVER rearranges cards
+    runInContext(`replaceViewerSelection([${A}, ${D}], ${A}); assignControlGroup(3, false);`, h.ctx);
+    assert.deepEqual(plain(runInContext('controlGroupMembers(3)', h.ctx)), [A, D], 'group assignment works while locked');
+    assert.deepEqual(order(), [A, B, C, D], 'locked mode suppresses automatic rearrangement');
+    // Manual drag still works while locked
+    assert.equal(runInContext(`moveRosterCards([${D}], 0)`, h.ctx), true, 'manual rearrangement works while locked');
+    assert.deepEqual(order(), [D, A, B, C]);
+    // Unlocking does NOT immediately overwrite the manual order
+    runInContext('setRosterAutoArrangeLocked(false);', h.ctx);
+    assert.deepEqual(order(), [D, A, B, C], 'unlocking preserves current manual order immediately');
+    // Next relevant group assignment resumes automatic rearrangement cleanly
+    runInContext(`replaceViewerSelection([${C}], ${C}); assignControlGroup(1, false);`, h.ctx);
+    assert.deepEqual(order(), [C, D, A, B], 'next group assignment resumes automatic rearrangement');
+
+    // Mobile coarse pointer disables automatic arrangement while preserving manual rearrangement
+    const origMM = h.ctx.window.matchMedia;
+    h.ctx.window.matchMedia = q => ({ matches: q === '(pointer:coarse)' });
+    runInContext(`replaceViewerSelection([${C}], ${C}); assignControlGroup(8, false);`, h.ctx);
+    assert.deepEqual(order(), [C, D, A, B], 'mobile coarse pointer disables automatic rearrangement');
+    assert.equal(runInContext(`moveRosterCards([${C}], 4)`, h.ctx), true, 'mobile coarse pointer still allows manual rearrangement (Amendment 01)');
+    assert.deepEqual(order(), [D, A, B, C]);
+    h.ctx.window.matchMedia = origMM;
+
+    // Viewer-local only: packState() wire protocol untouched (Wire v10 / Protocol 438)
+    const packet = plain(runInContext('packState()', h.ctx));
+    assert.equal(packet.wireVersion, 10);
+    assert.equal('rosterOrder' in packet, false);
+    assert.equal('rosterAutoArrangeLocked' in packet, false);
+  }
+});
+
+test('RTS-CTRL-01-C03-D + Owner Amendment 01: Single-card and multi-card manual rearrangement preserves relative order, Regiment single-card dedup, Lone Hero 2-slot width, empty slots, and selection/focus', () => {
+  const h = createRtsHarness();
+  h.startFlatCombat();
+  h.ctx.isTrainingGround = () => true;
+  const A = h.addSquad(0, 2, 7, { archetype: 'hero', type: 'vanguard' });
+  const regQ = h.addSquad(0, 4, 7, { archetype: 'regiment', type: 'archer' });
+  const regE = regQ + 1;
+  const lone = h.addSquad(0, 6, 7, { archetype: 'lone', type: 'vanguard' });
+  const D = h.addSquad(0, 8, 7, { archetype: 'hero', type: 'healer' });
+  runInContext('reconcileViewerControls();', h.ctx);
+  const order = () => plain(runInContext('rosterOrder', h.ctx));
+  assert.deepEqual(order(), [A, regQ, lone, D]);
+
+  // 1) Multi-card rule: select non-contiguous A and regE (only Bravo half of Regiment) + D
+  runInContext(`replaceViewerSelection([${A}, ${regE}, ${D}], ${regE});`, h.ctx);
+  // Dragging any selected card resolves movingIds = [A, regQ, D] (Regiment card included ONCE, in existing relative order)
+  const moving = plain(runInContext(`rosterOrder.filter(id => isDeploymentCardSelected(id))`, h.ctx));
+  assert.deepEqual(moving, [A, regQ, D], 'Regiment included once when only Bravo detachment is selected');
+  // Move block to the right of lone (insertSlot = 3 -> after index 2 lone)
+  assert.equal(runInContext(`moveRosterCards([${A}, ${regQ}, ${D}], 3)`, h.ctx), true);
+  assert.deepEqual(order(), [lone, A, regQ, D], 'multi-card drag places selected cards as contiguous block preserving relative order');
+  // Selection and focus remain completely unaltered!
+  assert.deepEqual(plain(runInContext('[...selectedSquadIds].sort((a,b)=>a-b)', h.ctx)), [A, regE, D], 'manual multi-card drag preserves selection');
+  assert.equal(runInContext('selected', h.ctx), regE, 'manual multi-card drag preserves focus');
+
+  // 2) Single unselected card drag: dragging unselected lone moves ONLY lone without changing selection or focus
+  assert.equal(runInContext(`isDeploymentCardSelected(${lone})`, h.ctx), false);
+  assert.equal(runInContext(`moveRosterCards([${lone}], 4)`, h.ctx), true);
+  assert.deepEqual(order(), [A, regQ, D, lone], 'unselected single-card drag moves only that card');
+  assert.deepEqual(plain(runInContext('[...selectedSquadIds].sort((a,b)=>a-b)', h.ctx)), [A, regE, D], 'unselected card drag preserves existing selection');
+  assert.equal(runInContext('selected', h.ctx), regE, 'unselected card drag preserves focus');
+
+  // 3) Lone Hero 2-slot cost and empty slot placement after filled cards preserved
+  h.ctx.isTrainingGround = () => false;
+  assert.equal(runInContext(`squadById(${lone}).cost`, h.ctx), 2, 'Lone Hero retains 2-slot cost');
+  const slots = plain(runInContext('slotAssignments().map(s => s ? s.id : null)', h.ctx));
+  assert.deepEqual(slots, [A, regQ, D, lone], 'slotAssignments matches exact manual order');
+});
+
 
 

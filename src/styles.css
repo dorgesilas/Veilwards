@@ -974,4 +974,42 @@
 }
 .virtualRtsCursor.over-hud svg path{fill:#8bf2c4}
 .vcHover{outline:2px solid #8bf2c4 !important;outline-offset:1px}
+.barRow{position:relative;display:flex;align-items:stretch;gap:6px;min-width:0;pointer-events:none}
+.barRow>.bar{flex:1 1 auto;min-width:0}
+.rosterLockBtn{
+ flex:0 0 auto;align-self:center;pointer-events:auto;
+ display:inline-flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;
+ min-width:52px;min-height:46px;padding:6px 8px;border-radius:10px;
+ border:1px solid #5c7d91;background:#132738e6;color:#d6e7f0;
+ font-size:10px;font-weight:700;letter-spacing:.03em;cursor:pointer;
+ transition:border-color .14s,background-color .14s,color .14s
+}
+.rosterLockBtn[hidden]{display:none}
+.rosterLockBtn:hover{border-color:#93d6c8;color:#f4fbf8}
+.rosterLockBtn.locked{border-color:#e8c468;background:#3a2f17eb;color:#ffefc2}
+.rosterLockIcon{font-size:15px;line-height:1}
+.rosterLockText{font-size:9.5px;text-transform:uppercase;line-height:1}
+@media (pointer:coarse){.rosterLockBtn{display:none!important}}
+.stage.showcase-active .rosterLockBtn,.hero-focus-touch .rosterLockBtn{display:none!important}
+.card.dragPendingCard{outline:1.5px solid #9be7daaa;outline-offset:1px}
+.card.draggingCard{opacity:.42;outline:1.5px dashed #9be7da;outline-offset:1px}
+.rosterInsertLine{
+ position:absolute;top:2px;bottom:2px;left:0;width:3px;border-radius:2px;
+ background:#9be7da;box-shadow:0 0 8px #9be7da,0 0 2px #ffffff;
+ pointer-events:none;z-index:25;will-change:transform
+}
+.rosterInsertLine[hidden]{display:none}
+.rosterDragPreview{
+ position:absolute;left:0;top:0;z-index:60;pointer-events:none;
+ display:inline-flex;align-items:center;gap:6px;padding:7px 12px;border-radius:10px;
+ border:1.5px solid #9be7da;background:#13283ce8;color:#f4fbf8;
+ font-size:12px;font-weight:800;letter-spacing:.02em;white-space:nowrap;
+ box-shadow:0 8px 22px rgba(0,0,0,.55);will-change:transform
+}
+.rosterDragPreview[hidden]{display:none}
+.rosterDragPreview .dragBadge{
+ padding:1px 6px;border-radius:999px;background:#274f66;border:1px solid #8bd4c9;
+ color:#d7fbf3;font-size:10px;font-weight:800
+}
+
 

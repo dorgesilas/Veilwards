@@ -25,7 +25,160 @@ function activateUnitSelection(id,source,now=performance.now(),toggle=false){
 function selectionCheckbox(s){
  return `<label class="selectionCheckLabel" title="Add/remove ${s.name} from selection"><input type="checkbox" class="selectionCheck" data-select-id="${s.id}" aria-label="Select ${s.name}${s.archetype==='regiment'?(s.regimentHalf===0?' Alpha':' Bravo'):''}"><span class="selectionCheckText">Select</span></label>`;
 }
+let cardDrag=null,suppressCardClickUntil=0;
+function isDeploymentCardSelected(depId){
+ const dep=squadById(depId);
+ if(!dep||dep.retired)return false;
+ if(isSquadSelected(dep.id))return true;
+ if(dep.archetype==='regiment'){
+  const partner=partnerOf(dep);
+  if(partner&&isSquadSelected(partner.id))return true;
+ }
+ return false;
+}
+function onCardDragVisibilityChange(){if(document.hidden&&cardDrag)cancelCardDrag();}
+function cancelCardDrag(){
+ const drag=cardDrag;cardDrag=null;
+ if(drag?.timer){clearTimeout(drag.timer);drag.timer=null;}
+ if(drag?.card&&drag.captured){try{drag.card.releasePointerCapture(drag.pid);}catch{}}
+ if(drag?.visListening&&typeof document!=='undefined'&&document.removeEventListener){
+  document.removeEventListener('visibilitychange',onCardDragVisibilityChange);
+ }
+ const bar=$('bar');
+ if(bar&&typeof bar.querySelectorAll==='function')bar.querySelectorAll('.dragPendingCard,.draggingCard').forEach(el=>el.classList?.remove?.('dragPendingCard','draggingCard'));
+ const line=$('rosterInsertLine');if(line){line.hidden=true;if(line.style)line.style.transform='';}
+ const preview=$('rosterDragPreview');if(preview){preview.hidden=true;if(preview.style)preview.style.transform='';}
+}
+function cardDragInsertSlot(snapshots,clientX){
+ let slot=snapshots.length;
+ for(let i=0;i<snapshots.length;i++){
+  if(clientX<snapshots[i].absMid){slot=i;break;}
+ }
+ return slot;
+}
+function updateCardDragVisuals(drag,clientX,clientY){
+ drag.insertSlot=cardDragInsertSlot(drag.snapshots,clientX);
+ const line=$('rosterInsertLine');
+ if(line&&drag.snapshots.length){
+  let lineX=0;
+  if(drag.insertSlot<=0)lineX=Math.max(0,drag.snapshots[0].left-3);
+  else if(drag.insertSlot>=drag.snapshots.length)lineX=drag.snapshots[drag.snapshots.length-1].right+1;
+  else lineX=(drag.snapshots[drag.insertSlot-1].right+drag.snapshots[drag.insertSlot].left)/2-1.5;
+  line.hidden=false;
+  if(line.style)line.style.transform=`translateX(${Math.round(lineX)}px)`;
+ }
+ const preview=$('rosterDragPreview');
+ if(preview&&drag.stageRect){
+  preview.hidden=false;
+  if(preview.style)preview.style.transform=`translate3d(${Math.round(clientX-drag.stageRect.left+12)}px,${Math.round(clientY-drag.stageRect.top-24)}px,0)`;
+ }
+}
+function setupCardDrag(card,depId){
+ if(typeof card?.addEventListener!=='function')return;
+ card.addEventListener('pointerdown',e=>{
+  if(e.pointerType==='mouse'&&e.button!==0)return;
+  if(net.frameFatal||state?.phase!=='combat'||state.ended||viewerFocusSession()||hold)return;
+  if(typeof hasBlockingOverlayForConfinement==='function'&&hasBlockingOverlayForConfinement())return;
+  if(rosterOrder.length<2)return;
+  if(e.target?.closest?.('.selectionCheck,.selectionCheckLabel,.loneSkill,.regHalf,.face,.currentForm,.desktopFormation,.fbtn,input,select,label'))return;
+  cancelCardDrag();
+  const drag={
+   pid:e.pointerId,pointerType:e.pointerType||'mouse',depId,card,
+   startX:e.clientX,startY:e.clientY,lastX:e.clientX,lastY:e.clientY,
+   armed:false,active:false,captured:false,visListening:false,
+   movingIds:[],snapshots:[],insertSlot:0,stageRect:null,timer:null
+  };
+  if(typeof document!=='undefined'&&document.addEventListener){
+   document.addEventListener('visibilitychange',onCardDragVisibilityChange);
+   drag.visListening=true;
+  }
+  cardDrag=drag;
+  const holdMs=drag.pointerType==='touch'?220:180;
+  drag.timer=setTimeout(()=>{
+   if(cardDrag!==drag)return;
+   drag.timer=null;
+   if(state?.phase!=='combat'||state.ended||viewerFocusSession()||hold){cancelCardDrag();return;}
+   drag.armed=true;
+   const selectedMove=isDeploymentCardSelected(depId);
+   drag.movingIds=selectedMove?rosterOrder.filter(id=>isDeploymentCardSelected(id)):[depId];
+   if(!drag.movingIds.length)drag.movingIds=[depId];
+   for(const id of drag.movingIds){const el=$('card-'+id);el?.classList?.add?.('dragPendingCard');}
+   const barRow=$('barRow'),bar=$('bar'),stageEl=$('stage');
+   const rowRect=barRow?.getBoundingClientRect?.()||{left:0,top:0};
+   drag.stageRect=stageEl?.getBoundingClientRect?.()||{left:0,top:0};
+   drag.snapshots=[];
+   if(bar&&typeof bar.querySelectorAll==='function'){
+    for(const el of bar.querySelectorAll('.card:not(.emptyCard)')){
+     const r=el.getBoundingClientRect();
+     drag.snapshots.push({left:r.left-rowRect.left,right:r.right-rowRect.left,absMid:(r.left+r.right)/2});
+    }
+   }
+   if(drag.pointerType==='touch'&&typeof card.setPointerCapture==='function'){
+    try{card.setPointerCapture(drag.pid);drag.captured=true;}catch{}
+   }
+  },holdMs);
+ });
+}
+if(typeof window!=='undefined'&&window.addEventListener){
+ window.addEventListener('pointermove',e=>{
+  const drag=cardDrag;
+  if(!drag||e.pointerId!==drag.pid)return;
+  drag.lastX=e.clientX;drag.lastY=e.clientY;
+  const dist=Math.hypot(e.clientX-drag.startX,e.clientY-drag.startY);
+  if(!drag.armed){
+   if(dist>10)cancelCardDrag();
+   return;
+  }
+  if(!drag.active){
+   if(dist<6)return;
+   drag.active=true;
+   for(const id of drag.movingIds){
+    const el=$('card-'+id);
+    if(el?.classList){el.classList.remove('dragPendingCard');el.classList.add('draggingCard');}
+   }
+   const preview=$('rosterDragPreview');
+   if(preview){
+    const primary=squadById(drag.depId);
+    const title=primary?.name||'Army';
+    preview.innerHTML=drag.movingIds.length>1
+     ?`<span>${title}</span><span class="dragBadge">${drag.movingIds.length} cards</span>`
+     :`<span>${title}</span>`;
+   }
+  }
+  if(e.cancelable)e.preventDefault();
+  updateCardDragVisuals(drag,e.clientX,e.clientY);
+ },true);
+ window.addEventListener('touchmove',e=>{
+  if(cardDrag&&(cardDrag.armed||cardDrag.active)&&e.cancelable)e.preventDefault();
+ },{passive:false,capture:true});
+ const finishCardDrag=(e,cancelled)=>{
+  const drag=cardDrag;
+  if(!drag||e.pointerId!==drag.pid)return;
+  const wasActive=drag.active,wasArmed=drag.armed;
+  const movingIds=drag.movingIds.slice();
+  const insertSlot=wasActive?cardDragInsertSlot(drag.snapshots,Number.isFinite(e.clientX)?e.clientX:drag.lastX):drag.insertSlot;
+  cancelCardDrag();
+  if(!cancelled&&wasActive){
+   suppressCardClickUntil=performance.now()+260;
+   if(typeof moveRosterCards==='function'&&moveRosterCards(movingIds,insertSlot)){
+    ensureCards();refreshSelectionUI();
+   }
+   focusBattlefieldCanvas();
+  }else if(wasArmed){
+   suppressCardClickUntil=performance.now()+180;
+  }
+ };
+ window.addEventListener('pointerup',e=>finishCardDrag(e,false),true);
+ window.addEventListener('pointercancel',e=>finishCardDrag(e,true),true);
+}
+if(typeof $('bar')?.addEventListener==='function'){
+ $('bar').addEventListener('click',e=>{
+  if(performance.now()<suppressCardClickUntil){e.preventDefault();e.stopPropagation();}
+ },true);
+ $('bar').addEventListener('dragstart',e=>{if(cardDrag)e.preventDefault();});
+}
 function makeCards(){
+ cancelCardDrag();
  if(hold)finishHold(null,false);
  reconcileViewerControls();
  const root=$('bar');root.replaceChildren();const slots=slotAssignments();
@@ -73,6 +226,7 @@ function makeCards(){
   card.addEventListener('click',e=>{if(e.target.closest('button,input,label'))return;
    selectCard(s,!!e.shiftKey);
   });
+  setupCardDrag(card,s.id);
   root.appendChild(card);
  }
  cardsStamp=rosterCardsStamp();updateCards();
@@ -90,7 +244,46 @@ function selectCard(s,toggle){
 }
 function rosterCardsStamp(){return JSON.stringify([rosterOrder,ownSquads().map(s=>[s.id,s.name,s.archetype,s.type,s.cost,s.retired,s.groupId])]);}
 function ensureCards(){const mark=rosterCardsStamp();if(mark!==cardsStamp)makeCards()}
-function refreshSelectionUI(){dirty=true;updateCards();updateTacticalDock();if(state?.training&&typeof trainingDamageFocusSelected==='function')trainingDamageFocusSelected();}
+function refreshSelectionUI(){dirty=true;if(typeof ensureCards==='function')ensureCards();updateCards();updateTacticalDock();if(state?.training&&typeof trainingDamageFocusSelected==='function')trainingDamageFocusSelected();}
+function orderedSelectedCommandableIds(){
+ reconcileViewerControls();
+ const ordered=[];
+ for(const dep of deploymentRoster()){
+  const family=dep.archetype==='regiment'?[dep,partnerOf(dep)].filter(Boolean):[dep];
+  for(const unit of family){
+   if(commandableSquad(unit)&&isSquadSelected(unit.id))ordered.push(unit.id);
+  }
+ }
+ return ordered;
+}
+function cycleFocusedSelectedSquad(reverse=false){
+ const ordered=orderedSelectedCommandableIds();
+ if(ordered.length<2)return false;
+ const index=ordered.indexOf(selected);
+ const nextIndex=index<0?(reverse?ordered.length-1:0):(index+(reverse?-1:1)+ordered.length)%ordered.length;
+ selected=ordered[nextIndex];
+ dirty=true;
+ refreshSelectionUI();
+ return true;
+}
+function syncRosterLockUI(){
+ const btn=$('rosterAutoLock');if(!btn)return;
+ const hidden=!state||state.phase!=='combat'||isMobileTouchLayout()||!!viewerFocusSession();
+ btn.hidden=hidden;
+ const locked=typeof isRosterAutoArrangeLocked==='function'&&isRosterAutoArrangeLocked();
+ btn.classList?.toggle?.('locked',locked);
+ if(typeof btn.setAttribute==='function'){
+  btn.setAttribute('aria-pressed',String(locked));
+  btn.setAttribute('aria-label',locked?'Unlock automatic roster arrangement':'Lock automatic roster arrangement');
+ }
+ btn.title=locked
+  ?'Automatic roster arrangement is locked (manual card dragging stays enabled). Click to unlock.'
+  :'Lock automatic roster arrangement by control groups (manual card dragging stays enabled).';
+ const icon=typeof btn.querySelector==='function'?btn.querySelector('.rosterLockIcon'):null;
+ const text=typeof btn.querySelector==='function'?btn.querySelector('.rosterLockText'):null;
+ if(icon)icon.textContent=locked?'🔒':'🔓';
+ if(text)text.textContent=locked?'Locked':'Auto';
+}
 function setSelected(id,toggle=false){
  if(!commandableSquad(squadById(id))){disarmTacticalCommand();return false;}
  if(toggle){
@@ -142,6 +335,7 @@ function useControlGroupButton(number){
  focusBattlefieldCanvas();
 }
 function updateSelectionTools(){
+ syncRosterLockUI();
  const tools=$('selectionTools');if(!tools)return;tools.hidden=state.phase!=='combat';
  const squads=selectedCommandableSquads(),focus=squadById(selected);
  const text=`${squads.length} selected${focus?' · '+focus.name:''}`;
@@ -161,6 +355,7 @@ function updateSelectionTools(){
  }
 }
 $('selectAllSquads').onclick=selectAllSquads;
+if($('rosterAutoLock'))$('rosterAutoLock').onclick=()=>{if(typeof toggleRosterAutoArrangeLock==='function')toggleRosterAutoArrangeLock();focusBattlefieldCanvas();};
 // Create once, in numeric order. Hidden numbers remain reachable in the picker.
 $('controlGroupButtons').innerHTML=Array.from({length:MAX_CONTROL_GROUPS},(_,i)=>`<button type="button" class="groupButton" id="controlGroup-${i+1}" hidden aria-label="Control group ${i+1}">${i+1}<small>0</small></button>`).join('');
 $('controlGroupNumber').innerHTML=Array.from({length:MAX_CONTROL_GROUPS},(_,i)=>`<option value="${i+1}">${i+1}</option>`).join('');
@@ -183,6 +378,7 @@ function syncBattlefieldHUD(){if(!state||state.phase==='showcase')return;syncExp
  $('pauseBtn').textContent=state.paused?'▶ Resume':'Ⅱ Pause';$('speedBtn').textContent=`${state.speed}× Speed`;
  $('endOverlay').hidden=state.phase!=='ended';ensureCards();updateCards();renderFlow();}
 function updateCards(){if(!state)return;renderArmyRecoveryControls();
+ if(cardDrag&&(state.phase!=='combat'||state.ended||viewerFocusSession()||(typeof hasBlockingOverlayForConfinement==='function'&&hasBlockingOverlayForConfinement())))cancelCardDrag();
  reconcileViewerControls();updateSelectionTools();syncHeroFocusHUD();
  for(const s of ownDeployments()){
   const card=$('card-'+s.id);if(card?.dataset.archetype!==s.archetype)continue;
@@ -615,7 +811,10 @@ function applyBoxSelection(a,b,additive=false){
   refreshSelectionUI();
   return next.size;
  }
- if(!hits.length)return 0;
+ if(!hits.length){
+  if(selectedSquadIds.size||selected>=0){replaceViewerSelection([],-1);refreshSelectionUI();}
+  return 0;
+ }
  replaceViewerSelection(hits,hits.includes(selected)?selected:hits[0]);
  refreshSelectionUI();
  return hits.length;
@@ -740,10 +939,15 @@ function commandAt(p,forced=false,pressedId=null,pressedEnemy=null,toggle=false,
  }
  const clicked=!forced&&pressed?.alive&&!pressed.retired?pressed:picked?.unit;
  if(clicked){setSelected(clicked.id,toggle);return}
- // RTS-CTRL-01-C02-B: Desktop LMB is selection-only in neutral mode; ordinary
- // movement and explicit attack commands belong to RMB (while armed tactical
- // modes such as Z Attack Move and X Defend remain functional via LMB).
- if(desktopLmb&&!forced&&armedTacticalMode==='neutral')return false;
+ // RTS-CTRL-01-C02-B / C03-A: Desktop LMB is selection-only in neutral mode;
+ // neutral click on empty walkable/blocked ground clears selection (Shift+LMB
+ // preserves selection), while enemy click preserves C02-B no-attack behavior.
+ if(desktopLmb&&!forced&&armedTacticalMode==='neutral'){
+  if(!toggle&&!queue&&!pressedEnemy&&!picked?.enemy){
+   if(selectedSquadIds.size||selected>=0){replaceViewerSelection([],-1);refreshSelectionUI();}
+  }
+  return false;
+ }
  const keepArmed=queue===true&&armedTacticalMode!=='neutral';
  // Press-lock enemies too. A dead/removed pressed enemy consumes the tap.
  if(!forced){
@@ -770,6 +974,7 @@ function commandAt(p,forced=false,pressedId=null,pressedEnemy=null,toggle=false,
 const activeCanvasPointers=new Map();
 let cameraGesture=null;
 function cancelViewportGestures(){
+ if(typeof cancelCardDrag==='function')cancelCardDrag();
  clearFocusExitPress();
  resetViewerFocusInput();
  if(typeof clearDesktopCameraKeys==='function')clearDesktopCameraKeys('cancel-gestures');
@@ -805,6 +1010,7 @@ function syncHeroFocusHUD(){
  $('focusExit').hidden=!session;
  $('focusSignal').hidden=!(session?.viewStale||session?.inputSuspended);
  $('focusEnter').hidden=!!session||!canEnterViewerFocus()||!focusEligible(squadById(selected),net.slot);
+ syncRosterLockUI();
  if(!touch)return;
  syncFocusAttackHUD(session);
  for(let i=0;i<4;i++){
@@ -1778,6 +1984,16 @@ window.addEventListener('keydown',e=>{
  }
  if(k==='a'&&e.ctrlKey&&!e.metaKey&&!e.altKey){e.preventDefault();if(!e.repeat)selectAllSquads();return;}
  if((e.ctrlKey||e.metaKey||e.altKey)&&!groupDigit)return;
+ if(k==='tab'){
+  const inUiPanel=!activeHidden&&(active?.tagName==='INPUT'||!!active?.closest?.('dialog,#hudSettings[open],.hudSettings[open],#trainingPanel,#act1CampaignPanel,#formationPopup,#armyRecovery,.flowScreen,.lobby,.upgradeLedger,.modalBG'));
+  const popupOpen=!!hold||!!($('formationPopup')&&!$('formationPopup').hidden);
+  const blockedOverlay=typeof hasBlockingOverlayForConfinement==='function'&&hasBlockingOverlayForConfinement();
+  if(!inUiPanel&&!popupOpen&&!blockedOverlay&&orderedSelectedCommandableIds().length>=2){
+   e.preventDefault();
+   if(!e.repeat)cycleFocusedSelectedSquad(!!e.shiftKey);
+  }
+  return;
+ }
  if(typeof DESKTOP_CAMERA_WASD_KEYS!=='undefined'&&DESKTOP_CAMERA_WASD_KEYS.has(k)){
   if(typeof desktopCameraNav!=='undefined'&&desktopCameraNav.wasdPanEnabled&&typeof desktopCameraKeys!=='undefined'){
    e.preventDefault();
@@ -1793,6 +2009,7 @@ window.addEventListener('keydown',e=>{
   return;
  }
  if(k==='escape'&&e.repeat)return;
+ if(k==='escape'&&cardDrag){e.preventDefault();cancelCardDrag();return;}
  if(k==='escape'&&cameraGesture&&(cameraGesture.boxSelect||cameraGesture.groupTarget)){e.preventDefault();clearStaleCanvasPointers('escape-rts-drag');return;}
  if(k==='escape'&&armedTacticalMode!=='neutral'){e.preventDefault();keepArmedWhileShift=false;disarmTacticalCommand();updateTacticalDock();return;}
 

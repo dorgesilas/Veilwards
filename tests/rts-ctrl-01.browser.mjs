@@ -32,8 +32,40 @@ window.__rtsProbe = {
   getArmedMode: () => armedTacticalMode,
   getGesture: () => cameraGesture ? { boxSelect: !!cameraGesture.boxSelect, groupTarget: !!cameraGesture.groupTarget, dragged: !!cameraGesture.dragged } : null,
   getSelected: () => [...selectedSquadIds].sort((a,b) => a - b),
+  getSelectedFocus: () => selected,
+  getRosterOrder: () => [...rosterOrder],
+  getDomCardIds: () => [...document.querySelectorAll('#bar > .card:not(.emptyCard)')].map(el => Number(el.id.replace('card-', ''))),
+  isAutoArrangeLocked: () => isRosterAutoArrangeLocked(),
+  getControlGroups: () => controlGroups.map(g => [...g].sort((a,b) => a - b)),
+  setupC03Roster: (mode = 'four') => {
+    clearViewerControls();
+    state.squads = [];
+    const base = { x: Math.round(MAP_CENTER.x) - 2, z: Math.round(MAP_CENTER.z) };
+    const prevTrain = state.training;
+    state.training = true;
+    if (mode === 'four') {
+      recruit(0, 'hero', 'vanguard', { position: { x: base.x, z: base.z } });
+      recruit(0, 'hero', 'lancer', { position: { x: base.x + 1, z: base.z } });
+      recruit(0, 'hero', 'archer', { position: { x: base.x + 2, z: base.z } });
+      recruit(0, 'hero', 'healer', { position: { x: base.x + 3, z: base.z } });
+    } else {
+      recruit(0, 'hero', 'vanguard', { position: { x: base.x, z: base.z } });
+      recruit(0, 'regiment', 'archer', { position: { x: base.x + 1, z: base.z } });
+      recruit(0, 'lone', 'vanguard', { position: { x: base.x + 2, z: base.z } });
+      recruit(0, 'hero', 'healer', { position: { x: base.x + 3, z: base.z } });
+    }
+    state.training = prevTrain;
+    reconcileViewerControls();
+    makeCards();
+    syncHUD();
+    render();
+    return {
+      squads: state.squads.map(s => ({ id: s.id, archetype: s.archetype, type: s.type, cost: s.cost, regimentHalf: s.regimentHalf })),
+      rosterOrder: [...rosterOrder],
+    };
+  },
   getCamera: () => ({ x: cameraRig.x, z: cameraRig.z }),
-  getSquads: () => state.squads.map(s => ({ id: s.id, x: s.x, z: s.z, alive: s.alive, routeLen: s.route.length, tacticalMode: s.tacticalMode, tacticalOrder: s.tacticalOrder || null, orderQueue: s.orderQueue || [] })),
+  getSquads: () => state.squads.map(s => ({ id: s.id, x: s.x, z: s.z, alive: s.alive, formation: s.formation, routeLen: s.route.length, tacticalMode: s.tacticalMode, tacticalOrder: s.tacticalOrder || null, orderQueue: s.orderQueue || [] })),
   getEnemies: () => state.enemies.map(e => ({ id: e.id, x: e.x, z: e.z, hp: e.hp, kind: e.kind, dormant: !!e.dormant })),
   projectClient: (x, z, yOff = 0.52) => {
     const rect = canvas.getBoundingClientRect();
@@ -679,9 +711,15 @@ test('RTS-CTRL-01-C02 Act I Campaign browser acceptance: all optional dormant ca
       return { s0Id: s0.id, ground };
     });
     await page.mouse.click(lmbCheck.ground.x, lmbCheck.ground.y, { button: 'left' });
-    const afterNeutralLmbGround = await page.evaluate(id => window.__rtsProbe.getSquads().find(s => s.id === id), lmbCheck.s0Id);
-    assert.equal(afterNeutralLmbGround.routeLen, 0, 'Campaign neutral desktop LMB on ground must NOT issue movement');
+    const afterNeutralLmbGround = await page.evaluate(id => ({
+      squad: window.__rtsProbe.getSquads().find(s => s.id === id),
+      selected: window.__rtsProbe.getSelected(),
+    }), lmbCheck.s0Id);
+    assert.equal(afterNeutralLmbGround.squad.routeLen, 0, 'Campaign neutral desktop LMB on ground must NOT issue movement');
+    assert.deepEqual(afterNeutralLmbGround.selected, [], 'Campaign neutral desktop LMB on empty ground clears selection under C03-A');
 
+    // Re-select s0 before verifying neutral LMB on enemy and armed Z + LMB
+    await page.click(`#card-${lmbCheck.s0Id} .cardSelect`);
     // Neutral LMB click on active Landing Ridge enemy must NOT issue attack
     const firstActiveEnemyPt = await page.evaluate(() => {
       const e = window.__rtsProbe.getEnemies().find(x => x.hp > 0);
@@ -907,5 +945,301 @@ test('RTS-CTRL-01-C02 Act I Campaign browser acceptance: all optional dormant ca
     server.close();
   }
 });
+
+test('RTS-CTRL-01-C03 + Owner Amendment 01 Act I Campaign browser acceptance: empty-ground deselection, Tab focus cycling, dynamic roster (4 owner examples), desktop & mobile touch single/multi-card drag, and auto-arrange lock', async t => {
+  const { server, url } = await startServer();
+  let browser;
+  const errors = [];
+  try {
+    browser = await chromium.launch(launchOptions);
+    const page = await browser.newPage({ viewport: { width: 1440, height: 720 } });
+    page.on('pageerror', err => errors.push(`pageerror: ${err.message}`));
+    page.on('console', msg => { if (msg.type() === 'error') errors.push(`console.error: ${msg.text()}`); });
+
+    await page.goto(url, { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => !!window.__rtsProbe, null, { timeout: 20000 });
+    await page.waitForSelector('#startAct1Campaign', { timeout: 20000 });
+    await page.click('#startAct1Campaign');
+    await page.waitForFunction(
+      () => window.__rtsProbe?.getPhase() === 'combat' && window.__rtsProbe?.isCampaign() && window.__rtsProbe?.getCampaignNode() === 'beachhead',
+      null,
+      { timeout: 25000 }
+    );
+    await page.waitForTimeout(150);
+
+    // Helper: real mouse press-and-hold card drag from cardId before/after targetCardId (desktop)
+    const desktopDragCard = async (cardId, targetCardId, side = 'after', { cancelEscape = false } = {}) => {
+      const cardHeader = page.locator(`#card-${cardId} .cardSelect`);
+      await cardHeader.scrollIntoViewIfNeeded();
+      const box = await cardHeader.boundingBox();
+      const tBox = await page.locator(`#card-${targetCardId}`).boundingBox();
+      assert.ok(box && tBox, `cards ${cardId} and ${targetCardId} exist`);
+      const sx = box.x + box.width * 0.45, sy = box.y + box.height * 0.5;
+      const targetX = side === 'before' ? tBox.x + 6 : tBox.x + tBox.width - 6;
+      await page.mouse.move(sx, sy);
+      await page.mouse.down({ button: 'left' });
+      await page.waitForTimeout(230); // > 180ms hold threshold
+      await page.mouse.move((sx + targetX) / 2, sy, { steps: 4 });
+      await page.mouse.move(targetX, sy, { steps: 4 });
+      const visuals = await page.evaluate(() => ({
+        previewHidden: document.getElementById('rosterDragPreview')?.hidden,
+        previewText: document.getElementById('rosterDragPreview')?.textContent || '',
+        lineHidden: document.getElementById('rosterInsertLine')?.hidden,
+      }));
+      if (cancelEscape) {
+        await page.keyboard.press('Escape');
+        await page.mouse.up({ button: 'left' });
+      } else {
+        await page.mouse.up({ button: 'left' });
+      }
+      await page.waitForTimeout(40);
+      return visuals;
+    };
+
+    // --- PART 1: C03-A Empty-ground & empty-box deselection without cancelling orders ---
+    const part1 = await page.evaluate(() => {
+      const s0 = window.__rtsProbe.getSquads()[0];
+      const sceneEl = document.getElementById('scene');
+      let walk = null;
+      for (let dx = 2; dx <= 6 && !walk; dx++) {
+        const tx = Math.round(s0.x) + dx, tz = Math.round(s0.z);
+        if (!window.__rtsProbe.isBlocked(tx, tz)) {
+          const p = window.__rtsProbe.projectClient(tx, tz, 0);
+          if (document.elementFromPoint(p.x, p.y) === sceneEl) walk = p;
+        }
+      }
+      return { s0Id: s0.id, walk };
+    });
+    // Issue an active RMB move first, then deselect via empty-ground LMB click
+    await page.click(`#card-${part1.s0Id} .cardSelect`);
+    await page.mouse.click(part1.walk.x, part1.walk.y, { button: 'right' });
+    const routeBefore = await page.evaluate(id => window.__rtsProbe.getSquads().find(s => s.id === id).routeLen, part1.s0Id);
+    assert.ok(routeBefore > 0, 'RMB move starts route before deselection');
+
+    // Shift+LMB on empty ground preserves selection
+    await page.keyboard.down('Shift');
+    await page.mouse.click(part1.walk.x, part1.walk.y, { button: 'left' });
+    await page.keyboard.up('Shift');
+    assert.deepEqual(await page.evaluate(() => window.__rtsProbe.getSelected()), [part1.s0Id], 'Shift+LMB on empty ground preserves selection');
+
+    // Neutral LMB on empty ground clears selection while preserving active route
+    await page.mouse.click(part1.walk.x, part1.walk.y, { button: 'left' });
+    const afterDeselect = await page.evaluate(id => ({
+      selected: window.__rtsProbe.getSelected(),
+      focus: window.__rtsProbe.getSelectedFocus(),
+      routeLen: window.__rtsProbe.getSquads().find(s => s.id === id).routeLen,
+    }), part1.s0Id);
+    assert.deepEqual(afterDeselect.selected, [], 'neutral LMB on empty ground clears selection');
+    assert.equal(afterDeselect.focus, -1);
+    assert.equal(afterDeselect.routeLen, routeBefore, 'deselection preserves active order/route');
+
+    // RMB with no selected armies is a complete no-op
+    await page.mouse.click(part1.walk.x + 25, part1.walk.y, { button: 'right' });
+    assert.deepEqual(await page.evaluate(() => window.__rtsProbe.getSelected()), [], 'RMB with no selection leaves selection empty');
+
+    // Empty non-additive LMB box clears selection
+    await page.click(`#card-${part1.s0Id} .cardSelect`);
+    assert.deepEqual(await page.evaluate(() => window.__rtsProbe.getSelected()), [part1.s0Id]);
+    await page.mouse.move(part1.walk.x - 10, part1.walk.y - 10);
+    await page.mouse.down({ button: 'left' });
+    await page.mouse.move(part1.walk.x + 24, part1.walk.y + 24, { steps: 4 });
+    await page.mouse.up({ button: 'left' });
+    assert.deepEqual(await page.evaluate(() => window.__rtsProbe.getSelected()), [], 'empty non-additive LMB box clears selection');
+
+    // --- PART 2: C03-C Dynamic roster arrangement — ALL 4 owner examples + groups 5/8 ---
+    const runFourExample = async (selectIndices, groupNum, expectedOrderIndices, label) => {
+      const setup = await page.evaluate(() => window.__rtsProbe.setupC03Roster('four'));
+      const ids = setup.rosterOrder; // [A, B, C, D]
+      // Select the requested units via their real unit card clicks / Shift+clicks
+      await page.click(`#card-${ids[selectIndices[0]]} .cardSelect`);
+      for (let i = 1; i < selectIndices.length; i++) {
+        await page.keyboard.down('Shift');
+        await page.click(`#card-${ids[selectIndices[i]]} .cardSelect`);
+        await page.keyboard.up('Shift');
+      }
+      // Assign control group via real keyboard Ctrl+Shift+N (or Ctrl+N)
+      await page.evaluate(n => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: String(n), code: 'Digit' + n, ctrlKey: true, bubbles: true, cancelable: true }));
+      }, groupNum);
+      const actualDom = await page.evaluate(() => window.__rtsProbe.getDomCardIds());
+      const expected = expectedOrderIndices.map(i => ids[i]);
+      assert.deepEqual(actualDom, expected, label);
+    };
+    await runFourExample([0, 3], 1, [0, 3, 1, 2], 'Browser Owner Example 1: A,D -> Group 1 => [A,D,B,C]');
+    await runFourExample([0, 3], 4, [1, 2, 0, 3], 'Browser Owner Example 2: A,D -> Group 4 => [B,C,A,D]');
+    await runFourExample([0, 3], 3, [1, 2, 0, 3], 'Browser Owner Example 3: A,D -> Group 3 => [B,C,A,D]');
+    await runFourExample([0, 2], 3, [1, 3, 0, 2], 'Browser Owner Example 4: A,C -> Group 3 => [B,D,A,C]');
+
+    // Higher-numbered blocks: Group 5 precedes Group 8
+    {
+      const setup = await page.evaluate(() => window.__rtsProbe.setupC03Roster('four'));
+      const [A, B, C, D] = setup.rosterOrder;
+      await page.click(`#card-${A} .cardSelect`);
+      await page.evaluate(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: '8', code: 'Digit8', ctrlKey: true, bubbles: true, cancelable: true })));
+      await page.click(`#card-${B} .cardSelect`);
+      await page.evaluate(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: '5', code: 'Digit5', ctrlKey: true, bubbles: true, cancelable: true })));
+      assert.deepEqual(await page.evaluate(() => window.__rtsProbe.getDomCardIds()), [C, D, B, A], 'Browser higher groups: 5 precedes 8');
+    }
+
+    // --- PART 3: C03-B Tab / Shift+Tab Focus Cycling + Accessibility + C03-D Desktop Single & Multi-Card Drag + C03-E Lock ---
+    const mixed = await page.evaluate(() => window.__rtsProbe.setupC03Roster('mixed'));
+    // mixed.squads = [warband(0), regAlpha(1), regBravo(2), lone(3), warband2(4)]
+    // mixed.rosterOrder = [0, 1, 3, 4]
+    const w0 = mixed.squads[0].id;
+    const regQ = mixed.squads[1].id;
+    const regE = mixed.squads[2].id;
+    const loneId = mixed.squads[3].id;
+    const w2 = mixed.squads[4].id;
+
+    // Select all via Ctrl+A, focus starts on w0
+    await page.keyboard.down('Control');
+    await page.keyboard.press('a');
+    await page.keyboard.up('Control');
+    await page.click('#scene', { position: { x: 10, y: 10 }, button: 'middle' }).catch(() => {});
+    await page.evaluate(() => document.getElementById('scene')?.focus());
+    const camBeforeTab = await page.evaluate(() => window.__rtsProbe.getCamera());
+    const tabCycle = [];
+    for (let i = 0; i < 5; i++) {
+      await page.keyboard.press('Tab');
+      tabCycle.push(await page.evaluate(() => window.__rtsProbe.getSelectedFocus()));
+    }
+    assert.deepEqual(tabCycle, [regQ, regE, loneId, w2, w0], 'Browser Tab cycles Warband -> Reg Q -> Reg E -> Lone -> Warband2 -> wraps to Warband');
+    await page.keyboard.down('Shift');
+    await page.keyboard.press('Tab');
+    await page.keyboard.up('Shift');
+    assert.equal(await page.evaluate(() => window.__rtsProbe.getSelectedFocus()), w2, 'Browser Shift+Tab wraps backward to Warband2');
+    assert.deepEqual(await page.evaluate(() => window.__rtsProbe.getCamera()), camBeforeTab, 'Tab cycling does NOT move camera');
+    // Formation hotkey operates on newly focused Warband2
+    await page.keyboard.down('Shift');
+    await page.keyboard.press('z');
+    await page.keyboard.up('Shift');
+    assert.equal(await page.evaluate(id => window.__rtsProbe.getSquads().find(s => s.id === id).formation, w2), 'shield', 'Formation hotkey operates on focused Warband2');
+
+    // Tab accessibility preserved inside graphics dialog
+    await page.click('#hudSettings > summary');
+    await page.click('#graphicsSettings0');
+    await page.waitForFunction(() => document.getElementById('graphicsDialog')?.open === true);
+    const focusBeforeDialogTab = await page.evaluate(() => window.__rtsProbe.getSelectedFocus());
+    await page.keyboard.press('Tab');
+    assert.equal(await page.evaluate(() => window.__rtsProbe.getSelectedFocus()), focusBeforeDialogTab, 'Tab inside graphics dialog does NOT hijack focus cycling');
+    await page.click('#graphicsDialog button[type="submit"]');
+    await page.waitForFunction(() => document.getElementById('graphicsDialog')?.open === false);
+    // Close settings details so it doesn't obscure anything
+    await page.evaluate(() => { const d = document.getElementById('hudSettings'); if (d) d.open = false; });
+
+    // C03-D + Amendment 01: Multi-card drag (select w0, regE ONLY, and w2 — non-contiguous; drag w0 to far right after loneId)
+    await page.click(`#card-${w0} .cardSelect`);
+    await page.click(`input.selectionCheck[data-select-id="${regE}"]`);
+    await page.click(`input.selectionCheck[data-select-id="${w2}"]`);
+    assert.deepEqual(await page.evaluate(() => window.__rtsProbe.getSelected()), [w0, regE, w2], 'checkboxes retain click priority over drag');
+    // Test Escape cancel during drag first
+    await desktopDragCard(w0, w2, 'after', { cancelEscape: true });
+    assert.deepEqual(await page.evaluate(() => window.__rtsProbe.getDomCardIds()), [w0, regQ, loneId, w2], 'Escape cancels active card drag cleanly');
+    assert.equal(await page.evaluate(() => window.__rtsProbe.isPaused()), false, 'Escape during card drag does NOT pause game');
+
+    // Now perform real multi-card drag of selected block [w0, regQ, w2] past loneId
+    const multiVis = await desktopDragCard(w0, loneId, 'after');
+    assert.equal(multiVis.previewHidden, false, 'multi-card drag displays floating preview');
+    assert.ok(multiVis.previewText.includes('3 cards'), `multi-card preview shows count badge (got "${multiVis.previewText}")`);
+    assert.equal(multiVis.lineHidden, false, 'multi-card drag displays vertical insertion line');
+    assert.deepEqual(await page.evaluate(() => window.__rtsProbe.getDomCardIds()), [loneId, w0, regQ, w2], 'multi-card drag moves non-contiguous selected block [w0, regQ(once), w2] together');
+    assert.deepEqual(await page.evaluate(() => window.__rtsProbe.getSelected()), [w0, regE, w2], 'multi-card drag preserves selection');
+    // Verify Lone Hero 2-slot width preserved
+    const loneSlotsVar = await page.evaluate(id => document.getElementById('card-' + id)?.style.getPropertyValue('--slots'), loneId);
+    assert.equal(loneSlotsVar, '2', 'Lone Hero preserves 2-slot card width after drag');
+
+    // Single unselected card drag: drag unselected loneId to the end without altering selection!
+    const singleVis = await desktopDragCard(loneId, w2, 'after');
+    assert.equal(singleVis.previewHidden, false, 'single unselected card drag displays preview');
+    assert.equal(singleVis.previewText.includes('cards'), false, 'single card preview omits multi-card badge');
+    assert.deepEqual(await page.evaluate(() => window.__rtsProbe.getDomCardIds()), [w0, regQ, w2, loneId], 'unselected single card moves alone');
+    assert.deepEqual(await page.evaluate(() => window.__rtsProbe.getSelected()), [w0, regE, w2], 'unselected drag preserves existing selection');
+
+    // --- PART 4: C03-E Lock button on desktop + persistence across Campaign node transition ---
+    const lockBtn = page.locator('#rosterAutoLock');
+    assert.equal(await lockBtn.isVisible(), true, 'Desktop #rosterAutoLock button is visible');
+    assert.equal(await lockBtn.getAttribute('aria-pressed'), 'false', 'Lock starts unlocked');
+    await lockBtn.click();
+    assert.equal(await lockBtn.getAttribute('aria-pressed'), 'true', 'Clicking lock button locks auto-arrange');
+    assert.equal(await page.evaluate(() => window.__rtsProbe.isAutoArrangeLocked()), true);
+
+    // While locked, Ctrl+1 on loneId updates Group 1 membership WITHOUT moving loneId
+    await page.click(`#card-${loneId} .cardSelect`);
+    await page.evaluate(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: '1', code: 'Digit1', ctrlKey: true, bubbles: true, cancelable: true })));
+    assert.deepEqual(await page.evaluate(() => window.__rtsProbe.getDomCardIds()), [w0, regQ, w2, loneId], 'Locked mode suppresses auto-arrange on Ctrl+1');
+
+    // Manual drag still works while locked!
+    await desktopDragCard(loneId, w0, 'before');
+    assert.deepEqual(await page.evaluate(() => window.__rtsProbe.getDomCardIds()), [loneId, w0, regQ, w2], 'Manual card drag stays enabled while locked');
+
+    // Lock state & manual order persist across Act I Campaign node transition (beachhead -> wilderness)
+    await page.evaluate(() => window.__rtsProbe.switchCampaignNodeForTest('wilderness'));
+    await page.waitForTimeout(120);
+    assert.equal(await page.evaluate(() => window.__rtsProbe.isAutoArrangeLocked()), true, 'Lock state persists across Campaign node transition');
+    assert.deepEqual(await page.evaluate(() => window.__rtsProbe.getDomCardIds()), [loneId, w0, regQ, w2], 'Manual card order persists across Campaign node transition');
+
+    // Unlocking does NOT immediately overwrite manual order, and next group change resumes auto-arrange
+    await lockBtn.click();
+    assert.equal(await page.evaluate(() => window.__rtsProbe.isAutoArrangeLocked()), false);
+    assert.deepEqual(await page.evaluate(() => window.__rtsProbe.getDomCardIds()), [loneId, w0, regQ, w2], 'Unlocking preserves manual order until next relevant group assignment');
+    await page.click(`#card-${w2} .cardSelect`);
+    await page.evaluate(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: '1', code: 'Digit1', ctrlKey: true, bubbles: true, cancelable: true })));
+    assert.equal((await page.evaluate(() => window.__rtsProbe.getDomCardIds()))[0], w2, 'Next relevant group assignment resumes automatic arrangement');
+
+    await page.close();
+
+    // --- PART 5: Mobile Touch Context (Owner Amendment 01: touch drag enabled, auto-arrange & lock hidden/disabled) ---
+    const mobileCtx = await browser.newContext({ viewport: { width: 920, height: 430 }, hasTouch: true, isMobile: true });
+    const mobilePage = await mobileCtx.newPage();
+    mobilePage.on('pageerror', err => errors.push(`mobile pageerror: ${err.message}`));
+    mobilePage.on('console', msg => { if (msg.type() === 'error') errors.push(`mobile console.error: ${msg.text()}`); });
+    // Force (pointer:coarse) match in headless Chromium mobile context
+    await mobilePage.addInitScript(() => {
+      const orig = window.matchMedia.bind(window);
+      window.matchMedia = q => q.replace(/\s+/g, '') === '(pointer:coarse)'
+        ? { matches: true, media: q, addEventListener() {}, removeEventListener() {} }
+        : orig(q);
+    });
+    await mobilePage.goto(url, { waitUntil: 'domcontentloaded' });
+    await mobilePage.waitForFunction(() => !!window.__rtsProbe, null, { timeout: 20000 });
+    await mobilePage.click('#startAct1Campaign');
+    await mobilePage.waitForFunction(() => window.__rtsProbe?.getPhase() === 'combat', null, { timeout: 25000 });
+    await mobilePage.waitForTimeout(150);
+
+    const mobSetup = await mobilePage.evaluate(() => window.__rtsProbe.setupC03Roster('four'));
+    const [mA, mB, mC, mD] = mobSetup.rosterOrder;
+    // Lock button hidden on mobile coarse pointer
+    assert.equal(await mobilePage.locator('#rosterAutoLock').isVisible(), false, 'Mobile coarse pointer hides #rosterAutoLock button');
+    // Automatic group arrangement disabled on mobile coarse pointer
+    await mobilePage.evaluate(id => {
+      document.querySelector(`#card-${id} .cardSelect`)?.click();
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: '8', code: 'Digit8', ctrlKey: true, bubbles: true, cancelable: true }));
+    }, mA);
+    assert.deepEqual(await mobilePage.evaluate(() => window.__rtsProbe.getDomCardIds()), [mA, mB, mC, mD], 'Mobile coarse pointer disables automatic group rearrangement');
+
+    // Manual press-and-hold touch drag WORKS on mobile (both single card and multi-card!)
+    const mobBoxA = await mobilePage.locator(`#card-${mA} .cardSelect`).boundingBox();
+    const mobBoxD = await mobilePage.locator(`#card-${mD}`).boundingBox();
+    await mobilePage.evaluate(async ({ id, sx, sy, tx }) => {
+      const el = document.querySelector(`#card-${id} .cardSelect`);
+      el.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 501, pointerType: 'touch', button: 0, buttons: 1, clientX: sx, clientY: sy, bubbles: true, cancelable: true }));
+      await new Promise(r => setTimeout(r, 260)); // > 220ms touch hold
+      window.dispatchEvent(new PointerEvent('pointermove', { pointerId: 501, pointerType: 'touch', button: 0, buttons: 1, clientX: (sx + tx) / 2, clientY: sy, bubbles: true, cancelable: true }));
+      window.dispatchEvent(new PointerEvent('pointermove', { pointerId: 501, pointerType: 'touch', button: 0, buttons: 1, clientX: tx, clientY: sy, bubbles: true, cancelable: true }));
+      window.dispatchEvent(new PointerEvent('pointerup', { pointerId: 501, pointerType: 'touch', button: 0, buttons: 0, clientX: tx, clientY: sy, bubbles: true, cancelable: true }));
+    }, { id: mA, sx: mobBoxA.x + mobBoxA.width * 0.5, sy: mobBoxA.y + mobBoxA.height * 0.5, tx: mobBoxD.x + mobBoxD.width + 10 });
+    await mobilePage.waitForTimeout(40);
+    assert.deepEqual(await mobilePage.evaluate(() => window.__rtsProbe.getDomCardIds()), [mB, mC, mD, mA], 'Mobile touch press-and-hold drag rearranges cards cleanly (Owner Amendment 01)');
+
+    await mobileCtx.close();
+
+    assert.deepEqual(errors, [], 'zero console/page errors during RTS-CTRL-01-C03 + Owner Amendment 01 browser acceptance');
+    t.diagnostic('RTS-CTRL-01-C03 + Owner Amendment 01 Desktop + Mobile Touch browser acceptance passed cleanly with zero console/page errors');
+  } finally {
+    if (browser) await browser.close();
+    server.close();
+  }
+});
+
 
 
