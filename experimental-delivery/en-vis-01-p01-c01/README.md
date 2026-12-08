@@ -13,3 +13,5 @@ Enable **Invincible testing** to protect both sides during prolonged combat insp
 The browser checks confirmed identical combat and navigation outcomes across Original, Basic, and Full. The protected duel recorded 18 enemy attacks and 16 allied attacks with both sides at full HP. [Smoke results](smoke.json)
 
 [Source commit](https://github.com/dorgesilas/Veilwards/commit/584e6186948045304dcca4c4fc0f34e821195bcd) · [Controls, integration and limitations](../../docs/enemy-visual-laboratory.md) · [SHA-256 receipt](SHA256SUMS)
+
+[Matched benchmark report](benchmark.md) · [Raw capture data](benchmark.json) · [Offline boot of the published bytes](published-smoke.json)
