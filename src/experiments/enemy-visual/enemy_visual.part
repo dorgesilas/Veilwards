@@ -2,15 +2,14 @@
 // display gait, terrain sampler, clock and projection. Enemy records are read-only.
 const enemyVisualProfiles=Object.freeze({
  swift:{scale:.90,count:3,stride:.42,idle:.015,delay:.052,swing:.25,lunge:.05,collapse:.32,arm:.92},
- wisp:{scale:1.20,count:2,stride:.47,idle:.037,delay:.080,swing:.31,lunge:.075,collapse:.37,arm:1.15},
+ wisp:{scale:1.20,count:2,stride:.47,idle:.037,delay:.080,swing:.36,lunge:.04,collapse:.37,arm:.55},
  brute:{scale:1.50,count:1,stride:.31,idle:.070,delay:0,swing:.42,lunge:.10,collapse:.54,arm:1.52}
 });
 // Body height of the ordinary allied soldier, measured at the crown of the head.
 const enemyVisualReferenceHeight=.515*.97;
-const enemyVisualPalette={
- shell:'#252b36',panel:'#434c60',rim:'#677083',joint:'#181c27',
- weapon:'#787e8c',eye:'#ff363e',seam:'#a32136',hide:'#37313f',horn:'#585365'
-};
+const enemyVisualPalette=Object.freeze({
+ body:'#292929',armor:'#494949',edge:'#767676',eye:'#ff363e'
+});
 const enemyVisualWhite=new THREE.Color(0xffffff);
 const enemyVisualModels=new Map(),enemyVisualBatches=new Map(),enemyVisualGroups=new Map();
 let enemyVisualMode='original',enemyVisualBattle=null,enemyVisualTime=-1,enemyVisualDt=0,enemyVisualFrame=0;
@@ -29,12 +28,12 @@ function enemyVisualHasRemodel(e){
  return enemyVisualMode!=='original'&&Object.hasOwn(enemyVisualProfiles,e.kind);
 }
 
-// Five rigid sections per model. The shell, seams and eyes are vertex-painted
+// Five rigid sections per model. Body, armor and eyes are vertex-painted
 // in one geometry per section. All units of an archetype share those sections.
 function buildEnemyVisualModel(kind){
  const shell=enemyVisualPalette;
  const results=[];
- function section(x,y,z,build){
+ function section(x,y,z,build,equipment=null){
   const points=[],colors=[];
   const a=new THREE.Vector3(),b=new THREE.Vector3(),normal=new THREE.Vector3();
   function face(vertices,color,unshaded=false){
@@ -51,14 +50,14 @@ function buildEnemyVisualModel(kind){
    }
   }
   // Chamfered plate with independently sized lower and upper profiles.
-  function plate(cx,cy,cz,w,h,d,color,{top=1,bottom=1,bevel=.20,shift=0}={}){
-   const ring=(level,scale,offset)=>{
+  function plate(cx,cy,cz,w,h,d,color,{top=1,bottom=1,bevel=.20,shift=0,depthShift=0}={}){
+   const ring=(level,scale,offset,depthOffset)=>{
     const hx=w*scale/2,hz=d*scale/2,cut=Math.min(hx,hz)*bevel;
     return [[-hx+cut,hz],[-hx,hz-cut],[-hx,-hz+cut],[-hx+cut,-hz],
      [hx-cut,-hz],[hx,-hz+cut],[hx,hz-cut],[hx-cut,hz]]
-     .map(([rx,rz])=>[cx+rx+offset,cy+level*h/2,cz+rz]);
+     .map(([rx,rz])=>[cx+rx+offset,cy+level*h/2,cz+rz+depthOffset]);
    };
-   const lo=ring(-1,bottom,0),hi=ring(1,top,shift);
+   const lo=ring(-1,bottom,0,0),hi=ring(1,top,shift,depthShift);
    for(let i=0;i<8;i++){const j=(i+1)%8;face([lo[j],lo[i],hi[i],hi[j]],color);}
    face([...hi].reverse(),color);face(lo,color);
   }
@@ -68,83 +67,68 @@ function buildEnemyVisualModel(kind){
    [[0,1,2,3],[5,4,7,6],[4,0,3,7],[1,5,6,2],[3,2,6,7],[4,5,1,0]].forEach(indices=>
     face(indices.map(i=>vertices[i]),color,unshaded));
   }
-  function shard(x,y,z,w,h,d,color,lean=0){
-   const tip=[x+lean,y+h,z],base=[[x-w/2,y,z],[x,y,z+d/2],[x+w/2,y,z],[x,y,z-d/2]];
-   for(let i=0;i<4;i++)face([base[i],base[(i+1)%4],tip],color);
-   face([...base].reverse(),color);
-  }
-  build({plate,box,shard});
+  build({plate,box});
   const geometry=new THREE.BufferGeometry();
   geometry.setAttribute('position',new THREE.Float32BufferAttribute(points,3));
   geometry.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
   geometry.computeBoundingSphere();
   geometry.userData.enemyShadowCaster=results.length===0;
-  results.push({x,y,z,geometry});
+  results.push({x,y,z,geometry,equipment});
  }
- const brute=kind==='brute',swift=kind==='swift';
- section(0,0,0,({plate,box,shard})=>{
+ const brute=kind==='brute',swift=kind==='swift',wisp=kind==='wisp';
+ section(0,0,0,({plate,box})=>{
   if(swift){
-   plate(0,.55,0,.37,.42,.27,shell.shell,{bottom:.69});
-   plate(0,.61,.104,.36,.24,.10,shell.panel,{top:1.07,bottom:.68});
-   plate(0,.85,.027,.32,.30,.285,shell.panel,{top:.81,bottom:.92});
-   box(0,.865,.168,.232,.075,.023,shell.joint);
-   box(0,.866,.182,.198,.038,.014,shell.eye,true);
-   box(0,.49,.155,.086,.028,.014,shell.seam,true);
-   box(0,.75,.157,.19,.025,.022,shell.rim);
-  }else if(!brute){
-   plate(0,.56,-.02,.36,.40,.25,shell.joint,{bottom:.75});
-   plate(-.027,.61,.064,.39,.30,.20,shell.shell,{top:1.1,bottom:.70,shift:-.036});
-   plate(-.081,.69,.122,.23,.16,.10,shell.panel,{top:1.04,bottom:.72});
-   plate(.08,.55,.130,.15,.21,.10,shell.panel,{top:.91,bottom:.70});
-   plate(-.021,.85,.023,.30,.30,.253,shell.shell,{top:.80,bottom:.83,shift:-.028});
-   plate(-.064,.918,.043,.24,.142,.24,shell.panel,{top:.88,bottom:1.08,shift:-.025});
-   box(-.074,.869,.182,.069,.042,.016,shell.eye,true);
-   box(.021,.861,.178,.058,.034,.016,shell.eye,true);
-   box(.017,.642,.174,.022,.126,.012,shell.seam,true);
+   plate(0,.523,0,.38,.43,.265,shell.armor,{top:.98,bottom:.74,bevel:.48});
+   plate(0,.843,.024,.307,.314,.259,shell.body,{top:.84,bottom:.78,bevel:.54,depthShift:-.014});
+   for(const side of [-1,1])box(side*.053,.865,.153,.069,.031,.018,shell.eye,true);
+  }else if(wisp){
+   // A forward jaw and long forearms carry the silhouette. One pauldron
+   // follows the upper back and leaves the head uncovered.
+   plate(0,.56,-.038,.468,.464,.342,shell.body,{top:1.10,bottom:.65,bevel:.70,depthShift:-.076});
+   plate(-.126,.743,-.117,.295,.180,.323,shell.armor,{top:.70,bottom:1.11,bevel:.45,shift:-.041});
+   plate(.019,.855,.138,.329,.290,.273,shell.body,{top:.75,bottom:1.05,bevel:.58,depthShift:-.066});
+   plate(.024,.751,.242,.254,.126,.194,shell.armor,{top:1,bottom:.75,bevel:.43,depthShift:.023});
+   for(const side of [-1,1])box(.019+side*.072,.845,.268,.079,.040,.024,shell.eye,true);
   }else{
-   plate(.007,.46,-.07,.64,.43,.43,shell.hide,{top:1.14,bottom:.75,shift:-.043});
-   plate(-.05,.68,-.081,.77,.37,.51,shell.shell,{top:.89,bottom:1.02,shift:-.048});
-   plate(-.207,.737,.047,.44,.34,.35,shell.panel,{top:.82,bottom:.95,shift:-.055});
-   plate(.233,.678,.011,.34,.32,.35,shell.shell,{top:.81,bottom:1.05,shift:.041});
-   plate(.024,.79,.206,.37,.29,.311,shell.hide,{top:.90,bottom:.76,shift:.026});
-   plate(.014,.922,.182,.37,.156,.29,shell.panel,{top:.73,bottom:1.07,shift:-.053});
-   plate(.025,.705,.291,.289,.133,.18,shell.joint,{top:1.02,bottom:.72});
-   box(.018,.829,.369,.267,.079,.027,shell.joint);
-   box(-.063,.823,.387,.081,.043,.016,shell.eye,true);
-   box(.091,.831,.386,.085,.049,.016,shell.eye,true);
-   box(-.179,.568,.209,.099,.025,.024,shell.seam,true);
-   shard(-.32,.819,-.13,.19,.18,.20,shell.horn,-.08);
+   plate(-.027,.596,-.070,.78,.637,.50,shell.body,{top:1.02,bottom:.69,bevel:.55,depthShift:-.041});
+   plate(-.214,.810,-.060,.47,.33,.46,shell.armor,{top:.81,bottom:1.06,bevel:.38,shift:-.068});
+   plate(.050,.765,.216,.378,.39,.337,shell.body,{top:.94,bottom:.74,bevel:.45,shift:-.021,depthShift:-.064});
+   plate(.042,.812,.342,.321,.120,.139,shell.armor,{top:.97,bottom:.80,bevel:.39,depthShift:-.020});
+   for(const side of [-1,1])box(.044+side*.085,.773,.404,.090,.043,.022,shell.eye,true);
   }
  });
  for(const side of [-1,1]){
-  section(side*(brute?.192:.099),.38,0,({plate,box})=>{
-   const w=brute?.169:swift?.108:.117;
-   plate(0,-.13,0,w,.24,w*.96,shell.joint,{top:1.11,bottom:.83});
-   plate(0,-.228,.018,w*1.08,.225,w*1.17,side===1&&!swift?shell.shell:shell.panel,{top:1.07,bottom:.77});
-   box(0,-.342,.045,w*1.16,.076,w*1.54,shell.shell);
+  const hip=brute?.190:swift?.091:.125;
+  section(side*hip,.38,0,({plate,box})=>{
+   const w=brute?.205:swift?.118:.144;
+   plate(0,-.165,0,w,.33,w*1.02,shell.body,{top:1.1,bottom:.83,bevel:.49,depthShift:wisp?-.043:0});
+   box(0,-.333,.048,w*1.08,.094,w*1.41,shell.armor);
   });
-  section(side*(brute?(side<0?.338:.322):.207),brute?.69:.696,brute?-.02:0,({plate,box,shard})=>{
+  const shoulder=brute?(side<0?.337:.329):swift?.175:.215;
+  const sword=wisp&&side===1;
+  section(side*shoulder,brute?.696:swift?.680:.674,brute?-.014:0,({plate,box})=>{
    if(swift){
-    plate(0,-.033,0,.133,.142,.159,shell.panel,{top:.90,bottom:.83});
-    plate(side*.023,-.155,.021,.095,.201,.121,shell.shell,{top:.92});
-    shard(side*.023,-.179,.133,.089,-.172,.111,shell.weapon,side*.015);
-   }else if(!brute){
-    plate(side*.008,-.017,0,side<0?.177:.128,side<0?.172:.117,.17,shell.panel,{top:.79});
-    plate(side*.017,-.158,.021,.102,.219,.121,shell.shell);
-    if(side>0){
-     box(.027,-.13,.126,.032,.80,.032,shell.weapon);
-     plate(.027,.235,.126,.068,.099,.070,shell.seam,{top:.89});
-     shard(.027,.277,.126,.122,.218,.094,shell.weapon,-.024);
-    }else plate(-.033,-.21,.052,.138,.16,.159,shell.panel,{bottom:.73});
+    plate(side*.027,-.143,.009,.133,.350,.144,shell.armor,{top:1.13,bottom:.81,bevel:.56,shift:-side*.017});
+    box(side*.031,-.305,.025,.095,.101,.111,shell.body);
+   }else if(wisp){
+    const reach=side<0?.445:.363;
+    plate(side*.052,-reach/2,.026,.153,reach,.158,shell.body,{top:1.13,bottom:1.16,bevel:.69,depthShift:-.068});
+    if(sword){
+     // A single short sword fused into the weapon-arm batch. Grip, guard and blade.
+     box(.063,-.345,.096,.043,.045,.152,shell.armor);
+     box(.063,-.345,.166,.127,.047,.040,shell.armor);
+     box(.063,-.345,.345,.075,.032,.325,shell.edge);
+    }else{
+     plate(-.057,-.407,.064,.179,.143,.177,shell.body,{top:.89,bottom:.80,bevel:.46});
+    }
    }else{
     const heavy=side<0;
-    plate(side*.052,-.081,0,heavy?.31:.224,.27,.26,heavy?shell.panel:shell.hide,{top:.83,bottom:1.10,shift:side*.05});
-    plate(side*.082,-.281,.014,heavy?.245:.184,.30,.224,shell.hide,{bottom:1.09});
-    plate(side*.100,-.397,.085,heavy?.304:.245,.278,heavy?.308:.263,heavy?shell.shell:shell.panel,{top:.83,bottom:.94});
-    box(side*.099,-.365,.232,heavy?.166:.107,.029,.027,shell.seam,true);
+    plate(side*.071,-.198,.005,heavy?.274:.205,.50,.233,shell.body,{top:.83,bottom:1.02,bevel:.49});
+    plate(side*.087,-.383,.080,heavy?.309:.234,.295,heavy?.323:.250,shell.armor,{top:.79,bottom:.91,bevel:.41});
    }
-  });
+  },sword?'sword':null);
  }
+
  return results;
 }
 
@@ -184,7 +168,7 @@ function enemyVisualWalkable(x,z,ground){
  return !blocked(Math.round(x),Math.round(z))&&Math.abs(terrain(x,z)-ground)<=.65;
 }
 
-function writeEnemyVisualPart(part,scale,x,y,z,pitch,scatter){
+function writeEnemyVisualPart(part,scale,x,y,z,pitch,scatter,yaw=0,roll=0){
  let batch=enemyVisualBatches.get(part.geometry);
  if(!batch||batch.count===batch.instanceMatrix.count){
   batch=growPaintedFigureBatch(part.geometry,batch,'EN-VIS enemy section');
@@ -193,13 +177,27 @@ function writeEnemyVisualPart(part,scale,x,y,z,pitch,scatter){
  enemyVisualPosition.set(part.x*(1+scatter),part.y,part.z+scatter*.12).multiplyScalar(scale);
  enemyVisualPosition.applyQuaternion(enemyVisualRoot);
  enemyVisualPosition.x+=x;enemyVisualPosition.y+=y;enemyVisualPosition.z+=z;
- enemyVisualLimb.setFromEuler(enemyVisualEuler.set(pitch,0,0));
+ enemyVisualLimb.setFromEuler(enemyVisualEuler.set(pitch,yaw,roll));
  enemyVisualLimb.premultiply(enemyVisualRoot);
  enemyVisualMatrix.compose(enemyVisualPosition,enemyVisualLimb,enemyVisualScale.setScalar(scale));
  batch.setMatrixAt(batch.count,enemyVisualMatrix);
  batch.setColorAt(batch.count++,enemyVisualWhite);
  enemyVisualParts++;
 }
+
+function enemyVisualSwordSweep(progress){
+ const ease=value=>{const t=clamp(value,0,1);return t*t*(3-2*t);};
+ const wind=ease(progress/.24);
+ const cut=ease((progress-.24)/.38);
+ const recover=ease((progress-.62)/.38);
+ return {
+  pitch:-.14-.66*wind-.18*cut+.84*recover,
+  yaw:.30+1.02*wind-2.24*cut+1.22*recover,
+  roll:.10-.29*wind-.46*cut+.75*recover
+ };
+}
+
+const enemyVisualSwordGuard=Object.freeze(enemyVisualSwordSweep(0));
 
 function drawEnemyVisual(e,time){
  const profile=enemyVisualProfiles[e.kind],living=enemyVisualExpectedModels(e,profile);
@@ -242,7 +240,8 @@ function drawEnemyVisual(e,time){
   const motion=Number(walking.moving);
   const delay=full?index*profile.delay:0;
   const strikeAge=attackAge-delay;
-  const strike=m.visible&&strikeAge>=0&&strikeAge<profile.swing?Math.sin(Math.PI*strikeAge/profile.swing)**2:0;
+  const swingProgress=m.visible&&strikeAge>=0&&strikeAge<profile.swing?strikeAge/profile.swing:0;
+  const strike=Math.sin(Math.PI*swingProgress)**2;
   if(m.visible){
    const [sx,sz]=enemyVisualStation(index,living,group.engagement);
    let dx=sx*cos+sz*sin,dz=sz*cos-sx*sin;
@@ -281,9 +280,14 @@ function drawEnemyVisual(e,time){
   let sections=enemyVisualModels.get(e.kind);
   if(!sections){sections=buildEnemyVisualModel(e.kind);enemyVisualModels.set(e.kind,sections);}
   for(let j=0;j<sections.length;j++){
-   const side=j<3?-1:1;
-   const pitch=j===0?0:j%2?gait*side:-gait*side-(j===4?1:.53)*strike*profile.arm+idle;
-   writeEnemyVisualPart(sections[j],modelScale,baseX,y,baseZ,pitch,fall);
+   const part=sections[j],side=j<3?-1:1;
+   if(part.equipment==='sword'){
+    const sweep=swingProgress?enemyVisualSwordSweep(swingProgress):enemyVisualSwordGuard;
+    writeEnemyVisualPart(part,modelScale,baseX,y,baseZ,sweep.pitch-gait*.55+idle,fall,sweep.yaw,sweep.roll);
+   }else{
+    const pitch=j===0?0:j%2?gait*side:-gait*side-(j===4?1:.53)*strike*profile.arm+idle;
+    writeEnemyVisualPart(part,modelScale,baseX,y,baseZ,pitch,fall);
+   }
   }
  }
 }

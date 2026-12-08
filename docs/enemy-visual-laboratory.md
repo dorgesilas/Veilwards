@@ -1,6 +1,6 @@
-# EN-VIS-01-P01 Enemy Visual Laboratory
+# EN-VIS-01-P01-C01 Enemy Visual Laboratory
 
-P01 is an experimental Solo build for owner review.
+C01 is an experimental Solo build for owner review. It applies the owner correction scroll and its Wisp sword addendum to [P01 c048e36](https://github.com/dorgesilas/Veilwards/commit/c048e364cbbdc8ff3bca923ae8df1169fd75c146).
 
 ## Foundation
 
@@ -16,7 +16,7 @@ Body height uses the ordinary soldier's crown before helmet, weapons, or ground 
 
 ## Play
 
-Open the Solo HTML in a WebGL 2 browser. Three.js is embedded. Swift, Wisp, and Brute deploy in that order on entry beside Kael and Mira. Select an enemy to zoom in or set its remaining HP. Mixed spawning takes the total number in **Enemy quantity** and rotates Swift, Wisp, then Brute. The aggression checkbox allows the normal enemy AI to pursue and attack. Use **Allied deployment** to place a base hero, regiment, or Lone Swordsman and to heal the allied field. The existing camera, RTS commands, graphics settings, and Performance Lab remain available.
+Open the Solo HTML in a WebGL 2 browser. Three.js is embedded. Swift, Wisp, and Brute deploy in that order on entry beside Kael and Mira. Select an enemy to zoom in or set its remaining HP. Mixed spawning takes the total number in **Enemy quantity** and rotates Swift, Wisp, then Brute. The aggression checkbox allows the normal enemy AI to pursue and attack. Enable **Invincible testing** for sustained attack inspection. It uses the existing combat immunity for both sides, including units placed while it is enabled. The HP slider still applies explicit health changes for casualty previews. The invincibility setting survives **Reset combat**. **Reset lab** and loading a workload start with combat damage enabled. Use **Allied deployment** to place a base hero, regiment, or Lone Swordsman and to heal the allied field. The existing camera, RTS commands, graphics settings, and Performance Lab remain available.
 
 **Reset combat** refills defeated and damaged enemies and resets the combat clocks. **Clear enemies** also disposes the new enemy instance buffers. **Reset lab** restores the opening lineup. **Scenarios** replaces the battlefield with deterministic workload fixtures, including a raised corridor for elevation checks. Set the presentation before starting an existing Performance Lab capture. The fixtures are local and use the normal combat, healing, and movement update.
 
@@ -38,9 +38,10 @@ The module consumes the established mesh batch allocator and upload-range utilit
 
 The laboratory wrapper uses the shared engine's existing template and lexical dependencies. Dormant campaign, shop, and other mode code remains bundled where feature registration and shared handlers depend on it. It has no playable entry from the lab. The separate peer transport file and external runtime dependencies are excluded from the artifact.
 
-## First-pass choices and limits
+## C01 design choices and limits
 
-- Swift uses identical symmetrical armor, visor bars, and twin arm-mounted blades. Wisp uses an offset faceplate, paired eyes, a plated off arm, and a shard polearm. Brute uses a hunched silhouette with deep eyes, uneven fists, and a reinforced shoulder. Eyes and seams use opaque authored color.
+- Swift has a unified tapered torso, paired eyes, and simple hands for unarmed swipes. Wisp has a forward jaw, long limbs, and one broad shoulder plate. Each Wisp carries one blocky short sword, with a wind-up, lateral cut, and guard recovery. Brute keeps the broad silhouette and unequal crushing fists, with fewer external plates.
+- Each redesigned model uses three grayscale base colors and red eyes. The red HP-pill outline remains a separate battlefield indicator. The Original setting displays the baseline presentation for visual comparison.
 - Swift loses its rear member first, followed by its right member. Wisp loses one side member. Survivors interpolate into the smaller footprint and keep their identities. Collapses keep their world position, last 0.32 to 0.54 simulation seconds, and use displaced rigid sections. HP restoration reverses the visible count. Pausing also pauses movement and collapses.
 - Comparison modes share the authoritative simulation. Full enables independent recovery, gait and strike phases. Basic retains walking poses and collapses with the simpler shared heading and strike timing. Full uses the available attack pulse and direction to face the last committed strike, with local terrain sampling for each station.
 - Radius and attack range can be smaller than the aggregate silhouette. At high density, different entities' models can visually overlap. Individual placement observes terrain and does not add collision.
@@ -53,6 +54,6 @@ Extract the `build` directory and `LICENSE` from the Three.js 0.180.0 npm packag
 ```sh
 python3 tools/build_enemy_visual.py --three-build-dir /path/to/three/build
 python3 -m http.server 3000 --directory dist
-node tools/enemy_visual_smoke.cjs http://127.0.0.1:3000/Veilwards_EN-VIS-01-P01_Solo.html
-node tools/enemy_visual_benchmark.cjs http://127.0.0.1:3000/Veilwards_EN-VIS-01-P01_Solo.html
+node tools/enemy_visual_smoke.cjs http://127.0.0.1:3000/Veilwards_EN-VIS-01-P01-C01_Solo.html
+node tools/enemy_visual_benchmark.cjs http://127.0.0.1:3000/Veilwards_EN-VIS-01-P01-C01_Solo.html
 ```

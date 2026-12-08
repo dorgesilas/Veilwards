@@ -1,4 +1,4 @@
-"""Build the offline EN-VIS-01-P01 Solo laboratory from the shared engine."""
+"""Build the offline EN-VIS-01-P01-C01 Solo laboratory from the shared engine."""
 import argparse
 from base64 import b64encode
 import hashlib
@@ -11,7 +11,7 @@ sys.path.insert(0, str(ROOT))
 from build import ENGINE_ORDER, source_revision  # noqa: E402
 
 LAB = ROOT / "src" / "experiments" / "enemy-visual"
-ARTIFACT = "Veilwards_EN-VIS-01-P01_Solo.html"
+ARTIFACT = "Veilwards_EN-VIS-01-P01-C01_Solo.html"
 THREE_HASHES = {
     "three.core.min.js": "61ba0df005b05991361d040d8ff670e1aadfd0ce7aeebd1fdb0725957a8957de",
     "three.module.min.js": "e2b5ee6bccd38fd6d8a2428546b83c5f2426d84b152ef82be8055556e3b40eb6",
@@ -43,7 +43,7 @@ URL.revokeObjectURL(threeCore);
 
 def build(three_directory, output):
     source = ROOT / "src"
-    revision = {**source_revision(ROOT), "buildId": "EN-VIS-01-P01"}
+    revision = {**source_revision(ROOT), "buildId": "EN-VIS-01-P01-C01"}
     engine = "".join((source / "engine" / part).read_text(encoding="utf-8") for part in ENGINE_ORDER)
     engine = one_replace(
         engine,
@@ -58,6 +58,10 @@ def build(three_directory, output):
         engine,
         "state.phase==='showcase'?scenario.showcase:!scenario.showcase&&(developmentDiagnostics||scenario.armies||scenario.dynamic)",
         "scenario.armies||scenario.dynamic",
+    )
+    engine = one_replace(
+        engine, "  selectTrainingDamageTarget('ally',unit.id);",
+        "  if(state.enemyLabInvincible)enemyLabProtectAllies();\n  selectTrainingDamageTarget('ally',unit.id);",
     )
     experiment = "\n".join((LAB / part).read_text(encoding="utf-8") for part in (
         "enemy_visual.part", "enemy_laboratory.part", "enemy_laboratory_checks.part",
