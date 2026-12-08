@@ -4,7 +4,7 @@ const path = require('node:path');
 const { chromium } = require('playwright-core');
 
 const root = path.resolve(__dirname, '..');
-const artifact = process.env.ENEMY_VISUAL_HTML || path.join(root, 'dist', 'Veilwards_EN-VIS-01-P01-C01_Solo.html');
+const artifact = process.env.ENEMY_VISUAL_HTML || path.join(root, 'dist', 'Veilwards_EN-VIS-01-P01-C02_Solo.html');
 const base = process.argv[2] || 'http://127.0.0.1:3000/';
 const evidence = process.argv[3] || path.join(root, 'test-results', 'enemy-visual');
 const screenshot = (page, name) => page.screenshot({ path: path.join(evidence, name + '.png') });
@@ -88,6 +88,7 @@ async function main() {
     await page.waitForFunction(() => window.__ENEMY_VISUAL_LAB__?.state().training);
     const findings = await page.evaluate(() => {
       const lab = window.__ENEMY_VISUAL_LAB__;
+      window.__VEILWARDS_DEV__.setShadows(false);
       lab.draw();
       const sections = lab.sections();
       const [swift, wisp, brute] = lab.state().enemies;
@@ -122,6 +123,62 @@ async function main() {
         alliedAttacks: lab.authority().ledger.filter(event => event[0] === 'attack' && event[1] === 'main').length,
         unchangedHP: [...lab.state().squads, ...lab.state().enemies].every(unit => unit.hp === unit.maxHp),
       };
+      lab.lineup();
+      const guardState = lab.state();
+      const defender = guardState.enemies[1];
+      guardState.enemies = [defender];
+      const [attacker, bystander] = guardState.squads;
+      const origin = [defender.x, defender.z];
+      attacker.x = defender.x - 2.6;
+      attacker.z = defender.z;
+      bystander.x = defender.x + .65;
+      bystander.z = defender.z;
+      lab.invincible(true);
+      attacker.invulnerable = false;
+      const enemyAttacks = () => lab.authority().ledger.filter(event => event[0] === 'attack' && event[1] === 'enemy').length;
+      const advance = steps => { for (let i = 0; i < steps; i++) lab.step(1 / 30, false); };
+      advance(55);
+      const unprovoked = enemyAttacks();
+      attacker.x = defender.x - 1.6;
+      advance(75);
+      const outsideReach = enemyAttacks();
+      const hitFromOutsideReach = lab.authority().ledger.some(event => event[0] === 'hit' && event[3] === attacker.id && event[4] === defender.id);
+      attacker.x = defender.x - .9;
+      advance(90);
+      const retaliated = enemyAttacks();
+      const victims = lab.authority().ledger.filter(event => event[0] === 'damage' && event[1] === 'enemy').map(event => event[4]);
+      attacker.x = defender.x - 3.5;
+      advance(100);
+      const retaliation = {
+        unprovoked, outsideReach, hitFromOutsideReach, retaliated, afterWithdrawal: enemyAttacks(),
+        stationary: defender.x === origin[0] && defender.z === origin[1] && defender.route.length === 0,
+        aimedAtAttacker: defender.strikeDir.x < -.9 && victims.length > 0 && victims.every(id => id === attacker.id),
+      };
+
+      lab.prepare('turns', 3);
+      lab.focus(10, 3, 14);
+      const turns = { stepFrames: { swift: 0, wisp: 0, brute: 0 }, largestYawStep: 0 };
+      const previous = new Set();
+      for (let i = 0; i < 90; i++) {
+        if (i % 3) { lab.step(1 / 30, false); continue; }
+        const before = lab.state().enemies.map(e => ({ e, x: e.x, z: e.z, poses: lab.pose(e) }));
+        lab.step();
+        for (const { e, x, z, poses } of before) {
+          const after = lab.pose(e);
+          if (!poses || !after) continue;
+          for (let j = 0; j < poses.length; j++) {
+            const a = poses[j], b = after[j];
+            const yaw = Math.abs(Math.atan2(Math.sin(b.yaw - a.yaw), Math.cos(b.yaw - a.yaw)));
+            turns.largestYawStep = Math.max(turns.largestYawStep, yaw);
+            if (!previous.has(e.kind + i) && yaw > .025 && Math.hypot(e.x - x, e.z - z) < .01 &&
+                b.gaitPhase !== a.gaitPhase && Math.hypot(b.x - a.x, b.z - a.z) > .002) {
+              turns.stepFrames[e.kind]++;
+              previous.add(e.kind + i);
+            }
+          }
+        }
+      }
+
       const scenarios = {};
       let elevation = null;
       for (const workload of ['combat', 'turns', 'dense', 'elevation']) {
@@ -156,7 +213,7 @@ async function main() {
       }
       lab.clear();
       lab.draw();
-      return { stats, thresholds, falling, dead, restored, modeSwitchUnchanged, sections, swordSweep, protectedDuel, scenarios, elevation, cleared: lab.checkStats() };
+      return { stats, thresholds, falling, dead, restored, modeSwitchUnchanged, sections, swordSweep, protectedDuel, retaliation, turns, scenarios, elevation, cleared: lab.checkStats() };
     });
     assert.deepEqual(findings.stats.map(entry => entry.slice(0, 4)), [[45, 7, 1.8, .95], [55, 7, 1.2, 1.2], [120, 11, .82, 1.3]]);
     assert.deepEqual(findings.thresholds, [[3, 2, 1], [2, 2, 1], [2, 1, 1], [1, 1, 1], [0, 0, 0]]);
@@ -167,7 +224,17 @@ async function main() {
     assert.equal(findings.modeSwitchUnchanged, true);
     assert.deepEqual(findings.sections.map(model => model.scale), [.90, 1.20, 1.50]);
     assert.deepEqual(findings.sections.map(model => model.equipment), [[], ['sword'], []]);
-    assert.ok(findings.sections.every(model => model.accentOnlyRed));
+    assert.ok(findings.sections.every(model => model.accentOnlyRed && model.eye.vertices === 13 &&
+      model.eye.circular && model.eye.center[0] === 0));
+    assert.ok(findings.sections[0].eye.radius < findings.sections[1].eye.radius &&
+      findings.sections[1].eye.radius < findings.sections[2].eye.radius);
+    assert.equal(findings.retaliation.unprovoked, 0);
+    assert.equal(findings.retaliation.outsideReach, 0);
+    assert.ok(findings.retaliation.hitFromOutsideReach && findings.retaliation.retaliated > 0);
+    assert.equal(findings.retaliation.afterWithdrawal, findings.retaliation.retaliated);
+    assert.ok(findings.retaliation.stationary && findings.retaliation.aimedAtAttacker);
+    assert.ok(Object.values(findings.turns.stepFrames).every(frames => frames > 0));
+    assert.ok(findings.turns.largestYawStep > .025 && findings.turns.largestYawStep <= .75001);
     assert.ok(findings.protectedDuel.unchangedHP);
     assert.ok(findings.protectedDuel.enemyAttacks > 0 && findings.protectedDuel.alliedAttacks > 0);
     assert.ok(findings.swordSweep[1].yaw > 1 && findings.swordSweep[2].yaw < -.5);
@@ -181,7 +248,7 @@ async function main() {
     assert.equal(findings.cleared.batches, 0);
     assert.deepEqual(errors, []);
     require('node:fs').writeFileSync(path.join(evidence, 'smoke.json'), JSON.stringify(findings, null, 2) + '\n');
-    console.log('Passed offline boot, UI, model thresholds, cleanups, elevation, and authority comparisons.');
+    console.log('Passed offline boot, eye geometry, passive retaliation, turning, casualties, elevation, and mode equivalence.');
   } finally {
     await browser.close();
   }

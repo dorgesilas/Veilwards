@@ -10,6 +10,11 @@ const enemyVisualReferenceHeight=.515*.97;
 const enemyVisualPalette=Object.freeze({
  body:'#292929',armor:'#494949',edge:'#767676',eye:'#ff363e'
 });
+// Reuse one low-poly circle when baking each head into its existing mesh.
+const enemyVisualEyeRing=Array.from({length:12},(_,i)=>{
+ const angle=i*Math.PI/6;
+ return [Math.cos(angle),Math.sin(angle)];
+});
 const enemyVisualWhite=new THREE.Color(0xffffff);
 const enemyVisualModels=new Map(),enemyVisualBatches=new Map(),enemyVisualGroups=new Map();
 let enemyVisualMode='original',enemyVisualBattle=null,enemyVisualTime=-1,enemyVisualDt=0,enemyVisualFrame=0;
@@ -61,13 +66,24 @@ function buildEnemyVisualModel(kind){
    for(let i=0;i<8;i++){const j=(i+1)%8;face([lo[j],lo[i],hi[i],hi[j]],color);}
    face([...hi].reverse(),color);face(lo,color);
   }
-  function box(cx,cy,cz,w,h,d,color,unshaded=false){
+  function box(cx,cy,cz,w,h,d,color){
    const l=cx-w/2,r=cx+w/2,b=cy-h/2,t=cy+h/2,n=cz-d/2,f=cz+d/2;
    const vertices=[[l,b,f],[r,b,f],[r,t,f],[l,t,f],[l,b,n],[r,b,n],[r,t,n],[l,t,n]];
    [[0,1,2,3],[5,4,7,6],[4,0,3,7],[1,5,6,2],[3,2,6,7],[4,5,1,0]].forEach(indices=>
-    face(indices.map(i=>vertices[i]),color,unshaded));
+    face(indices.map(i=>vertices[i]),color));
   }
-  build({plate,box});
+  function eye(y,z,radius,recess=0){
+   const ring=(scale,depth)=>enemyVisualEyeRing.map(([cx,cy])=>[cx*radius*scale,y+cy*radius*scale,depth]);
+   const inner=ring(1,z);
+   const socket=recess?ring(1.36,z+recess):null;
+   const aperture=recess?ring(1.13,z):null;
+   for(let i=0;i<inner.length;i++){
+    const next=(i+1)%inner.length;
+    face([[0,y,z],inner[i],inner[next]],shell.eye,true);
+    if(socket)face([aperture[i],socket[i],socket[next],aperture[next]],shell.body);
+   }
+  }
+  build({plate,box,eye});
   const geometry=new THREE.BufferGeometry();
   geometry.setAttribute('position',new THREE.Float32BufferAttribute(points,3));
   geometry.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
@@ -76,42 +92,45 @@ function buildEnemyVisualModel(kind){
   results.push({x,y,z,geometry,equipment});
  }
  const brute=kind==='brute',swift=kind==='swift',wisp=kind==='wisp';
- section(0,0,0,({plate,box})=>{
+ section(0,0,0,({plate,eye})=>{
   if(swift){
-   plate(0,.523,0,.38,.43,.265,shell.armor,{top:.98,bottom:.74,bevel:.48});
-   plate(0,.843,.024,.307,.314,.259,shell.body,{top:.84,bottom:.78,bevel:.54,depthShift:-.014});
-   for(const side of [-1,1])box(side*.053,.865,.153,.069,.031,.018,shell.eye,true);
+   plate(0,.534,.019,.37,.421,.276,shell.armor,{top:1.04,bottom:.72,bevel:.49,depthShift:.015});
+   plate(0,.846,.041,.298,.308,.237,shell.body,{top:.81,bottom:.80,bevel:.52,depthShift:-.009});
+   eye(.848,.160,.077);
   }else if(wisp){
-   // A forward jaw and long forearms carry the silhouette. One pauldron
-   // follows the upper back and leaves the head uncovered.
-   plate(0,.56,-.038,.468,.464,.342,shell.body,{top:1.10,bottom:.65,bevel:.70,depthShift:-.076});
-   plate(-.126,.743,-.117,.295,.180,.323,shell.armor,{top:.70,bottom:1.11,bevel:.45,shift:-.041});
-   plate(.019,.855,.138,.329,.290,.273,shell.body,{top:.75,bottom:1.05,bevel:.58,depthShift:-.066});
-   plate(.024,.751,.242,.254,.126,.194,shell.armor,{top:1,bottom:.75,bevel:.43,depthShift:.023});
-   for(const side of [-1,1])box(.019+side*.072,.845,.268,.079,.040,.024,shell.eye,true);
+   // The chest and head stack over the hips, with a forward jaw and one
+   // armoured shoulder marking the heavier rank.
+   plate(0,.553,.015,.456,.433,.306,shell.body,{top:1.03,bottom:.69,bevel:.54,depthShift:.021});
+   plate(-.134,.698,.051,.236,.182,.299,shell.armor,{top:.79,bottom:1.05,bevel:.41,shift:-.021});
+   plate(0,.854,.074,.324,.292,.268,shell.body,{top:.83,bottom:.83,bevel:.52,depthShift:-.014});
+   plate(0,.749,.129,.238,.098,.130,shell.armor,{top:.94,bottom:.72,bevel:.46});
+   eye(.856,.200,.089);
   }else{
-   plate(-.027,.596,-.070,.78,.637,.50,shell.body,{top:1.02,bottom:.69,bevel:.55,depthShift:-.041});
-   plate(-.214,.810,-.060,.47,.33,.46,shell.armor,{top:.81,bottom:1.06,bevel:.38,shift:-.068});
-   plate(.050,.765,.216,.378,.39,.337,shell.body,{top:.94,bottom:.74,bevel:.45,shift:-.021,depthShift:-.064});
-   plate(.042,.812,.342,.321,.120,.139,shell.armor,{top:.97,bottom:.80,bevel:.39,depthShift:-.020});
-   for(const side of [-1,1])box(.044+side*.085,.773,.404,.090,.043,.022,shell.eye,true);
+   // The head sits above a broad breastplate. Unequal gauntlets keep the
+   // enforcer silhouette without lowering the head into the shoulders.
+   plate(0,.575,.017,.619,.452,.420,shell.body,{top:1.08,bottom:.74,bevel:.46,depthShift:.020});
+   plate(0,.582,.174,.529,.304,.184,shell.armor,{top:1.10,bottom:.66,bevel:.36,depthShift:.018});
+   plate(0,.845,.071,.385,.31,.276,shell.body,{top:.79,bottom:.81,bevel:.50,depthShift:-.011});
+   eye(.850,.195,.105,.018);
   }
  });
  for(const side of [-1,1]){
-  const hip=brute?.190:swift?.091:.125;
-  section(side*hip,.38,0,({plate,box})=>{
-   const w=brute?.205:swift?.118:.144;
-   plate(0,-.165,0,w,.33,w*1.02,shell.body,{top:1.1,bottom:.83,bevel:.49,depthShift:wisp?-.043:0});
-   box(0,-.333,.048,w*1.08,.094,w*1.41,shell.armor);
+  const hip=brute?.172:swift?.091:.123;
+  const hipHeight=brute?.431:wisp?.405:.389;
+  section(side*hip,hipHeight,0,({plate,box})=>{
+   const w=brute?.188:swift?.118:.144;
+   const leg=hipHeight-.043;
+   plate(0,-leg/2,0,w,leg,w*1.02,shell.body,{top:1.1,bottom:.83,bevel:.49});
+   box(0,.047-hipHeight,.048,w*1.08,.094,w*1.41,shell.armor);
   });
-  const shoulder=brute?(side<0?.337:.329):swift?.175:.215;
+  const shoulder=brute?(side<0?.299:.292):swift?.176:.218;
   const sword=wisp&&side===1;
-  section(side*shoulder,brute?.696:swift?.680:.674,brute?-.014:0,({plate,box})=>{
+  section(side*shoulder,brute?.719:swift?.680:.700,brute?.012:0,({plate,box})=>{
    if(swift){
     plate(side*.027,-.143,.009,.133,.350,.144,shell.armor,{top:1.13,bottom:.81,bevel:.56,shift:-side*.017});
     box(side*.031,-.305,.025,.095,.101,.111,shell.body);
    }else if(wisp){
-    const reach=side<0?.445:.363;
+    const reach=side<0?.396:.363;
     plate(side*.052,-reach/2,.026,.153,reach,.158,shell.body,{top:1.13,bottom:1.16,bevel:.69,depthShift:-.068});
     if(sword){
      // A single short sword fused into the weapon-arm batch. Grip, guard and blade.
@@ -119,12 +138,12 @@ function buildEnemyVisualModel(kind){
      box(.063,-.345,.166,.127,.047,.040,shell.armor);
      box(.063,-.345,.345,.075,.032,.325,shell.edge);
     }else{
-     plate(-.057,-.407,.064,.179,.143,.177,shell.body,{top:.89,bottom:.80,bevel:.46});
+     plate(-.057,-.376,.064,.169,.128,.162,shell.body,{top:.89,bottom:.80,bevel:.46});
     }
    }else{
     const heavy=side<0;
-    plate(side*.071,-.198,.005,heavy?.274:.205,.50,.233,shell.body,{top:.83,bottom:1.02,bevel:.49});
-    plate(side*.087,-.383,.080,heavy?.309:.234,.295,heavy?.323:.250,shell.armor,{top:.79,bottom:.91,bevel:.41});
+    plate(side*.067,-.166,.005,heavy?.251:.192,.432,.220,shell.body,{top:.83,bottom:1.02,bevel:.49});
+    plate(side*.081,-.327,.080,heavy?.284:.220,.232,heavy?.283:.228,shell.armor,{top:.79,bottom:.91,bevel:.41});
    }
   },sword?'sword':null);
  }
@@ -199,6 +218,29 @@ function enemyVisualSwordSweep(progress){
 
 const enemyVisualSwordGuard=Object.freeze(enemyVisualSwordSweep(0));
 
+// Using each member's displayed movement lets a formation take real visual
+// steps through turns even while the authority slows to change direction.
+function stepEnemyVisualGait(member,e,facing,travel,engaged,dt){
+ const x=e.x+member.x,z=e.z+member.z;
+ if(!member.initialized){member.drawX=x;member.drawZ=z;member.yaw=facing;return;}
+ if(dt<=0)return;
+ const dx=x-member.drawX,dz=z-member.drawZ;
+ member.drawX=x;member.drawZ=z;
+ const distance=Math.hypot(dx,dz);
+ // Discontinuous fixture poses should never sprint the gait cycle.
+ const paced=distance<.9?distance:0;
+ const pathFacing=travel&&paced>.001?
+  facing+clamp(angleDelta(facing,Math.atan2(dx,dz)),-.48,.48)*.72:facing;
+ const turn=clamp(angleDelta(member.yaw,pathFacing),-7.5*dt,7.5*dt);
+ member.yaw+=turn;
+ const motion=clamp(paced/(dt*Math.max(.48,e.speed*.82)),0,engaged?.45:1);
+ const step=clamp(Math.abs(turn)/(dt*8),0,.65);
+ member.gaitPhase=(member.gaitPhase+paced*9+Math.abs(turn)*.67)%(2*Math.PI);
+ const mix=1-Math.exp(-11*dt);
+ member.p+=(Math.max(motion,step)-member.p)*mix;
+ member.bank+=(clamp(turn/(dt*7.5),-1,1)-member.bank)*mix;
+}
+
 function drawEnemyVisual(e,time){
  const profile=enemyVisualProfiles[e.kind],living=enemyVisualExpectedModels(e,profile);
  let group=enemyVisualGroups.get(e.id);
@@ -206,7 +248,8 @@ function drawEnemyVisual(e,time){
   if(living===0)return;
   group={entity:e,lastAttack:e.attack,attackAt:-Infinity,attackHeading:e.heading||0,
    stationHeading:e.heading||0,engagement:0,frame:0,members:Array.from({length:profile.count},(_,i)=>({
-    x:0,z:0,y:0,yaw:e.heading||0,p:0,visible:false,initialized:false,fall:-Infinity,phase:(e.id*.61+i*2.37)%(2*Math.PI)
+    x:0,z:0,y:0,yaw:e.heading||0,p:0,bank:0,drawX:e.x,drawZ:e.z,
+    visible:false,initialized:false,fall:-Infinity,gaitPhase:(e.id*.61+i*2.37)%(2*Math.PI)
    }))};
   enemyVisualGroups.set(e.id,group);
  }
@@ -224,6 +267,7 @@ function drawEnemyVisual(e,time){
  group.engagement+=(Number(engaged)-group.engagement)*(1-Math.exp(-8*dt));
  group.stationHeading=full?stepAngle(group.stationHeading,engaged?group.attackHeading:heading,5*dt):heading;
  const sin=Math.sin(group.stationHeading),cos=Math.cos(group.stationHeading);
+ const plannedHeading=(e.turnProgress??1)<1&&e.route?.length?e.turnTo:heading;
  const view=enemyVisualProjection.set(e.x-MAP_CENTER.x,ground+.25,e.z-(H-1)/2).project(camera);
  const margin=4/cameraRig.span;
  const onScreen=Math.abs(view.x)<1+margin&&Math.abs(view.y)<1+margin;
@@ -237,7 +281,6 @@ function drawEnemyVisual(e,time){
   const falling=time-m.fall;
   if(!m.visible&&falling>=profile.collapse)continue;
   const scale=profile.scale*enemyVisualReferenceHeight;
-  const motion=Number(walking.moving);
   const delay=full?index*profile.delay:0;
   const strikeAge=attackAge-delay;
   const swingProgress=m.visible&&strikeAge>=0&&strikeAge<profile.swing?strikeAge/profile.swing:0;
@@ -248,6 +291,11 @@ function drawEnemyVisual(e,time){
    if(full){
     const lunge=profile.lunge*strike;
     dx+=Math.sin(group.attackHeading)*lunge;dz+=Math.cos(group.attackHeading)*lunge;
+    if(!engaged&&m.initialized){
+     // Shift weight into the turn before the body finishes facing the path.
+     const turnStep=.083*clamp(angleDelta(m.yaw,plannedHeading),-1,1);
+     dx+=Math.cos(m.yaw)*turnStep;dz-=Math.sin(m.yaw)*turnStep;
+    }
    }
    if(!enemyVisualWalkable(e.x+dx,e.z+dz,ground)){
     dx*=.46;dz*=.46;
@@ -259,18 +307,18 @@ function drawEnemyVisual(e,time){
    const footY=terrain(e.x+m.x,e.z+m.z);
    m.y=m.initialized?m.y+clamp(footY-m.y,-4.8*dt,5.8*dt):footY;
    const facing=full&&engaged?group.attackHeading:heading;
-   m.yaw=full&&m.initialized?stepAngle(m.yaw,facing+(index===1?.06:-.033),dt*12):facing;
-   m.p+=(motion-m.p)*(full&&m.initialized?1-Math.exp(-13*dt):1);
+   if(full)stepEnemyVisualGait(m,e,facing,walking.moving,engaged,dt);
+   else{m.yaw=facing;m.p=Number(walking.moving);}
    m.initialized=true;
   }
   if(!onScreen)continue;
   if(m.visible)enemyVisualLiving++;else enemyVisualFalling++;
   const fall=m.visible?0:clamp(falling/profile.collapse,0,1);
-  const freeze=1-fall,phase=walking.phase+(full?m.phase:0);
+  const freeze=1-fall,phase=full?m.gaitPhase:walking.phase;
   const gait=Math.sin(phase)*m.p*profile.stride*freeze;
-  const idle=full?Math.sin(time*(e.kind==='brute'?2.3:3.2)+m.phase)*profile.idle*(1-m.p)*freeze:0;
-  const tilt=(e.kind==='brute'?.095:0)+m.p*.10+strike*.14+fall*fall*1.18;
-  const roll=idle*.45+fall*.42*(index%2?1:-1);
+  const idle=full?Math.sin(time*(e.kind==='brute'?2.3:3.2)+e.id*.61+index*2.37)*profile.idle*(1-m.p)*freeze:0;
+  const tilt=.015+m.p*.052+strike*.14+fall*fall*1.18;
+  const roll=idle*.45+m.bank*.105*freeze+fall*.42*(index%2?1:-1);
   enemyVisualRoot.setFromEuler(enemyVisualEuler.set(tilt,m.yaw,roll));
   const modelScale=scale*(1-.23*fall*fall);
   const gridX=m.visible?e.x+m.x:m.fallX,gridZ=m.visible?e.z+m.z:m.fallZ;

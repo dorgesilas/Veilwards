@@ -1933,10 +1933,14 @@ function updateCombatInterval(dt,uncappedDelta=dt,frameRespawns){if(net.mode==='
  }
  for(const e of state.enemies){if(e.hp<=0)continue;e.flash=Math.max(0,e.flash-dt);e.attack-=dt;e.attackPulse=Math.max(0,(e.attackPulse||0)-dt);e.motion+=dt*((e.moveVelocity||0)>.09?5.9:2.0);
  if(state.training&&e.trainingPatrol){trainingStepPatrolEnemy(e,dt);continue;}
- if(state.training&&e.trainingDummy&&!state.trainingEnemyAttacks){e.route=[];e.moveVelocity=Math.max(0,(e.moveVelocity||0)-enemyMarchProfile(e).brake*dt);continue;}
+ const guarding=state.training&&e.trainingDummy&&!state.trainingEnemyAttacks;
+ const meleeRange=1.1;
+ const attacker=guarding&&typeof enemyLabRetaliationTarget==='function'?enemyLabRetaliationTarget(e,meleeRange):null;
+ if(guarding&&!attacker){e.route=[];e.moveVelocity=Math.max(0,(e.moveVelocity||0)-enemyMarchProfile(e).brake*dt);continue;}
  if(state.pointControl&&typeof pointControlEnemyStep==='function'&&pointControlEnemyStep(e,dt))continue;
- const near=closestActiveAlly(e,(state.training?99:2.5)-1e-7);const t=near||(state.training?null:{...CRYSTAL_TILE,beacon:true});if(!t){e.route=[];continue;}const d=dist(e,t);
- if(d<1.1){
+ const near=guarding?attacker:closestActiveAlly(e,(state.training?99:2.5)-1e-7);
+ const t=near||(state.training?null:{...CRYSTAL_TILE,beacon:true});if(!t){e.route=[];continue;}const d=dist(e,t);
+ if(d<meleeRange){
   // Engaged enemies stop marching and snap to the threat as readily as allies.
   e.route=[];e.moveVelocity=Math.max(0,(e.moveVelocity||0)-enemyMarchProfile(e).brake*dt);
   e.heading=stepAngle(e.heading||0,Math.atan2(t.x-e.x,t.z-e.z),19*dt);
@@ -1946,7 +1950,7 @@ function updateCombatInterval(dt,uncappedDelta=dt,frameRespawns){if(net.mode==='
    if(t.beacon){if(resolveBeaconHit(enemyAction))return;}
    else resolveIncomingAllyDamage(enemyAction,t,enemyAction.offense.combinedATK,e);
   }}
- else travel(e,t,dt)}
+ else if(!guarding)travel(e,t,dt)}
  }finally{if(useSpatial)endNavSpatialTick();}
  state.enemies=state.enemies.filter(e=>e.hp>0||(state.training&&e.trainingDummy));state.effects=state.effects.filter(e=>(e.life-=dt)>0);state.strikes=(state.strikes||[]).filter(e=>(e.life-=dt)>0);state.terrainImpacts=(state.terrainImpacts||[]).filter(e=>state.time<e.at+e.duration);state.skillAreas=(state.skillAreas||[]).filter(e=>state.time<e.at+e.duration);
  if(state.training){renderTrainingEventLog();dirty=true;return;}

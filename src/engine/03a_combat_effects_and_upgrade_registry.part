@@ -140,6 +140,8 @@ function resolveCombatEnemyHit(action,target,amount){
  dispatchCombatEffects('hit',action,{target,amount});
  const old=target.hp;
  hurt(target,resolved);
+ if(state.training&&target.trainingDummy&&target.hp>0&&actorUnit&&action.kind!=='enemy'&&amount>0&&
+    typeof enemyLabRememberAttacker==='function')enemyLabRememberAttacker(target,actorUnit);
  // Invincible training dummies log the committed hit while preserving HP.
  const actual=defense.invulnerable&&target.trainingDummy?amount:Math.max(0,old-target.hp);
  combatRecorderDamage(action,target,diagnosticBefore,amount,resolved,defense,actual);
