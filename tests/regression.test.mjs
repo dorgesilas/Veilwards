@@ -895,9 +895,17 @@ test('mouse battlefield drag pans camera without accidentally commanding movemen
  dispatch(h,'pointerup',{pointerId:2,button:1,buttons:0,clientX:80,clientY:35});
  assert.ok(h.ctx.cameraOperations.some(x=>x[0]==='pan'),'middle-mouse drag still pans camera');
  assert.equal(a.getRoute(0).length,0,'middle-mouse drag must not issue a move command');
- dispatch(h,'pointerdown',{clientX:2,clientY:3});
- dispatch(h,'pointerup',{clientX:2,clientY:3});
- assert.ok(a.getRoute(0).length>0,'a click still orders a move to empty terrain');
+ // RTS-CTRL-01-C02-B: neutral desktop LMB on empty ground issues no move; RMB and touch tap still move.
+ dispatch(h,'pointerdown',{pointerId:3,clientX:2,clientY:3});
+ dispatch(h,'pointerup',{pointerId:3,clientX:2,clientY:3});
+ assert.equal(a.getRoute(0).length,0,'neutral desktop LMB on empty terrain must not issue a move');
+ dispatch(h,'pointerdown',{pointerId:4,button:2,buttons:2,clientX:2,clientY:3});
+ dispatch(h,'pointerup',{pointerId:4,button:2,buttons:0,clientX:2,clientY:3});
+ assert.ok(a.getRoute(0).length>0,'desktop RMB click orders a move to empty terrain');
+ a.action(0,{type:'hold'});
+ dispatch(h,'pointerdown',{pointerId:5,pointerType:'touch',clientX:2,clientY:3});
+ dispatch(h,'pointerup',{pointerId:5,pointerType:'touch',clientX:2,clientY:3});
+ assert.ok(a.getRoute(0).length>0,'mobile touch tap still orders a move to empty terrain');
 });
 test('two-finger pan, pinch and twist do not accidentally select or move a squad',()=>{
  const h=makeHarness(),a=h.api;a.reset();a.recruit(0,'hero','lancer');a.select(0);

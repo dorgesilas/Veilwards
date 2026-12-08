@@ -1258,7 +1258,11 @@ function packPointControlSnapshot(pc){
    required:site.required!==false,rewardId:site.rewardId??null,rewardClaimed:!!site.rewardClaimed,
    totalDefenders:site.assignedEnemyIds?.length||0,
    remainingDefenders:Math.max(0,(site.assignedEnemyIds?.length||0)-(site.defeatedEnemyIds?.length||0)),
-   dormancyRemaining:Number.isFinite(site.dormancyRemaining)?Math.round(site.dormancyRemaining*100)/100:null
+   dormancyRemaining:Number.isFinite(site.dormancyRemaining)?Math.round(site.dormancyRemaining*100)/100:null,
+   ...(site.status==='dormant'&&!site.cleared&&site.dormantEnemies?.length?{dormantTargets:site.dormantEnemies.filter(d=>d&&d.hp>0).map(d=>({
+    id:d.id,kind:d.kind,x:Math.round(d.x*100)/100,z:Math.round(d.z*100)/100,
+    hp:Math.round(d.hp*10)/10,maxHp:d.maxHp,heading:Math.round((d.heading||0)*100)/100
+   }))}:{})
   })):null
  };
 }
@@ -1674,7 +1678,7 @@ function drawPointControlDormantEnemies(time){
  if(!pc||!pc.sites?.length||typeof drawEnemy!=='function')return;
  for(const site of pc.sites){
   if(site.cleared||site.status!=='dormant')continue;
-  for(const d of site.dormantEnemies||[]){
+  for(const d of site.dormantEnemies||site.dormantTargets||[]){
    if(d&&d.hp>0)drawEnemy(d,time);
   }
  }

@@ -256,7 +256,17 @@ function deploymentSlotIndex(s){
 }
 function fieldSlotLabel(s,viewer=net.slot){
  if(!s||s.retired)return '';
- return s.owner===viewer?String(squadControlGroup(s.id)??'?'):`P${s.owner+1}`;
+ if(s.owner!==viewer)return `P${s.owner+1}`;
+ const group=squadControlGroup(s.id);
+ if(group===null)return '?';
+ if(s.archetype==='regiment'&&s.groupId!=null&&(s.regimentHalf===0||s.regimentHalf===1)){
+  const partner=partnerOf(s);
+  if(partner&&partner.owner===s.owner&&partner.archetype==='regiment'&&partner.groupId===s.groupId&&
+     partner.regimentHalf!==s.regimentHalf&&squadControlGroup(partner.id)===group){
+   return `${group}${s.regimentHalf===0?'Q':'E'}`;
+  }
+ }
+ return String(group);
 }
 function regimentHalfForKey(s,key){
  if(s?.archetype!=='regiment')return null;

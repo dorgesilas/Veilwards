@@ -922,3 +922,312 @@ test('RTS-CTRL-01-C01-A: RMB enemy group targeting survives lostpointercapture, 
   assert.equal(runInContext(`squadById(${s0}).tacticalOrder?.kind`, h.ctx), 'attackGroup', 'RMB drag completes cleanly under fractional DPI rect');
 });
 
+test('RTS-CTRL-01-C02-A: Dormant encounter enemy targeting (all Act I optional camps, no premature activation, archer/melee approach, mixed active+dormant, Shift queue, unreachable safety, and Wire v10 Guest snapshot)', () => {
+  const h = createRtsHarness();
+  runInContext(`startAct1Campaign([0]);`, h.ctx);
+
+  // Verify all 4 Act I optional dormant sites + 3 active mandatory objectives exist and start with expected dormancy
+  const checkNodeSites = (nodeId, expectedDormantSiteIds, expectedActiveObjIds) => {
+    const info = plain(runInContext(`withCampaignNodeContext(${JSON.stringify(nodeId)}, () => ({
+      dormantSites: (state.pointControl?.sites || []).filter(s => s.status === 'dormant' && !s.cleared).map(s => ({ id: s.id, count: s.dormantEnemies.length, ids: s.dormantEnemies.map(d => d.id) })),
+      activeObjs: (state.pointControl?.objectives || []).filter(o => o.role === 'mandatory').map(o => o.id),
+      activeEnemiesCount: state.enemies.filter(e => e.hp > 0).length,
+      targetableCount: allTargetableEnemies().length,
+    }))`, h.ctx));
+    for (const sid of expectedDormantSiteIds) {
+      const site = info.dormantSites.find(s => s.id === sid);
+      assert.ok(site && site.count > 0, `${nodeId}:${sid} starts dormant with visible defenders`);
+    }
+    for (const oid of expectedActiveObjIds) {
+      assert.ok(info.activeObjs.includes(oid), `${nodeId}:${oid} mandatory objective present`);
+    }
+    assert.ok(info.targetableCount > info.activeEnemiesCount, `${nodeId}: allTargetableEnemies includes dormant defenders without mutating state.enemies`);
+    return info;
+  };
+  // Ensure all 3 Act I nodes are instantiated and inspected
+  runInContext(`ensureCampaignNodeContext('wilderness'); ensureCampaignNodeContext('outpost');`, h.ctx);
+  checkNodeSites('beachhead', ['bh-cache'], ['bh-ridge']);
+  checkNodeSites('wilderness', ['wl-raider-camp', 'wl-hollow-stash'], ['wl-crossing']);
+  checkNodeSites('outpost', ['fo-armory'], ['fo-gate', 'fo-citadel']);
+
+  // 1) Beachhead Sunken Cache (bh-cache): RMB drag from outside activation radius using RANGED Archer + Melee Warband
+  const bhSetup = plain(runInContext(`(() => {
+    const site = state.pointControl.sites.find(s => s.id === 'bh-cache');
+    const defs = site.dormantEnemies.map(d => ({ id: d.id, x: d.x, z: d.z }));
+    const squads = state.squads.filter(s => s.owner === 0 && s.alive);
+    for (const s of squads) { s.damage = 45; s.hp = 400; s.maxHp = 400; }
+    // Ensure all squads start well outside bh-cache activation radius (6 tiles)
+    const farDist = Math.min(...squads.map(s => Math.hypot(s.x - site.x, s.z - site.z)));
+    replaceViewerSelection(squads.map(s => s.id), squads[0].id);
+    return { site: { id: site.id, x: site.x, z: site.z, r: site.activationRadius }, defs, squadIds: squads.map(s => s.id), farDist, activeBefore: state.enemies.length };
+  })()`, h.ctx));
+  assert.ok(bhSetup.farDist > bhSetup.site.r + 1, 'starting armies begin outside bh-cache activation radius');
+
+  // Drag RMB around all bh-cache dormant defenders
+  const pts = bhSetup.defs.map(d => h.project(d.x, 0.52, d.z));
+  const minX = Math.min(...pts.map(p => p.x)) - 25, maxX = Math.max(...pts.map(p => p.x)) + 25;
+  const minY = Math.min(...pts.map(p => p.y)) - 25, maxY = Math.max(...pts.map(p => p.y)) + 25;
+  h.advanceNow(150);
+  h.pointer('pointerdown', { pointerId: 70, button: 2, buttons: 2, clientX: minX, clientY: minY });
+  h.pointer('pointermove', { pointerId: 70, button: 2, buttons: 2, clientX: maxX, clientY: maxY });
+  h.pointer('pointerup', { pointerId: 70, button: 2, buttons: 0, clientX: maxX, clientY: maxY });
+
+  const afterMark = plain(runInContext(`(() => {
+    const site = state.pointControl.sites.find(s => s.id === 'bh-cache');
+    return {
+      siteStatus: site.status,
+      dormantLen: site.dormantEnemies.length,
+      activeEnemiesLen: state.enemies.length,
+      orders: state.squads.map(s => ({ id: s.id, kind: s.tacticalOrder?.kind, targetId: s.tacticalOrder?.targetId, targetIds: s.tacticalOrder?.targetIds, routeLen: s.route.length })),
+    };
+  })()`, h.ctx));
+  assert.equal(afterMark.siteStatus, 'dormant', 'marking dormant defenders MUST NOT prematurely activate the encounter');
+  assert.equal(afterMark.dormantLen, bhSetup.defs.length, 'dormant defenders stay archived in site.dormantEnemies');
+  assert.equal(afterMark.activeEnemiesLen, bhSetup.activeBefore, 'dormant defenders are NOT added to state.enemies upon marking');
+  const expectedIds = bhSetup.defs.map(d => d.id).sort((a, b) => a - b);
+  for (const o of afterMark.orders) {
+    assert.equal(o.kind, 'attackGroup', `army ${o.id} accepted attackGroup on dormant defenders`);
+    assert.deepEqual([...o.targetIds].sort((a, b) => a - b), expectedIds, `army ${o.id} marked all dormant defenders`);
+    assert.ok(o.routeLen > 0, `army ${o.id} began marching toward marked dormant defenders`);
+  }
+
+  // Verify drawManualTargetOrder renders target rings immediately while site is STILL dormant
+  h.fxOps.length = 0;
+  runInContext('drawManualTargetOrder();', h.ctx);
+  assert.ok(h.fxOps.some(op => op[0] === 'stroke'), 'target rings render immediately on marked dormant defenders');
+
+  // Step combat: armies approach, naturally trigger proximity activation, retain IDs seamlessly, and defeat all 3 defenders!
+  let activatedNaturally = false, retainedAcrossActivation = false, clearedDefenders = false;
+  for (let i = 0; i < 900; i++) {
+    h.step(1, 0.05);
+    const snap = plain(runInContext(`(() => {
+      const site = state.pointControl.sites.find(s => s.id === 'bh-cache');
+      const liveMarked = state.enemies.filter(e => ${JSON.stringify(expectedIds)}.includes(e.id) && e.hp > 0);
+      const anyLocked = state.squads.some(s => s.tacticalOrder?.kind === 'attackGroup' && ${JSON.stringify(expectedIds)}.includes(s.tacticalOrder.targetId));
+      return { status: site.status, liveCount: liveMarked.length, dormantCount: site.dormantEnemies.length, anyLocked };
+    })()`, h.ctx));
+    if (!activatedNaturally && snap.status === 'active') {
+      activatedNaturally = true;
+      retainedAcrossActivation = snap.anyLocked && snap.liveCount > 0;
+    }
+    if (activatedNaturally && snap.liveCount === 0 && snap.dormantCount === 0) {
+      clearedDefenders = true;
+      break;
+    }
+  }
+  assert.equal(activatedNaturally, true, 'bh-cache activated naturally upon army arrival inside activation radius');
+  assert.equal(retainedAcrossActivation, true, 'armies retained continuous target identity across dormant -> active transition');
+  assert.equal(clearedDefenders, true, 'armies progressed through and defeated all marked dormant defenders');
+
+  // 2) Wilderness: mixed active (wl-crossing) + dormant (wl-raider-camp) attackGroup + Shift-queued dormant attack (wl-hollow-stash) + Host/Guest Wire v10 snapshot
+  const h2 = createRtsHarness();
+  runInContext(`startAct1Campaign([0, 1]); ensureCampaignNodeContext('wilderness');`, h2.ctx);
+  const wlCheck = plain(runInContext(`withCampaignNodeContext('wilderness', () => {
+    const camp = state.pointControl.sites.find(s => s.id === 'wl-raider-camp');
+    const stash = state.pointControl.sites.find(s => s.id === 'wl-hollow-stash');
+    const activeE = state.enemies.find(e => e.hp > 0);
+    const campDef = camp.dormantEnemies[0];
+    const stashDef = stash.dormantEnemies[0];
+    recruit(0, 'hero', 'archer', { position: { x: 7, z: 12 }, ignoreCap: true });
+    const s0 = state.squads[state.squads.length - 1];
+    s0.range = 4.5; s0.damage = 40;
+    replaceViewerSelection([s0.id], s0.id);
+
+    // Mixed active + dormant attackGroup
+    const mixedOk = applyAction(s0.id, { type: 'attackGroup', targetIds: [activeE.id, campDef.id] }, 0);
+    const mixedOrder = JSON.parse(JSON.stringify(s0.tacticalOrder));
+    const campStatusAfterMix = camp.status;
+
+    // Shift-queued explicit RMB attack against dormant wl-hollow-stash defender
+    const qOk = applyAction(s0.id, { type: 'attack', targetId: stashDef.id, x: Math.round(stashDef.x), z: Math.round(stashDef.z), queue: true }, 0);
+    const stashStatusAfterQueue = stash.status;
+    const queuedEntry = JSON.parse(JSON.stringify(s0.orderQueue));
+
+    // Unreachable dormant defender: wall off entire stash activation perimeter so even ranged archers cannot reach inside
+    const cx = Math.round(stash.x), cz = Math.round(stash.z);
+    for (let dz = -7; dz <= 7; dz++) for (let dx = -7; dx <= 7; dx++) {
+      if (Math.abs(dx) === 7 || Math.abs(dz) === 7) {
+        const ox = cx + dx, oz = cz + dz;
+        if (ox >= 0 && ox < W && oz >= 0 && oz < H) obstacles.add(ox + ',' + oz);
+      }
+    }
+    invalidateNavigationCache();
+    applyAction(s0.id, { type: 'attackGroup', targetIds: [stashDef.id, activeE.id] }, 0);
+    const fallbackTarget = s0.tacticalOrder?.targetId;
+
+    // Host/Guest Wire v10 additive pointControl snapshot includes dormantEnemies cleanly
+    const pkt = packState();
+    const snapCamp = pkt.pointControl.sites.find(s => s.id === 'wl-raider-camp');
+
+    // Host validates Campaign node isolation: Guest on 'beachhead' cannot target 'wilderness' dormant defender
+    net.mode = 'host'; net.slot = 0; net.peers.set('peer-g', 1);
+    recruit(1, 'hero', 'vanguard', { position: { x: 8, z: 12 }, ignoreCap: true });
+    const sGuest = state.squads[state.squads.length - 1];
+    acts.cmd.onMessage({ squadId: sGuest.id, seq: 1, action: { type: 'attackGroup', targetIds: [campDef.id] } }, { peerId: 'peer-g' });
+    const crossNodeOrder = JSON.parse(JSON.stringify(sGuest.tacticalOrder || null));
+
+    // Move Guest to 'wilderness' -> Host now accepts Guest attackGroup targeting dormant camp defender!
+    act1Campaign.ownerNode[1] = 'wilderness';
+    acts.cmd.onMessage({ squadId: sGuest.id, seq: 2, action: { type: 'attackGroup', targetIds: [campDef.id] } }, { peerId: 'peer-g' });
+    const guestOrder = JSON.parse(JSON.stringify(sGuest.tacticalOrder || null));
+
+    return {
+      mixedOk, mixedOrder, campStatusAfterMix,
+      qOk, stashStatusAfterQueue, queuedEntry,
+      fallbackTarget, activeId: activeE.id, campDefId: campDef.id, stashDefId: stashDef.id,
+      snapDormantIds: (snapCamp?.dormantTargets || []).map(d => d.id),
+      snapLeaksArchive: Object.hasOwn(snapCamp || {}, 'dormantEnemies'),
+      crossNodeOrder,
+      guestOrder,
+    };
+  })`, h2.ctx));
+
+  assert.equal(wlCheck.mixedOk, true, 'mixed active + dormant attackGroup accepted');
+  assert.deepEqual(wlCheck.mixedOrder.targetIds, [wlCheck.activeId, wlCheck.campDefId], 'mixed attackGroup preserves both active and dormant IDs');
+  assert.equal(wlCheck.campStatusAfterMix, 'dormant', 'mixed marking does not prematurely activate dormant site');
+  assert.equal(wlCheck.qOk, true, 'Shift-queued attack on dormant defender accepted');
+  assert.equal(wlCheck.stashStatusAfterQueue, 'dormant', 'queuing dormant attack does not prematurely activate site');
+  assert.equal(wlCheck.queuedEntry[0].targetId, wlCheck.stashDefId);
+  assert.equal(wlCheck.snapLeaksArchive, false, 'host-only dormantEnemies archive is NOT leaked on wire (OBJ-01C AC-06)');
+  assert.ok(wlCheck.snapDormantIds.includes(wlCheck.campDefId), 'Wire v10 pointControl snapshot provides read-only dormantTargets for Guest rendering & targeting');
+  assert.equal(wlCheck.crossNodeOrder, null, 'Host enforces Campaign node isolation for Guest targeting dormant defenders');
+  assert.equal(wlCheck.guestOrder?.kind, 'attackGroup', 'Host accepts valid same-node Guest attackGroup targeting dormant site defender');
+  assert.deepEqual(wlCheck.guestOrder?.targetIds, [wlCheck.campDefId]);
+  assert.equal(wlCheck.fallbackTarget, wlCheck.activeId, 'unreachable dormant target safely skips to reachable marked target');
+});
+
+test('RTS-CTRL-01-C02-B: Desktop LMB is selection-only in neutral mode while RMB, Shift+RMB, armed Z/X LMB, rescue clicks, Training placement, and mobile touch stay intact', () => {
+  const h = createRtsHarness();
+  h.startFlatCombat();
+  const s0 = h.addSquad(0, 3, 7, { type: 'vanguard' });
+  const s1 = h.addSquad(0, 5, 7, { type: 'archer', range: 4 });
+  const e1 = h.addEnemy(901, 10, 7, 100, { damage: 0 });
+  runInContext(`replaceViewerSelection([${s0}], ${s0});`, h.ctx);
+
+  // 1) Neutral desktop LMB click on empty ground -> NO movement, selection preserved
+  const groundP = h.project(7, 0, 9);
+  h.pointer('pointerdown', { pointerId: 80, pointerType: 'mouse', button: 0, buttons: 1, clientX: groundP.x, clientY: groundP.y });
+  h.pointer('pointerup', { pointerId: 80, pointerType: 'mouse', button: 0, buttons: 0, clientX: groundP.x, clientY: groundP.y });
+  assert.equal(runInContext(`squadById(${s0}).route.length`, h.ctx), 0, 'neutral desktop LMB on ground issues NO move');
+  assert.deepEqual(plain(runInContext('[...selectedSquadIds]', h.ctx)), [s0], 'neutral desktop LMB preserves selection');
+
+  // 2) Neutral desktop LMB click on enemy -> NO attack, NO movement
+  const enemyP = h.project(10, 0.52, 7);
+  h.pointer('pointerdown', { pointerId: 81, pointerType: 'mouse', button: 0, buttons: 1, clientX: enemyP.x, clientY: enemyP.y });
+  h.pointer('pointerup', { pointerId: 81, pointerType: 'mouse', button: 0, buttons: 0, clientX: enemyP.x, clientY: enemyP.y });
+  assert.equal(runInContext(`squadById(${s0}).tacticalOrder`, h.ctx), undefined, 'neutral desktop LMB on enemy issues NO attack');
+  assert.equal(runInContext(`squadById(${s0}).route.length`, h.ctx), 0, 'neutral desktop LMB on enemy issues NO move');
+
+  // 3) Desktop LMB click & Shift+LMB click on friendly army -> select & additive toggle
+  const s1P = h.project(5, 0.55, 7);
+  h.pointer('pointerdown', { pointerId: 82, pointerType: 'mouse', button: 0, buttons: 1, shiftKey: true, clientX: s1P.x, clientY: s1P.y });
+  h.pointer('pointerup', { pointerId: 82, pointerType: 'mouse', button: 0, buttons: 0, shiftKey: true, clientX: s1P.x, clientY: s1P.y });
+  assert.deepEqual(plain(runInContext('[...selectedSquadIds].sort((a,b)=>a-b)', h.ctx)), [s0, s1], 'Shift+LMB adds friendly army');
+
+  // 4) Explicitly armed Z + LMB & Z + Shift + LMB remain functional through desktop LMB
+  runInContext(`replaceViewerSelection([${s0}], ${s0});`, h.ctx);
+  h.keydown('z', { code: 'KeyZ' });
+  const wp1 = h.project(6, 0, 9), wp2 = h.project(9, 0, 9);
+  h.pointer('pointerdown', { pointerId: 83, pointerType: 'mouse', button: 0, buttons: 1, shiftKey: true, clientX: wp1.x, clientY: wp1.y });
+  h.pointer('pointerup', { pointerId: 83, pointerType: 'mouse', button: 0, buttons: 0, shiftKey: true, clientX: wp1.x, clientY: wp1.y });
+  h.pointer('pointerdown', { pointerId: 84, pointerType: 'mouse', button: 0, buttons: 1, shiftKey: true, clientX: wp2.x, clientY: wp2.y });
+  h.pointer('pointerup', { pointerId: 84, pointerType: 'mouse', button: 0, buttons: 0, shiftKey: true, clientX: wp2.x, clientY: wp2.y });
+  h.keyup('Shift');
+  assert.equal(runInContext(`squadById(${s0}).tacticalOrder?.kind`, h.ctx), 'attackMove', 'armed Z + LMB still executes Attack Move');
+  assert.deepEqual(plain(runInContext(`squadById(${s0}).orderQueue`, h.ctx)), [{ type: 'tactical', mode: 'attackMove', x: 9, z: 9 }], 'Z + Shift + LMB still queues Attack Move');
+
+  // Armed X + LMB defensive placement still works
+  h.keydown('x', { code: 'KeyX' });
+  h.pointer('pointerdown', { pointerId: 85, pointerType: 'mouse', button: 0, buttons: 1, clientX: wp1.x, clientY: wp1.y });
+  h.pointer('pointerup', { pointerId: 85, pointerType: 'mouse', button: 0, buttons: 0, clientX: wp1.x, clientY: wp1.y });
+  assert.equal(runInContext(`squadById(${s0}).tacticalOrder?.kind`, h.ctx), 'defend', 'armed X + LMB still places Defend order');
+
+  // 5) Desktop RMB click on ground -> move; RMB click on enemy -> explicit attack
+  h.advanceNow(150);
+  h.pointer('pointerdown', { pointerId: 86, pointerType: 'mouse', button: 2, buttons: 2, clientX: groundP.x, clientY: groundP.y });
+  h.pointer('pointerup', { pointerId: 86, pointerType: 'mouse', button: 2, buttons: 0, clientX: groundP.x, clientY: groundP.y });
+  assert.ok(runInContext(`squadById(${s0}).route.length`, h.ctx) > 0, 'desktop RMB click on ground issues move');
+  h.advanceNow(150);
+  h.pointer('pointerdown', { pointerId: 87, pointerType: 'mouse', button: 2, buttons: 2, clientX: enemyP.x, clientY: enemyP.y });
+  h.pointer('pointerup', { pointerId: 87, pointerType: 'mouse', button: 2, buttons: 0, clientX: enemyP.x, clientY: enemyP.y });
+  assert.equal(runInContext(`squadById(${s0}).tacticalOrder?.kind`, h.ctx), 'manualAttack', 'desktop RMB click on enemy issues explicit attack');
+  assert.equal(runInContext(`squadById(${s0}).tacticalOrder?.targetId`, h.ctx), e1);
+
+  // 6) Mobile touch tap on ground & enemy remains completely unchanged!
+  runInContext(`action(${s0}, {type:'hold'});`, h.ctx);
+  h.pointer('pointerdown', { pointerId: 88, pointerType: 'touch', button: 0, buttons: 1, clientX: groundP.x, clientY: groundP.y });
+  h.pointer('pointerup', { pointerId: 88, pointerType: 'touch', button: 0, buttons: 0, clientX: groundP.x, clientY: groundP.y });
+  assert.ok(runInContext(`squadById(${s0}).route.length`, h.ctx) > 0, 'mobile touch tap on ground still orders movement');
+  h.pointer('pointerdown', { pointerId: 89, pointerType: 'touch', button: 0, buttons: 1, clientX: enemyP.x, clientY: enemyP.y });
+  h.pointer('pointerup', { pointerId: 89, pointerType: 'touch', button: 0, buttons: 0, clientX: enemyP.x, clientY: enemyP.y });
+  assert.equal(runInContext(`squadById(${s0}).tacticalOrder?.kind`, h.ctx), 'manualAttack', 'mobile touch tap on enemy still orders attack');
+
+  // 7) Training Ground placement tool still works via desktop LMB
+  let spawnedAt = null;
+  h.ctx.trainingSpawnAt = (x, z) => { spawnedAt = { x, z }; };
+  runInContext(`state.training = true; trainingPlacementArmed = true;`, h.ctx);
+  h.pointer('pointerdown', { pointerId: 90, pointerType: 'mouse', button: 0, buttons: 1, clientX: groundP.x, clientY: groundP.y });
+  h.pointer('pointerup', { pointerId: 90, pointerType: 'mouse', button: 0, buttons: 0, clientX: groundP.x, clientY: groundP.y });
+  assert.deepEqual(spawnedAt, { x: 7, z: 9 }, 'Training Ground placement tool remains functional via desktop LMB');
+});
+
+test('RTS-CTRL-01-C02-C: Same-Regiment Q/E field labels only pair detachments of the same originating Regiment sharing a numbered group', () => {
+  const h = createRtsHarness();
+  h.startFlatCombat();
+  h.ctx.isTrainingGround = () => true;
+  // Recruit two IDENTICAL Archer Regiments + a Warband + a Lone Hero + an enemy-owned Regiment
+  const regA_alpha = h.addSquad(0, 2, 7, { archetype: 'regiment', type: 'archer' });
+  const regA_bravo = regA_alpha + 1;
+  const regB_alpha = h.addSquad(0, 4, 7, { archetype: 'regiment', type: 'archer' });
+  const regB_bravo = regB_alpha + 1;
+  const warband = h.addSquad(0, 6, 7, { archetype: 'hero', type: 'vanguard' });
+  const lone = h.addSquad(0, 8, 7, { archetype: 'lone', type: 'vanguard' });
+  const allyReg = h.addSquad(1, 10, 7, { archetype: 'regiment', type: 'archer' });
+  runInContext('reconcileViewerControls();', h.ctx);
+
+  const labelOf = id => runInContext(`fieldSlotLabel(squadById(${id}))`, h.ctx);
+  const usedBefore = runInContext('usedSlots(0)', h.ctx);
+
+  // Separate groups (initial): plain numbers (no Q/E suffix)
+  assert.equal(labelOf(regA_alpha), '1');
+  assert.equal(labelOf(regA_bravo), '2');
+  assert.equal(labelOf(regB_alpha), '3');
+  assert.equal(labelOf(regB_bravo), '4');
+  assert.equal(labelOf(warband), '5');
+
+  // Same Regiment A (Alpha + Bravo) assigned together to Group 3 -> '3Q' and '3E'
+  runInContext(`replaceViewerSelection([${regA_alpha}, ${regA_bravo}], ${regA_alpha}); assignControlGroup(3, false);`, h.ctx);
+  assert.equal(labelOf(regA_alpha), '3Q', 'Group 3 Alpha of same Regiment shows 3Q');
+  assert.equal(labelOf(regA_bravo), '3E', 'Group 3 Bravo of same Regiment shows 3E');
+
+  // Unrelated Regiment B Alpha added to Group 3 (while Regiment B Bravo stays in Group 4) -> plain '3' (NOT paired!)
+  runInContext(`replaceViewerSelection([${regB_alpha}], ${regB_alpha}); assignControlGroup(3, true);`, h.ctx);
+  assert.equal(labelOf(regA_alpha), '3Q', 'Regiment A Alpha remains 3Q');
+  assert.equal(labelOf(regA_bravo), '3E', 'Regiment A Bravo remains 3E');
+  assert.equal(labelOf(regB_alpha), '3', 'unrelated Regiment B Alpha in Group 3 must NOT get Q/E suffix');
+  assert.equal(labelOf(regB_bravo), '4', 'Regiment B Bravo in Group 4 remains plain 4');
+
+  // Unrelated Regiments with opposite halves in the same group (RegA Alpha + RegB Bravo in Group 2) -> NEITHER gets Q/E!
+  runInContext(`replaceViewerSelection([${regA_alpha}, ${regB_bravo}], ${regA_alpha}); assignControlGroup(2, false);`, h.ctx);
+  assert.equal(labelOf(regA_alpha), '2', 'RegA Alpha paired with unrelated RegB Bravo must show plain 2');
+  assert.equal(labelOf(regB_bravo), '2', 'RegB Bravo paired with unrelated RegA Alpha must show plain 2');
+  assert.equal(labelOf(regA_bravo), '3', 'separated RegA Bravo reverts to plain 3');
+
+  // Equivalent labels across another group (Group 1) + Warband & Lone Hero unchanged
+  runInContext(`replaceViewerSelection([${regB_alpha}, ${regB_bravo}, ${warband}, ${lone}], ${regB_alpha}); assignControlGroup(1, false);`, h.ctx);
+  assert.equal(labelOf(regB_alpha), '1Q', 'Group 1 same-Regiment Alpha shows 1Q');
+  assert.equal(labelOf(regB_bravo), '1E', 'Group 1 same-Regiment Bravo shows 1E');
+  assert.equal(labelOf(warband), '1', 'Warband in Group 1 remains plain 1');
+  assert.equal(labelOf(lone), '1', 'Lone Hero in Group 1 remains plain 1');
+
+  // Other-player indicator stays unchanged (P2 label / dot indicator)
+  assert.equal(labelOf(allyReg), 'P2');
+  assert.equal(labelOf(allyReg + 1), 'P2');
+  assert.equal(runInContext(`usedSlots(0)`, h.ctx), usedBefore, 'presentation-only label change preserves slot accounting');
+
+  // Retiring partner reverts surviving half to plain number
+  runInContext(`squadById(${regB_bravo}).retired = true;`, h.ctx);
+  assert.equal(labelOf(regB_alpha), '1', 'surviving half reverts to plain group number once partner is retired');
+});
+
+

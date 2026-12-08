@@ -512,12 +512,13 @@ function enemyBodyPickScore(p,e,touch){
  const area=bodyPickEllipse(e.x,terrain(e.x,e.z),e.z,scale,false,touch);
  return Math.hypot((p.x-area.center.x)/area.rx,(p.y-area.center.y)/area.ry);
 }
-function findEnemy(p,bodyOnly=false){
+function findEnemy(p,bodyOnly=false,includeDormant=false){
  if(state.phase!=='combat')return null;
  const touch=window.matchMedia('(pointer:coarse)').matches;
  let winner=null,score=Infinity;
- for(const e of state.enemies){
-  if(e.hp<=0)continue;
+ const list=includeDormant&&typeof allTargetableEnemies==='function'?allTargetableEnemies():state.enemies;
+ for(const e of list){
+  if(!e||e.hp<=0)continue;
   const body=enemyBodyPickScore(p,e,touch);
   const hit=bodyOnly?body:Math.min(body,squadGroundPickScore(p,e,touch));
   if(hit<=1&&hit<score){winner=e;score=hit;}
@@ -549,13 +550,13 @@ function battlefieldPick(p,tile){
  if(downed){
   // Compare only visible hits where the marker overlaps another unit. An
   // occupied-tile fallback should not claim the center of a visible marker.
-  const unit=findSquad(p,true),enemy=unit?null:findEnemy(p,true);
+  const unit=findSquad(p,true),enemy=unit?null:findEnemy(p,true,true);
   const score=unit?squadHitScore(p,unit,touch):enemy?enemyBodyPickScore(p,enemy,touch):Infinity;
   if(downed.score<score)return {unit:null,enemy:null,downed:downed.unit};
   return {unit,enemy,downed:null};
  }
  const unit=findSquad(p)||squadOnOccupiedTile(tile,p);
- return {unit,enemy:unit?null:findEnemy(p),downed:null};
+ return {unit,enemy:unit?null:findEnemy(p,false,true),downed:null};
 }
 // One bounded, nearest-first tile search per click. No per-frame allocation or
 // pursuit solver is introduced; all paths still use the existing eight-way pf.
@@ -591,7 +592,8 @@ function liveEnemiesInRect(a,b){
  if(state?.phase!=='combat')return [];
  const rect=screenRectFromPoints(a,b);
  const hits=[];
- for(const e of state.enemies||[]){
+ const pool=typeof allTargetableEnemies==='function'?allTargetableEnemies():(state.enemies||[]);
+ for(const e of pool){
   if(!e||e.hp<=0||e.dormant)continue;
   const y=terrain(e.x,e.z);
   const scale=e.kind==='brute'?1.28:e.kind==='swift'?.90:1;
@@ -630,7 +632,7 @@ function rmbClickAt(p,queue=false){
  if(state.phase==='showcase')return showcaseCommandAt(p,true,null);
  if(viewerFocusSession())return false;
  if(state.phase!=='combat'){keepArmedWhileShift=false;disarmTacticalCommand();return false;}
- const enemy=findEnemy(p);
+ const enemy=findEnemy(p,false,true);
  if(enemy){
   const dest=typeof enemyGroundTile==='function'?enemyGroundTile(enemy):{x:Math.round(enemy.x),z:Math.round(enemy.z)};
   const cmd=tacticalBattlefieldAction(dest,enemy,false);
@@ -711,7 +713,7 @@ function applyArmedBattlefieldOrder(a,keepArmed=false){
  if(issued<squads.length)notify(`Orders issued: ${issued}/${squads.length}. Some squads or destinations were unavailable.`,1.8);
  return issued>0;
 }
-function commandAt(p,forced=false,pressedId=null,pressedEnemy=null,toggle=false,pressedDowned=null,queue=false){
+function commandAt(p,forced=false,pressedId=null,pressedEnemy=null,toggle=false,pressedDowned=null,queue=false,desktopLmb=false){
  if(net.frameFatal)return false;
  if(state.phase==='showcase')return showcaseCommandAt(p,forced,pressedId);
  if(viewerFocusSession())return false;
@@ -738,10 +740,14 @@ function commandAt(p,forced=false,pressedId=null,pressedEnemy=null,toggle=false,
  }
  const clicked=!forced&&pressed?.alive&&!pressed.retired?pressed:picked?.unit;
  if(clicked){setSelected(clicked.id,toggle);return}
+ // RTS-CTRL-01-C02-B: Desktop LMB is selection-only in neutral mode; ordinary
+ // movement and explicit attack commands belong to RMB (while armed tactical
+ // modes such as Z Attack Move and X Defend remain functional via LMB).
+ if(desktopLmb&&!forced&&armedTacticalMode==='neutral')return false;
  const keepArmed=queue===true&&armedTacticalMode!=='neutral';
  // Press-lock enemies too. A dead/removed pressed enemy consumes the tap.
  if(!forced){
-  const enemy=pressedEnemy!==null?state.enemies.find(e=>e.id===pressedEnemy.id&&e.hp>0):picked?.enemy;
+  const enemy=pressedEnemy!==null?(typeof targetableEnemyById==='function'?targetableEnemyById(pressedEnemy.id):state.enemies.find(e=>e.id===pressedEnemy.id&&e.hp>0)):picked?.enemy;
   if(pressedEnemy!==null||enemy){
    if(enemy){const destination=pressedEnemy?.destination||{x:Math.round(enemy.x),z:Math.round(enemy.z)};
     const cmd=tacticalBattlefieldAction(destination,enemy);
@@ -1352,7 +1358,7 @@ function finishCanvasPointer(e,cancelled=false){
    if(g.dragged){
     applyBoxSelection(g.start,p,g.toggle||!!e.shiftKey);
    }else if(Math.hypot(p.x-g.start.x,p.y-g.start.y)<10){
-    commandAt(p,false,g.pressedId,g.pressedEnemy,g.toggle,g.pressedDowned,g.toggle||!!e.shiftKey);
+    commandAt(p,false,g.pressedId,g.pressedEnemy,g.toggle,g.pressedDowned,g.toggle||!!e.shiftKey,true);
    }
   }else if(g.groupTarget){
    virtualRightHandledAt=performance.now();

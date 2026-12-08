@@ -2416,7 +2416,7 @@ function drawManualTargetOrder(){
    }
    for(const id of o.targetIds||[]){
     if(drawnPrimary.has(id)||drawnSecondary.has(id))continue;
-    const e=typeof liveEnemyById==='function'?liveEnemyById(id):state.enemies.find(x=>x.id===id&&x.hp>0&&!x.dormant);
+    const e=typeof targetableEnemyById==='function'?targetableEnemyById(id):(typeof liveEnemyById==='function'?liveEnemyById(id):state.enemies.find(x=>x.id===id&&x.hp>0&&!x.dormant));
     if(!e)continue;
     drawnSecondary.add(id);
     drawTargetRingAt(e,'#f6b672',.68,1.6,true,.36);
@@ -2601,12 +2601,12 @@ function drawOwnedPaths(scale){
     }else if(q.type==='tactical'){
      nextPt={x:q.x,z:q.z};segColor='#e4bf83';
     }else if(q.type==='attack'){
-     const target=typeof liveEnemyById==='function'?liveEnemyById(q.targetId):state.enemies.find(e=>e.id===q.targetId&&e.hp>0&&!e.dormant);
+     const target=typeof targetableEnemyById==='function'?targetableEnemyById(q.targetId):(typeof liveEnemyById==='function'?liveEnemyById(q.targetId):state.enemies.find(e=>e.id===q.targetId&&e.hp>0&&!e.dormant));
      if(!target)continue;
      nextPt=target;segColor='#ef9186';isCombat=true;
      drawTargetRingAt(target,'#ef9186',.38,1.15,true,.30);
     }else if(q.type==='attackGroup'){
-     const targets=(q.targetIds||[]).map(id=>typeof liveEnemyById==='function'?liveEnemyById(id):state.enemies.find(e=>e.id===id&&e.hp>0&&!e.dormant)).filter(Boolean);
+     const targets=(q.targetIds||[]).map(id=>typeof targetableEnemyById==='function'?targetableEnemyById(id):(typeof liveEnemyById==='function'?liveEnemyById(id):state.enemies.find(e=>e.id===id&&e.hp>0&&!e.dormant))).filter(Boolean);
      if(!targets.length)continue;
      targets.sort((a,b)=>dist(anchor,a)-dist(anchor,b)||a.id-b.id);
      nextPt=targets[0];segColor='#ef9186';isCombat=true;

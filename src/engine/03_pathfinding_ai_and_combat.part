@@ -1504,6 +1504,28 @@ const MAX_ORDER_QUEUE=12,MAX_GROUP_TARGETS=64;
 function liveEnemyById(id){
  return Number.isSafeInteger(id)&&id>0?state.enemies.find(e=>e.id===id&&e.hp>0&&!e.dormant)||null:null;
 }
+function dormantSiteEnemyById(id){
+ if(!Number.isSafeInteger(id)||id<=0||!state?.pointControl?.sites?.length)return null;
+ for(const site of state.pointControl.sites){
+  if(!site||site.cleared||site.status!=='dormant')continue;
+  for(const d of site.dormantEnemies||site.dormantTargets||[]){
+   if(d&&d.id===id&&d.hp>0)return {enemy:d,site};
+  }
+ }
+ return null;
+}
+function targetableEnemyById(id){
+ return liveEnemyById(id)||dormantSiteEnemyById(id)?.enemy||null;
+}
+function allTargetableEnemies(){
+ const out=[];
+ for(const e of state?.enemies||[])if(e&&e.hp>0&&!e.dormant)out.push(e);
+ for(const site of state?.pointControl?.sites||[]){
+  if(!site||site.cleared||site.status!=='dormant')continue;
+  for(const d of site.dormantEnemies||site.dormantTargets||[])if(d&&d.hp>0)out.push(d);
+ }
+ return out;
+}
 function enemyGroundTile(e){
  const cx=clamp(Math.round(e.x),0,W-1),cz=clamp(Math.round(e.z),0,H-1);
  if(!blocked(cx,cz))return {x:cx,z:cz};
@@ -1522,7 +1544,7 @@ function sanitizeAttackGroupIds(ids){
  for(const raw of ids){
   if(out.length>=MAX_GROUP_TARGETS)break;
   if(!Number.isSafeInteger(raw)||raw<=0||seen.has(raw))continue;
-  if(!liveEnemyById(raw))continue;
+  if(!targetableEnemyById(raw))continue;
   seen.add(raw);out.push(raw);
  }
  return out;
@@ -1546,12 +1568,12 @@ function queuedOrderOrigin(s){
    const item=q[i];
    if((item.type==='move'||item.type==='tactical')&&Number.isInteger(item.x)&&Number.isInteger(item.z))return {x:item.x,z:item.z};
    if(item.type==='attack'){
-    const e=liveEnemyById(item.targetId);
+    const e=targetableEnemyById(item.targetId);
     if(e)return enemyGroundTile(e);
     if(Number.isInteger(item.x)&&Number.isInteger(item.z)&&!blocked(item.x,item.z))return {x:item.x,z:item.z};
    }
    if(item.type==='attackGroup'){
-    const e=(item.targetIds||[]).map(liveEnemyById).find(Boolean);
+    const e=(item.targetIds||[]).map(targetableEnemyById).find(Boolean);
     if(e)return enemyGroundTile(e);
    }
   }
@@ -1576,7 +1598,7 @@ function sanitizeQueuedOrder(s,a){
   return {type:'tactical',mode:a.mode,x:a.x,z:a.z};
  }
  if(a.type==='attack'){
-  const e=liveEnemyById(a.targetId);
+  const e=targetableEnemyById(a.targetId);
   if(!e)return null;
   const tile=Number.isInteger(a.x)&&Number.isInteger(a.z)&&!blocked(a.x,a.z)?{x:a.x,z:a.z}:enemyGroundTile(e);
   return {type:'attack',targetId:e.id,x:tile.x,z:tile.z,...(a.mode!==undefined&&validTacticalMode(a.mode)?{mode:a.mode}:{})};
@@ -1590,7 +1612,7 @@ function sanitizeQueuedOrder(s,a){
 }
 function manualOrderTarget(s){
  const o=s?.tacticalOrder;
- return (o?.kind==='manualAttack'||o?.kind==='attackGroup')&&o.stage==='target'?liveEnemyById(o.targetId):null;
+ return (o?.kind==='manualAttack'||o?.kind==='attackGroup')&&o.stage==='target'?targetableEnemyById(o.targetId):null;
 }
 function tacticalCombatTarget(s){
  if(!s?.tacticalOrder)return null;
@@ -1604,7 +1626,7 @@ function validTacticalDestination(s,a,owner){
 function validManualTarget(s,a,owner){
  return net.mode!=='guest'&&state.phase==='combat'&&!state.ended&&!!s?.alive&&!s.retired&&s.owner===owner&&
   a?.type==='attack'&&(a.mode===undefined||validTacticalMode(a.mode))&&Number.isSafeInteger(a.targetId)&&a.targetId>0&&
-  Number.isInteger(a.x)&&Number.isInteger(a.z)&&!blocked(a.x,a.z)&&!!liveEnemyById(a.targetId);
+  Number.isInteger(a.x)&&Number.isInteger(a.z)&&!blocked(a.x,a.z)&&!!targetableEnemyById(a.targetId);
 }
 function validAttackGroupOrder(s,a,owner){
  return net.mode!=='guest'&&state.phase==='combat'&&!state.ended&&!!s?.alive&&!s.retired&&s.owner===owner&&
@@ -1661,7 +1683,7 @@ function applyManualTarget(s,a,owner,fromQueue=false){
 function applyAttackGroup(s,a,owner,fromQueue=false){
  if(!validAttackGroupOrder(s,a,owner))return false;
  const targetIds=sanitizeAttackGroupIds(a.targetIds);
- const candidates=targetIds.map(liveEnemyById).filter(Boolean).sort((x,y)=>dist(s,x)-dist(s,y)||x.id-y.id);
+ const candidates=targetIds.map(targetableEnemyById).filter(Boolean).sort((x,y)=>dist(s,x)-dist(s,y)||x.id-y.id);
  const first=candidates[0];
  if(!first)return false;
  if(!fromQueue)clearOrderQueue(s);
@@ -1706,7 +1728,7 @@ function advanceOrderQueue(s){
    continue;
   }
   if(next.type==='attack'){
-   const target=liveEnemyById(next.targetId);
+   const target=targetableEnemyById(next.targetId);
    if(!target)continue;
    const tile=enemyGroundTile(target);
    const cmd={type:'attack',targetId:target.id,x:tile.x,z:tile.z,...(next.mode!==undefined?{mode:next.mode}:{})};
@@ -1725,12 +1747,12 @@ function advanceOrderQueue(s){
 }
 // Navigation tolerances only: these never change the strict combat range gate.
 const PURSUIT_REPLAN_SECONDS=.25,PURSUIT_RANGE_INSET=.12;
-function manualTargetRoute(s,target,allowed=null){
+function manualTargetRoute(s,target,allowed=null,goalFilter=null){
  const collect=radius=>{
   const tiles=[];
   const minX=Math.max(0,Math.floor(target.x-radius-1)),maxX=Math.min(W-1,Math.ceil(target.x+radius+1));
   const minZ=Math.max(0,Math.floor(target.z-radius-1)),maxZ=Math.min(H-1,Math.ceil(target.z+radius+1));
-  for(let z=minZ;z<=maxZ;z++)for(let x=minX;x<=maxX;x++)if(!blocked(x,z)&&(!allowed||allowed(x,z))&&dist({x,z},target)<=radius+.001)tiles.push({x,z});
+  for(let z=minZ;z<=maxZ;z++)for(let x=minX;x<=maxX;x++)if(!blocked(x,z)&&(!allowed||allowed(x,z))&&(!goalFilter||goalFilter(x,z))&&dist({x,z},target)<=radius+.001)tiles.push({x,z});
   tiles.sort((a,b)=>navigationCost(s,a)-navigationCost(s,b)||dist(target,a)-dist(target,b)||a.z-b.z||a.x-b.x);
   for(const point of tiles){
    const route=navOccupancyEnabled?findOccupancyRoute(s,point,allowed):pf(s,point,allowed);
@@ -1744,21 +1766,48 @@ function manualTargetRoute(s,target,allowed=null){
  return collect(Math.max(.05,s.range-PURSUIT_RANGE_INSET))||collect(s.range);
 }
 function pursueTacticalTarget(s,o,target,allowed=null){
+ const dormantSite=dormantSiteEnemyById(target.id)?.site||null;
+ const siteR=dormantSite?Math.max(.5,(dormantSite.activationRadius||6)-.15):0;
+ const needsSiteEntry=!!dormantSite&&dist(s,dormantSite)>siteR;
  const distance=dist(s,target),range=s.range+.001,settledRange=Math.max(.05,s.range-PURSUIT_RANGE_INSET);
  // Settle a little INSIDE legal range, restart at the actual range edge.
- // The combat loop still attacks only within its unchanged strict range.
- if(distance<=settledRange||(o.inAttackPosition&&distance<=range)){
+ // For dormant site defenders, continue approaching into the site's activation
+ // radius so natural proximity activation brings them into combat.
+ if(!needsSiteEntry&&(distance<=settledRange||(o.inAttackPosition&&distance<=range))){
   if(s.route.length)s.route=[];
   o.inAttackPosition=true;o.rollingGoal=false;return true;
  }
  o.inAttackPosition=false;
  const x=Math.round(target.x),z=Math.round(target.z);
- const validRoute=s.route.length&&(!allowed||s.route.every(p=>allowed(p.x,p.z)));
+ const routeEnd=s.route.length?s.route[s.route.length-1]:null;
+ const routeEntersSite=!needsSiteEntry||(!!routeEnd&&dist(routeEnd,dormantSite)<=siteR+.05);
+ const validRoute=s.route.length&&routeEntersSite&&(!allowed||s.route.every(p=>allowed(p.x,p.z)));
  o.rollingGoal=(target.moveVelocity||0)>.09;
  if(validRoute&&((o.goalX===x&&o.goalZ===z)||state.time<(o.nextRepathAt||0)))return true;
- const route=manualTargetRoute(s,target,allowed);if(!route){
+ let route=null;
+ if(needsSiteEntry){
+  const goalInsideSite=(tx,tz)=>dist({x:tx,z:tz},dormantSite)<=siteR;
+  route=manualTargetRoute(s,target,allowed,goalInsideSite);
+  if(!route){
+   const dest=enemyGroundTile(target);
+   if(goalInsideSite(dest.x,dest.z)&&(!allowed||allowed(dest.x,dest.z))){
+    const r=navOccupancyEnabled?findOccupancyRoute(s,dest,allowed):pf(s,dest,allowed);
+    if(r.length)route=r;
+   }
+  }
+  if(!route){
+   const siteTile=enemyGroundTile(dormantSite);
+   if(!allowed||allowed(siteTile.x,siteTile.z)){
+    const r=navOccupancyEnabled?findOccupancyRoute(s,siteTile,allowed):pf(s,siteTile,allowed);
+    if(r.length)route=r;
+   }
+  }
+ }else{
+  route=manualTargetRoute(s,target,allowed);
+ }
+ if(!route||!route.length){
   o.rollingGoal=false;
-  if(distance<=range){if(s.route.length)s.route=[];o.inAttackPosition=true;return true;}
+  if(!needsSiteEntry&&distance<=range){if(s.route.length)s.route=[];o.inAttackPosition=true;return true;}
   return false;
  }
  s.route=route;o.goalX=x;o.goalZ=z;o.nextRepathAt=state.time+PURSUIT_REPLAN_SECONDS;return true;
@@ -1829,9 +1878,9 @@ function updateManualTargetOrder(s){
    return;
   }
   const aliveIds=[];
-  for(const id of o.targetIds||[])if(liveEnemyById(id))aliveIds.push(id);
+  for(const id of o.targetIds||[])if(targetableEnemyById(id))aliveIds.push(id);
   o.targetIds=aliveIds;
-  const candidates=aliveIds.map(liveEnemyById).filter(Boolean).sort((a,b)=>dist(s,a)-dist(s,b)||a.id-b.id);
+  const candidates=aliveIds.map(targetableEnemyById).filter(Boolean).sort((a,b)=>dist(s,a)-dist(s,b)||a.id-b.id);
   for(const candidate of candidates){
    if(current&&candidate.id===current.id)continue;
    delete o.goalX;delete o.goalZ;o.inAttackPosition=false;
@@ -1880,7 +1929,7 @@ function applyLocalSquadAction(sid,a,keepArmed=false){
  if(a.type==='attack'){
   if(a.mode!==undefined&&(!validTacticalMode(a.mode)||(net.mode==='guest'&&!net.tacticalSupported))){notify('This host does not support that tactical mode.',1.8);return false;}
   if(net.mode==='guest'&&!net.manualTargetSupported){notify('This host does not support manual targeting.',1.8);return false;}
-  if(!Number.isSafeInteger(a.targetId)||a.targetId<=0||!liveEnemyById(a.targetId)||!Number.isInteger(a.x)||!Number.isInteger(a.z)||blocked(a.x,a.z))return false;
+  if(!Number.isSafeInteger(a.targetId)||a.targetId<=0||!targetableEnemyById(a.targetId)||!Number.isInteger(a.x)||!Number.isInteger(a.z)||blocked(a.x,a.z))return false;
   if(net.mode==='guest'&&!net.tacticalSupported)notify('Legacy host: target-loss behavior requires a v4.43 host.',2);
  }
  if(a.type==='attackGroup'){
