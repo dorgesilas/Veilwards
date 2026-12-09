@@ -602,6 +602,7 @@ function navAlliedSpeedMultiplier(entity,x=entity.x,z=entity.z,selfId=entity.id,
  const selfCoordinated=side==='ally'&&navMarchGroupActiveParticipant(entity);
  const selfGid=selfCoordinated?entity.marchGroup.id:null;
  const selfScore=selfCoordinated&&Number.isFinite(entity._navRowScore)?entity._navRowScore:0;
+ const selfExtPhasing=side==='ally'&&typeof isSquadCampaignExtractionPhasing==='function'&&isSquadCampaignExtractionPhasing(entity,x,z);
  let mustYield=false,sharedOverlap=false;
  outer:for(let dz=-1;dz<=1;dz++){
   const bz=cz+dz;if(bz<0||bz>=gh)continue;
@@ -617,6 +618,7 @@ function navAlliedSpeedMultiplier(entity,x=entity.x,z=entity.z,selfId=entity.id,
     const sumR=rSelf+navFootprintRadius(other,side);
     const ox=x-other.x,oz=z-other.z;
     if(ox*ox+oz*oz<sumR*sumR-1e-9){
+     if(selfExtPhasing&&isSquadCampaignExtractionPhasing(other,other.x,other.z))continue;
      if(selfCoordinated&&other.marchGroup?.id===selfGid&&navMarchGroupActiveParticipant(other)){
       sharedOverlap=true;
       const otherScore=Number.isFinite(other._navRowScore)?other._navRowScore:0;
@@ -2128,7 +2130,8 @@ function sendGuestCommand(sid,a){
   }
  }else if(sequenced&&!queuing)net.pendingTargets.delete(sid);
  if(seq!==undefined&&!predictGuestOrder(sid,a,seq))return false;
- const sent=p2pSend('cmd',{squadId:sid,action:a,...(seq!==undefined?{seq}:{}),...(state?.campaignNodeId?{nodeId:state.campaignNodeId}:{})},net.hostPeer);
+ const campActivation=state?.campaign?.activationSeq??(typeof act1Campaign!=='undefined'?act1Campaign?.activationSeq:undefined);
+ const sent=p2pSend('cmd',{squadId:sid,action:a,...(seq!==undefined?{seq}:{}),...(state?.campaignNodeId?{nodeId:state.campaignNodeId,...(Number.isSafeInteger(campActivation)&&campActivation>0?{activationSeq:campActivation}:{})}:{})},net.hostPeer);
  if(sent===false){
   if(net.pendingMoves.get(sid)?.seq===seq)discardGuestMove(sid,seq);
   if(net.pendingTargets.get(sid)?.seq===seq)net.pendingTargets.delete(sid);
@@ -2136,7 +2139,7 @@ function sendGuestCommand(sid,a){
  }
  return true;
 }
-function applyAction(sid,a,owner=net.slot){if(net.frameFatal||!a||net.mode==='guest'||battlefieldRecoveryPaused()||state.phase!=='combat'||state.ended)return;const s=squadById(sid);if(a.type==='assist')return commandArmyAssist(sid,a.targetId,owner);if(a.type==='skip-dbno')return skipArmyDBNO(sid,owner);if(!s||!s.alive||s.retired||s.owner!==owner||focusSessionFor(s))return;
+function applyAction(sid,a,owner=net.slot){if(net.frameFatal||!a||net.mode==='guest'||battlefieldRecoveryPaused()||state.phase!=='combat'||state.ended)return;if(typeof isCampaignOwnerSuspended==='function'&&isCampaignOwnerSuspended(owner))return false;const s=squadById(sid);if(a.type==='assist')return commandArmyAssist(sid,a.targetId,owner);if(a.type==='skip-dbno')return skipArmyDBNO(sid,owner);if(!s||!s.alive||s.retired||s.owner!==owner||focusSessionFor(s))return;
  if(a.queue===true&&['move','attack','attackGroup','tactical'].includes(a.type)){
   const accepted=enqueueSquadOrder(s,a,owner);
   if(accepted)overrideArmyAssist(s);

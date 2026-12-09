@@ -9098,13 +9098,15 @@ test('ACT-I-01A: synchronous exception-safe withCampaignNodeContext preserves vi
  assert.equal(runInContext('W',h.ctx),41,'exception inside withCampaignNodeContext must restore Beachhead W=41');
  assert.equal(runInContext('state.campaignNodeId',h.ctx),'beachhead');
 
- // Unlock wilderness and transfer ONLY Player 1 (squads 2, 3) into Wilderness; verify squadById works with non-zero-based IDs
+ // Unlock wilderness: in shared mode Guest independent travel is rejected (host-only), while Host party travel moves all squads and keeps non-zero-based squadById valid
  runInContext("act1Campaign.unlockedNodes.push('wilderness')",h.ctx);
- const tr=plain(runInContext("travelCampaignOwner(1,'wilderness')",h.ctx));
+ assert.equal(plain(runInContext("travelCampaignOwner(1,'wilderness')",h.ctx)).reason,'host-only','shared battlefield rejects Guest independent travel');
+ const tr=plain(runInContext("travelCampaignOwner(0,'wilderness')",h.ctx));
  assert.equal(tr.ok,true);
- assert.deepEqual(tr.squadIds,[2,3]);
- assert.equal(runInContext('act1Campaign.viewerNodeId',h.ctx),'beachhead','remote owner travel must not switch local viewer');
- assert.equal(runInContext('W',h.ctx),41);
+ assert.deepEqual(tr.squadIds,[0,1,2,3]);
+ assert.equal(runInContext('act1Campaign.activeNodeId',h.ctx),'wilderness');
+ assert.equal(runInContext('act1Campaign.viewerNodeId',h.ctx),'wilderness');
+ assert.equal(runInContext('W',h.ctx),55);
 
  const remoteCmd=plain(runInContext(`
   withCampaignNodeContext('wilderness',()=>{
@@ -9117,16 +9119,16 @@ test('ACT-I-01A: synchronous exception-safe withCampaignNodeContext preserves vi
  assert.equal(remoteCmd.moved,true,'applyAction(2) must resolve via squadById in non-zero-based node array');
  assert.equal(remoteCmd.id,2);
  assert.ok(remoteCmd.routeLen>0);
- assert.deepEqual(remoteCmd.ids,[2,3]);
- // Host viewer still on Beachhead with squads [0, 1]
- assert.deepEqual(plain(runInContext('state.squads.map(s=>s.id)',h.ctx)),[0,1]);
+ assert.deepEqual(remoteCmd.ids,[0,1,2,3]);
+ // Departed Beachhead context is now inactive and contains zero active squads
+ assert.deepEqual(plain(runInContext("withCampaignNodeContext('beachhead',()=>state.squads.map(s=>s.id))",h.ctx)),[]);
 });
 
 test('ACT-I-01A: Beachhead safe landing, mandatory unlock, physical treasure & cross-node entitlement without duplicates',()=>{
  const h=makeHarness(),a=h.api;
  const plain=v=>JSON.parse(JSON.stringify(v));
  runInContext('startAct1Campaign({players:[0,1],startingGold:10})',h.ctx);
- // Move Player 1 to Wilderness once unlocked later; first verify Beachhead safe landing
+ // Verify Beachhead safe landing
  const step=sec=>{for(let i=0;i<Math.round(sec*20);i++)a.update(.05);};
  step(2);
  const p0Squads=runInContext('state.squads.filter(s=>s.owner===0)',h.ctx);
@@ -9146,9 +9148,6 @@ test('ACT-I-01A: Beachhead safe landing, mandatory unlock, physical treasure & c
  // Enemy kill gold (2 wisp=2 + 1 swift=2 = 4) + mandatory bh-ridge gold (18) = +22 shared to BOTH P0 & P1!
  assert.equal(runInContext('act1Campaign.walletByOwner[0]',h.ctx),goldBefore+22,'P0 receives enemy + mandatory gold');
  assert.equal(runInContext('act1Campaign.walletByOwner[1]',h.ctx),goldBefore+22,'P1 automatically shares enemy + mandatory gold');
-
- // Move P1 to Wilderness so P1 is in a different node when P0 clears Beachhead optional guarded treasure
- assert.equal(plain(runInContext("travelCampaignOwner(1,'wilderness')",h.ctx)).ok,true);
 
  // Clear optional guarded treasure (bh-cache, elimination-only); leaving area must NOT count as defeat
  runInContext('squadById(0).x=24;squadById(0).z=17;squadById(1).x=24;squadById(1).z=16;',h.ctx);
@@ -9189,10 +9188,20 @@ test('ACT-I-01A: Beachhead safe landing, mandatory unlock, physical treasure & c
  // Duplicate claim for P0 rejected
  assert.equal(plain(runInContext("claimCampaignEntitlement(0,'act1:beachhead:cache','physical')",h.ctx)).duplicate,true);
 
- // P1 in Wilderness collects the SAME secured entitlement at Wilderness extraction point — once only!
- const p1Claim=plain(runInContext("withCampaignNodeContext('wilderness',()=>claimCampaignEntitlement(1,'act1:beachhead:cache','extraction'))",h.ctx));
- assert.equal(p1Claim.claimed,true,'other player can collect secured special entitlement at extraction in their own node');
- const p1Dup=plain(runInContext("withCampaignNodeContext('wilderness',()=>claimCampaignEntitlement(1,'act1:beachhead:cache','extraction'))",h.ctx));
+ // Party rallies at Beachhead East Extraction and travels together to Wilderness; P1 collects Beachhead's entitlement at Wilderness extraction once only!
+ runInContext(`
+  const ex=ACT1_NODE_SPECS.beachhead.extractions.find(e=>e.id==='bh-east-extract');
+  for(const s of state.squads){s.x=ex.x;s.z=ex.z;s.lastCombatAt=-999;}
+  act1Campaign.arrivalGuard=null;act1Campaign.arrivalGuardByOwner={};
+ `,h.ctx);
+ assert.equal(plain(runInContext("travelCampaignOwner(0,'wilderness')",h.ctx)).ok,true);
+ runInContext(`
+  const wEx=ACT1_NODE_SPECS.wilderness.extractions[0];
+  for(const s of state.squads.filter(u=>u.owner===1)){s.x=wEx.x;s.z=wEx.z;s.lastCombatAt=-999;}
+ `,h.ctx);
+ const p1Claim=plain(runInContext("claimCampaignEntitlement(1,'act1:beachhead:cache','extraction')",h.ctx));
+ assert.equal(p1Claim.claimed,true,'other player can collect secured special entitlement at extraction on destination node');
+ const p1Dup=plain(runInContext("claimCampaignEntitlement(1,'act1:beachhead:cache','extraction')",h.ctx));
  assert.equal(p1Dup.duplicate,true,'duplicate entitlement claim prevented');
 });
 
@@ -9810,13 +9819,13 @@ test('ACT-I-01A-C03: repeated fullscreen/settings/focus lifecycle never poisons 
 });
 
 // ============================================================================
-// ACT-I-01B — Independent Cooperative Expedition
+// ACT-I-01B / CAM-ARCH-01-C01 — Cooperative Expedition (Shared Battlefield + PERF-CAM-01 Lab)
 // ============================================================================
 
-test('ACT-I-01B: independent multi-node occupancy (2P and 4P across 3 nodes), unoccupied suspension, shared unlocks & gold, entitlements, and zero duplication',()=>{
+test('ACT-I-01B (PERF-CAM-01 lab mode): independent multi-node occupancy (2P and 4P across 3 nodes), unoccupied suspension, shared unlocks & gold, entitlements, and zero duplication',()=>{
  const h=makeHarness(),a=h.api;
  const plain=v=>JSON.parse(JSON.stringify(v));
- runInContext("net.mode='host';net.slot=0;startAct1Campaign({allowHost:true,players:[0,1,2,3],startingGold:20});",h.ctx);
+ runInContext("net.mode='host';net.slot=0;startAct1Campaign({allowHost:true,players:[0,1,2,3],startingGold:20,labOccupancyMode:'independent'});",h.ctx);
  const step=sec=>{for(let i=0;i<Math.round(sec*20);i++)a.update(.05);};
 
  // 4 players × 2 starting armies = 8 monotonic stable squad IDs (0..7)
@@ -9850,7 +9859,7 @@ test('ACT-I-01B: independent multi-node occupancy (2P and 4P across 3 nodes), un
  assert.equal(runInContext("act1Campaign.entitlementLedger.get('act1:beachhead:cache').claimedBy.has(0)",h.ctx),true);
  assert.equal(runInContext("act1Campaign.entitlementLedger.get('act1:beachhead:cache').claimedBy.has(1)",h.ctx),false);
 
- // Move P1 independently to Wilderness while P0, P2, P3 stay on Beachhead (2 nodes occupied simultaneously)
+ // Move P1 independently to Wilderness while P0, P2, P3 stay on Beachhead (2 nodes occupied simultaneously in lab mode)
  runInContext(`
   const ex=ACT1_NODE_SPECS.beachhead.extractions.find(e=>e.id==='bh-east-extract');
   for(const s of state.squads.filter(s=>s.owner===1)){s.x=ex.x;s.z=ex.z;s.lastCombatAt=-999;}
@@ -9957,61 +9966,55 @@ test('ACT-I-01B: ordinary recovery preserved vs complete local wipe pauses only 
  const h=makeHarness(),a=h.api;
  const step=sec=>{for(let i=0;i<Math.round(sec*20);i++)a.update(.05);};
  runInContext("net.mode='host';net.slot=0;startAct1Campaign({allowHost:true,players:[0,1],startingGold:20});",h.ctx);
- // Unlock Wilderness & send P1 there so P0 (Beachhead) and P1 (Wilderness) are on separate nodes
+ // Unlock Wilderness & advance the shared party to Wilderness
  runInContext(`
   act1Campaign.unlockedNodes.push('wilderness');
   const ex=ACT1_NODE_SPECS.beachhead.extractions.find(e=>e.id==='bh-east-extract');
-  for(const s of state.squads.filter(s=>s.owner===1)){s.x=ex.x;s.z=ex.z;s.lastCombatAt=-999;}
-  act1Campaign.arrivalGuardByOwner[1]=null;
-  travelCampaignOwner(1,'wilderness');
+  for(const s of state.squads){s.x=ex.x;s.z=ex.z;s.lastCombatAt=-999;}
+  act1Campaign.arrivalGuard=null;act1Campaign.arrivalGuardByOwner={};
+  travelCampaignOwner(0,'wilderness');
  `,h.ctx);
 
  // 1) Single army defeat != complete wipe -> ordinary respawn ticks and completes normally!
- runInContext(`
-  withCampaignNodeContext('wilderness',()=>{
-   const s2=squadById(2);
-   s2.alive=false;s2.hp=0;s2.lifecycle='respawning';s2.respawnRemaining=2;s2.dbnoRemaining=0;
-   refreshCampaignOwnerWipeStates();
-  });
- `,h.ctx);
+ runInContext(`{
+  const s2=squadById(2);
+  s2.alive=false;s2.hp=0;s2.lifecycle='respawning';s2.respawnRemaining=2;s2.dbnoRemaining=0;
+  refreshCampaignOwnerWipeStates();
+ }`,h.ctx);
  assert.equal(runInContext('act1Campaign.wipedOwners.has(1)',h.ctx),false,'single defeated army is NOT a complete wipe (empty slots do not count)');
  step(2.2);
- assert.equal(runInContext("withCampaignNodeContext('wilderness',()=>squadById(2).alive)",h.ctx),true,'single defeated army respawns ordinarily');
+ assert.equal(runInContext('squadById(2).alive',h.ctx),true,'single defeated army respawns ordinarily');
 
  // 2) One army dead/respawning + second army in DBNO != complete wipe!
- runInContext(`
-  withCampaignNodeContext('wilderness',()=>{
-   const s2=squadById(2),s3=squadById(3);
-   s2.alive=false;s2.hp=0;s2.lifecycle='respawning';s2.respawnRemaining=8;s2.dbnoRemaining=0;
-   s3.alive=false;s3.hp=0;s3.lifecycle='dbno';s3.dbnoRemaining=10;s3.respawnRemaining=0;
-   refreshCampaignOwnerWipeStates();
-  });
- `,h.ctx);
+ runInContext(`{
+  const s2=squadById(2),s3=squadById(3);
+  s2.alive=false;s2.hp=0;s2.lifecycle='respawning';s2.respawnRemaining=8;s2.dbnoRemaining=0;
+  s3.alive=false;s3.hp=0;s3.lifecycle='dbno';s3.dbnoRemaining=10;s3.respawnRemaining=0;
+  refreshCampaignOwnerWipeStates();
+ }`,h.ctx);
  assert.equal(runInContext('act1Campaign.wipedOwners.has(1)',h.ctx),false,'DBNO army prevents complete wipe');
 
  // 3) Complete local wipe of P1 (zero living, zero DBNO) -> pauses ONLY P1 respawn; P0 keeps moving/fighting uninterrupted; Last Stand untouched!
- runInContext(`
-  withCampaignNodeContext('wilderness',()=>{
-   const s2=squadById(2),s3=squadById(3);
-   s2.alive=false;s2.hp=0;s2.lifecycle='respawning';s2.respawnRemaining=7;s2.dbnoRemaining=0;
-   s3.alive=false;s3.hp=0;s3.lifecycle='respawning';s3.respawnRemaining=9;s3.dbnoRemaining=0;
-   refreshCampaignOwnerWipeStates();
-  });
-  squadById(0).x=10;squadById(0).z=10;
-  applyAction(0,{type:'move',x:15,z:10},0);
- `,h.ctx);
+ runInContext(`{
+  const s2=squadById(2),s3=squadById(3);
+  s2.alive=false;s2.hp=0;s2.lifecycle='respawning';s2.respawnRemaining=7;s2.dbnoRemaining=0;
+  s3.alive=false;s3.hp=0;s3.lifecycle='respawning';s3.respawnRemaining=9;s3.dbnoRemaining=0;
+  refreshCampaignOwnerWipeStates();
+  squadById(0).x=10;squadById(0).z=12;
+  applyAction(0,{type:'move',x:15,z:12},0);
+ }`,h.ctx);
  assert.equal(runInContext('act1Campaign.wipedOwners.has(1)',h.ctx),true,'P1 marked completely wiped');
- assert.equal(runInContext("travelCampaignOwner(1,'beachhead').reason",h.ctx),'owner-wiped','wiped owner cannot travel');
+ assert.equal(runInContext("travelCampaignOwner(1,'beachhead').reason",h.ctx),'host-only','Guest cannot independently travel');
  const p0StartX=runInContext('squadById(0).x',h.ctx);
  step(3);
- const p1Timers=JSON.parse(JSON.stringify(runInContext("withCampaignNodeContext('wilderness',()=>[squadById(2).respawnRemaining,squadById(3).respawnRemaining])",h.ctx)));
+ const p1Timers=JSON.parse(JSON.stringify(runInContext('[squadById(2).respawnRemaining,squadById(3).respawnRemaining]',h.ctx)));
  assert.deepEqual(p1Timers,[7,9],'completely wiped cooperative owner ordinary respawns remain suspended');
- assert.ok(runInContext('squadById(0).x',h.ctx)>p0StartX+1,'living ally P0 continues playing on Beachhead uninterrupted');
+ assert.ok(runInContext('squadById(0).x',h.ctx)>p0StartX+1,'living ally P0 continues playing uninterrupted');
  assert.equal(runInContext('act1Campaign.expeditionRecovery.phase',h.ctx),'idle','local wipe never triggers party-wipe grace');
  assert.equal(runInContext('act1Campaign.expeditionRecovery.lastStandAvailable',h.ctx),true,'local wipe never consumes Last Stand');
 });
 
-test('ACT-I-01B: Reinforcement Recovery — Paid at Military Camp restores leftmost occupied entry (including multi-slot Lone Hero), transfers node, resumes remaining respawns',()=>{
+test('ACT-I-01B: Reinforcement Recovery — Paid at Military Camp restores leftmost occupied entry (including multi-slot Lone Hero), resumes remaining respawns',()=>{
  const h=makeHarness(),a=h.api;
  const plain=v=>JSON.parse(JSON.stringify(v));
  const step=sec=>{for(let i=0;i<Math.round(sec*20);i++)a.update(.05);};
@@ -10022,17 +10025,10 @@ test('ACT-I-01B: Reinforcement Recovery — Paid at Military Camp restores leftm
    allowHost:true,players:[0,1],startingGold:20,
    roster:[{archetype:'lone',type:'vanguard'},{archetype:'hero',type:'archer'}]
   });
-  act1Campaign.unlockedNodes.push('wilderness');
-  const ex=ACT1_NODE_SPECS.beachhead.extractions.find(e=>e.id==='bh-east-extract');
-  for(const s of state.squads.filter(s=>s.owner===1)){s.x=ex.x;s.z=ex.z;s.lastCombatAt=-999;}
-  act1Campaign.arrivalGuardByOwner[1]=null;
-  travelCampaignOwner(1,'wilderness');
-  withCampaignNodeContext('wilderness',()=>{
-   for(const s of state.squads.filter(s=>s.owner===1)){
-    s.alive=false;s.hp=0;s.lifecycle='respawning';s.respawnRemaining=2;s.dbnoRemaining=0;
-   }
-   refreshCampaignOwnerWipeStates();
-  });
+  for(const s of state.squads.filter(s=>s.owner===1)){
+   s.alive=false;s.hp=0;s.lifecycle='respawning';s.respawnRemaining=2;s.dbnoRemaining=0;
+  }
+  refreshCampaignOwnerWipeStates();
  `,h.ctx);
  assert.equal(runInContext('act1Campaign.wipedOwners.has(1)',h.ctx),true);
 
@@ -10051,7 +10047,7 @@ test('ACT-I-01B: Reinforcement Recovery — Paid at Military Camp restores leftm
  }`,h.ctx);
  assert.equal(runInContext('purchaseCampaignReinforcementRecovery(0,1).reason',h.ctx),'insufficient-gold');
 
- // Fund P0 with 25g -> Paid recovery deducts 15g, transfers P1 to Beachhead, restores ONLY leftmost Lone Hero (id=2) once!
+ // Fund P0 with 25g -> Paid recovery deducts 15g and restores ONLY leftmost Lone Hero (id=2) once!
  runInContext('act1Campaign.walletByOwner[0]=25;campaignSyncSharedWalletsToNode();',h.ctx);
  const res=plain(runInContext('purchaseCampaignReinforcementRecovery(0,1)',h.ctx));
  assert.equal(res.ok,true);
@@ -10061,9 +10057,8 @@ test('ACT-I-01B: Reinforcement Recovery — Paid at Military Camp restores leftm
  assert.equal(res.restoredSquadId,2,'restored leftmost occupied entry (multi-slot Lone Hero id=2)');
  assert.deepEqual(res.resumedSquadIds,[3],'remaining army (id=3) resumes ordinary respawn');
  assert.equal(runInContext('act1Campaign.walletByOwner[0]',h.ctx),10,'gold deducted accurately');
- assert.equal(runInContext('act1Campaign.ownerNode[1]',h.ctx),'beachhead','wiped player transferred to rescuing node');
+ assert.equal(runInContext('act1Campaign.ownerNode[1]',h.ctx),'beachhead');
  assert.equal(runInContext('act1Campaign.wipedOwners.has(1)',h.ctx),false,'wiped flag cleared');
- assert.equal(runInContext("withCampaignNodeContext('wilderness',()=>state.squads.filter(s=>s.owner===1).length)",h.ctx),0,'no duplicate squads left on old node');
  assert.equal(runInContext('squadById(2).alive&&squadById(2).archetype==="lone"',h.ctx),true,'Lone Hero restored as one entity');
  assert.equal(runInContext('squadById(3).alive',h.ctx),false,'second army NOT instantly restored');
  assert.equal(runInContext('purchaseCampaignReinforcementRecovery(0,1).reason',h.ctx),'not-wiped','second paid attempt rejected without charging');
@@ -10081,17 +10076,12 @@ test('ACT-I-01B: Reinforcement Recovery — Free 20s Timed Hold, no acceleration
  runInContext(`{
   net.mode='host';net.slot=0;
   startAct1Campaign({allowHost:true,players:[0,1,2],startingGold:20});
-  act1Campaign.unlockedNodes.push('wilderness');
-  const ex=ACT1_NODE_SPECS.beachhead.extractions.find(e=>e.id==='bh-east-extract');
-  for(const s of state.squads.filter(s=>s.owner===1)){s.x=ex.x;s.z=ex.z;s.lastCombatAt=-999;}
-  act1Campaign.arrivalGuardByOwner[1]=null;
-  travelCampaignOwner(1,'wilderness');
-  const wipeP1=()=>withCampaignNodeContext('wilderness',()=>{
+  const wipeP1=()=>{
    for(const s of state.squads.filter(s=>s.owner===1)){
     s.alive=false;s.hp=0;s.lifecycle='respawning';s.respawnRemaining=4;s.dbnoRemaining=0;
    }
    refreshCampaignOwnerWipeStates();
-  });
+  };
   wipeP1();
   globalThis.__wipeP1=wipeP1;
  }`,h.ctx);
@@ -10163,42 +10153,36 @@ test('ACT-I-01B: Reinforcement Recovery — Free 20s Timed Hold, no acceleration
  assert.equal(runInContext('squadById(3).alive',h.ctx),false,'second army resumes ordinary respawn instead of instant restore');
 });
 
-test('ACT-I-01B: expedition-wide Last Stand across multiple occupied nodes, no extra charges across travel, and party defeat when spent',()=>{
+test('ACT-I-01B: expedition-wide Last Stand on shared battlefield, no extra charges across repeated party travel, and party defeat when spent',()=>{
  const h=makeHarness(),a=h.api;
  const step=sec=>{for(let i=0;i<Math.round(sec*20);i++)a.update(.05);};
  runInContext(`
   net.mode='host';net.slot=0;
   startAct1Campaign({allowHost:true,players:[0,1],startingGold:10});
   act1Campaign.unlockedNodes.push('wilderness');
-  const ex=ACT1_NODE_SPECS.beachhead.extractions.find(e=>e.id==='bh-east-extract');
-  for(const s of state.squads.filter(s=>s.owner===1)){s.x=ex.x;s.z=ex.z;s.lastCombatAt=-999;}
-  act1Campaign.arrivalGuardByOwner[1]=null;
-  travelCampaignOwner(1,'wilderness');
-  // Travel back and forth to verify node transitions NEVER grant extra Last Stand charges
-  withCampaignNodeContext('wilderness',()=>{
-   const wEx=ACT1_NODE_SPECS.wilderness.extractions[0];
-   for(const s of state.squads.filter(s=>s.owner===1)){s.x=wEx.x;s.z=wEx.z;s.lastCombatAt=-999;}
-   act1Campaign.arrivalGuardByOwner[1]=null;
-  });
-  travelCampaignOwner(1,'beachhead');
-  const ex2=ACT1_NODE_SPECS.beachhead.extractions.find(e=>e.id==='bh-east-extract');
-  for(const s of state.squads.filter(s=>s.owner===1)){s.x=ex2.x;s.z=ex2.z;s.lastCombatAt=-999;}
-  act1Campaign.arrivalGuardByOwner[1]=null;
-  travelCampaignOwner(1,'wilderness');
+  const rallyAndTravel=(fromNode,exId,toNode)=>{
+   const ex=ACT1_NODE_SPECS[fromNode].extractions.find(e=>e.id===exId);
+   for(const s of state.squads){s.x=ex.x;s.z=ex.z;s.lastCombatAt=-999;}
+   act1Campaign.arrivalGuard=null;act1Campaign.arrivalGuardByOwner={};
+   travelCampaignOwner(0,toNode);
+  };
+  // Party travels back and forth to verify node transitions NEVER grant extra Last Stand charges
+  rallyAndTravel('beachhead','bh-east-extract','wilderness');
+  rallyAndTravel('wilderness','wl-west-extract','beachhead');
+  rallyAndTravel('beachhead','bh-east-extract','wilderness');
  `,h.ctx);
  assert.equal(runInContext('act1Campaign.expeditionRecovery.lastStandAvailable',h.ctx),true);
+ assert.equal(runInContext('act1Campaign.activeNodeId',h.ctx),'wilderness');
 
  // Wipe ONLY P1 on Wilderness -> grace MUST NOT start
  runInContext(`
-  withCampaignNodeContext('wilderness',()=>{
-   for(const s of state.squads.filter(s=>s.owner===1)){s.alive=false;s.hp=0;s.lifecycle='respawning';s.respawnRemaining=10;}
-  });
+  for(const s of state.squads.filter(s=>s.owner===1)){s.alive=false;s.hp=0;s.lifecycle='respawning';s.respawnRemaining=10;}
  `,h.ctx);
  step(6);
  assert.equal(runInContext('act1Campaign.expeditionRecovery.phase',h.ctx),'idle');
  assert.equal(runInContext('act1Campaign.expeditionRecovery.lastStandAvailable',h.ctx),true);
 
- // Now wipe P0 on Beachhead too -> ENTIRE party wiped across BOTH occupied nodes -> 5s grace -> 5s Last Stand -> restore across BOTH nodes!
+ // Now wipe P0 too -> ENTIRE party wiped -> 5s grace -> 5s Last Stand -> restore ALL active-battlefield armies!
  runInContext(`
   for(const s of state.squads.filter(s=>s.owner===0)){s.alive=false;s.hp=0;s.lifecycle='respawning';s.respawnRemaining=10;}
  `,h.ctx);
@@ -10211,15 +10195,12 @@ test('ACT-I-01B: expedition-wide Last Stand across multiple occupied nodes, no e
  step(5.2);
  assert.equal(runInContext('act1Campaign.expeditionRecovery.phase',h.ctx),'idle');
  assert.equal(runInContext('act1Campaign.wipedOwners.size',h.ctx),0,'Last Stand clears wiped status');
- assert.equal(runInContext('state.squads.filter(s=>s.owner===0).every(s=>s.alive&&s.hp===s.maxHp)',h.ctx),true,'P0 armies restored on Beachhead');
- assert.equal(runInContext("withCampaignNodeContext('wilderness',()=>state.squads.filter(s=>s.owner===1).every(s=>s.alive&&s.hp===s.maxHp))",h.ctx),true,'P1 armies restored on Wilderness');
+ assert.equal(runInContext('state.squads.filter(s=>s.owner===0).every(s=>s.alive&&s.hp===s.maxHp)',h.ctx),true,'P0 armies restored');
+ assert.equal(runInContext('state.squads.filter(s=>s.owner===1).every(s=>s.alive&&s.hp===s.maxHp)',h.ctx),true,'P1 armies restored');
 
  // Second expedition-wide party wipe -> grace expires -> expedition fails cleanly across ALL nodes!
  runInContext(`
-  for(const s of state.squads.filter(s=>s.owner===0)){s.alive=false;s.hp=0;s.lifecycle='respawning';s.respawnRemaining=10;}
-  withCampaignNodeContext('wilderness',()=>{
-   for(const s of state.squads.filter(s=>s.owner===1)){s.alive=false;s.hp=0;s.lifecycle='respawning';s.respawnRemaining=10;}
-  });
+  for(const s of state.squads){s.alive=false;s.hp=0;s.lifecycle='respawning';s.respawnRemaining=10;}
  `,h.ctx);
  step(5.3);
  assert.equal(runInContext('act1Campaign.ended',h.ctx),true,'expedition fails when Last Stand charge is already spent');
@@ -10229,7 +10210,7 @@ test('ACT-I-01B: expedition-wide Last Stand across multiple occupied nodes, no e
  assert.equal(runInContext("act1Campaign.nodeContexts.get('wilderness').state.ended",h.ctx),true);
 });
 
-test('ACT-I-01B: coordinated Act I departure readiness & Host/Guest multi-node network sync (per-node snapshots, stale rejection, control groups, Hero Focus)',()=>{
+test('ACT-I-01B: shared battlefield Host/Guest network sync (party snapshots, stale node & activation rejection, control groups, Hero Focus, Host departure)',()=>{
  const plain=v=>JSON.parse(JSON.stringify(v));
  // 1) Host harness with real configureActions + publishSnapshot + receiveHostFocus
  const host=makeHarness(),ha=host.api;
@@ -10254,27 +10235,17 @@ test('ACT-I-01B: coordinated Act I departure readiness & Host/Guest multi-node n
   configureActions(fakeRoom);
   startAct1Campaign({allowHost:true,players:[0,1,2],startingGold:20});
   act1Campaign.unlockedNodes.push('wilderness','outpost');
- `,host.ctx);
-
- // Put P2 on Wilderness while Host (P0) and P1 stay on Beachhead
- runInContext(`
-  const ex=ACT1_NODE_SPECS.beachhead.extractions.find(e=>e.id==='bh-east-extract');
-  for(const s of state.squads.filter(s=>s.owner===2)){s.x=ex.x;s.z=ex.z;s.lastCombatAt=-999;}
-  act1Campaign.arrivalGuardByOwner[2]=null;
-  net.snapshotTransfers.clear();
-  travelCampaignOwner(2,'wilderness');
   __sentByPeer.p1.length=0;__sentByPeer.p2.length=0;
   net.snapshotTransfers.clear();
   publishSnapshot();
  `,host.ctx);
 
- // Guest 1 and Guest 2 harnesses receive ONLY their respective battlefield snapshots!
+ // Guest 1 and Guest 2 both receive the single active Beachhead snapshot
  const g1Pkt=plain(runInContext("__sentByPeer.p1.filter(m=>m.name==='state').at(-1).payload",host.ctx));
  const g2Pkt=plain(runInContext("__sentByPeer.p2.filter(m=>m.name==='state').at(-1).payload",host.ctx));
  assert.equal(g1Pkt.campaignNodeId,'beachhead','Guest 1 receives Beachhead snapshot');
- assert.equal(g2Pkt.campaignNodeId,'wilderness','Guest 2 receives Wilderness snapshot');
- assert.equal(g1Pkt.campaign.mapId,'act1-beachhead-41x21');
- assert.equal(g2Pkt.campaign.mapId,'act1-wilderness-55x25');
+ assert.equal(g2Pkt.campaignNodeId,'beachhead','Guest 2 receives Beachhead snapshot');
+ assert.equal(g1Pkt.campaign.activationSeq,1);
 
  const g1=guestMovementHarness();
  runInContext("net.slot=1;net.focusEpoch=1;",g1.ctx);
@@ -10283,58 +10254,59 @@ test('ACT-I-01B: coordinated Act I departure readiness & Host/Guest multi-node n
  // Guest 1 assigns control group 1 to its Beachhead squads (id 2,3)
  runInContext('replaceViewerSelection([2,3],2);assignControlGroup(1);',g1.ctx);
 
- // Stale-node command rejection: Guest 2 (on Wilderness) sends move tagged nodeId='beachhead' -> Host rejects with orderAck(accepted:false)!
- runInContext(`
-  __sentByPeer.p2.length=0;
-  net.actions.cmd.onMessage({squadId:4,seq:7,nodeId:'beachhead',action:{type:'move',x:12,z:10}},{peerId:'p2'});
- `,host.ctx);
- const staleAck=plain(runInContext("__sentByPeer.p2.find(m=>m.name==='orderAck')",host.ctx));
- assert.equal(staleAck?.payload?.accepted,false,'Host rejects stale-node command cleanly');
- assert.equal(staleAck?.payload?.seq,7);
-
- // Guest 1 requests travel to Wilderness via campaign action -> Host moves P1 & sends new Wilderness snapshot -> Guest 1 preserves control group 1!
+ // Guest travel attempt over network is rejected (host-only); party remains on Beachhead
  runInContext(`{
   const ex=ACT1_NODE_SPECS.beachhead.extractions.find(e=>e.id==='bh-east-extract');
-  for(const s of state.squads.filter(s=>s.owner===1)){s.x=ex.x;s.z=ex.z;s.lastCombatAt=-999;}
-  act1Campaign.arrivalGuardByOwner[1]=null;
-  __sentByPeer.p1.length=0;
+  for(const s of state.squads){s.x=ex.x;s.z=ex.z;s.lastCombatAt=-999;}
+  act1Campaign.arrivalGuard=null;act1Campaign.arrivalGuardByOwner={};
+  net.actions.cmd.onMessage({squadId:-1,nodeId:'beachhead',activationSeq:1,action:{type:'campaign',op:'travel',targetNodeId:'wilderness'}},{peerId:'p1'});
+ }`,host.ctx);
+ assert.equal(runInContext('act1Campaign.activeNodeId',host.ctx),'beachhead','Guest travel request rejected');
+
+ // Host authorizes party travel to Wilderness -> BOTH Guests receive Wilderness snapshot (activationSeq=2) & Guest 1 keeps control group 1!
+ runInContext(`{
+  __sentByPeer.p1.length=0;__sentByPeer.p2.length=0;
   net.snapshotTransfers.clear();
-  net.actions.cmd.onMessage({squadId:-1,nodeId:'beachhead',action:{type:'campaign',op:'travel',targetNodeId:'wilderness'}},{peerId:'p1'});
+  travelCampaignOwner(0,'wilderness');
  }`,host.ctx);
  const g1AfterTravel=plain(runInContext("__sentByPeer.p1.filter(m=>m.name==='state').at(-1).payload",host.ctx));
- assert.equal(g1AfterTravel.campaignNodeId,'wilderness','Guest 1 receives Wilderness snapshot after travel');
+ const g2AfterTravel=plain(runInContext("__sentByPeer.p2.filter(m=>m.name==='state').at(-1).payload",host.ctx));
+ assert.equal(g1AfterTravel.campaignNodeId,'wilderness','Guest 1 receives Wilderness snapshot after party travel');
+ assert.equal(g2AfterTravel.campaignNodeId,'wilderness','Guest 2 receives Wilderness snapshot after party travel');
+ assert.equal(g1AfterTravel.campaign.activationSeq,2);
  g1.deliver('state',g1AfterTravel);
  assert.equal(runInContext('W',g1.ctx),55,'Guest 1 battlefield cleanly swapped to 55x25 Wilderness');
- assert.deepEqual(plain(runInContext('controlGroupMembers(1)',g1.ctx)),[2,3],'Guest 1 persistent control groups survive node travel');
+ assert.deepEqual(plain(runInContext('controlGroupMembers(1)',g1.ctx)),[2,3],'Guest 1 persistent control groups survive party travel');
 
- // Guest 2 recruits a Lone Hero on Wilderness & enters Hero Focus while Host stays on Beachhead -> node-routed without disturbing Host viewer!
+ // Stale-node AND stale-activation command rejection: Guest 2 sends move tagged beachhead OR activationSeq=1 -> Host rejects cleanly!
+ runInContext(`
+  __sentByPeer.p2.length=0;
+  net.actions.cmd.onMessage({squadId:4,seq:7,nodeId:'beachhead',activationSeq:1,action:{type:'move',x:12,z:10}},{peerId:'p2'});
+  net.actions.cmd.onMessage({squadId:4,seq:8,nodeId:'wilderness',activationSeq:1,action:{type:'move',x:12,z:12}},{peerId:'p2'});
+ `,host.ctx);
+ const staleAcks=plain(runInContext("__sentByPeer.p2.filter(m=>m.name==='orderAck').map(m=>m.payload)",host.ctx));
+ assert.equal(staleAcks.length,2);
+ assert.equal(staleAcks[0].accepted,false,'Host rejects stale-node command cleanly');
+ assert.equal(staleAcks[1].accepted,false,'Host rejects stale-activationSeq command cleanly');
+
+ // Guest 2 recruits a Lone Hero on Wilderness & enters Hero Focus on the shared battlefield
  runInContext(`{
-  const wlBattle=withCampaignNodeContext('wilderness',()=>{
-   const mil=ACT1_NODE_SPECS.wilderness.camps.find(c=>c.kind==='military');
-   squadById(4).x=mil.x;squadById(4).z=mil.z;squadById(4).lastCombatAt=-999;
-   return focusBattleKey();
-  });
+  const mil=ACT1_NODE_SPECS.wilderness.camps.find(c=>c.kind==='military');
+  squadById(4).x=mil.x;squadById(4).z=mil.z;squadById(4).lastCombatAt=-999;
+  const wlBattle=focusBattleKey();
   act1Campaign.walletByOwner[2]=30;campaignSyncSharedWalletsToNode();
   const loneId=campaignRecruit(2,'lone:vanguard').squadIds[0];
   __sentByPeer.p2.length=0;
   receiveHostFocus({kind:'begin',epoch:1,battle:wlBattle,id:loneId,profile:'pc',rtsSeq:0,seq:1},'p2');
  }`,host.ctx);
- assert.equal(runInContext("withCampaignNodeContext('wilderness',()=>heroFocusSessions.has(2))",host.ctx),true,'Guest 2 Hero Focus active inside Wilderness context');
- assert.equal(runInContext('act1Campaign.viewerNodeId',host.ctx),'beachhead','Host viewer remains on Beachhead');
+ assert.equal(runInContext("heroFocusSessions.has(2)",host.ctx),true,'Guest 2 Hero Focus active on shared Wilderness battlefield');
 
- // Coordinated Act I Departure: all 3 players on Outpost, finish mandatory objectives -> does NOT force end, optional site still clearable, requires ALL 3 ready!
+ // Host-authorized Act I Departure on Forward Outpost
  runInContext(`{
-  const exBh=ACT1_NODE_SPECS.beachhead.extractions.find(e=>e.id==='bh-east-extract');
-  for(const s of state.squads.filter(s=>s.owner===0)){s.x=exBh.x;s.z=exBh.z;s.lastCombatAt=-999;}
-  act1Campaign.arrivalGuardByOwner[0]=null;
+  const exWl=ACT1_NODE_SPECS.wilderness.extractions.find(e=>e.id==='wl-east-extract');
+  for(const s of state.squads){s.x=exWl.x;s.z=exWl.z;s.lastCombatAt=-999;}
+  act1Campaign.arrivalGuard=null;act1Campaign.arrivalGuardByOwner={};
   travelCampaignOwner(0,'outpost');
-  withCampaignNodeContext('wilderness',()=>{
-   const exWl=ACT1_NODE_SPECS.wilderness.extractions.find(e=>e.id==='wl-east-extract');
-   for(const s of state.squads.filter(s=>s.owner===1||s.owner===2)){s.x=exWl.x;s.z=exWl.z;s.lastCombatAt=-999;}
-   act1Campaign.arrivalGuardByOwner[1]=null;act1Campaign.arrivalGuardByOwner[2]=null;
-  });
-  travelCampaignOwner(1,'outpost');
-  travelCampaignOwner(2,'outpost');
   // Complete Outpost mandatory objectives (fo-gate + fo-citadel)
   for(const e of state.enemies.filter(e=>e.pcObjectiveId==='fo-gate'||e.pcObjectiveId==='fo-citadel'))hurt(e,9999);
   squadById(0).x=24;squadById(0).z=14;squadById(1).x=24.5;squadById(1).z=14;
@@ -10351,31 +10323,16 @@ test('ACT-I-01B: coordinated Act I departure readiness & Host/Guest multi-node n
  stepHost(.2);
  assert.equal(runInContext("state.pointControl.sites.find(s=>s.id==='fo-armory').cleared",host.ctx),true,'optional Outpost Armory cleared after actComplete');
 
- // Rally all 3 players at fo-departure
+ // Rally all 3 players at fo-departure -> Guest cannot unilaterally depart, Host authorizes Act I departure!
  runInContext(`{
   const dep=ACT1_NODE_SPECS.outpost.extractions.find(e=>e.id==='fo-departure');
   for(const s of state.squads){s.x=dep.x;s.z=dep.z;s.lastCombatAt=-999;}
-  act1Campaign.arrivalGuardByOwner={};
+  act1Campaign.arrivalGuard=null;act1Campaign.arrivalGuardByOwner={};
  }`,host.ctx);
- const r0=plain(runInContext('setCampaignDepartureReady(0,true)',host.ctx));
- assert.equal(r0.ok,true);assert.equal(r0.departed,false,'1/3 ready does NOT depart');
- // Move P0 away from departure zone -> readiness auto-clears!
- runInContext('squadById(0).x=20;squadById(0).z=12;',host.ctx);
- stepHost(.1);
- assert.equal(runInContext('act1Campaign.departureReadyOwners.has(0)',host.ctx),false,'leaving departure zone invalidates readiness');
-
- // Re-rally P0, then all 3 confirm readiness (P1 & P2 via Guest cmd!) -> coordinated departure succeeds!
- runInContext(`{
-  const dep=ACT1_NODE_SPECS.outpost.extractions.find(e=>e.id==='fo-departure');
-  squadById(0).x=dep.x;squadById(0).z=dep.z;squadById(0).lastCombatAt=-999;
-  setCampaignDepartureReady(0,true);
-  net.actions.cmd.onMessage({squadId:-1,nodeId:'outpost',action:{type:'campaign',op:'departure-ready',ready:true}},{peerId:'p1'});
- }`,host.ctx);
- assert.equal(runInContext('act1Campaign.ended',host.ctx),false,'2/3 ready still waits for P3');
- runInContext(`
-  net.actions.cmd.onMessage({squadId:-1,nodeId:'outpost',action:{type:'campaign',op:'departure-ready',ready:true}},{peerId:'p2'});
- `,host.ctx);
- assert.equal(runInContext('act1Campaign.departed',host.ctx),true,'3/3 coordinated departure succeeds');
+ assert.equal(plain(runInContext('completeAct1Departure(1)',host.ctx)).reason,'host-only','Guest cannot unilaterally execute Act I departure');
+ assert.equal(runInContext('act1Campaign.ended',host.ctx),false);
+ assert.equal(plain(runInContext('completeAct1Departure(0)',host.ctx)).ok,true,'Host authorizes Act I departure once party is rallied');
+ assert.equal(runInContext('act1Campaign.departed',host.ctx),true);
  assert.equal(runInContext('act1Campaign.ended',host.ctx),true);
  assert.equal(runInContext('act1Campaign.win',host.ctx),true);
 });
@@ -10874,7 +10831,7 @@ test('INT-ACT-I-01-P01: per-squad navigation transients reset across travel, DBN
 
  // 4) Reinforcement Recovery and Campaign Last Stand reset per-squad navigation transients
  const recovReset=plain(runInContext(`(()=>{
-  withCampaignNodeContext('beachhead',()=>{
+  withCampaignNodeContext('wilderness',()=>{
    for(const s of state.squads.filter(u=>u.owner===1)){
     s.alive=false;s.hp=0;s.lifecycle='respawning';s.respawnRemaining=8;
     s.navBlockedTime=3.3;s.navRepathStrikes=3;s.navNextRepathAt=222;s.navHostileBlocked=true;s._navCell=5;

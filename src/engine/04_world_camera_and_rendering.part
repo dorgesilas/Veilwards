@@ -1093,7 +1093,7 @@ function usesConsolidatedAnimation(){
 }
 let individualVisualTime=null,individualVisualPhase=null,individualVisualBattle=null;
 function individualAnimationBattleKey(){
- return (net?.session??0)+':'+(state?.run?.id??'')+':'+(state?.wave??0)+':'+(state?.campaign?.expeditionId??'')+':'+(state?.campaignNodeId??'');
+ return (net?.session??0)+':'+(state?.run?.id??'')+':'+(state?.wave??0)+':'+(state?.campaign?.expeditionId??'')+':'+(state?.campaignNodeId??'')+':'+(state?.campaign?.activationSeq??'');
 }
 function clearIndividualVisuals(){
  individualVisuals.clear();occupationAttacks.clear();occupationGuestStrikes=new WeakSet();occupationGuestBattle=null;

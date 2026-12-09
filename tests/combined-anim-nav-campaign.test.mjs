@@ -240,7 +240,7 @@ test('P02 Section 6: Original vs C09 authoritative simulation, NAV-01 telemetry,
 
 test('P02 Section 5.1–5.5: squadById in drawCoordinatedStations, viewer/guest node-switch visual cleanup, battle keys, and off-screen host cue isolation', () => {
   const { ctx, fxOps } = createCombinedHarness();
-  assert.equal(ctx.startAct1Campaign({ players: [0, 1] }), true);
+  assert.equal(ctx.startAct1Campaign({ players: [0, 1], labOccupancyMode: 'independent' }), true);
   // Unlock Wilderness and travel P1 (slot 1) there while Host (slot 0) stays in Beachhead.
   runInContext(`
     act1Campaign.unlockedNodes.push('wilderness');

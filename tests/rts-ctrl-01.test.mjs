@@ -1060,16 +1060,17 @@ test('RTS-CTRL-01-C02-A: Dormant encounter enemy targeting (all Act I optional c
     const pkt = packState();
     const snapCamp = pkt.pointControl.sites.find(s => s.id === 'wl-raider-camp');
 
-    // Host validates Campaign node isolation: Guest on 'beachhead' cannot target 'wilderness' dormant defender
+    // Host validates Campaign node isolation: stale-node Guest command tagged 'beachhead' cannot target 'wilderness' dormant defender
     net.mode = 'host'; net.slot = 0; net.peers.set('peer-g', 1);
+    act1Campaign.activeNodeId = 'wilderness';
+    act1Campaign.ownerNode[1] = 'wilderness';
     recruit(1, 'hero', 'vanguard', { position: { x: 8, z: 12 }, ignoreCap: true });
     const sGuest = state.squads[state.squads.length - 1];
-    acts.cmd.onMessage({ squadId: sGuest.id, seq: 1, action: { type: 'attackGroup', targetIds: [campDef.id] } }, { peerId: 'peer-g' });
+    acts.cmd.onMessage({ squadId: sGuest.id, seq: 1, nodeId: 'beachhead', action: { type: 'attackGroup', targetIds: [campDef.id] } }, { peerId: 'peer-g' });
     const crossNodeOrder = JSON.parse(JSON.stringify(sGuest.tacticalOrder || null));
 
-    // Move Guest to 'wilderness' -> Host now accepts Guest attackGroup targeting dormant camp defender!
-    act1Campaign.ownerNode[1] = 'wilderness';
-    acts.cmd.onMessage({ squadId: sGuest.id, seq: 2, action: { type: 'attackGroup', targetIds: [campDef.id] } }, { peerId: 'peer-g' });
+    // Valid same-node Guest command on active 'wilderness' -> Host accepts Guest attackGroup targeting dormant camp defender!
+    acts.cmd.onMessage({ squadId: sGuest.id, seq: 2, nodeId: 'wilderness', action: { type: 'attackGroup', targetIds: [campDef.id] } }, { peerId: 'peer-g' });
     const guestOrder = JSON.parse(JSON.stringify(sGuest.tacticalOrder || null));
 
     return {

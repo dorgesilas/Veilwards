@@ -195,10 +195,15 @@ const probeJs=`
   getCampaign: () => act1Campaign ? ({
    active: !!act1Campaign.active,
    isGuestMirror: !!act1Campaign.isGuestMirror,
+   occupancyMode: act1Campaign.occupancyMode || 'shared',
+   activeNodeId: act1Campaign.activeNodeId || act1Campaign.viewerNodeId,
+   activationSeq: act1Campaign.activationSeq || 1,
    ownerNode: { ...act1Campaign.ownerNode },
    viewerNodeId: act1Campaign.viewerNodeId,
    unlockedNodes: [...act1Campaign.unlockedNodes],
    wipedOwners: [...(act1Campaign.wipedOwners || [])],
+   standbyOwners: [...(act1Campaign.standbyOwners || [])],
+   disconnectedOwners: [...(act1Campaign.disconnectedOwners || [])],
    departureReadyOwners: [...(act1Campaign.departureReadyOwners || [])],
    walletByOwner: { ...act1Campaign.walletByOwner },
    actComplete: !!act1Campaign.actComplete,
@@ -229,12 +234,13 @@ const probeJs=`
     for (const s of state.squads.filter(s => !s.retired && s.owner === owner)) {
      s.x = x + (i % 2) * 0.35; s.z = z; s.route = []; s.moveVelocity = 0; s.lastCombatAt = -999; i++;
     }
+    act1Campaign.arrivalGuard = null;
     act1Campaign.arrivalGuardByOwner[owner] = null;
    });
    syncHUD(); render(); sendSnapshot();
   },
   hostWipeOwner: (owner) => {
-   const nodeId = act1Campaign.ownerNode[owner];
+   const nodeId = act1Campaign.activeNodeId || act1Campaign.ownerNode[owner];
    withCampaignNodeContext(nodeId, () => {
     for (const s of state.squads.filter(s => !s.retired && s.owner === owner)) {
      s.alive = false; s.hp = 0; s.lifecycle = 'respawning'; s.respawnRemaining = 9; s.dbnoRemaining = 0;
@@ -254,7 +260,6 @@ const probeJs=`
      if (obj.role === 'mandatory' || obj.required) { obj.progress = obj.capacity; obj.owner = 'friendly'; obj.completed = true; }
     }
    });
-   // Trigger objective completion check cleanly via a tiny tick once occupied.
    syncHUD(); render(); sendSnapshot();
   }
  };
@@ -353,7 +358,7 @@ after(async () => {
  if (server) await new Promise(resolve => server.close(resolve));
 });
 
-test('ACT-I-01B Chromium WebRTC Co-op: Host & Guest connect over real RTCPeerConnection DataChannel, occupy separate nodes, recover wiped ally, and depart together', async () => {
+test('CAM-ARCH-01-C01 Chromium WebRTC Co-op: shared battlefield party travel, Guest inner-circle trigger, Host standby + Guest Resume Playing, wiped recovery, and Host departure', async () => {
  const hostCtx = await hostBrowser.newContext({ viewport: { width: 800, height: 450 } });
  const guestCtx = await guestBrowser.newContext({ viewport: { width: 800, height: 450 } });
  const hostPage = await hostCtx.newPage();
@@ -393,12 +398,11 @@ test('ACT-I-01B Chromium WebRTC Co-op: Host & Guest connect over real RTCPeerCon
  await guestPage.waitForFunction(() => window.__coopProbe.getNet().mode === 'guest', null, { timeout: 12000 });
  await hostPage.waitForFunction(() => window.__coopProbe.getNet().members === 2, null, { timeout: 10000 });
 
- // Confirm real WebRTC RTCPeerConnection DataChannel connected on both tabs
  const rtcHost = await hostPage.evaluate(() => window.__webrtcStats);
  const rtcGuest = await guestPage.evaluate(() => window.__webrtcStats);
  assert.ok(rtcHost.peersConnected >= 1 && rtcGuest.peersConnected >= 1, 'real RTCPeerConnection DataChannel opened');
 
- // 2) Host clicks "✦ Start Act I Campaign (Co-op)" -> BOTH tabs enter Beachhead (41x21)!
+ // 2) Host clicks "✦ Start Act I Campaign (Co-op)" -> BOTH tabs enter shared Beachhead (41x21)!
  await hostPage.click('#beginOnlineCampaign');
  await hostPage.waitForFunction(() => window.__coopProbe.getMap().campaignNodeId === 'beachhead', null, { timeout: 10000 });
  await guestPage.waitForFunction(() => window.__coopProbe.getMap().campaignNodeId === 'beachhead' && !document.getElementById('campaignPanel').hidden, null, { timeout: 10000 });
@@ -423,93 +427,86 @@ test('ACT-I-01B Chromium WebRTC Co-op: Host & Guest connect over real RTCPeerCon
  await hostPage.evaluate(() => window.__coopProbe.hostCompleteBeachheadRidge());
  await guestPage.waitForFunction(() => window.__coopProbe.getCampaign()?.unlockedNodes.includes('wilderness'), null, { timeout: 10000 });
 
- // 5) Guest rallies at Beachhead East Extraction and clicks "→ Wilderness" in #campaignPanel!
+ // 5) CA-02 Shared Party Extraction: Guest alone inside inner circle while Host is away -> Host sees blocker "P1", travel disabled on BOTH!
  await hostPage.evaluate(() => window.__coopProbe.hostPositionOwnerAt(1, 'beachhead', 37, 10));
- try {
-  await guestPage.waitForFunction(() => {
-   const btn = document.querySelector('#campaignPanel button[data-travel-target="wilderness"]');
-   return btn && !btn.disabled;
-  }, null, { timeout: 10000 });
- } catch (err) {
-  const diag = await guestPage.evaluate(() => ({
-   st: window.__coopProbe.getState(),
-   camp: window.__coopProbe.getCampaign(),
-   panelText: document.getElementById('campaignPanel')?.textContent,
-   hudInert: document.getElementById('hudLayout')?.inert
-  }));
-  throw new Error(`Step 5 travel button did not enable: ${JSON.stringify(diag)} (${err.message})`);
- }
- await guestPage.click('#campaignPanel button[data-travel-target="wilderness"]');
+ await hostPage.waitForFunction(() => document.getElementById('campaignPanel')?.textContent?.includes('Waiting on: P1'), null, { timeout: 10000 });
+ assert.equal(await hostPage.evaluate(() => document.querySelector('#campaignPanel button[data-travel-target="wilderness"]')?.disabled), true, 'Host travel blocked while Host armies outside rally');
+ assert.equal(await guestPage.evaluate(() => document.querySelector('#campaignPanel button[data-travel-target="wilderness"]')?.disabled), true, 'Guest travel always disabled (host-only)');
 
- // Verify INDEPENDENT OCCUPANCY: Guest swaps to Wilderness (55x25) while Host remains on Beachhead (41x21)!
- await guestPage.waitForFunction(() => window.__coopProbe.getMap().campaignNodeId === 'wilderness' && window.__coopProbe.getMap().W === 55, null, { timeout: 10000 });
- assert.equal((await hostPage.evaluate(() => window.__coopProbe.getMap())).campaignNodeId, 'beachhead', 'Host stays on Beachhead');
- assert.equal((await hostPage.evaluate(() => window.__coopProbe.getMap())).W, 41, 'Host stays on 41x21 map');
- assert.deepEqual(await guestPage.evaluate(() => window.__coopProbe.getControlGroup(1)), [2, 3], 'Guest persistent control group 1 survives WebRTC node travel');
+ // Host moves into outer rally zone (33.5, 10 — outside inner circle 2.2, inside rally 5.5) while Guest stays in inner circle -> Host travel enables!
+ await hostPage.evaluate(() => window.__coopProbe.hostPositionOwnerAt(0, 'beachhead', 33.5, 10));
+ await hostPage.waitForFunction(() => {
+  const btn = document.querySelector('#campaignPanel button[data-travel-target="wilderness"]');
+  return btn && !btn.disabled;
+ }, null, { timeout: 10000 });
+ assert.equal(await guestPage.evaluate(() => document.querySelector('#campaignPanel button[data-travel-target="wilderness"]')?.disabled), true, 'Guest travel stays disabled even when party ready');
 
- // 6) Guest wipes completely on Wilderness -> Guest sees wiped warning, Host sees Paid & Free Recovery buttons!
+ // Host clicks "→ Wilderness" -> BOTH Host and Guest transition atomically to Wilderness (55x25), activationSeq=2, Guest preserves control group 1!
+ await hostPage.click('#campaignPanel button[data-travel-target="wilderness"]');
+ await Promise.all([
+  hostPage.waitForFunction(() => window.__coopProbe.getMap().campaignNodeId === 'wilderness' && window.__coopProbe.getMap().W === 55, null, { timeout: 10000 }),
+  guestPage.waitForFunction(() => window.__coopProbe.getMap().campaignNodeId === 'wilderness' && window.__coopProbe.getMap().W === 55, null, { timeout: 10000 })
+ ]);
+ assert.equal((await guestPage.evaluate(() => window.__coopProbe.getCampaign())).activationSeq, 2, 'Guest synced activationSeq=2');
+ assert.deepEqual(await guestPage.evaluate(() => window.__coopProbe.getControlGroup(1)), [2, 3], 'Guest persistent control group 1 survives shared party travel');
+
+ // 6) CA-06 Host-Managed Standby -> Travel while Guest in Standby -> Guest clicks "▶ Resume Playing" on Outpost!
+ await hostPage.waitForFunction(() => !!document.querySelector('#campaignPanel button[data-camp-standby="1"]'), null, { timeout: 10000 });
+ await hostPage.click('#campaignPanel button[data-camp-standby="1"]');
+ await guestPage.waitForFunction(() => !!document.getElementById('campResumeStandbyBtn'), null, { timeout: 10000 });
+ assert.equal(await hostPage.evaluate(() => window.__coopProbe.getState().squads.filter(s => s.owner === 1).length), 0, 'Standby Guest armies removed from battlefield');
+
+ // Unlock Outpost and travel with Host alone while Guest is in standby!
+ await hostPage.evaluate(() => {
+  window.__coopProbe.hostUnlockOutpostAndCompleteMandatory();
+  window.__coopProbe.hostPositionOwnerAt(0, 'wilderness', 50, 12);
+ });
+ await hostPage.waitForFunction(() => !document.querySelector('#campaignPanel button[data-travel-target="outpost"]')?.disabled, null, { timeout: 10000 });
+ await hostPage.click('#campaignPanel button[data-travel-target="outpost"]');
+ await Promise.all([
+  hostPage.waitForFunction(() => window.__coopProbe.getMap().campaignNodeId === 'outpost', null, { timeout: 10000 }),
+  guestPage.waitForFunction(() => window.__coopProbe.getMap().campaignNodeId === 'outpost' && !!document.getElementById('campResumeStandbyBtn'), null, { timeout: 10000 })
+ ]);
+ // Guest clicks "▶ Resume Playing" -> armies redeploy at Outpost starting flag!
+ await guestPage.click('#campResumeStandbyBtn');
+ await hostPage.waitForFunction(() => window.__coopProbe.getState().squads.filter(s => s.owner === 1).length === 2, null, { timeout: 10000 });
+ await guestPage.waitForFunction(() => !document.getElementById('campResumeStandbyBtn') && window.__coopProbe.getState().squads.filter(s => s.owner === 1).length === 2, null, { timeout: 10000 });
+
+ // 7) CA-04 Wiped player recovery at Outpost Military Camp!
  await hostPage.evaluate(() => window.__coopProbe.hostWipeOwner(1));
- await guestPage.waitForFunction(() => document.getElementById('campaignPanel').textContent.includes('All your armies are defeated'), null, { timeout: 20000 });
- await hostPage.evaluate(() => window.__coopProbe.hostPositionOwnerAt(0, 'beachhead', 4, 10)); // Beachhead Military Camp
+ await guestPage.waitForFunction(() => document.getElementById('campaignPanel').textContent.includes('All your armies are defeated'), null, { timeout: 15000 });
+ await hostPage.evaluate(() => window.__coopProbe.hostPositionOwnerAt(0, 'outpost', 7, 15)); // Outpost Military Camp
  await hostPage.waitForFunction(() => {
   const btn = document.querySelector('#campaignPanel button[data-camp-paid-recovery="1"]');
   return btn && !btn.disabled;
- }, null, { timeout: 20000 });
-
- // 7) Host clicks Paid Reinforcement Recovery (15g) -> Guest transfers to Beachhead (41x21) with leftmost army (id=2) restored!
+ }, null, { timeout: 15000 });
  const hostGoldBefore = (await hostPage.evaluate(() => window.__coopProbe.getCampaign())).walletByOwner[0];
  await hostPage.click('#campaignPanel button[data-camp-paid-recovery="1"]');
  await guestPage.waitForFunction(() => {
-  const st = window.__coopProbe.getState();
-  const s2 = st.squads.find(u => u.id === 2);
-  return st.campaignNodeId === 'beachhead' && s2?.alive === true;
- }, null, { timeout: 20000 });
+  const s2 = window.__coopProbe.getState().squads.find(u => u.id === 2);
+  return s2?.alive === true;
+ }, null, { timeout: 15000 });
  const hostGoldAfter = (await hostPage.evaluate(() => window.__coopProbe.getCampaign())).walletByOwner[0];
  assert.equal(hostGoldAfter, hostGoldBefore - 15, 'Host paid exactly 15g for Paid Reinforcement Recovery');
- assert.equal((await guestPage.evaluate(() => window.__coopProbe.getMap())).W, 41, 'Guest returned to Beachhead 41x21');
-
  // Confirm Guest's remaining army (id=3) naturally completes its resumed respawn countdown!
  await hostPage.evaluate(() => window.__coopProbe.hostStepSim(10));
  await guestPage.waitForFunction(() => {
   const s3 = window.__coopProbe.getState().squads.find(u => u.id === 3);
   return s3?.alive === true;
- }, null, { timeout: 20000 });
+ }, null, { timeout: 15000 });
 
- // 8) Coordinated Act I Departure on Forward Outpost
- await hostPage.evaluate(() => {
-  window.__coopProbe.hostUnlockOutpostAndCompleteMandatory();
-  window.__coopProbe.hostPositionOwnerAt(0, 'beachhead', 37, 10);
-  window.__coopProbe.hostPositionOwnerAt(1, 'beachhead', 37, 10);
- });
- await hostPage.waitForFunction(() => !document.querySelector('#campaignPanel button[data-travel-target="outpost"]')?.disabled, null, { timeout: 20000 });
- await hostPage.click('#campaignPanel button[data-travel-target="outpost"]');
- await hostPage.waitForFunction(() => window.__coopProbe.getMap().campaignNodeId === 'outpost', null, { timeout: 20000 });
- await guestPage.waitForFunction(() => window.__coopProbe.getCampaign()?.ownerNode?.[0] === 'outpost' && !document.querySelector('#campaignPanel button[data-travel-target="outpost"]')?.disabled, null, { timeout: 20000 });
- await guestPage.click('#campaignPanel button[data-travel-target="outpost"]');
- await guestPage.waitForFunction(() => window.__coopProbe.getMap().campaignNodeId === 'outpost', null, { timeout: 20000 });
- // Step a tiny tick on Outpost so mandatory objective completion triggers actComplete without ending expedition!
+ // 8) Host-authorized Act I Departure at fo-departure on Outpost
  await hostPage.evaluate(() => {
   window.__coopProbe.hostStepSim(0.2);
   window.__coopProbe.hostPositionOwnerAt(0, 'outpost', 47, 12);
   window.__coopProbe.hostPositionOwnerAt(1, 'outpost', 47, 12);
-  // Ensure Guest's second army (id=3) is also operational for rally!
-  const s3 = window.__coopProbe.getState().squads.find(u => u.id === 3);
-  if (s3 && !s3.alive) window.__coopProbe.hostStepSim(12);
-  window.__coopProbe.hostPositionOwnerAt(0, 'outpost', 47, 12);
-  window.__coopProbe.hostPositionOwnerAt(1, 'outpost', 47, 12);
  });
-
- // Host confirms readiness alone -> expedition stays active (1/2)
- await hostPage.waitForFunction(() => !document.getElementById('campCompleteActBtn')?.disabled, null, { timeout: 20000 });
+ await hostPage.waitForFunction(() => !document.getElementById('campCompleteActBtn')?.disabled, null, { timeout: 15000 });
+ assert.equal(await guestPage.evaluate(() => document.getElementById('campCompleteActBtn')?.disabled), true, 'Guest cannot unilaterally trigger Act I departure');
  await hostPage.click('#campCompleteActBtn');
- await guestPage.waitForFunction(() => document.getElementById('campCompleteActBtn')?.textContent?.includes('(1/2)'), null, { timeout: 20000 });
- assert.equal((await hostPage.evaluate(() => window.__coopProbe.getState())).ended, false, '1/2 ready does not depart');
-
- // Guest confirms readiness -> BOTH clients complete Act I!
- await guestPage.click('#campCompleteActBtn');
  await Promise.all([
-  hostPage.waitForFunction(() => window.__coopProbe.getState().ended && window.__coopProbe.getState().win && !document.getElementById('endOverlay').hidden, null, { timeout: 20000 }),
-  guestPage.waitForFunction(() => window.__coopProbe.getState().ended && window.__coopProbe.getState().win && !document.getElementById('endOverlay').hidden, null, { timeout: 20000 })
+  hostPage.waitForFunction(() => window.__coopProbe.getState().ended && window.__coopProbe.getState().win && !document.getElementById('endOverlay').hidden, null, { timeout: 15000 }),
+  guestPage.waitForFunction(() => window.__coopProbe.getState().ended && window.__coopProbe.getState().win && !document.getElementById('endOverlay').hidden, null, { timeout: 15000 })
  ]);
 
  const finalRtcHost = await hostPage.evaluate(() => window.__webrtcStats);
@@ -522,3 +519,55 @@ test('ACT-I-01B Chromium WebRTC Co-op: Host & Guest connect over real RTCPeerCon
  await hostCtx.close();
  await guestCtx.close();
 });
+
+test('CAM-ARCH-01-C01 Mobile Touch Viewport: minimal Standby and Resume Playing controls work cleanly via touch without errors', async () => {
+ const hostCtx = await hostBrowser.newContext({ viewport: { width: 800, height: 450 } });
+ const mobileGuestCtx = await guestBrowser.newContext({
+  viewport: { width: 844, height: 390 },
+  hasTouch: true,
+  isMobile: true
+ });
+ try {
+  const hostPage = await hostCtx.newPage();
+  const guestPage = await mobileGuestCtx.newPage();
+  const errors = [];
+  for (const [tag, p] of [['host', hostPage], ['mobile-guest', guestPage]]) {
+   p.on('pageerror', e => errors.push(`${tag} pageerror: ${e.message}`));
+   p.on('console', m => { if (m.type() === 'error') errors.push(`${tag} console.error: ${m.text()}`); });
+  }
+  await Promise.all([
+   hostPage.goto(baseUrl, { waitUntil: 'domcontentloaded' }),
+   guestPage.goto(baseUrl, { waitUntil: 'domcontentloaded' })
+  ]);
+  await Promise.all([
+   hostPage.waitForFunction(() => !!window.__coopProbe, null, { timeout: 30000 }),
+   guestPage.waitForFunction(() => !!window.__coopProbe, null, { timeout: 30000 })
+  ]);
+
+  await hostPage.click('#startMultiplayer');
+  await hostPage.click('#hostRoom');
+  await hostPage.waitForFunction(() => window.__coopProbe.getNet().mode === 'host', null, { timeout: 10000 });
+  const roomCode = await hostPage.evaluate(() => window.__coopProbe.getNet().room);
+
+  await guestPage.tap('#startMultiplayer');
+  await guestPage.fill('#roomCode', roomCode);
+  await guestPage.tap('#joinRoom');
+  await guestPage.waitForFunction(() => window.__coopProbe.getNet().mode === 'guest', null, { timeout: 12000 });
+  await hostPage.waitForFunction(() => window.__coopProbe.getNet().members === 2, null, { timeout: 10000 });
+
+  await hostPage.click('#beginOnlineCampaign');
+  await guestPage.waitForFunction(() => window.__coopProbe.getMap().campaignNodeId === 'beachhead' && !document.getElementById('campaignPanel').hidden, null, { timeout: 10000 });
+
+  // Host puts mobile guest into standby -> mobile guest taps Resume Playing via touch!
+  await hostPage.click('#campaignPanel button[data-camp-standby="1"]');
+  await guestPage.waitForFunction(() => !!document.getElementById('campResumeStandbyBtn'), null, { timeout: 10000 });
+  await guestPage.tap('#campResumeStandbyBtn');
+  await hostPage.waitForFunction(() => window.__coopProbe.getState().squads.filter(s => s.owner === 1).length === 2, null, { timeout: 10000 });
+  await guestPage.waitForFunction(() => !document.getElementById('campResumeStandbyBtn'), null, { timeout: 10000 });
+  assert.deepEqual(errors, [], `zero mobile touch page/console errors (got: ${errors.join('; ')})`);
+ } finally {
+  await hostCtx.close();
+  await mobileGuestCtx.close();
+ }
+});
+

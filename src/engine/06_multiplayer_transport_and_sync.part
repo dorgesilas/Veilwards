@@ -187,6 +187,10 @@ function useGuestState(packet){
  const receiveStarted=capture?performance.now():0,previousTime=capture?state.time:0;
  const wireBytes=JSON.stringify(packet).length;
  if(packet.wireVersion!==10)return;
+ if(packet.campaign?.expeditionId&&typeof act1Campaign!=='undefined'&&act1Campaign?.isGuestMirror&&
+    act1Campaign.expeditionId===packet.campaign.expeditionId&&
+    Number.isSafeInteger(packet.campaign.activationSeq)&&Number.isSafeInteger(act1Campaign.activationSeq)&&
+    packet.campaign.activationSeq<act1Campaign.activationSeq)return;
  if(net.focusEpoch){
   if(packet.focusEpoch!==net.focusEpoch||!Number.isSafeInteger(packet.focusSerial)||packet.focusSerial<=net.lastFocusSerial)return;
   net.lastFocusSerial=packet.focusSerial;
@@ -200,9 +204,11 @@ function useGuestState(packet){
   Number.isFinite(config?.defensivePursuitRadius)&&config.defensivePursuitRadius>0?{defensiveDetectionRadius:config.defensiveDetectionRadius,defensivePursuitRadius:config.defensivePursuitRadius}:null;
  packet.squads=packet.squads.map(v=>{const u=unpackRecord(v,SQUAD_WIRE_KEYS);Object.assign(u,packet.recoveryById?.[u.id]||{});const cadence=packet.ordinaryById?.[u.id];if(cadence){u[ordinaryCountdownKey(u)]=cadence.remaining;u.attackSpeedBonus=cadence.attackSpeedBonus;u.ordinaryScheduledInterval=cadence.scheduledInterval;u.ordinaryBusyRemaining=cadence.ordinaryBusyRemaining;u.activeSkillBusyRemaining=cadence.activeSkillBusyRemaining;}return u;});
  packet.enemies=packet.enemies.map(v=>unpackRecord(v,ENEMY_WIRE_KEYS));
+ const prevCampaignActivationSeq=state?.campaign?.activationSeq??0;
+ const nextCampaignActivationSeq=packet.campaign?.activationSeq??0;
  const wasWaiting=state.phase==='lobby', sameBattle=state.phase==='combat'&&packet.phase==='combat'&&state.wave===packet.wave&&
   state.run?.id===packet.run?.id&&state.run?.encounterIndex===packet.run?.encounterIndex&&
-  state.campaignNodeId===packet.campaignNodeId;
+  state.campaignNodeId===packet.campaignNodeId&&prevCampaignActivationSeq===nextCampaignActivationSeq;
  if(typeof benchmarkWaveStart!=='undefined'&&!sameBattle&&packet.phase==='combat')
   benchmarkWaveStart={run:packet.run?.id??null,encounter:packet.run?.encounterIndex??null,wave:packet.wave,time:packet.time,source:'first guest snapshot'};
  if(!sameBattle){stopViewerFocus(true,true,'battlefield-transition');if(typeof clearDesktopCameraKeys==='function')clearDesktopCameraKeys('guest-battle-change');disarmTacticalCommand();net.pendingMoves.clear();net.pendingTargets.clear();localMoveTargets.clear();guestMoveAuthority.clear();}
@@ -216,7 +222,7 @@ function useGuestState(packet){
  if(sameBattle&&!packet.expeditionRecovery?.pauseRemaining&&Number.isFinite(state.time))packet.time=Math.max(packet.time,Math.min(state.time,packet.time+.30));
  const prevCampaignNodeId=state?.campaignNodeId||null;
  state=packet;if(typeof syncPointControlGuestMap==='function')syncPointControlGuestMap(state);
- if(typeof syncAct1CampaignGuest==='function')syncAct1CampaignGuest(state,prevCampaignNodeId);
+ if(typeof syncAct1CampaignGuest==='function')syncAct1CampaignGuest(state,prevCampaignNodeId,prevCampaignActivationSeq);
  state.strikes=state.strikes||[];state.effects=state.effects||[];
  state.terrainImpacts=visualGuestImpacts(state.phase==='combat'?state.terrainImpacts:[],state.time);
  state.skillAreas=visualGuestImpacts(state.phase==='combat'?state.skillAreas:[],state.time,guestAreaClock);
@@ -453,14 +459,18 @@ function registerHostPeer(peerId,msg){
  // Re-admit only a previously authenticated transport peer for this same run or campaign expedition.
  // Identity comes from the channel callback, never a player-supplied slot/name.
  const saved=net.disconnectedRunPeers.get(peerId);
- const sameRun=saved&&((state.run?.id===saved.runId&&state.run.owners.includes(saved.slot))||
+ const sameRun=saved&&((state.run&&saved.runId!=null&&state.run.id===saved.runId&&state.run.owners.includes(saved.slot))||
   (typeof isAct1CampaignActive==='function'&&isAct1CampaignActive()&&saved.expeditionId&&act1Campaign.expeditionId===saved.expeditionId&&act1Campaign.players.includes(saved.slot)));
  if(sameRun&&!net.members.some(m=>m.slot===saved.slot)&&net.members.length<4){
   net.disconnectedRunPeers.delete(peerId);net.peers.set(peerId,saved.slot);
   net.members.push({...saved.member,peerId});net.members.sort((a,b)=>a.slot-b.slot);
   if(!state.players.includes(saved.slot)){state.players.push(saved.slot);state.players.sort((a,b)=>a-b);}
+  const isCampReconnect=typeof isAct1CampaignActive==='function'&&isAct1CampaignActive()&&saved.expeditionId&&act1Campaign.expeditionId===saved.expeditionId;
+  if(isCampReconnect&&typeof onCampaignPeerReconnected==='function')onCampaignPeerReconnected(saved.slot);
   p2pSend('welcome',{protocol:PROTOCOL,slot:saved.slot,members:net.members,hostId:net.localPeer,manualTargetVersion:1,tacticalVersion:1,navigationVersion:2,...focusWelcome(peerId,msg)},peerId);
-  sendTargetedSnapshot(peerId);p2pSend('roster',{members:net.members});
+  sendTargetedSnapshot(peerId);
+  if(isCampReconnect&&typeof sendSnapshot==='function')sendSnapshot();
+  p2pSend('roster',{members:net.members});
   lobbyButtons();dirty=true;return;
  }
  // Fresh mid-run players can join only during a between-wave SHOP.
@@ -590,15 +600,21 @@ function configureActions(room){
   const owner=net.peers.get(peerId),a=msg.action;
   if(!Number.isInteger(owner)||!a||typeof a!=='object')return;
   if(typeof isAct1CampaignActive==='function'&&isAct1CampaignActive()&&typeof withCampaignNodeContext==='function'){
-   const ownerNodeId=act1Campaign.ownerNode[owner];
+   const ownerNodeId=act1Campaign.occupancyMode==='shared'?act1Campaign.activeNodeId:act1Campaign.ownerNode[owner];
    if(!ownerNodeId||!act1Campaign.nodeContexts.has(ownerNodeId))return;
-   // Reject stale commands tagged for a previous battlefield node.
-   if(typeof msg.nodeId==='string'&&msg.nodeId!==ownerNodeId){
-    const moveOrder=['move','hold','attack','attackGroup','tactical'].includes(a.type);
+   const moveOrder=['move','hold','attack','attackGroup','tactical'].includes(a.type);
+   const rejectSequenced=()=>{
     if(moveOrder&&Number.isInteger(msg.squadId)&&Number.isSafeInteger(msg.seq)&&msg.seq>0){
      p2pSend('orderAck',{seq:msg.seq,squadId:msg.squadId,accepted:false},peerId);
     }
-    return;
+   };
+   // Reject stale commands tagged for a previous battlefield node or previous activation.
+   if(typeof msg.nodeId==='string'&&msg.nodeId!==ownerNodeId){rejectSequenced();return;}
+   if(Number.isSafeInteger(msg.activationSeq)&&act1Campaign.activationSeq>0&&msg.activationSeq!==act1Campaign.activationSeq){rejectSequenced();return;}
+   // Suspended (standby/disconnected) owners cannot issue ordinary army or campaign commands except Resume Playing.
+   if(typeof isCampaignOwnerSuspended==='function'&&isCampaignOwnerSuspended(owner)){
+    const isResume=a.type==='campaign'&&a.op==='resume-standby';
+    if(!isResume){rejectSequenced();return;}
    }
    withCampaignNodeContext(ownerNodeId,()=>handleHostCommandInCurrentContext(owner,msg,peerId));
    return;
@@ -655,14 +671,17 @@ function configureActions(room){
   if(net.mode==='guest'&&peerId===net.hostPeer)leaveGuestRoom('Connection lost. Try joining from this tab if the host is still running.');
   else if(net.mode==='host'&&net.peers.has(peerId)){
    const slot=net.peers.get(peerId);
+   const campActive=typeof isAct1CampaignActive==='function'&&isAct1CampaignActive()&&act1Campaign.players.includes(slot);
    if(state.run?.owners.includes(slot))net.disconnectedRunPeers.set(peerId,{slot,runId:state.run.id,member:net.members.find(m=>m.slot===slot)||{slot,name:'Commander'}});
-   else if(typeof isAct1CampaignActive==='function'&&isAct1CampaignActive()&&act1Campaign.players.includes(slot)){
+   else if(campActive){
     net.disconnectedRunPeers.set(peerId,{slot,expeditionId:act1Campaign.expeditionId,member:net.members.find(m=>m.slot===slot)||{slot,name:'Commander'}});
    }
    net.peers.delete(peerId);
    cancelSnapshotTransfer(peerId);
    net.focusPeers.delete(peerId);
-   updateRosterAfterDeparture(slot);p2pSend('roster',{members:net.members});
+   updateRosterAfterDeparture(slot);
+   if(campActive&&typeof onCampaignPeerDisconnected==='function')onCampaignPeerDisconnected(slot);
+   p2pSend('roster',{members:net.members});
    notify('Player '+(slot+1)+' disconnected.',2);
   }
  });
@@ -833,6 +852,20 @@ function publishSnapshot(target=null){
  if(!available.length){if(probe)probe.count('skippedInFlight');return false;}
  try{
   if(typeof isAct1CampaignActive==='function'&&isAct1CampaignActive()&&typeof withCampaignNodeContext==='function'){
+   if(act1Campaign.occupancyMode==='shared'){
+    const activeNodeId=act1Campaign.activeNodeId||act1Campaign.viewerNodeId;
+    if(!activeNodeId||!act1Campaign.nodeContexts.has(activeNodeId))return false;
+    const packet=withCampaignNodeContext(activeNodeId,()=>packState());
+    if(target===null)net.txBytes=JSON.stringify(packet).length;
+    let invoked=false;
+    for(const peer of available)if(sendPeerSnapshot(peer,packet,probe))invoked=true;
+    if(probe){
+     const doneAt=performance.now();
+     probe.add('hostSnapshotPreparation',doneAt-start);
+     if(invoked)probe.snapshot('send',target===null?net.txBytes:null,doneAt);
+    }
+    return invoked;
+   }
    const byNode=new Map();
    for(const peer of available){
     const slot=net.peers.get(peer);
