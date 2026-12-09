@@ -157,6 +157,7 @@ function enemyLabDrawScaleReferences(){
 
 function enemyLabDrawScaleLabels(){
  if(enemyLabScaleBattle!==state)return;
+ const compact=playableView.w<450;
  const label=(text,x,z)=>{
   const point=project(x,terrain(x,z),z);
   const y=point.y+36;
@@ -167,8 +168,9 @@ function enemyLabDrawScaleLabels(){
   fxCtx.fillText(text,point.x,y);
  };
  fxCtx.save();
- fxCtx.font='600 11px system-ui';fxCtx.textAlign='center';fxCtx.textBaseline='middle';
- for(const figure of enemyLabScaleRefs)label(figure.label,figure.x,7);
+ fxCtx.font=compact?'600 10px system-ui':'600 11px system-ui';
+ fxCtx.textAlign='center';fxCtx.textBaseline='middle';
+ for(const figure of enemyLabScaleRefs)label(compact&&!figure.hero?'Soldier':figure.label,figure.x,7);
  for(const enemy of state.enemies){
   const title=enemy.kind[0].toUpperCase()+enemy.kind.slice(1);
   const scale=enemyVisualMode==='original'?'':' '+Math.round(enemyVisualScales[enemy.kind]*100)+'%';
