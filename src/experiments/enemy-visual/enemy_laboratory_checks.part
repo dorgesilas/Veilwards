@@ -1,8 +1,13 @@
 // Opt-in fixed-step capture for comparable browser measurements and assertions.
 const enemyLabTestMode=bootParams.get('enemyLabTest')==='1';
 if(enemyLabTestMode)window.__ENEMY_VISUAL_LAB__={
- modes:setEnemyVisualMode, wispModel:setEnemyVisualWispModel,
- asset:()=>({sha256:enemyVisualMeshyAsset.sourceSha256,triangles:enemyVisualMeshyAsset.triangles,hornHeight:enemyVisualMeshyAsset.hornHeight}),
+ modes:setEnemyVisualMode, model:setEnemyVisualModel, wispModel:model=>setEnemyVisualModel('wisp',model),
+ scales:()=>({...enemyVisualScales}), setScale:setEnemyVisualScale, ground:terrain,
+ scaleLineup:enemyLabLoadScaleLineup,
+ asset:(kind='wisp')=>{
+  const {sourceSha256,triangles,hornHeight}=enemyVisualExternalAssets['meshy-'+kind];
+  return {sha256:sourceSha256,triangles,hornHeight};
+ },
  batches:()=>[...enemyVisualBatches.values()], prepare:enemyLabPrepareScenario, focus:enemyLabFocus,
  draw:()=>render(null), lineup:enemyLabLineup, clear:enemyLabClear, hp:enemyLabSetHealth,
  fractions:enemyVisualExpectedModels, radius:navFootprintRadius,
@@ -11,8 +16,8 @@ if(enemyLabTestMode)window.__ENEMY_VISUAL_LAB__={
  checkStats:()=>enemyLabRenderStats(),
  pose:e=>enemyVisualGroups.get(e.id)?.members.map(m=>({...m})),
  sections:()=>[...enemyVisualModels].map(([kind,parts])=>({
-  kind,scale:enemyVisualProfiles[kind==='meshy-wisp'?'wisp':kind].scale,
-  height:enemyVisualReferenceHeight*enemyVisualProfiles[kind==='meshy-wisp'?'wisp':kind].scale,
+  kind,scale:enemyVisualScales[kind.replace('meshy-','')],
+  height:enemyVisualReferenceHeight*enemyVisualScales[kind.replace('meshy-','')],
   sections:parts.length,equipment:parts.flatMap(part=>part.equipment?[part.equipment]:[]),
   eye:enemyLabEyeShape(parts),
   accentOnlyRed:parts.every(({geometry})=>{
@@ -52,12 +57,16 @@ function enemyLabEyeShape(parts){
   }
  }
  const vertices=[...points.values()];
- const center=vertices.find(([x,y,z])=>x===0&&vertices.filter(point=>point[1]===y&&point[2]===z).length===3);
+ const count=vertices.length;
+ const mean=axis=>vertices.reduce((sum,point)=>sum+point[axis],0)/count;
+ const cx=mean(0),cy=mean(1);
+ const center=vertices.find(([x,y])=>Math.hypot(x-cx,y-cy)<.00001);
  if(!center)return {vertices:vertices.length,center:null,circular:false};
  const perimeter=vertices.filter(point=>point!==center);
- const radius=Math.max(...perimeter.map(([x,y])=>Math.hypot(x,y-center[1])));
- return {vertices:vertices.length,center,radius,circular:perimeter.every(([x,y,z])=>
-  Math.abs(Math.hypot(x,y-center[1])-radius)<.00001&&z===center[2])};
+ const distances=perimeter.map(([x,y])=>Math.hypot(x-center[0],y-center[1]));
+ const radius=Math.max(...distances);
+ return {vertices:count,center,radius,circular:perimeter.length>=6&&distances.every(distance=>
+  Math.abs(distance-radius)<.00001)};
 }
 
 function enemyLabRenderStats(){
@@ -82,10 +91,12 @@ function enemyLabResourceStats(){
  return {...enemyLabRenderStats(),sceneMaterials:materials.size,geometries:renderer.info.memory.geometries,heap:benchmarkReadMemory()};
 }
 
-async function enemyLabMeasure({mode,wispModel='procedural',workload,quantity,frames,warmup=10,stepsPerFrame=1,includeAuthority=false,shadows=false,shadowSize,resolution='performance'}){
+async function enemyLabMeasure({mode,wispModel='procedural',swiftModel='procedural',workload,quantity,frames,warmup=10,stepsPerFrame=1,includeAuthority=false,shadows=false,shadowSize,resolution='performance'}){
  if(!enemyLabTestMode)throw new Error('Enable fixed-step test mode to capture.');
  setEnemyVisualMode(mode);
- setEnemyVisualWispModel(wispModel);
+ setEnemyVisualModel('wisp',wispModel);
+ setEnemyVisualModel('swift',swiftModel);
+ enemyLabSetScalePreset(true);
  enemyLabPrepareScenario(workload,quantity);
  benchmarkSetShadow(shadows);
  if(shadowSize)benchmarkResizeShadowMap(shadowSize,shadowSize);
@@ -134,6 +145,6 @@ async function enemyLabMeasure({mode,wispModel='procedural',workload,quantity,fr
  const authority=includeAuthority?enemyLabAuthority():undefined;
  enemyLabClear();render(null);
  const cleared=enemyLabResourceStats();
- return {mode,wispModel,workload,quantity,scheduledEnemies,authority,frames,warmup,stepsPerFrame,rig,initial,end,cleared,
+ return {mode,wispModel,swiftModel,scales:{...enemyVisualScales},workload,quantity,scheduledEnemies,authority,frames,warmup,stepsPerFrame,rig,initial,end,cleared,
   populations:Object.fromEntries(Object.entries(populations).map(([k,v])=>[k,v.report()])),capture:report};
 }

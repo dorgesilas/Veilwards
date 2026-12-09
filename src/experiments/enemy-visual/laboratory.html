@@ -6,12 +6,27 @@
    <option value="basic">Redesigned · Basic</option>
    <option value="original">Original</option>
   </select>
+  <label for="enemyLabSwiftModel">Swift model</label>
+  <select id="enemyLabSwiftModel">
+   <option value="procedural">C02 procedural</option>
+   <option value="meshy" selected>Meshy</option>
+  </select>
   <label for="enemyLabWispModel">Wisp model</label>
   <select id="enemyLabWispModel">
    <option value="procedural">C02 procedural</option>
-   <option value="meshy">Meshy</option>
+   <option value="meshy" selected>Meshy</option>
   </select>
  </div>
+ <details id="enemyLabScaleControls"><summary>Scale calibration</summary>
+  <div class="enemyLabScaleBody">
+   <button type="button" id="enemyLabScaleLineup">Load scale lineup</button>
+   <div id="enemyLabScaleSliders"></div>
+   <div class="enemyLabGrid">
+    <button type="button" id="enemyLabScaleExperiment">Experimental</button>
+    <button type="button" id="enemyLabScaleOriginal">Previous sizes</button>
+   </div>
+  </div>
+ </details>
  <div class="enemyLabSpawn">
   <label for="enemyLabQuantity">Enemy quantity</label>
   <input id="enemyLabQuantity" type="number" min="1" max="200" value="1">

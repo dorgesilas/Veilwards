@@ -48,7 +48,7 @@ def pack(vectors):
     return b64encode(b"".join(struct.pack("<3f", *point) for point in vectors)).decode("ascii")
 
 
-def prepare_model(asset_path, metadata_path):
+def prepare_model(asset_path, metadata_path, *, attach_sword=False):
     payload = asset_path.read_bytes()
     meta = json.loads(metadata_path.read_text(encoding="utf-8"))
     gltf, binary = read_glb(payload)
@@ -69,7 +69,7 @@ def prepare_model(asset_path, metadata_path):
     height = meta["height_excluding_horns"] - ground
     if height <= 0:
         raise ValueError("Crown must be above the ground")
-    grip = meta["right_hand_grip_approx_root_xyz"]
+    grip = meta["right_hand_grip_approx_root_xyz"] if attach_sword else None
     parts = []
     for name in SECTIONS:
         node = nodes[name]
@@ -96,7 +96,7 @@ def prepare_model(asset_path, metadata_path):
             "colors": pack(colors[i] for i in indices),
             "normals": pack(normals[i] for i in indices),
         }
-        if name == "right_arm":
+        if name == "right_arm" and grip is not None:
             part["grip"] = [(coord - origin) / height for coord, origin in zip(grip, (px, py, pz), strict=True)]
         if name.endswith("_leg"):
             # Only lower boot vertices can reach the ground in the limited gait range.
@@ -113,5 +113,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("glb", type=Path)
     parser.add_argument("metadata", type=Path)
+    parser.add_argument("--sword", action="store_true", help="Attach the C02 sword at the right-hand grip")
     args = parser.parse_args()
-    print(json.dumps(prepare_model(args.glb, args.metadata), separators=(",", ":")))
+    print(json.dumps(prepare_model(args.glb, args.metadata, attach_sword=args.sword), separators=(",", ":")))

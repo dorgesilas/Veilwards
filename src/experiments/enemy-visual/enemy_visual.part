@@ -17,7 +17,9 @@ const enemyVisualEyeRing=Array.from({length:12},(_,i)=>{
 });
 const enemyVisualWhite=new THREE.Color(0xffffff);
 const enemyVisualModels=new Map(),enemyVisualBatches=new Map(),enemyVisualGroups=new Map();
-let enemyVisualWispModel='procedural';
+const enemyVisualExperimentalScales=Object.freeze({swift:1.10,wisp:1.50,brute:1.80});
+const enemyVisualScales={...enemyVisualExperimentalScales};
+const enemyVisualExternalModels={swift:'meshy',wisp:'meshy'};
 let enemyVisualMode='original',enemyVisualBattle=null,enemyVisualTime=-1,enemyVisualDt=0,enemyVisualFrame=0;
 let enemyVisualLiving=0,enemyVisualFalling=0,enemyVisualParts=0;
 const enemyVisualProjection=new THREE.Vector3();
@@ -97,9 +99,10 @@ function buildEnemyVisualModel(kind){
   box(x,y,z+.124,.127,.047,.040,shell.armor);
   box(x,y,z+.303,.075,.032,.325,shell.edge);
  }
- if(kind==='meshy-wisp'){
+ const external=enemyVisualExternalAssets[kind];
+ if(external){
   const floats=encoded=>new Float32Array(Uint8Array.from(atob(encoded),c=>c.charCodeAt(0)).buffer);
-  for(const part of enemyVisualMeshyAsset.parts){
+  for(const part of external.parts){
    const [x,y,z]=part.pivot;
    section(x,y,z,({box,points,colors})=>{
     const vertices=floats(part.positions),colorsIn=floats(part.colors),normals=floats(part.normals);
@@ -113,6 +116,7 @@ function buildEnemyVisualModel(kind){
     if(part.grip)paintSword(box,...part.grip);
    },part.grip?'sword':null,part.sole);
    results.at(-1).geometry.userData.meshySection=part.name;
+   results.at(-1).geometry.userData.meshyModel=kind;
   }
   return results;
  }
@@ -190,8 +194,12 @@ function setEnemyVisualMode(mode){
  resetEnemyVisualPresentation();
 }
 
-function setEnemyVisualWispModel(model){
- if(model==='meshy'||model==='procedural')enemyVisualWispModel=model;
+function setEnemyVisualModel(kind,model){
+ if(Object.hasOwn(enemyVisualExternalModels,kind)&&(model==='meshy'||model==='procedural'))enemyVisualExternalModels[kind]=model;
+}
+
+function setEnemyVisualScale(kind,ratio){
+ if(Object.hasOwn(enemyVisualScales,kind)&&Number.isFinite(ratio))enemyVisualScales[kind]=clamp(ratio,.6,2.2);
 }
 
 function beginEnemyVisualFrame(time){
@@ -204,9 +212,9 @@ function beginEnemyVisualFrame(time){
  for(const batch of enemyVisualBatches.values())batch.count=0;
 }
 
-function enemyVisualStation(index,count,engagement,meshy){
+function enemyVisualStation(index,count,engagement,external,ratio){
  if(count<2)return [0,0];
- if(count===2)return [(index===0?-1:1)*(meshy?.225:.194),engagement*.11];
+ if(count===2)return [(index===0?-1:1)*(external?.225+Math.max(0,ratio-1)*.065:.194),engagement*.11];
  if(index===2)return [0,-.24+engagement*.05];
  return [index===0?-.204:.204,.105+engagement*.085];
 }
@@ -284,8 +292,10 @@ function enemyVisualBootFloor(sections,gait){
 
 function drawEnemyVisual(e,time){
  const profile=enemyVisualProfiles[e.kind],living=enemyVisualExpectedModels(e,profile);
- const meshy=e.kind==='wisp'&&enemyVisualWispModel==='meshy';
- const model=meshy?'meshy-wisp':e.kind;
+ const external=enemyVisualExternalModels[e.kind]==='meshy';
+ const model=external?'meshy-'+e.kind:e.kind;
+ const scale=enemyVisualScales[e.kind]*enemyVisualReferenceHeight;
+ const ratio=enemyVisualScales[e.kind]/profile.scale;
  let group=enemyVisualGroups.get(e.id);
  if(!group||group.entity!==e){
   if(living===0)return;
@@ -323,20 +333,19 @@ function drawEnemyVisual(e,time){
   }
   const falling=time-m.fall;
   if(!m.visible&&falling>=profile.collapse)continue;
-  const scale=profile.scale*enemyVisualReferenceHeight;
   const delay=full?index*profile.delay:0;
   const strikeAge=attackAge-delay;
   const swingProgress=m.visible&&strikeAge>=0&&strikeAge<profile.swing?strikeAge/profile.swing:0;
   const strike=Math.sin(Math.PI*swingProgress)**2;
   if(m.visible){
-   const [sx,sz]=enemyVisualStation(index,living,group.engagement,meshy);
-   let dx=sx*cos+sz*sin,dz=sz*cos-sx*sin;
+   const [sx,sz]=enemyVisualStation(index,living,group.engagement,external,ratio);
+   let dx=(sx*cos+sz*sin)*ratio,dz=(sz*cos-sx*sin)*ratio;
    if(full){
-    const lunge=profile.lunge*strike;
+    const lunge=profile.lunge*strike*ratio;
     dx+=Math.sin(group.attackHeading)*lunge;dz+=Math.cos(group.attackHeading)*lunge;
     if(!engaged&&m.initialized){
      // Shift weight into the turn before the body finishes facing the path.
-     const turnStep=.083*clamp(angleDelta(m.yaw,plannedHeading),-1,1);
+     const turnStep=.083*ratio*clamp(angleDelta(m.yaw,plannedHeading),-1,1);
      dx+=Math.cos(m.yaw)*turnStep;dz-=Math.sin(m.yaw)*turnStep;
     }
    }
@@ -358,7 +367,7 @@ function drawEnemyVisual(e,time){
   if(m.visible)enemyVisualLiving++;else enemyVisualFalling++;
   const fall=m.visible?0:clamp(falling/profile.collapse,0,1);
   const freeze=1-fall,phase=full?m.gaitPhase:walking.phase;
-  const gait=Math.sin(phase)*m.p*profile.stride*freeze*(meshy?.62:1);
+  const gait=Math.sin(phase)*m.p*profile.stride*freeze*(external?.62:1);
   const idle=full?Math.sin(time*(e.kind==='brute'?2.3:3.2)+e.id*.61+index*2.37)*profile.idle*(1-m.p)*freeze:0;
   const tilt=.015+m.p*.052+strike*.14+fall*fall*1.18;
   const roll=idle*.45+m.bank*.105*freeze+fall*.42*(index%2?1:-1);
@@ -369,16 +378,17 @@ function drawEnemyVisual(e,time){
   const compression=tileCompressionAt(Math.round(gridX),Math.round(gridZ),time);
   let sections=enemyVisualModels.get(model);
   if(!sections){sections=buildEnemyVisualModel(model);enemyVisualModels.set(model,sections);}
-  const lift=meshy&&m.visible?-enemyVisualBootFloor(sections,gait)*modelScale:Math.abs(gait)*.037+idle*.06;
-  const y=m.y-.85*compression+.010+lift-.118*fall*fall;
+  const lift=external&&m.visible?-enemyVisualBootFloor(sections,gait)*modelScale:(Math.abs(gait)*.037+idle*.06)*ratio;
+  const y=m.y-.85*compression+.010*ratio+lift-.118*fall*fall*ratio;
   for(let j=0;j<sections.length;j++){
    const part=sections[j],side=j<3?-1:1;
    if(part.equipment==='sword'){
     const sweep=swingProgress?enemyVisualSwordSweep(swingProgress):enemyVisualSwordGuard;
-    if(meshy)writeEnemyVisualPart(part,modelScale,baseX,y,baseZ,sweep.pitch*.72+gait*.55+idle,fall,-sweep.yaw*.64,-sweep.roll*.35);
+    if(external)writeEnemyVisualPart(part,modelScale,baseX,y,baseZ,sweep.pitch*.72+gait*.55+idle,fall,-sweep.yaw*.64,-sweep.roll*.35);
     else writeEnemyVisualPart(part,modelScale,baseX,y,baseZ,sweep.pitch-gait*.55+idle,fall,sweep.yaw,sweep.roll);
    }else{
-    const pitch=j===0?0:j%2?gait*side:-gait*side-(j===4?1:.53)*strike*profile.arm+idle;
+    const strikeArm=external?(j===2?1:.53)*.64:(j===4?1:.53);
+    const pitch=j===0?0:j%2?gait*side:-gait*side-strikeArm*strike*profile.arm+idle;
     writeEnemyVisualPart(part,modelScale,baseX,y,baseZ,pitch,fall);
    }
   }

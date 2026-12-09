@@ -1,4 +1,4 @@
-"""Build the offline EN-VIS-01-MESHY-01 Solo laboratory from the shared engine."""
+"""Build the offline EN-VIS-01-MESHY-02 Solo laboratory from the shared engine."""
 import argparse
 from base64 import b64encode
 import hashlib
@@ -12,7 +12,7 @@ from build import ENGINE_ORDER, source_revision  # noqa: E402
 from prepare_enemy_model import prepare_model  # noqa: E402
 
 LAB = ROOT / "src" / "experiments" / "enemy-visual"
-ARTIFACT = "Veilwards_EN-VIS-01-MESHY-01_Solo.html"
+ARTIFACT = "Veilwards_EN-VIS-01-MESHY-02_Solo.html"
 THREE_HASHES = {
     "three.core.min.js": "61ba0df005b05991361d040d8ff670e1aadfd0ce7aeebd1fdb0725957a8957de",
     "three.module.min.js": "e2b5ee6bccd38fd6d8a2428546b83c5f2426d84b152ef82be8055556e3b40eb6",
@@ -44,7 +44,7 @@ URL.revokeObjectURL(threeCore);
 
 def build(three_directory, output):
     source = ROOT / "src"
-    revision = {**source_revision(ROOT), "buildId": "EN-VIS-01-MESHY-01"}
+    revision = {**source_revision(ROOT), "buildId": "EN-VIS-01-MESHY-02"}
     engine = "".join((source / "engine" / part).read_text(encoding="utf-8") for part in ENGINE_ORDER)
     engine = one_replace(
         engine,
@@ -64,9 +64,21 @@ def build(three_directory, output):
         engine, "  selectTrainingDamageTarget('ally',unit.id);",
         "  if(state.enemyLabInvincible)enemyLabProtectAllies();\n  selectTrainingDamageTarget('ally',unit.id);",
     )
-    asset = LAB / "assets" / "Veilwards_Wisp_RigidSections.glb"
-    model = prepare_model(asset, asset.with_suffix(".json"))
-    experiment = "const enemyVisualMeshyAsset=" + json.dumps(model, separators=(",", ":")) + ";\n"
+    engine = one_replace(
+        engine, " const enemyVisualFinish=capture&&hasEnemyVisuals?performance.now():0;",
+        " enemyLabDrawScaleReferences();\n const enemyVisualFinish=capture&&hasEnemyVisuals?performance.now():0;",
+    )
+    engine = one_replace(
+        engine, " drawManualTargetOrder();",
+        " enemyLabDrawScaleLabels();\n drawManualTargetOrder();",
+    )
+    models = {}
+    for archetype in ("Swift", "Wisp"):
+        asset = LAB / "assets" / f"Veilwards_{archetype}_RigidSections.glb"
+        models[f"meshy-{archetype.lower()}"] = prepare_model(
+            asset, asset.with_suffix(".json"), attach_sword=archetype == "Wisp",
+        )
+    experiment = "const enemyVisualExternalAssets=" + json.dumps(models, separators=(",", ":")) + ";\n"
     experiment += "\n".join((LAB / part).read_text(encoding="utf-8") for part in (
         "enemy_visual.part", "enemy_laboratory.part", "enemy_laboratory_checks.part",
     ))

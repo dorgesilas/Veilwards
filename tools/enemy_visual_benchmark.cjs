@@ -20,7 +20,8 @@ const workloads = [
   ['stress', 100, 180, 10],
 ];
 const modes = ['original', 'basic', 'full'];
-const compareWisp = process.argv.includes('--compare-wisp');
+const compareBoth = process.argv.includes('--compare-models');
+const compareWisp = compareBoth || process.argv.includes('--compare-wisp');
 const wispWorkloads = [
   ['idle', 60, 24, 4],
   ['march', 60, 24, 4],
@@ -50,13 +51,17 @@ async function main() {
       const selected = compareWisp ? wispWorkloads : mobile ? workloads : [workloads[0]];
       for (const [index, [workload, quantity, frames, stepsPerFrame]] of selected.entries()) {
         const variants = compareWisp
-          ? ['procedural', 'meshy'].map(wispModel => ({ mode: 'full', wispModel }))
+          ? [
+              { mode: 'full', wispModel: 'procedural', swiftModel: 'procedural' },
+              { mode: 'full', wispModel: 'meshy', swiftModel: 'procedural' },
+            ]
           : modes.map(mode => ({ mode }));
+        if (compareBoth) variants.push({ mode: 'full', wispModel: 'meshy', swiftModel: 'meshy' });
         if (index % 2) variants.reverse();
         let matchedAuthority;
-        for (const { mode, wispModel } of variants) {
+        for (const { mode, wispModel, swiftModel } of variants) {
           const cell = await page.evaluate(config => window.__ENEMY_VISUAL_LAB__.measure(config),
-            { workload, quantity, mode, wispModel, frames, stepsPerFrame, warmup: 8, includeAuthority: compareWisp,
+            { workload, quantity, mode, wispModel, swiftModel, frames, stepsPerFrame, warmup: 8, includeAuthority: compareWisp,
               shadows: profile.shadows, shadowSize: profile.shadowSize, resolution: profile.resolution });
           assert.equal(cell.scheduledEnemies, quantity);
           assert.equal(cell.cleared.enemies, 0);
@@ -72,7 +77,7 @@ async function main() {
           session.cells.push(cell);
           fs.mkdirSync(require('node:path').dirname(output), { recursive: true });
           fs.writeFileSync(output, JSON.stringify({ sessions }, null, 2) + '\n');
-          process.stdout.write([profile.name, workload, quantity, wispModel || mode].join(' ') + '\n');
+          process.stdout.write([profile.name, workload, quantity, wispModel || mode, swiftModel || ''].join(' ') + '\n');
         }
       }
       await page.close();
