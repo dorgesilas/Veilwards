@@ -1,4 +1,4 @@
-"""Build the offline EN-VIS-01-MESHY-02 Solo laboratory from the shared engine."""
+"""Build the offline EN-VIS-01-MESHY-03 Solo laboratory from the shared engine."""
 import argparse
 from base64 import b64encode
 import hashlib
@@ -12,7 +12,8 @@ from build import ENGINE_ORDER, source_revision  # noqa: E402
 from prepare_enemy_model import prepare_model  # noqa: E402
 
 LAB = ROOT / "src" / "experiments" / "enemy-visual"
-ARTIFACT = "Veilwards_EN-VIS-01-MESHY-02_Solo.html"
+BUILD_ID = "EN-VIS-01-MESHY-03"
+ARTIFACT = f"Veilwards_{BUILD_ID}_Solo.html"
 THREE_HASHES = {
     "three.core.min.js": "61ba0df005b05991361d040d8ff670e1aadfd0ce7aeebd1fdb0725957a8957de",
     "three.module.min.js": "e2b5ee6bccd38fd6d8a2428546b83c5f2426d84b152ef82be8055556e3b40eb6",
@@ -44,7 +45,7 @@ URL.revokeObjectURL(threeCore);
 
 def build(three_directory, output):
     source = ROOT / "src"
-    revision = {**source_revision(ROOT), "buildId": "EN-VIS-01-MESHY-02"}
+    revision = {**source_revision(ROOT), "buildId": BUILD_ID}
     engine = "".join((source / "engine" / part).read_text(encoding="utf-8") for part in ENGINE_ORDER)
     engine = one_replace(
         engine,
@@ -68,12 +69,22 @@ def build(three_directory, output):
         engine, " const enemyVisualFinish=capture&&hasEnemyVisuals?performance.now():0;",
         " enemyLabDrawScaleReferences();\n const enemyVisualFinish=capture&&hasEnemyVisuals?performance.now():0;",
     )
+    engine = one_replace(engine, "else if(capture&&hasEnemyVisuals){", "else if(capture){")
+    engine = one_replace(
+        engine, " if(enemyVisualFinish)capture.add('enemyVisualPoseAndUpload',enemyVisualCpuMs+performance.now()-enemyVisualFinish);",
+        """ if(capture){
+  const batchMs=enemyVisualFinish?performance.now()-enemyVisualFinish:0;
+  capture.add('enemyVisualDrawCpu',enemyVisualCpuMs);
+  capture.add('enemyVisualBatchCpu',batchMs);
+  if(hasEnemyVisuals)capture.add('enemyVisualPoseAndUpload',enemyVisualCpuMs+batchMs);
+ }""",
+    )
     engine = one_replace(
         engine, " drawManualTargetOrder();",
         " enemyLabDrawScaleLabels();\n drawManualTargetOrder();",
     )
     models = {}
-    for archetype in ("Swift", "Wisp"):
+    for archetype in ("Swift", "Wisp", "Brute"):
         asset = LAB / "assets" / f"Veilwards_{archetype}_RigidSections.glb"
         models[f"meshy-{archetype.lower()}"] = prepare_model(
             asset, asset.with_suffix(".json"), attach_sword=archetype == "Wisp",

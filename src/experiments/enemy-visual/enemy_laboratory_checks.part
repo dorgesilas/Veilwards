@@ -58,15 +58,17 @@ function enemyLabEyeShape(parts){
  }
  const vertices=[...points.values()];
  const count=vertices.length;
- const mean=axis=>vertices.reduce((sum,point)=>sum+point[axis],0)/count;
+ if(!count)return {vertices:0,center:null,circular:false};
+ // A solid eye can have matching front and back rings without a center vertex.
+ const projected=[...new Map(vertices.map(point=>[String(point.slice(0,2)),point])).values()];
+ const mean=axis=>projected.reduce((sum,point)=>sum+point[axis],0)/projected.length;
  const cx=mean(0),cy=mean(1);
- const center=vertices.find(([x,y])=>Math.hypot(x-cx,y-cy)<.00001);
- if(!center)return {vertices:vertices.length,center:null,circular:false};
- const perimeter=vertices.filter(point=>point!==center);
- const distances=perimeter.map(([x,y])=>Math.hypot(x-center[0],y-center[1]));
+ const center=projected.find(([x,y])=>Math.hypot(x-cx,y-cy)<.00001)??[cx,cy,Math.max(...vertices.map(point=>point[2]))];
+ const distances=projected.map(([x,y])=>Math.hypot(x-center[0],y-center[1])).filter(distance=>distance>.00001);
+ if(!distances.length)return {vertices:count,center,radius:0,circular:false};
  const radius=Math.max(...distances);
- return {vertices:count,center,radius,circular:perimeter.length>=6&&distances.every(distance=>
-  Math.abs(distance-radius)<.00001)};
+ return {vertices:count,center,radius,circular:distances.length>=6&&distances.every(distance=>
+  Math.abs(distance-radius)<Math.max(.00001,radius*.025))};
 }
 
 function enemyLabRenderStats(){
@@ -91,11 +93,12 @@ function enemyLabResourceStats(){
  return {...enemyLabRenderStats(),sceneMaterials:materials.size,geometries:renderer.info.memory.geometries,heap:benchmarkReadMemory()};
 }
 
-async function enemyLabMeasure({mode,wispModel='procedural',swiftModel='procedural',workload,quantity,frames,warmup=10,stepsPerFrame=1,includeAuthority=false,shadows=false,shadowSize,resolution='performance'}){
+async function enemyLabMeasure({mode,wispModel='procedural',swiftModel='procedural',bruteModel='procedural',workload,quantity,frames,warmup=10,stepsPerFrame=1,includeAuthority=false,shadows=false,shadowSize,resolution='performance'}){
  if(!enemyLabTestMode)throw new Error('Enable fixed-step test mode to capture.');
  setEnemyVisualMode(mode);
  setEnemyVisualModel('wisp',wispModel);
  setEnemyVisualModel('swift',swiftModel);
+ setEnemyVisualModel('brute',bruteModel);
  enemyLabSetScalePreset(true);
  enemyLabPrepareScenario(workload,quantity);
  benchmarkSetShadow(shadows);
@@ -145,6 +148,6 @@ async function enemyLabMeasure({mode,wispModel='procedural',swiftModel='procedur
  const authority=includeAuthority?enemyLabAuthority():undefined;
  enemyLabClear();render(null);
  const cleared=enemyLabResourceStats();
- return {mode,wispModel,swiftModel,scales:{...enemyVisualScales},workload,quantity,scheduledEnemies,authority,frames,warmup,stepsPerFrame,rig,initial,end,cleared,
+ return {build:BENCHMARK_BUILD,mode,wispModel,swiftModel,bruteModel,scales:{...enemyVisualScales},workload,quantity,scheduledEnemies,authority,frames,warmup,stepsPerFrame,rig,initial,end,cleared,
   populations:Object.fromEntries(Object.entries(populations).map(([k,v])=>[k,v.report()])),capture:report};
 }

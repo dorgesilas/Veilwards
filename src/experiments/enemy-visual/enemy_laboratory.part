@@ -3,7 +3,7 @@ const enemyLabKinds=['swift','wisp','brute'];
 const enemyLabMaxCount=200,enemyLabRetaliationWindow=3;
 let enemyLabAttackers=new WeakMap();
 let enemyLabScript=null,enemyLabPickerKey='',enemyLabNextHud=0,enemyLabScaleBattle=null;
-const enemyLabModelFields={swift:'enemyLabSwiftModel',wisp:'enemyLabWispModel'};
+const enemyLabModelFields={swift:'enemyLabSwiftModel',wisp:'enemyLabWispModel',brute:'enemyLabBruteModel'};
 const enemyLabScaleRefs=[{x:5,label:'Ordinary soldier',hero:false},{x:7,label:'Allied hero',hero:true}];
 const enemyLabMap='enemy-visual-elevation';
 registerPointControlMap({
@@ -306,7 +306,7 @@ function stepEnemyLaboratory(){
 
 function startEnemyLaboratory(){
  stage.classList.add('enemy-visual-lab');
- document.querySelector('.brand small').textContent='EN-VIS-01 · MESHY-02';
+ document.querySelector('.brand small').textContent='EN-VIS-01 · MESHY-03';
  $('trainingPanel').setAttribute('aria-label','Enemy Visual Laboratory');
  $('trainingPanel').querySelector('.trainingPanelTop strong').textContent='ENEMY VISUAL LAB';
  $('trainingPanel').querySelector('.trainingPanelTop strong').title='Enemy Visual Training Ground';

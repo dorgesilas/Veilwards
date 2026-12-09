@@ -20,14 +20,21 @@ const workloads = [
   ['stress', 100, 180, 10],
 ];
 const modes = ['original', 'basic', 'full'];
+const compareRoster = process.argv.includes('--compare-roster');
 const compareBoth = process.argv.includes('--compare-models');
 const compareWisp = compareBoth || process.argv.includes('--compare-wisp');
-const wispWorkloads = [
+const matched = compareRoster || compareWisp;
+const matchedWorkloads = [
   ['idle', 60, 24, 4],
   ['march', 60, 24, 4],
   ['turns', 60, 24, 4],
   ['combat', 36, 30, 5],
   ['dense', 200, 24, 4],
+];
+const rosterVariants = [
+  { mode: 'original' },
+  { mode: 'full', swiftModel: 'procedural', wispModel: 'procedural', bruteModel: 'procedural' },
+  { mode: 'full', swiftModel: 'meshy', wispModel: 'meshy', bruteModel: 'meshy' },
 ];
 
 async function main() {
@@ -38,7 +45,7 @@ async function main() {
   const sessions = [];
   const errors = [];
   try {
-    for (const profile of compareWisp ? profiles.slice(1) : profiles) {
+    for (const profile of matched ? profiles.slice(1) : profiles) {
       const { width, height, deviceScaleFactor } = profile;
       const mobile = profile.name === 'mobile-oriented';
       const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor, isMobile: mobile, hasTouch: mobile });
@@ -48,27 +55,28 @@ async function main() {
       const environment = await page.evaluate(() => window.__ENEMY_VISUAL_LAB__.environment());
       const session = { profile, environment, cells: [] };
       sessions.push(session);
-      const selected = compareWisp ? wispWorkloads : mobile ? workloads : [workloads[0]];
+      const selected = matched ? matchedWorkloads : mobile ? workloads : [workloads[0]];
       for (const [index, [workload, quantity, frames, stepsPerFrame]] of selected.entries()) {
-        const variants = compareWisp
+        const variants = compareRoster ? rosterVariants.slice() : compareWisp
           ? [
               { mode: 'full', wispModel: 'procedural', swiftModel: 'procedural' },
               { mode: 'full', wispModel: 'meshy', swiftModel: 'procedural' },
             ]
           : modes.map(mode => ({ mode }));
-        if (compareBoth) variants.push({ mode: 'full', wispModel: 'meshy', swiftModel: 'meshy' });
+        if (compareBoth && !compareRoster) variants.push({ mode: 'full', wispModel: 'meshy', swiftModel: 'meshy' });
         if (index % 2) variants.reverse();
         let matchedAuthority;
-        for (const { mode, wispModel, swiftModel } of variants) {
+        for (const { mode, wispModel, swiftModel, bruteModel } of variants) {
           const cell = await page.evaluate(config => window.__ENEMY_VISUAL_LAB__.measure(config),
-            { workload, quantity, mode, wispModel, swiftModel, frames, stepsPerFrame, warmup: 8, includeAuthority: compareWisp,
+            { workload, quantity, mode, wispModel, swiftModel, bruteModel, frames, stepsPerFrame, warmup: 8, includeAuthority: matched,
               shadows: profile.shadows, shadowSize: profile.shadowSize, resolution: profile.resolution });
           assert.equal(cell.scheduledEnemies, quantity);
           assert.equal(cell.cleared.enemies, 0);
           assert.equal(cell.cleared.groups, 0);
+          assert.equal(cell.cleared.batches, 0);
           assert.equal(cell.cleared.capacity, 0);
           assert.deepEqual(errors, []);
-          if (compareWisp) {
+          if (matched) {
             const digest = createHash('sha256').update(JSON.stringify(cell.authority)).digest('hex');
             if (matchedAuthority) assert.equal(digest, matchedAuthority);
             matchedAuthority = cell.authoritySha256 = digest;
@@ -77,7 +85,7 @@ async function main() {
           session.cells.push(cell);
           fs.mkdirSync(require('node:path').dirname(output), { recursive: true });
           fs.writeFileSync(output, JSON.stringify({ sessions }, null, 2) + '\n');
-          process.stdout.write([profile.name, workload, quantity, wispModel || mode, swiftModel || ''].join(' ') + '\n');
+          process.stdout.write([profile.name, workload, quantity, mode, wispModel, swiftModel, bruteModel].filter(Boolean).join(' ') + '\n');
         }
       }
       await page.close();

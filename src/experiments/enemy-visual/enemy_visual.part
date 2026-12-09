@@ -19,7 +19,8 @@ const enemyVisualWhite=new THREE.Color(0xffffff);
 const enemyVisualModels=new Map(),enemyVisualBatches=new Map(),enemyVisualGroups=new Map();
 const enemyVisualExperimentalScales=Object.freeze({swift:1.10,wisp:1.50,brute:1.80});
 const enemyVisualScales={...enemyVisualExperimentalScales};
-const enemyVisualExternalModels={swift:'meshy',wisp:'meshy'};
+const enemyVisualExternalModels={swift:'meshy',wisp:'meshy',brute:'meshy'};
+const enemyVisualHeavyMotion=Object.freeze({turnSpeed:5.4,gaitRate:7.6,lunge:.065,leadArm:.72,otherArm:.28});
 let enemyVisualMode='original',enemyVisualBattle=null,enemyVisualTime=-1,enemyVisualDt=0,enemyVisualFrame=0;
 let enemyVisualLiving=0,enemyVisualFalling=0,enemyVisualParts=0;
 const enemyVisualProjection=new THREE.Vector3();
@@ -212,10 +213,16 @@ function beginEnemyVisualFrame(time){
  for(const batch of enemyVisualBatches.values())batch.count=0;
 }
 
-function enemyVisualStation(index,count,engagement,external,ratio){
+function enemyVisualStation(index,count,engagement,external,ratio,kind){
  if(count<2)return [0,0];
- if(count===2)return [(index===0?-1:1)*(external?.225+Math.max(0,ratio-1)*.065:.194),engagement*.11];
- if(index===2)return [0,-.24+engagement*.05];
+ const side=index===0?-1:1;
+ if(count===2){
+  const stagger=external&&kind==='wisp'?.068:0;
+  const halfWidth=external?.225+Math.max(0,ratio-1)*.065:.194;
+  // The inside sword moves forward of the other Wisp's body.
+  return [side*halfWidth,engagement*.11+side*stagger];
+ }
+ if(index===2)return [0,(external?-.30:-.24)+engagement*.05];
  return [index===0?-.204:.204,.105+engagement*.085];
 }
 function enemyVisualWalkable(x,z,ground){
@@ -255,7 +262,7 @@ const enemyVisualSwordGuard=Object.freeze(enemyVisualSwordSweep(0));
 
 // Using each member's displayed movement lets a formation take real visual
 // steps through turns even while the authority slows to change direction.
-function stepEnemyVisualGait(member,e,facing,travel,engaged,dt){
+function stepEnemyVisualGait(member,e,facing,travel,engaged,dt,heavy){
  const x=e.x+member.x,z=e.z+member.z;
  if(!member.initialized){member.drawX=x;member.drawZ=z;member.yaw=facing;return;}
  if(dt<=0)return;
@@ -266,14 +273,15 @@ function stepEnemyVisualGait(member,e,facing,travel,engaged,dt){
  const paced=distance<.9?distance:0;
  const pathFacing=travel&&paced>.001?
   facing+clamp(angleDelta(facing,Math.atan2(dx,dz)),-.48,.48)*.72:facing;
- const turn=clamp(angleDelta(member.yaw,pathFacing),-7.5*dt,7.5*dt);
+ const turnLimit=(heavy?.turnSpeed??7.5)*dt;
+ const turn=clamp(angleDelta(member.yaw,pathFacing),-turnLimit,turnLimit);
  member.yaw+=turn;
  const motion=clamp(paced/(dt*Math.max(.48,e.speed*.82)),0,engaged?.45:1);
  const step=clamp(Math.abs(turn)/(dt*8),0,.65);
- member.gaitPhase=(member.gaitPhase+paced*9+Math.abs(turn)*.67)%(2*Math.PI);
+ member.gaitPhase=(member.gaitPhase+paced*(heavy?.gaitRate??9)+Math.abs(turn)*.67)%(2*Math.PI);
  const mix=1-Math.exp(-11*dt);
  member.p+=(Math.max(motion,step)-member.p)*mix;
- member.bank+=(clamp(turn/(dt*7.5),-1,1)-member.bank)*mix;
+ member.bank+=(turn/turnLimit-member.bank)*mix;
 }
 
 const enemyVisualSoleMatrix=new THREE.Matrix4();
@@ -293,6 +301,7 @@ function enemyVisualBootFloor(sections,gait){
 function drawEnemyVisual(e,time){
  const profile=enemyVisualProfiles[e.kind],living=enemyVisualExpectedModels(e,profile);
  const external=enemyVisualExternalModels[e.kind]==='meshy';
+ const heavy=external&&e.kind==='brute'?enemyVisualHeavyMotion:null;
  const model=external?'meshy-'+e.kind:e.kind;
  const scale=enemyVisualScales[e.kind]*enemyVisualReferenceHeight;
  const ratio=enemyVisualScales[e.kind]/profile.scale;
@@ -338,10 +347,10 @@ function drawEnemyVisual(e,time){
   const swingProgress=m.visible&&strikeAge>=0&&strikeAge<profile.swing?strikeAge/profile.swing:0;
   const strike=Math.sin(Math.PI*swingProgress)**2;
   if(m.visible){
-   const [sx,sz]=enemyVisualStation(index,living,group.engagement,external,ratio);
+   const [sx,sz]=enemyVisualStation(index,living,group.engagement,external,ratio,e.kind);
    let dx=(sx*cos+sz*sin)*ratio,dz=(sz*cos-sx*sin)*ratio;
    if(full){
-    const lunge=profile.lunge*strike*ratio;
+    const lunge=(heavy?.lunge??profile.lunge)*strike*ratio;
     dx+=Math.sin(group.attackHeading)*lunge;dz+=Math.cos(group.attackHeading)*lunge;
     if(!engaged&&m.initialized){
      // Shift weight into the turn before the body finishes facing the path.
@@ -359,7 +368,7 @@ function drawEnemyVisual(e,time){
    const footY=terrain(e.x+m.x,e.z+m.z);
    m.y=m.initialized?m.y+clamp(footY-m.y,-4.8*dt,5.8*dt):footY;
    const facing=full&&engaged?group.attackHeading:heading;
-   if(full)stepEnemyVisualGait(m,e,facing,walking.moving,engaged,dt);
+   if(full)stepEnemyVisualGait(m,e,facing,walking.moving,engaged,dt,heavy);
    else{m.yaw=facing;m.p=Number(walking.moving);}
    m.initialized=true;
   }
@@ -387,8 +396,9 @@ function drawEnemyVisual(e,time){
     if(external)writeEnemyVisualPart(part,modelScale,baseX,y,baseZ,sweep.pitch*.72+gait*.55+idle,fall,-sweep.yaw*.64,-sweep.roll*.35);
     else writeEnemyVisualPart(part,modelScale,baseX,y,baseZ,sweep.pitch-gait*.55+idle,fall,sweep.yaw,sweep.roll);
    }else{
-    const strikeArm=external?(j===2?1:.53)*.64:(j===4?1:.53);
-    const pitch=j===0?0:j%2?gait*side:-gait*side-strikeArm*strike*profile.arm+idle;
+    const armPitch=heavy?(j===2?heavy.leadArm:heavy.otherArm):
+     profile.arm*(external?(j===2?1:.53)*.64:(j===4?1:.53));
+    const pitch=j===0?0:j%2?gait*side:-gait*side-armPitch*strike+idle;
     writeEnemyVisualPart(part,modelScale,baseX,y,baseZ,pitch,fall);
    }
   }
