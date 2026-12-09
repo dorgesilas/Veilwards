@@ -1,0 +1,234 @@
+{
+  "package": "CAM-ARCH-01-C01",
+  "title": "Shared Battlefield Foundation",
+  "status": "experimental-owner-acceptance",
+  "productionRelease": false,
+  "builtAtUtc": "2026-12-09T13:08:20Z",
+  "source": {
+    "repository": "dorgesilas/Veilwards",
+    "branch": "feature/cam-arch-01-shared-battlefield",
+    "commit": "342d4137c05a43c8ec7b08506e88762425420c1d",
+    "runtimeSrcTree": "55b4fd0a57a70e68d6da01140a9ff2cc43a06a66",
+    "checkpointTag": "checkpoint/cam-arch-01-c01",
+    "baselineBranch": "integration/act-i-foundations",
+    "baselineCommit": "9fe67ebcac4db05f931b13b3433c0988d2d8976b",
+    "baselineRuntimeSrcTree": "542c451773b8e002089c3cc347b7d170a481160f",
+    "baselineCheckpointTag": "checkpoint/int-nav-01-c01",
+    "dirty": false
+  },
+  "compatibility": {
+    "wireVersion": 10,
+    "protocol": 438
+  },
+  "artifacts": {
+    "solo": {
+      "filename": "Veilwards_CAM-ARCH-01-C01_Solo.html",
+      "bytes": 1269629,
+      "sha256": "a0ce10d80e535ae86bdc809ccdb477ffc801ee0a62059a51f3539f4c1ca2116b"
+    },
+    "multiplayerItchZip": {
+      "filename": "Veilwards_CAM-ARCH-01-C01_Itch_Multiplayer.zip",
+      "bytes": 351088,
+      "sha256": "4e474ce4187841b328f1a71c297c07ca17a7924ce178189d0c0d7c2ec2f72248"
+    }
+  },
+  "verification": {
+    "regressionSuite": "1147/1147 pass",
+    "benchmarkSuite": "32/32 pass",
+    "batch1NumericalParity": "pass",
+    "specializedNodeSuites": "42/42 pass (cam-arch-01 5/5, coordinated-marching 5/5, navigation-occupancy 8/8, rts-ctrl-01 14/14, combined-anim-nav-campaign 5/5, individual-animation 5/5)",
+    "browserSuites": {
+      "act1Campaign": "5/5 pass",
+      "act1Coop": "2/2 pass (desktop real RTCPeerConnection DataChannel + mobile touch viewport)",
+      "rtsCtrl01": "4/4 pass",
+      "pointControl": "3/3 pass"
+    },
+    "matchedPerformance": {
+      "baselineRev": "9fe67ebcac4db05f931b13b3433c0988d2d8976b",
+      "candidateRev": "HEAD",
+      "dynamicLab": {
+        "nav-4p-movement-stress": {
+          "baseline": {
+            "sim": {
+              "mean": 1.833,
+              "median": 1.602,
+              "p95": 3.047,
+              "p99": 4.771,
+              "max": 16.622
+            },
+            "pathRequests": 532,
+            "occQueries": 98482,
+            "repaths": 85
+          },
+          "candidate": {
+            "sim": {
+              "mean": 1.832,
+              "median": 1.601,
+              "p95": 3.019,
+              "p99": 6.086,
+              "max": 16.002
+            },
+            "pathRequests": 532,
+            "occQueries": 98482,
+            "repaths": 85
+          }
+        },
+        "nav-200-congested": {
+          "baseline": {
+            "sim": {
+              "mean": 1.222,
+              "median": 1.168,
+              "p95": 1.368,
+              "p99": 3.267,
+              "max": 5.157
+            },
+            "pathRequests": 21,
+            "occQueries": 93279,
+            "repaths": 0
+          },
+          "candidate": {
+            "sim": {
+              "mean": 1.324,
+              "median": 1.25,
+              "p95": 1.675,
+              "p99": 3.319,
+              "max": 5.12
+            },
+            "pathRequests": 21,
+            "occQueries": 93279,
+            "repaths": 0
+          }
+        },
+        "nav-hostile-chokepoint": {
+          "baseline": {
+            "sim": {
+              "mean": 1.376,
+              "median": 1.124,
+              "p95": 3.384,
+              "p99": 5.167,
+              "max": 9.034
+            },
+            "pathRequests": 158,
+            "occQueries": 72187,
+            "repaths": 149
+          },
+          "candidate": {
+            "sim": {
+              "mean": 1.362,
+              "median": 1.116,
+              "p95": 3.41,
+              "p99": 5.284,
+              "max": 5.934
+            },
+            "pathRequests": 158,
+            "occQueries": 72187,
+            "repaths": 149
+          }
+        }
+      },
+      "extractionRallyCongestion": {
+        "baselineNoPhasing": {
+          "squadCount": 16,
+          "innerReachedSec": 6.95,
+          "allInsideRallySec": 8.233,
+          "insideRallyPenaltySquadTicks": 4726,
+          "sim": {
+            "mean": 0.646,
+            "median": 0.558,
+            "p95": 0.926,
+            "p99": 1.704,
+            "max": 4.982
+          }
+        },
+        "candidateWithCA03Phasing": {
+          "squadCount": 16,
+          "innerReachedSec": 4.417,
+          "allInsideRallySec": 8.233,
+          "insideRallyPenaltySquadTicks": 352,
+          "sim": {
+            "mean": 0.775,
+            "median": 0.67,
+            "p95": 1.052,
+            "p99": 2.458,
+            "max": 8.249
+          }
+        }
+      },
+      "campaignOccupancy": {
+        "shared1Node": {
+          "mode": "shared",
+          "activeNodeCount": 1,
+          "activeNodes": [
+            "beachhead"
+          ],
+          "sim": {
+            "mean": 0.389,
+            "median": 0.343,
+            "p95": 0.505,
+            "p99": 1.113,
+            "max": 4.68
+          },
+          "nav": {
+            "expandedNodes": 32,
+            "cacheHits": 0,
+            "cacheMisses": 7,
+            "sharedGoalHits": 0,
+            "controlledRepaths": 1,
+            "occupancyQueries": 14317,
+            "occupancyQueryMs": 36.55801999983851
+          }
+        },
+        "independent3NodesLab": {
+          "mode": "independent",
+          "activeNodeCount": 2,
+          "activeNodes": [
+            "beachhead",
+            "wilderness"
+          ],
+          "sim": {
+            "mean": 0.621,
+            "median": 0.6,
+            "p95": 0.792,
+            "p99": 1.436,
+            "max": 4.278
+          },
+          "nav": {
+            "expandedNodes": 48,
+            "cacheHits": 3,
+            "cacheMisses": 11,
+            "sharedGoalHits": 2,
+            "controlledRepaths": 0,
+            "occupancyQueries": 15551,
+            "occupancyQueryMs": 32.01479899990227
+          }
+        }
+      },
+      "partyTransitionLatency": [
+        {
+          "target": "wilderness",
+          "ok": true,
+          "activationSeq": 2,
+          "ms": 3.616
+        },
+        {
+          "target": "outpost",
+          "ok": true,
+          "activationSeq": 3,
+          "ms": 2.236
+        },
+        {
+          "target": "wilderness",
+          "ok": true,
+          "activationSeq": 4,
+          "ms": 1.651
+        },
+        {
+          "target": "beachhead",
+          "ok": true,
+          "activationSeq": 5,
+          "ms": 1.35
+        }
+      ]
+    }
+  }
+}
