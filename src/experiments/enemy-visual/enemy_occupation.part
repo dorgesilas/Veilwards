@@ -1,0 +1,236 @@
+// Viewer-local adapter for ANIM-01's station matching, bounded offsets and gait.
+// The lab builder exposes the target the existing combat loop already picked.
+const enemyOccupationProfiles=Object.freeze({
+ swift:{step:2.65,turn:11.5,cycle:10,reach:.63},
+ wisp:{step:2.20,turn:9,cycle:8.8,reach:.71},
+ brute:{step:1.65,turn:6,cycle:7.6,reach:.79}
+});
+const enemyOccupationTargets=new WeakMap();
+let enemyOccupationTime=-1;
+const enemyOccupationCandidate={x:0,z:0};
+
+function observeEnemyOccupationTarget(enemy,target,distance,range){
+ if(enemyVisualMode!=='full'||distance>range+.48)return;
+ let seen=enemyOccupationTargets.get(enemy);
+ if(!seen){seen={};enemyOccupationTargets.set(enemy,seen);}
+ seen.target=target;seen.range=range;seen.time=state.time;
+}
+
+function enemyOccupationDirection(e){
+ return (e.turnProgress??1)<1&&e.route?.length?e.turnTo:e.heading||0;
+}
+
+function enemyOccupationTarget(e,group,time){
+ const seen=enemyOccupationTargets.get(e);
+ // Use the target of the actual strike before any cosmetic claim.
+ if(seen?.time===time&&group.strikeAt===time)return seen.target;
+ const held=group.target;
+ if(!e.trainingPatrol&&held&&!held.retired&&held.hp>0&&
+    time-(seen?.time??-Infinity)<=.22&&Math.hypot(held.x-e.x,held.z-e.z)<=seen.range+.63)return held;
+ return seen?.time===time&&seen.target.hp>0&&!seen.target.retired?seen.target:null;
+}
+
+function enemyOccupationGroup(e,profile){
+ let group=enemyVisualGroups.get(e.id);
+ if(group?.entity===e)return group;
+ const heading=enemyOccupationDirection(e);
+ group={entity:e,x:e.x,z:e.z,heading,frame:0,lastAttack:e.attack,attackAt:-Infinity,strikeAt:-Infinity,
+  members:[],layout:{soldiers:[]},target:null,nextPlan:-Infinity};
+ for(let slot=0;slot<profile.count;slot++)group.members.push({
+  slot,stationSlot:slot,off:{x:0,z:0},goalX:0,goalZ:0,y:terrain(e.x,e.z),heading,
+  localPhase:(e.id*.61+slot*2.37)%(2*Math.PI),gait:0,localMoving:false,bank:0,
+  visible:false,initialized:false,fall:-Infinity,attackAt:-Infinity
+ });
+ enemyVisualGroups.set(e.id,group);
+ return group;
+}
+
+function syncEnemyOccupationMembers(e,group,count,time){
+ if(group.count===count)return false;
+ group.count=count;
+ for(const m of group.members){
+  if(m.slot<count){
+   if(!m.visible){m.visible=true;m.fall=-Infinity;m.attackAt=-Infinity;m.initialized=false;}
+  }else if(m.visible){
+   m.fall=time;m.fallX=group.x+m.off.x;m.fallZ=group.z+m.off.z;m.visible=false;
+  }
+ }
+ return true;
+}
+
+function observeEnemyOccupationStrike(e,group,time,profile,target){
+ const started=e.attackPulse>0&&(e.attack>group.lastAttack||!Number.isFinite(group.attackAt));
+ group.lastAttack=e.attack;
+ if(!started)return;
+ group.attackAt=time-(.23-e.attackPulse);
+ group.strikeAt=time;
+ group.attackHeading=Math.atan2(e.strikeDir?.x??0,e.strikeDir?.z??1);
+ const cue=target?.time===time?target.target:null;
+ const ux=Math.sin(group.attackHeading),uz=Math.cos(group.attackHeading);
+ // Stagger by arrival at the contact side. Slot identity does not change.
+ const order=group.members.filter(m=>m.visible);
+ order.sort((a,b)=>(b.off.x-a.off.x)*ux+(b.off.z-a.off.z)*uz||a.slot-b.slot);
+ for(let i=0;i<order.length;i++){
+  const m=order[i];
+  m.attackAt=group.attackAt+i*profile.delay;
+  m.attackHeading=group.attackHeading;
+  m.attackTarget=cue;
+ }
+}
+
+function planEnemyOccupation(e,group,count,heading,target,external,ratio,rematch,time){
+ const stations=group.layout.soldiers;
+ if(rematch){
+  stations.length=count;
+  for(let index=0;index<count;index++){
+   const [x,z]=enemyVisualStation(index,count,external,ratio,e.kind);
+   stations[index]=[x*ratio,z*ratio];
+  }
+  const cs=Math.cos(heading),sn=Math.sin(heading);
+  const members=[];
+  for(const m of group.members)if(m.visible){
+   if(!m.initialized){
+    const [x,z]=stations[m.slot],off=localOff(x,z,heading);
+    if(occupationGroundOpen(e,off.x,off.z,0,0))m.off=off;
+    else m.off={x:0,z:0};
+    m.y=terrain(e.x+m.off.x,e.z+m.off.z);m.heading=heading;
+    m.initialized=true;
+   }
+   members.push(m);
+  }
+  if(count>1)assignCoordinatedStations({members,layout:group.layout},cs,sn);
+  else for(const m of members.values())m.stationSlot=0;
+  group.heading=heading;
+ }
+ const reach=enemyOccupationProfiles[e.kind].reach+(ratio-1)*.22;
+ const tx=target?target.x-e.x:0,tz=target?target.z-e.z:0,span=Math.hypot(tx,tz);
+ const ux=span>1e-5?tx/span:0,uz=span>1e-5?tz/span:0;
+ // Advance the line into melee as the authority closes the last tile.
+ // Keep each station's depth, including the Swift's distinct rear rank.
+ const advance=target?clamp(span-reach,-.13,.30*ratio):0;
+ for(const m of group.members){
+  if(!m.visible)continue;
+  const [x,z]=stations[m.stationSlot];
+  const home=localOff(x,z,group.heading);
+  m.goalX=home.x+ux*advance;m.goalZ=home.z+uz*advance;
+ }
+ group.target=target;group.planX=tx;group.planZ=tz;group.nextPlan=time+.22;
+}
+
+function canAdvanceEnemyOccupation(e,m,group,x,z,clearance){
+ for(const other of group.members){
+  if(other===m||!other.visible)continue;
+  const p=other.off;
+  const previous=(m.off.x-p.x)**2+(m.off.z-p.z)**2;
+  if((x-p.x)**2+(z-p.z)**2+1e-8<Math.min(clearance**2,previous))return false;
+ }
+ const target=group.target;
+ if(target){
+  const tx=target.x-e.x,tz=target.z-e.z;
+  const previous=(m.off.x-tx)**2+(m.off.z-tz)**2;
+  const separation=e.kind==='brute'?.52:.38;
+  if((x-tx)**2+(z-tz)**2+1e-8<Math.min(separation**2,previous))return false;
+ }
+ return true;
+}
+
+function advanceEnemyOccupation(e,m,group,dt,speed,floor,clearance){
+ const candidate=enemyOccupationCandidate;
+ const {off,goalX,goalZ}=m;
+ if(Math.abs(off.x-goalX)+Math.abs(off.z-goalZ)<1e-5)return 0;
+ // Direct station path first. A blocked or claimed candidate can take a
+ // short axis step without planning a route or teleporting to the anchor.
+ for(let attempt=0;attempt<3;attempt++){
+  candidate.x=off.x;candidate.z=off.z;
+  const travel=advanceFormationOffset(e,candidate,attempt===1?off.x:goalX,attempt===2?off.z:goalZ,dt,speed,floor);
+  if(travel&&canAdvanceEnemyOccupation(e,m,group,candidate.x,candidate.z,clearance)){
+   off.x=candidate.x;off.z=candidate.z;
+   return travel;
+  }
+ }
+ return 0;
+}
+
+function stepEnemyOccupationMember(e,m,group,dx,dz,traveling,dt,time,profile,ratio){
+ const off=m.off,limit=.98+Math.max(0,ratio-1)*.35;
+ const oldX=off.x-dx,oldZ=off.z-dz;
+ carryArrivalOffset(e,off,dx,dz,limit,false);
+ // Only a discontinuity or a blocked member outside the leash can reach this
+ // guard. Stay on the last valid ground when the anchor permits it.
+ const drift=Math.hypot(oldX,oldZ);
+ if(drift>limit){
+  const x=oldX*limit/drift,z=oldZ*limit/drift;
+  if(occupationGroundOpen(e,x,z,0,0)){off.x=x;off.z=z;}
+ }
+ const anchorSpeed=Math.hypot(dx,dz)/dt;
+ const floor=traveling?Math.min(profile.step,Math.max(.30,anchorSpeed+.09)):.30;
+ advanceEnemyOccupation(e,m,group,dt,profile.step,floor,.20*ratio);
+ const mx=off.x-oldX,mz=off.z-oldZ,distance=Math.hypot(mx,mz);
+ const validTravel=distance<Math.max(.15,profile.step*dt+.025);
+ const threshold=m.localMoving?.075:.145;
+ m.localMoving=validTravel&&distance>dt*threshold;
+ if(validTravel)m.localPhase=(m.localPhase+distance*profile.cycle)%(Math.PI*2);
+ stepOccupationGait(m,dt);
+ const committed=time-m.attackAt<enemyVisualProfiles[e.kind].swing&&m.attackTarget?.hp>0&&!m.attackTarget.retired?
+  m.attackTarget:null;
+ const aim=committed??group.target;
+ let heading=group.heading;
+ if(aim)heading=Math.atan2(aim.x-e.x-off.x,aim.z-e.z-off.z);
+ else if(m.localMoving){
+  const moving=Math.atan2(mx,mz);
+  heading+=clamp(angleDelta(heading,moving),traveling?-.68:-1.2,traveling?.68:1.2);
+ }
+ const turn=angleDelta(m.heading,stepAngle(m.heading,heading,profile.turn*dt));
+ m.heading=angleDelta(0,m.heading+turn);
+ m.bank+=(clamp(turn/(profile.turn*dt),-1,1)-m.bank)*Math.min(1,dt*10);
+ const height=terrain(e.x+off.x,e.z+off.z);
+ m.y+=clamp(height-m.y,-4.2*dt,5.2*dt);
+}
+
+function prepareEnemyOccupation(e,time,dt){
+ const visual=enemyVisualProfiles[e.kind],count=enemyVisualExpectedModels(e,visual);
+ let group=enemyVisualGroups.get(e.id);
+ if(!count&&!group)return null;
+ group=enemyOccupationGroup(e,visual);
+ const roster=syncEnemyOccupationMembers(e,group,count,time);
+ if(!count)return group;
+ const external=enemyVisualExternalModels[e.kind]==='meshy';
+ const ratio=enemyVisualScales[e.kind]/visual.scale;
+ if(!dt&&!roster&&group.external===external&&group.ratio===ratio)return group;
+ const dx=e.x-group.x,dz=e.z-group.z;
+ // Teleports and fixture replacement rebase the cached presentation cleanly.
+ const jump=dx*dx+dz*dz>1.15**2;
+ if(jump)for(const m of group.members)m.initialized=false;
+ observeEnemyOccupationStrike(e,group,time,visual,enemyOccupationTargets.get(e));
+ const target=enemyOccupationTarget(e,group,time);
+ const heading=target?Math.atan2(target.x-e.x,target.z-e.z):enemyOccupationDirection(e);
+ const changed=group.target!==target;
+ const rematch=roster||jump||group.external!==external||group.ratio!==ratio||
+  changed&&!!target||Math.abs(angleDelta(group.heading,heading))>.55;
+ const moved=target&&(target.x-e.x-group.planX)**2+(target.z-e.z-group.planZ)**2>.17**2;
+ if(rematch||changed||moved&&time>=group.nextPlan){
+  // Match from the previously displayed world positions at a turn event.
+  if(dt&&!jump)for(const m of group.members)if(m.initialized&&m.visible){
+   m.off.x-=dx;m.off.z-=dz;
+  }
+  planEnemyOccupation(e,group,count,rematch?heading:group.heading,target,external,ratio,rematch,time);
+  if(dt&&!jump)for(const m of group.members)if(m.visible){m.off.x+=dx;m.off.z+=dz;}
+ }
+ group.external=external;group.ratio=ratio;group.x=e.x;group.z=e.z;
+ if(dt&&!jump){
+  const traveling=Math.hypot(dx,dz)>dt*.075||!!e.route?.length&&!e.navHostileBlocked;
+  const motion=enemyOccupationProfiles[e.kind];
+  for(const m of group.members)if(m.visible)stepEnemyOccupationMember(e,m,group,dx,dz,traveling,dt,time,motion,ratio);
+ }
+ return group;
+}
+
+function updateEnemyOccupation(){
+ if(enemyVisualMode!=='full')return;
+ const time=state.time;
+ syncEnemyVisualBattle(time);
+ if(time===enemyOccupationTime)return;
+ const dt=enemyOccupationTime<0?0:Math.min(.18,time-enemyOccupationTime);
+ enemyOccupationTime=time;
+ for(const e of state.enemies)if(enemyVisualHasRemodel(e))prepareEnemyOccupation(e,time,dt);
+}

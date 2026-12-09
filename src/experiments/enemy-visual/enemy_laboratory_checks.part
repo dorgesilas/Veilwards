@@ -14,7 +14,12 @@ if(enemyLabTestMode)window.__ENEMY_VISUAL_LAB__={
  invincible:enemyLabSetInvincible, swordSweep:enemyVisualSwordSweep,
  state:()=>state, rig:benchmarkRig, environment:()=>benchmarkEnvironment(null),
  checkStats:()=>enemyLabRenderStats(),
- pose:e=>enemyVisualGroups.get(e.id)?.members.map(m=>({...m})),
+ pose:e=>(enemyVisualGroups.get(e.id)?.members??[]).map(m=>({
+  ...m,x:m.off.x,z:m.off.z,yaw:m.heading,p:m.gait,gaitPhase:m.localPhase,attackTarget:m.attackTarget?.id??null
+ })),
+ allyPose:s=>[...(individualVisuals.get(s?.id)?.members.values()??[])].map(m=>({
+  slot:m.slot,stationSlot:m.stationSlot,x:s.x+m.off.x,z:s.z+m.off.z,yaw:m.heading,phase:m.localPhase,gait:m.gait
+ })),
  sections:()=>[...enemyVisualModels].map(([kind,parts])=>({
   kind,scale:enemyVisualScales[kind.replace('meshy-','')],
   height:enemyVisualReferenceHeight*enemyVisualScales[kind.replace('meshy-','')],
@@ -32,7 +37,7 @@ if(enemyLabTestMode)window.__ENEMY_VISUAL_LAB__={
   }),
   triangles:parts.reduce((n,p)=>n+p.geometry.attributes.position.count/3,0)
  })),
- step:(dt=1/30,draw=true)=>{stepEnemyLaboratory();update(dt);if(draw)render(null);},
+ step:(dt=1/30,draw=true)=>{stepEnemyLaboratory();update(dt);updateEnemyOccupation();if(draw)render(null);},
  authority:enemyLabAuthority,
  measure:enemyLabMeasure
 };
@@ -108,8 +113,19 @@ async function enemyLabMeasure({mode,wispModel='procedural',swiftModel='procedur
  const populations={activeEnemies:new BenchmarkStats(),enemies:new BenchmarkStats(),falling:new BenchmarkStats(),
   allies:new BenchmarkStats(),total:new BenchmarkStats(),parts:new BenchmarkStats()};
  const nextFrame=()=>new Promise(resolve=>requestAnimationFrame(resolve));
- function tick(){
-  for(let step=0;step<stepsPerFrame;step++){stepEnemyLaboratory();update(dt);}
+ function tick(capture=null){
+  let controller=0,simulation=0;
+  for(let step=0;step<stepsPerFrame;step++){
+   const started=capture?performance.now():0;
+   stepEnemyLaboratory();update(dt);
+   const updated=capture?performance.now():0;
+   updateEnemyOccupation();
+   if(capture){simulation+=updated-started;controller+=performance.now()-updated;}
+  }
+  if(capture){
+   capture.add('authoritativeSimulation',simulation);
+   capture.add('enemyVisualController',controller);
+  }
  }
  render(null);
  const initial=enemyLabResourceStats();
@@ -125,9 +141,8 @@ async function enemyLabMeasure({mode,wispModel='procedural',swiftModel='procedur
    capture.pathScope='authoritativeSimulation';
    benchmarkCapture=capture;
    const simBefore=state.time;
-   tick();
+   tick(capture);
    const draw=performance.now();
-   capture.add('authoritativeSimulation',draw-begin);
    capture.pathScope=null;
    capture.progression(dt*stepsPerFrame,dt*stepsPerFrame,true,1,simBefore,state.time);
    capture.sampleActivity();

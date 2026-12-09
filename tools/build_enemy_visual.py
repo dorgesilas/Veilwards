@@ -1,4 +1,4 @@
-"""Build the offline EN-VIS-01-MESHY-03 Solo laboratory from the shared engine."""
+"""Build the offline EN-VIS-01-ANIM-01 Solo laboratory from the shared engine."""
 import argparse
 from base64 import b64encode
 import hashlib
@@ -12,7 +12,7 @@ from build import ENGINE_ORDER, source_revision  # noqa: E402
 from prepare_enemy_model import prepare_model  # noqa: E402
 
 LAB = ROOT / "src" / "experiments" / "enemy-visual"
-BUILD_ID = "EN-VIS-01-MESHY-03"
+BUILD_ID = "EN-VIS-01-ANIM-01"
 ARTIFACT = f"Veilwards_{BUILD_ID}_Solo.html"
 THREE_HASHES = {
     "three.core.min.js": "61ba0df005b05991361d040d8ff670e1aadfd0ce7aeebd1fdb0725957a8957de",
@@ -83,6 +83,18 @@ def build(three_directory, output):
         engine, " drawManualTargetOrder();",
         " enemyLabDrawScaleLabels();\n drawManualTargetOrder();",
     )
+    engine = one_replace(
+        engine, " const t=near||(state.training?null:{...CRYSTAL_TILE,beacon:true});if(!t){e.route=[];continue;}const d=dist(e,t);",
+        " const t=near||(state.training?null:{...CRYSTAL_TILE,beacon:true});if(!t){e.route=[];continue;}const d=dist(e,t);"
+        "\n if(!t.beacon)observeEnemyOccupationTarget(e,t,d,meleeRange);",
+    )
+    engine = one_replace(
+        engine, "if(guest)updateGuestPresentation(dt);else update(dt,frameDelta);",
+        """if(guest)updateGuestPresentation(dt);else update(dt,frameDelta);
+  const poseStarted=capture?performance.now():0;
+  updateEnemyOccupation();
+  if(capture)capture.add('enemyVisualController',performance.now()-poseStarted);""",
+    )
     models = {}
     for archetype in ("Swift", "Wisp", "Brute"):
         asset = LAB / "assets" / f"Veilwards_{archetype}_RigidSections.glb"
@@ -91,7 +103,7 @@ def build(three_directory, output):
         )
     experiment = "const enemyVisualExternalAssets=" + json.dumps(models, separators=(",", ":")) + ";\n"
     experiment += "\n".join((LAB / part).read_text(encoding="utf-8") for part in (
-        "enemy_visual.part", "enemy_laboratory.part", "enemy_laboratory_checks.part",
+        "enemy_visual.part", "enemy_occupation.part", "enemy_laboratory.part", "enemy_laboratory_checks.part",
     ))
     engine = one_replace(
         engine, "scheduleFrame();\n})();",

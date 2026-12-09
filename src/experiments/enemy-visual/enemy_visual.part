@@ -20,8 +20,8 @@ const enemyVisualModels=new Map(),enemyVisualBatches=new Map(),enemyVisualGroups
 const enemyVisualExperimentalScales=Object.freeze({swift:1.10,wisp:1.50,brute:1.80});
 const enemyVisualScales={...enemyVisualExperimentalScales};
 const enemyVisualExternalModels={swift:'meshy',wisp:'meshy',brute:'meshy'};
-const enemyVisualHeavyMotion=Object.freeze({turnSpeed:5.4,gaitRate:7.6,lunge:.065,leadArm:.72,otherArm:.28});
-let enemyVisualMode='original',enemyVisualBattle=null,enemyVisualTime=-1,enemyVisualDt=0,enemyVisualFrame=0;
+const enemyVisualHeavyMotion=Object.freeze({lunge:.065,leadArm:.72,otherArm:.28});
+let enemyVisualMode='original',enemyVisualBattle=null,enemyVisualTime=-1,enemyVisualFrame=0;
 let enemyVisualLiving=0,enemyVisualFalling=0,enemyVisualParts=0;
 const enemyVisualProjection=new THREE.Vector3();
 const enemyVisualRoot=new THREE.Quaternion(),enemyVisualLimb=new THREE.Quaternion();
@@ -181,7 +181,7 @@ function buildEnemyVisualModel(kind){
 
 function resetEnemyVisualPresentation(){
  enemyVisualGroups.clear();
- enemyVisualTime=-1;
+ enemyVisualTime=enemyOccupationTime=-1;
  for(const batch of enemyVisualBatches.values()){
   scene.remove(batch);
   batch.dispose();
@@ -203,32 +203,32 @@ function setEnemyVisualScale(kind,ratio){
  if(Object.hasOwn(enemyVisualScales,kind)&&Number.isFinite(ratio))enemyVisualScales[kind]=clamp(ratio,.6,2.2);
 }
 
-function beginEnemyVisualFrame(time){
- if(enemyVisualBattle!==state||time<enemyVisualTime)resetEnemyVisualPresentation();
+function syncEnemyVisualBattle(time){
+ if(enemyVisualBattle!==state||time<enemyVisualTime||time<enemyOccupationTime)resetEnemyVisualPresentation();
  enemyVisualBattle=state;
- enemyVisualDt=enemyVisualTime<0?0:clamp(time-enemyVisualTime,0,.10);
+}
+
+function beginEnemyVisualFrame(time){
+ syncEnemyVisualBattle(time);
  enemyVisualTime=time;
+ if(enemyOccupationTime<0)updateEnemyOccupation();
  enemyVisualFrame++;
  enemyVisualLiving=enemyVisualFalling=enemyVisualParts=0;
  for(const batch of enemyVisualBatches.values())batch.count=0;
 }
 
-function enemyVisualStation(index,count,engagement,external,ratio,kind){
+function enemyVisualStation(index,count,external,ratio,kind){
  if(count<2)return [0,0];
  const side=index===0?-1:1;
  if(count===2){
   const stagger=external&&kind==='wisp'?.068:0;
   const halfWidth=external?.225+Math.max(0,ratio-1)*.065:.194;
   // The inside sword moves forward of the other Wisp's body.
-  return [side*halfWidth,engagement*.11+side*stagger];
+  return [side*halfWidth,side*stagger];
  }
- if(index===2)return [0,(external?-.30:-.24)+engagement*.05];
- return [index===0?-.204:.204,.105+engagement*.085];
+ if(index===2)return [0,external?-.30:-.24];
+ return [side*.204,.105];
 }
-function enemyVisualWalkable(x,z,ground){
- return !blocked(Math.round(x),Math.round(z))&&Math.abs(terrain(x,z)-ground)<=.65;
-}
-
 function writeEnemyVisualPart(part,scale,x,y,z,pitch,scatter,yaw=0,roll=0){
  let batch=enemyVisualBatches.get(part.geometry);
  if(!batch||batch.count===batch.instanceMatrix.count){
@@ -260,30 +260,6 @@ function enemyVisualSwordSweep(progress){
 
 const enemyVisualSwordGuard=Object.freeze(enemyVisualSwordSweep(0));
 
-// Using each member's displayed movement lets a formation take real visual
-// steps through turns even while the authority slows to change direction.
-function stepEnemyVisualGait(member,e,facing,travel,engaged,dt,heavy){
- const x=e.x+member.x,z=e.z+member.z;
- if(!member.initialized){member.drawX=x;member.drawZ=z;member.yaw=facing;return;}
- if(dt<=0)return;
- const dx=x-member.drawX,dz=z-member.drawZ;
- member.drawX=x;member.drawZ=z;
- const distance=Math.hypot(dx,dz);
- // Discontinuous fixture poses should never sprint the gait cycle.
- const paced=distance<.9?distance:0;
- const pathFacing=travel&&paced>.001?
-  facing+clamp(angleDelta(facing,Math.atan2(dx,dz)),-.48,.48)*.72:facing;
- const turnLimit=(heavy?.turnSpeed??7.5)*dt;
- const turn=clamp(angleDelta(member.yaw,pathFacing),-turnLimit,turnLimit);
- member.yaw+=turn;
- const motion=clamp(paced/(dt*Math.max(.48,e.speed*.82)),0,engaged?.45:1);
- const step=clamp(Math.abs(turn)/(dt*8),0,.65);
- member.gaitPhase=(member.gaitPhase+paced*(heavy?.gaitRate??9)+Math.abs(turn)*.67)%(2*Math.PI);
- const mix=1-Math.exp(-11*dt);
- member.p+=(Math.max(motion,step)-member.p)*mix;
- member.bank+=(turn/turnLimit-member.bank)*mix;
-}
-
 const enemyVisualSoleMatrix=new THREE.Matrix4();
 function enemyVisualBootFloor(sections,gait){
  const m=enemyVisualSoleMatrix.makeRotationFromQuaternion(enemyVisualRoot).elements;
@@ -298,95 +274,62 @@ function enemyVisualBootFloor(sections,gait){
  return lowest;
 }
 
+function prepareEnemyBasicPose(e,time,profile,external,ratio){
+ const count=enemyVisualExpectedModels(e,profile);
+ if(!count&&!enemyVisualGroups.has(e.id))return null;
+ const group=enemyOccupationGroup(e,profile);
+ syncEnemyOccupationMembers(e,group,count,time);
+ observeEnemyOccupationStrike(e,group,time,profile,null);
+ const walk=walkingVisual(e,true),heading=e.heading||0;
+ group.x=e.x;group.z=e.z;
+ for(const m of group.members){
+  if(!m.visible)continue;
+  const [x,z]=enemyVisualStation(m.slot,count,external,ratio,e.kind);
+  const off=localOff(x*ratio,z*ratio,heading);
+  m.off=occupationGroundOpen(e,off.x,off.z,0,0)?off:{x:0,z:0};
+  m.y=terrain(e.x+m.off.x,e.z+m.off.z);
+  m.heading=heading;m.gait=Number(walk.moving);m.localPhase=walk.phase;
+ }
+ return group;
+}
+
 function drawEnemyVisual(e,time){
- const profile=enemyVisualProfiles[e.kind],living=enemyVisualExpectedModels(e,profile);
+ const profile=enemyVisualProfiles[e.kind];
  const external=enemyVisualExternalModels[e.kind]==='meshy';
  const heavy=external&&e.kind==='brute'?enemyVisualHeavyMotion:null;
  const model=external?'meshy-'+e.kind:e.kind;
  const scale=enemyVisualScales[e.kind]*enemyVisualReferenceHeight;
  const ratio=enemyVisualScales[e.kind]/profile.scale;
- let group=enemyVisualGroups.get(e.id);
- if(!group||group.entity!==e){
-  if(living===0)return;
-  group={entity:e,lastAttack:e.attack,attackAt:-Infinity,attackHeading:e.heading||0,
-   stationHeading:e.heading||0,engagement:0,frame:0,members:Array.from({length:profile.count},(_,i)=>({
-    x:0,z:0,y:0,yaw:e.heading||0,p:0,bank:0,drawX:e.x,drawZ:e.z,
-    visible:false,initialized:false,fall:-Infinity,gaitPhase:(e.id*.61+i*2.37)%(2*Math.PI)
-   }))};
-  enemyVisualGroups.set(e.id,group);
- }
+ const full=enemyVisualMode==='full';
+ const group=full?prepareEnemyOccupation(e,time,0):prepareEnemyBasicPose(e,time,profile,external,ratio);
+ if(!group)return;
  group.frame=enemyVisualFrame;
- const full=enemyVisualMode==='full',dt=enemyVisualDt,heading=e.heading||0;
  const ground=terrain(e.x,e.z);
- if(living>0&&e.attackPulse>0&&(e.attack>group.lastAttack||!Number.isFinite(group.attackAt))){
-  group.attackAt=time-(.23-e.attackPulse);
-  group.attackHeading=Math.atan2(e.strikeDir?.x??0,e.strikeDir?.z??1);
- }
- group.lastAttack=e.attack;
- const attackAge=time-group.attackAt;
- const walking=walkingVisual(e,true);
- const engaged=full&&attackAge<e.rate+.14&&!walking.moving;
- group.engagement+=(Number(engaged)-group.engagement)*(1-Math.exp(-8*dt));
- group.stationHeading=full?stepAngle(group.stationHeading,engaged?group.attackHeading:heading,5*dt):heading;
- const sin=Math.sin(group.stationHeading),cos=Math.cos(group.stationHeading);
- const plannedHeading=(e.turnProgress??1)<1&&e.route?.length?e.turnTo:heading;
  const view=enemyVisualProjection.set(e.x-MAP_CENTER.x,ground+.25,e.z-(H-1)/2).project(camera);
  const margin=4/cameraRig.span;
- const onScreen=Math.abs(view.x)<1+margin&&Math.abs(view.y)<1+margin;
- for(let index=0;index<group.members.length;index++){
-  const m=group.members[index];
-  if(index<living){
-   if(!m.visible){m.fall=-Infinity;m.visible=true;}
-  }else if(m.visible){
-   m.fall=time;m.fallX=e.x+m.x;m.fallZ=e.z+m.z;m.visible=false;
-  }
+ if(Math.abs(view.x)>=1+margin||Math.abs(view.y)>=1+margin)return;
+ let sections=enemyVisualModels.get(model);
+ if(!sections){sections=buildEnemyVisualModel(model);enemyVisualModels.set(model,sections);}
+ for(const [index,m] of group.members.entries()){
   const falling=time-m.fall;
   if(!m.visible&&falling>=profile.collapse)continue;
-  const delay=full?index*profile.delay:0;
-  const strikeAge=attackAge-delay;
-  const swingProgress=m.visible&&strikeAge>=0&&strikeAge<profile.swing?strikeAge/profile.swing:0;
-  const strike=Math.sin(Math.PI*swingProgress)**2;
-  if(m.visible){
-   const [sx,sz]=enemyVisualStation(index,living,group.engagement,external,ratio,e.kind);
-   let dx=(sx*cos+sz*sin)*ratio,dz=(sz*cos-sx*sin)*ratio;
-   if(full){
-    const lunge=(heavy?.lunge??profile.lunge)*strike*ratio;
-    dx+=Math.sin(group.attackHeading)*lunge;dz+=Math.cos(group.attackHeading)*lunge;
-    if(!engaged&&m.initialized){
-     // Shift weight into the turn before the body finishes facing the path.
-     const turnStep=.083*ratio*clamp(angleDelta(m.yaw,plannedHeading),-1,1);
-     dx+=Math.cos(m.yaw)*turnStep;dz-=Math.sin(m.yaw)*turnStep;
-    }
-   }
-   if(!enemyVisualWalkable(e.x+dx,e.z+dz,ground)){
-    dx*=.46;dz*=.46;
-    if(!enemyVisualWalkable(e.x+dx,e.z+dz,ground)){dx=0;dz=0;}
-   }
-   const mix=full&&m.initialized?1-Math.exp(-13*dt):1;
-   m.x+=(dx-m.x)*mix;m.z+=(dz-m.z)*mix;
-   if(!enemyVisualWalkable(e.x+m.x,e.z+m.z,ground)){m.x=dx;m.z=dz;}
-   const footY=terrain(e.x+m.x,e.z+m.z);
-   m.y=m.initialized?m.y+clamp(footY-m.y,-4.8*dt,5.8*dt):footY;
-   const facing=full&&engaged?group.attackHeading:heading;
-   if(full)stepEnemyVisualGait(m,e,facing,walking.moving,engaged,dt,heavy);
-   else{m.yaw=facing;m.p=Number(walking.moving);}
-   m.initialized=true;
-  }
-  if(!onScreen)continue;
   if(m.visible)enemyVisualLiving++;else enemyVisualFalling++;
   const fall=m.visible?0:clamp(falling/profile.collapse,0,1);
-  const freeze=1-fall,phase=full?m.gaitPhase:walking.phase;
-  const gait=Math.sin(phase)*m.p*profile.stride*freeze*(external?.62:1);
-  const idle=full?Math.sin(time*(e.kind==='brute'?2.3:3.2)+e.id*.61+index*2.37)*profile.idle*(1-m.p)*freeze:0;
-  const tilt=.015+m.p*.052+strike*.14+fall*fall*1.18;
+  const freeze=1-fall;
+  const strikeAge=time-(full?m.attackAt:group.attackAt);
+  const swingProgress=m.visible&&strikeAge>=0&&strikeAge<profile.swing?strikeAge/profile.swing:0;
+  const strike=Math.sin(Math.PI*swingProgress)**2;
+  const gait=Math.sin(m.localPhase)*m.gait*profile.stride*freeze*(external?.62:1);
+  const idle=full?Math.sin(time*(e.kind==='brute'?2.3:3.2)+e.id*.61+index*2.37)*profile.idle*(1-m.gait)*freeze:0;
+  const tilt=.015+m.gait*.052+strike*.14+fall*fall*1.18;
   const roll=idle*.45+m.bank*.105*freeze+fall*.42*(index%2?1:-1);
-  enemyVisualRoot.setFromEuler(enemyVisualEuler.set(tilt,m.yaw,roll));
+  enemyVisualRoot.setFromEuler(enemyVisualEuler.set(tilt,m.heading,roll));
   const modelScale=scale*(1-.23*fall*fall);
-  const gridX=m.visible?e.x+m.x:m.fallX,gridZ=m.visible?e.z+m.z:m.fallZ;
-  const baseX=gridX-MAP_CENTER.x,baseZ=gridZ-(H-1)/2;
+  const gridX=m.visible?e.x+m.off.x:m.fallX,gridZ=m.visible?e.z+m.off.z:m.fallZ;
+  const lunge=full?(heavy?.lunge??profile.lunge)*strike*ratio:0;
+  const attackHeading=m.attackHeading??m.heading;
+  const baseX=gridX-MAP_CENTER.x+Math.sin(attackHeading)*lunge,baseZ=gridZ-(H-1)/2+Math.cos(attackHeading)*lunge;
   const compression=tileCompressionAt(Math.round(gridX),Math.round(gridZ),time);
-  let sections=enemyVisualModels.get(model);
-  if(!sections){sections=buildEnemyVisualModel(model);enemyVisualModels.set(model,sections);}
   const lift=external&&m.visible?-enemyVisualBootFloor(sections,gait)*modelScale:(Math.abs(gait)*.037+idle*.06)*ratio;
   const y=m.y-.85*compression+.010*ratio+lift-.118*fall*fall*ratio;
   for(let j=0;j<sections.length;j++){
@@ -408,7 +351,7 @@ function drawEnemyVisual(e,time){
 function finishEnemyVisualFrame(time,capture){
  for(const [id,group] of enemyVisualGroups){
   if(group.frame!==enemyVisualFrame&&group.entity.hp<=0&&enemyVisualHasRemodel(group.entity))drawEnemyVisual(group.entity,time);
-  if(group.frame!==enemyVisualFrame||!group.members.some(m=>m.visible||time-m.fall<enemyVisualProfiles[group.entity.kind].collapse)){
+  if(group.frame!==enemyVisualFrame||group.members.every(m=>!m.visible&&time-m.fall>=enemyVisualProfiles[group.entity.kind].collapse)){
    enemyVisualGroups.delete(id);
   }
  }
