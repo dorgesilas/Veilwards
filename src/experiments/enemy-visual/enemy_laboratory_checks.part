@@ -1,7 +1,9 @@
 // Opt-in fixed-step capture for comparable browser measurements and assertions.
 const enemyLabTestMode=bootParams.get('enemyLabTest')==='1';
 if(enemyLabTestMode)window.__ENEMY_VISUAL_LAB__={
- modes:setEnemyVisualMode, prepare:enemyLabPrepareScenario, focus:enemyLabFocus,
+ modes:setEnemyVisualMode, wispModel:setEnemyVisualWispModel,
+ asset:()=>({sha256:enemyVisualMeshyAsset.sourceSha256,triangles:enemyVisualMeshyAsset.triangles,hornHeight:enemyVisualMeshyAsset.hornHeight}),
+ batches:()=>[...enemyVisualBatches.values()], prepare:enemyLabPrepareScenario, focus:enemyLabFocus,
  draw:()=>render(null), lineup:enemyLabLineup, clear:enemyLabClear, hp:enemyLabSetHealth,
  fractions:enemyVisualExpectedModels, radius:navFootprintRadius,
  invincible:enemyLabSetInvincible, swordSweep:enemyVisualSwordSweep,
@@ -9,7 +11,8 @@ if(enemyLabTestMode)window.__ENEMY_VISUAL_LAB__={
  checkStats:()=>enemyLabRenderStats(),
  pose:e=>enemyVisualGroups.get(e.id)?.members.map(m=>({...m})),
  sections:()=>[...enemyVisualModels].map(([kind,parts])=>({
-  kind,scale:enemyVisualProfiles[kind].scale,height:enemyVisualReferenceHeight*enemyVisualProfiles[kind].scale,
+  kind,scale:enemyVisualProfiles[kind==='meshy-wisp'?'wisp':kind].scale,
+  height:enemyVisualReferenceHeight*enemyVisualProfiles[kind==='meshy-wisp'?'wisp':kind].scale,
   sections:parts.length,equipment:parts.flatMap(part=>part.equipment?[part.equipment]:[]),
   eye:enemyLabEyeShape(parts),
   accentOnlyRed:parts.every(({geometry})=>{
@@ -25,14 +28,18 @@ if(enemyLabTestMode)window.__ENEMY_VISUAL_LAB__={
   triangles:parts.reduce((n,p)=>n+p.geometry.attributes.position.count/3,0)
  })),
  step:(dt=1/30,draw=true)=>{stepEnemyLaboratory();update(dt);if(draw)render(null);},
- authority:()=>({
+ authority:enemyLabAuthority,
+ measure:enemyLabMeasure
+};
+
+function enemyLabAuthority(){
+ return {
   time:state.time,map:activeMapId,defeated:state.defeated,nav:[navOptimizationEnabled,navOccupancyEnabled],
   enemies:state.enemies.map(e=>[e.id,e.kind,e.x,e.z,e.hp,e.damage,e.speed,e.rate,e.attack,e.attackPulse,e.heading,e.route.map(p=>[p.x,p.z]),e.navOccupancyMult,e.navHostileBlocked]),
   allies:state.squads.map(u=>[u.id,u.x,u.z,u.hp,u.alive,u.soldiers,u.attack,u.route.map(p=>[p.x,p.z])]),
   ledger:combatLedger().events.map(e=>[e.event,e.kind,e.time,e.actorId,e.targetId,e.amount,e.actionId])
- }),
- measure:enemyLabMeasure
-};
+ };
+}
 
 function enemyLabEyeShape(parts){
  const points=new Map();
@@ -75,9 +82,10 @@ function enemyLabResourceStats(){
  return {...enemyLabRenderStats(),sceneMaterials:materials.size,geometries:renderer.info.memory.geometries,heap:benchmarkReadMemory()};
 }
 
-async function enemyLabMeasure({mode,workload,quantity,frames,warmup=10,stepsPerFrame=1,shadows=false,shadowSize,resolution='performance'}){
+async function enemyLabMeasure({mode,wispModel='procedural',workload,quantity,frames,warmup=10,stepsPerFrame=1,includeAuthority=false,shadows=false,shadowSize,resolution='performance'}){
  if(!enemyLabTestMode)throw new Error('Enable fixed-step test mode to capture.');
  setEnemyVisualMode(mode);
+ setEnemyVisualWispModel(wispModel);
  enemyLabPrepareScenario(workload,quantity);
  benchmarkSetShadow(shadows);
  if(shadowSize)benchmarkResizeShadowMap(shadowSize,shadowSize);
@@ -123,8 +131,9 @@ async function enemyLabMeasure({mode,workload,quantity,frames,warmup=10,stepsPer
  }
  const end=enemyLabResourceStats();
  const rig=benchmarkRig(),scheduledEnemies=state.enemies.length;
+ const authority=includeAuthority?enemyLabAuthority():undefined;
  enemyLabClear();render(null);
  const cleared=enemyLabResourceStats();
- return {mode,workload,quantity,scheduledEnemies,frames,warmup,stepsPerFrame,rig,initial,end,cleared,
+ return {mode,wispModel,workload,quantity,scheduledEnemies,authority,frames,warmup,stepsPerFrame,rig,initial,end,cleared,
   populations:Object.fromEntries(Object.entries(populations).map(([k,v])=>[k,v.report()])),capture:report};
 }

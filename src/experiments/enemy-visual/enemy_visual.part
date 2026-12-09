@@ -17,6 +17,7 @@ const enemyVisualEyeRing=Array.from({length:12},(_,i)=>{
 });
 const enemyVisualWhite=new THREE.Color(0xffffff);
 const enemyVisualModels=new Map(),enemyVisualBatches=new Map(),enemyVisualGroups=new Map();
+let enemyVisualWispModel='procedural';
 let enemyVisualMode='original',enemyVisualBattle=null,enemyVisualTime=-1,enemyVisualDt=0,enemyVisualFrame=0;
 let enemyVisualLiving=0,enemyVisualFalling=0,enemyVisualParts=0;
 const enemyVisualProjection=new THREE.Vector3();
@@ -38,7 +39,7 @@ function enemyVisualHasRemodel(e){
 function buildEnemyVisualModel(kind){
  const shell=enemyVisualPalette;
  const results=[];
- function section(x,y,z,build,equipment=null){
+ function section(x,y,z,build,equipment=null,sole=null){
   const points=[],colors=[];
   const a=new THREE.Vector3(),b=new THREE.Vector3(),normal=new THREE.Vector3();
   function face(vertices,color,unshaded=false){
@@ -83,13 +84,37 @@ function buildEnemyVisualModel(kind){
     if(socket)face([aperture[i],socket[i],socket[next],aperture[next]],shell.body);
    }
   }
-  build({plate,box,eye});
+  build({plate,box,eye,points,colors});
   const geometry=new THREE.BufferGeometry();
   geometry.setAttribute('position',new THREE.Float32BufferAttribute(points,3));
   geometry.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
   geometry.computeBoundingSphere();
   geometry.userData.enemyShadowCaster=results.length===0;
-  results.push({x,y,z,geometry,equipment});
+  results.push({x,y,z,geometry,equipment,sole});
+ }
+ function paintSword(box,x,y,z){
+  box(x,y,z+.054,.043,.045,.152,shell.armor);
+  box(x,y,z+.124,.127,.047,.040,shell.armor);
+  box(x,y,z+.303,.075,.032,.325,shell.edge);
+ }
+ if(kind==='meshy-wisp'){
+  const floats=encoded=>new Float32Array(Uint8Array.from(atob(encoded),c=>c.charCodeAt(0)).buffer);
+  for(const part of enemyVisualMeshyAsset.parts){
+   const [x,y,z]=part.pivot;
+   section(x,y,z,({box,points,colors})=>{
+    const vertices=floats(part.positions),colorsIn=floats(part.colors),normals=floats(part.normals);
+    for(let i=0;i<vertices.length;i+=3){
+     points.push(vertices[i],vertices[i+1],vertices[i+2]);
+     const r=colorsIn[i],g=colorsIn[i+1],b=colorsIn[i+2];
+     const sun=normals[i]*paintedUnitSun.x+normals[i+1]*paintedUnitSun.y+normals[i+2]*paintedUnitSun.z;
+     const tone=r>.9&&g<.08&&b<.08?1:clamp(.83+sun*.23,.56,1.07);
+     colors.push(r*tone,g*tone,b*tone);
+    }
+    if(part.grip)paintSword(box,...part.grip);
+   },part.grip?'sword':null,part.sole);
+   results.at(-1).geometry.userData.meshySection=part.name;
+  }
+  return results;
  }
  const brute=kind==='brute',swift=kind==='swift',wisp=kind==='wisp';
  section(0,0,0,({plate,eye})=>{
@@ -134,9 +159,7 @@ function buildEnemyVisualModel(kind){
     plate(side*.052,-reach/2,.026,.153,reach,.158,shell.body,{top:1.13,bottom:1.16,bevel:.69,depthShift:-.068});
     if(sword){
      // A single short sword fused into the weapon-arm batch. Grip, guard and blade.
-     box(.063,-.345,.096,.043,.045,.152,shell.armor);
-     box(.063,-.345,.166,.127,.047,.040,shell.armor);
-     box(.063,-.345,.345,.075,.032,.325,shell.edge);
+     paintSword(box,.063,-.345,.042);
     }else{
      plate(-.057,-.376,.064,.169,.128,.162,shell.body,{top:.89,bottom:.80,bevel:.46});
     }
@@ -167,6 +190,10 @@ function setEnemyVisualMode(mode){
  resetEnemyVisualPresentation();
 }
 
+function setEnemyVisualWispModel(model){
+ if(model==='meshy'||model==='procedural')enemyVisualWispModel=model;
+}
+
 function beginEnemyVisualFrame(time){
  if(enemyVisualBattle!==state||time<enemyVisualTime)resetEnemyVisualPresentation();
  enemyVisualBattle=state;
@@ -177,9 +204,9 @@ function beginEnemyVisualFrame(time){
  for(const batch of enemyVisualBatches.values())batch.count=0;
 }
 
-function enemyVisualStation(index,count,engagement){
+function enemyVisualStation(index,count,engagement,meshy){
  if(count<2)return [0,0];
- if(count===2)return [index===0?-.194:.194,engagement*.11];
+ if(count===2)return [(index===0?-1:1)*(meshy?.225:.194),engagement*.11];
  if(index===2)return [0,-.24+engagement*.05];
  return [index===0?-.204:.204,.105+engagement*.085];
 }
@@ -241,8 +268,24 @@ function stepEnemyVisualGait(member,e,facing,travel,engaged,dt){
  member.bank+=(clamp(turn/(dt*7.5),-1,1)-member.bank)*mix;
 }
 
+const enemyVisualSoleMatrix=new THREE.Matrix4();
+function enemyVisualBootFloor(sections,gait){
+ const m=enemyVisualSoleMatrix.makeRotationFromQuaternion(enemyVisualRoot).elements;
+ let lowest=Infinity;
+ for(let index=1;index<sections.length;index+=2){
+  const leg=sections[index],pitch=index===1?-gait:gait;
+  const sn=Math.sin(pitch),cs=Math.cos(pitch);
+  const pivot=m[1]*leg.x+m[5]*leg.y+m[9]*leg.z;
+  const y=m[5]*cs+m[9]*sn,z=m[9]*cs-m[5]*sn;
+  for(const point of leg.sole)lowest=Math.min(lowest,pivot+m[1]*point[0]+y*point[1]+z*point[2]);
+ }
+ return lowest;
+}
+
 function drawEnemyVisual(e,time){
  const profile=enemyVisualProfiles[e.kind],living=enemyVisualExpectedModels(e,profile);
+ const meshy=e.kind==='wisp'&&enemyVisualWispModel==='meshy';
+ const model=meshy?'meshy-wisp':e.kind;
  let group=enemyVisualGroups.get(e.id);
  if(!group||group.entity!==e){
   if(living===0)return;
@@ -286,7 +329,7 @@ function drawEnemyVisual(e,time){
   const swingProgress=m.visible&&strikeAge>=0&&strikeAge<profile.swing?strikeAge/profile.swing:0;
   const strike=Math.sin(Math.PI*swingProgress)**2;
   if(m.visible){
-   const [sx,sz]=enemyVisualStation(index,living,group.engagement);
+   const [sx,sz]=enemyVisualStation(index,living,group.engagement,meshy);
    let dx=sx*cos+sz*sin,dz=sz*cos-sx*sin;
    if(full){
     const lunge=profile.lunge*strike;
@@ -315,7 +358,7 @@ function drawEnemyVisual(e,time){
   if(m.visible)enemyVisualLiving++;else enemyVisualFalling++;
   const fall=m.visible?0:clamp(falling/profile.collapse,0,1);
   const freeze=1-fall,phase=full?m.gaitPhase:walking.phase;
-  const gait=Math.sin(phase)*m.p*profile.stride*freeze;
+  const gait=Math.sin(phase)*m.p*profile.stride*freeze*(meshy?.62:1);
   const idle=full?Math.sin(time*(e.kind==='brute'?2.3:3.2)+e.id*.61+index*2.37)*profile.idle*(1-m.p)*freeze:0;
   const tilt=.015+m.p*.052+strike*.14+fall*fall*1.18;
   const roll=idle*.45+m.bank*.105*freeze+fall*.42*(index%2?1:-1);
@@ -324,14 +367,16 @@ function drawEnemyVisual(e,time){
   const gridX=m.visible?e.x+m.x:m.fallX,gridZ=m.visible?e.z+m.z:m.fallZ;
   const baseX=gridX-MAP_CENTER.x,baseZ=gridZ-(H-1)/2;
   const compression=tileCompressionAt(Math.round(gridX),Math.round(gridZ),time);
-  const y=m.y-.85*compression+.010+Math.abs(gait)*.037+idle*.06-.118*fall*fall;
-  let sections=enemyVisualModels.get(e.kind);
-  if(!sections){sections=buildEnemyVisualModel(e.kind);enemyVisualModels.set(e.kind,sections);}
+  let sections=enemyVisualModels.get(model);
+  if(!sections){sections=buildEnemyVisualModel(model);enemyVisualModels.set(model,sections);}
+  const lift=meshy&&m.visible?-enemyVisualBootFloor(sections,gait)*modelScale:Math.abs(gait)*.037+idle*.06;
+  const y=m.y-.85*compression+.010+lift-.118*fall*fall;
   for(let j=0;j<sections.length;j++){
    const part=sections[j],side=j<3?-1:1;
    if(part.equipment==='sword'){
     const sweep=swingProgress?enemyVisualSwordSweep(swingProgress):enemyVisualSwordGuard;
-    writeEnemyVisualPart(part,modelScale,baseX,y,baseZ,sweep.pitch-gait*.55+idle,fall,sweep.yaw,sweep.roll);
+    if(meshy)writeEnemyVisualPart(part,modelScale,baseX,y,baseZ,sweep.pitch*.72+gait*.55+idle,fall,-sweep.yaw*.64,-sweep.roll*.35);
+    else writeEnemyVisualPart(part,modelScale,baseX,y,baseZ,sweep.pitch-gait*.55+idle,fall,sweep.yaw,sweep.roll);
    }else{
     const pitch=j===0?0:j%2?gait*side:-gait*side-(j===4?1:.53)*strike*profile.arm+idle;
     writeEnemyVisualPart(part,modelScale,baseX,y,baseZ,pitch,fall);

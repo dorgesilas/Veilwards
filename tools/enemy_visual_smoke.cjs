@@ -4,7 +4,7 @@ const path = require('node:path');
 const { chromium } = require('playwright-core');
 
 const root = path.resolve(__dirname, '..');
-const artifact = process.env.ENEMY_VISUAL_HTML || path.join(root, 'dist', 'Veilwards_EN-VIS-01-P01-C02_Solo.html');
+const artifact = process.env.ENEMY_VISUAL_HTML || path.join(root, 'dist', 'Veilwards_EN-VIS-01-MESHY-01_Solo.html');
 const base = process.argv[2] || 'http://127.0.0.1:3000/';
 const evidence = process.argv[3] || path.join(root, 'test-results', 'enemy-visual');
 const screenshot = (page, name) => page.screenshot({ path: path.join(evidence, name + '.png') });

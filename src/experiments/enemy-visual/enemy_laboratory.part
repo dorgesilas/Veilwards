@@ -21,6 +21,7 @@ function enemyLabFocus(x,z,span){
 }
 function enemyLabTarget(){return state.enemies.find(e=>String(e.id)===$('enemyLabTarget').value);}
 function enemyLabRefresh(){
+ $('enemyLabWispModel').disabled=enemyVisualMode==='original';
  $('enemyLabInvincible').checked=!!state.enemyLabInvincible;
  const picker=$('enemyLabTarget'),previous=picker.value;
  const key=state.enemies.map(e=>e.id+':'+e.kind).join(',');
@@ -218,7 +219,7 @@ function stepEnemyLaboratory(){
 
 function startEnemyLaboratory(){
  stage.classList.add('enemy-visual-lab');
- document.querySelector('.brand small').textContent='EN-VIS-01 · P01-C02';
+ document.querySelector('.brand small').textContent='EN-VIS-01 · MESHY-01';
  $('trainingPanel').setAttribute('aria-label','Enemy Visual Laboratory');
  $('trainingPanel').querySelector('.trainingPanelTop strong').textContent='ENEMY VISUAL LAB';
  $('trainingPanel').querySelector('.trainingPanelTop strong').title='Enemy Visual Training Ground';
@@ -235,11 +236,15 @@ function startEnemyLaboratory(){
  $('resetBtn').textContent='Reset lab';
  $('resetBtn').onclick=()=>net.frameFatal?exitFrameFailure():runLocalMutation('enemy-lab-reset',()=>{
   if(benchmarkRun)benchmarkFinishRun('mode-changed');
-  $('enemyLabMode').value='full';setEnemyVisualMode('full');$('enemyLabQuantity').value='1';enemyLabLineup();
+  $('enemyLabMode').value='full';setEnemyVisualMode('full');$('enemyLabWispModel').value='procedural';setEnemyVisualWispModel('procedural');$('enemyLabQuantity').value='1';enemyLabLineup();
  });
  $('enemyLabMode').onchange=()=>{
   if(benchmarkRun){$('enemyLabMode').value=enemyVisualMode;return;}
   setEnemyVisualMode($('enemyLabMode').value);enemyLabRefresh();
+ };
+ $('enemyLabWispModel').onchange=()=>{
+  if(benchmarkRun){$('enemyLabWispModel').value=enemyVisualWispModel;return;}
+  setEnemyVisualWispModel($('enemyLabWispModel').value);
  };
  $('enemyLabSpawnButtons').onclick=event=>{
   const kind=event.target.dataset.kind;

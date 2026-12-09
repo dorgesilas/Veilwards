@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const { createHash } = require('node:crypto');
 const { chromium } = require('playwright-core');
 
 const base = process.argv[2] || 'http://127.0.0.1:3000/';
@@ -19,6 +20,14 @@ const workloads = [
   ['stress', 100, 180, 10],
 ];
 const modes = ['original', 'basic', 'full'];
+const compareWisp = process.argv.includes('--compare-wisp');
+const wispWorkloads = [
+  ['idle', 60, 24, 4],
+  ['march', 60, 24, 4],
+  ['turns', 60, 24, 4],
+  ['combat', 36, 30, 5],
+  ['dense', 200, 24, 4],
+];
 
 async function main() {
   const browser = await chromium.launch({
@@ -28,7 +37,7 @@ async function main() {
   const sessions = [];
   const errors = [];
   try {
-    for (const profile of profiles) {
+    for (const profile of compareWisp ? profiles.slice(1) : profiles) {
       const { width, height, deviceScaleFactor } = profile;
       const mobile = profile.name === 'mobile-oriented';
       const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor, isMobile: mobile, hasTouch: mobile });
@@ -38,22 +47,32 @@ async function main() {
       const environment = await page.evaluate(() => window.__ENEMY_VISUAL_LAB__.environment());
       const session = { profile, environment, cells: [] };
       sessions.push(session);
-      const selected = mobile ? workloads : [workloads[0]];
+      const selected = compareWisp ? wispWorkloads : mobile ? workloads : [workloads[0]];
       for (const [index, [workload, quantity, frames, stepsPerFrame]] of selected.entries()) {
-        const order = index % 2 ? [...modes].reverse() : modes;
-        for (const mode of order) {
+        const variants = compareWisp
+          ? ['procedural', 'meshy'].map(wispModel => ({ mode: 'full', wispModel }))
+          : modes.map(mode => ({ mode }));
+        if (index % 2) variants.reverse();
+        let matchedAuthority;
+        for (const { mode, wispModel } of variants) {
           const cell = await page.evaluate(config => window.__ENEMY_VISUAL_LAB__.measure(config),
-            { workload, quantity, mode, frames, stepsPerFrame, warmup: 8,
+            { workload, quantity, mode, wispModel, frames, stepsPerFrame, warmup: 8, includeAuthority: compareWisp,
               shadows: profile.shadows, shadowSize: profile.shadowSize, resolution: profile.resolution });
           assert.equal(cell.scheduledEnemies, quantity);
           assert.equal(cell.cleared.enemies, 0);
           assert.equal(cell.cleared.groups, 0);
           assert.equal(cell.cleared.capacity, 0);
           assert.deepEqual(errors, []);
+          if (compareWisp) {
+            const digest = createHash('sha256').update(JSON.stringify(cell.authority)).digest('hex');
+            if (matchedAuthority) assert.equal(digest, matchedAuthority);
+            matchedAuthority = cell.authoritySha256 = digest;
+            delete cell.authority;
+          }
           session.cells.push(cell);
           fs.mkdirSync(require('node:path').dirname(output), { recursive: true });
           fs.writeFileSync(output, JSON.stringify({ sessions }, null, 2) + '\n');
-          process.stdout.write([profile.name, workload, quantity, mode].join(' ') + '\n');
+          process.stdout.write([profile.name, workload, quantity, wispModel || mode].join(' ') + '\n');
         }
       }
       await page.close();
