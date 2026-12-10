@@ -1,9 +1,12 @@
 // EN-VIS-01 presentation. Dependencies are the existing scene, batch helpers,
 // display gait, terrain sampler, clock and projection. Enemy records are read-only.
 const enemyVisualProfiles=Object.freeze({
- swift:{scale:.90,count:3,stride:.42,idle:.015,delay:.052,swing:.25,lunge:.05,collapse:.32,arm:.92},
- wisp:{scale:1.20,count:2,stride:.47,idle:.037,delay:.080,swing:.36,lunge:.04,collapse:.37,arm:.55},
- brute:{scale:1.50,count:1,stride:.31,idle:.070,delay:0,swing:.42,lunge:.10,collapse:.54,arm:1.52}
+ swift:{scale:.90,count:3,stride:.42,idle:.015,delay:.034,swing:.25,lunge:.05,collapse:.32,arm:.92,
+  cue:{prepare:.18,release:.055,follow:.07,recover:.15,makeup:.06,armLoad:.34,weight:.07}},
+ wisp:{scale:1.20,count:2,stride:.47,idle:.037,delay:.057,swing:.36,lunge:.04,collapse:.37,arm:.55,
+  cue:{prepare:.37,release:.10,follow:.12,recover:.24,makeup:.075,armLoad:.26,weight:.10}},
+ brute:{scale:1.50,count:1,stride:.31,idle:.070,delay:0,swing:.42,lunge:.10,collapse:.54,arm:1.52,
+  cue:{prepare:.46,release:.12,follow:.15,recover:.29,makeup:.085,armLoad:.47,weight:.17}}
 });
 // Body height of the ordinary allied soldier, measured at the crown of the head.
 const enemyVisualReferenceHeight=.515*.97;
@@ -259,6 +262,33 @@ function enemyVisualSwordSweep(progress){
 }
 
 const enemyVisualSwordGuard=Object.freeze(enemyVisualSwordSweep(0));
+const enemyVisualCuePose={load:0,drive:0,follow:0};
+
+function enemyVisualCueEase(progress){return easeTurn(clamp(progress,0,1));}
+
+function enemyVisualWindup(pose,cue,preparation){
+ const apex=1-cue.release/cue.prepare;
+ const drive=enemyVisualCueEase((preparation-apex)/(1-apex));
+ pose.load=enemyVisualCueEase(preparation/apex)*(1-drive);
+ // Full contact is reached only after the real combat event.
+ pose.drive=.88*drive;pose.follow=0;
+}
+
+function sampleEnemyVisualCue(m,time,profile,pose){
+ const cue=profile.cue;
+ if(time<m.contactAt){
+  enemyVisualWindup(pose,cue,m.contactPreparation);
+  if(time>m.attackAt){
+   const release=enemyVisualCueEase((time-m.attackAt)/(m.contactAt-m.attackAt));
+   pose.load*=1-release;pose.drive+=(1-pose.drive)*release;
+  }
+ }else if(time<m.contactAt+cue.follow+cue.recover){
+  const age=time-m.contactAt,passed=enemyVisualCueEase(age/cue.follow);
+  pose.load=0;pose.drive=1-passed;
+  pose.follow=passed*(1-enemyVisualCueEase((age-cue.follow)/cue.recover));
+ }else enemyVisualWindup(pose,cue,m.preparation);
+ return pose;
+}
 
 const enemyVisualSoleMatrix=new THREE.Matrix4();
 function enemyVisualBootFloor(sections,gait){
@@ -278,8 +308,8 @@ function prepareEnemyBasicPose(e,time,profile,external,ratio){
  const count=enemyVisualExpectedModels(e,profile);
  if(!count&&!enemyVisualGroups.has(e.id))return null;
  const group=enemyOccupationGroup(e,profile);
- syncEnemyOccupationMembers(e,group,count,time);
- observeEnemyOccupationStrike(e,group,time,profile,null);
+ syncEnemyOccupationMembers(group,count,time);
+ observeEnemyBasicStrike(e,group,time);
  const walk=walkingVisual(e,true),heading=e.heading||0;
  group.x=e.x;group.z=e.z;
  for(const m of group.members){
@@ -316,18 +346,21 @@ function drawEnemyVisual(e,time){
   if(m.visible)enemyVisualLiving++;else enemyVisualFalling++;
   const fall=m.visible?0:clamp(falling/profile.collapse,0,1);
   const freeze=1-fall;
-  const strikeAge=time-(full?m.attackAt:group.attackAt);
-  const swingProgress=m.visible&&strikeAge>=0&&strikeAge<profile.swing?strikeAge/profile.swing:0;
-  const strike=Math.sin(Math.PI*swingProgress)**2;
+  const strikeAge=time-group.attackAt;
+  const swingProgress=!full&&m.visible&&strikeAge>=0&&strikeAge<profile.swing?strikeAge/profile.swing:0;
+  const cue=full&&m.visible?sampleEnemyVisualCue(m,time,profile,enemyVisualCuePose):null;
+  const load=cue?.load??0,follow=cue?.follow??0;
+  const strike=cue?.drive??Math.sin(Math.PI*swingProgress)**2;
   const gait=Math.sin(m.localPhase)*m.gait*profile.stride*freeze*(external?.62:1);
   const idle=full?Math.sin(time*(e.kind==='brute'?2.3:3.2)+e.id*.61+index*2.37)*profile.idle*(1-m.gait)*freeze:0;
-  const tilt=.015+m.gait*.052+strike*.14+fall*fall*1.18;
-  const roll=idle*.45+m.bank*.105*freeze+fall*.42*(index%2?1:-1);
+  const tilt=.015+m.gait*.052+strike*(full?.16:.14)+follow*.085-load*profile.cue.weight*.78+fall*fall*1.18;
+  const roll=idle*.45+m.bank*.105*freeze+profile.cue.weight*(load-.52*follow)+fall*.42*(index%2?1:-1);
   enemyVisualRoot.setFromEuler(enemyVisualEuler.set(tilt,m.heading,roll));
   const modelScale=scale*(1-.23*fall*fall);
   const gridX=m.visible?e.x+m.off.x:m.fallX,gridZ=m.visible?e.z+m.off.z:m.fallZ;
-  const lunge=full?(heavy?.lunge??profile.lunge)*strike*ratio:0;
-  const attackHeading=m.attackHeading??m.heading;
+  const lunge=full?(heavy?.lunge??profile.lunge)*(strike+.46*follow-.24*load)*ratio:0;
+  const committed=time<m.contactAt+profile.cue.follow+profile.cue.recover;
+  const attackHeading=committed?m.attackHeading:m.heading;
   const baseX=gridX-MAP_CENTER.x+Math.sin(attackHeading)*lunge,baseZ=gridZ-(H-1)/2+Math.cos(attackHeading)*lunge;
   const compression=tileCompressionAt(Math.round(gridX),Math.round(gridZ),time);
   const lift=external&&m.visible?-enemyVisualBootFloor(sections,gait)*modelScale:(Math.abs(gait)*.037+idle*.06)*ratio;
@@ -335,13 +368,19 @@ function drawEnemyVisual(e,time){
   for(let j=0;j<sections.length;j++){
    const part=sections[j],side=j<3?-1:1;
    if(part.equipment==='sword'){
-    const sweep=swingProgress?enemyVisualSwordSweep(swingProgress):enemyVisualSwordGuard;
+    const sweep=cue&&(load||strike||follow)?{
+     pitch:-.14-.64*load-.70*strike-.50*follow,
+     yaw:.30+1.07*load-.70*strike-1.25*follow,
+     roll:.10-.29*load-.57*strike-.75*follow
+    }:swingProgress?enemyVisualSwordSweep(swingProgress):enemyVisualSwordGuard;
     if(external)writeEnemyVisualPart(part,modelScale,baseX,y,baseZ,sweep.pitch*.72+gait*.55+idle,fall,-sweep.yaw*.64,-sweep.roll*.35);
     else writeEnemyVisualPart(part,modelScale,baseX,y,baseZ,sweep.pitch-gait*.55+idle,fall,sweep.yaw,sweep.roll);
    }else{
     const armPitch=heavy?(j===2?heavy.leadArm:heavy.otherArm):
      profile.arm*(external?(j===2?1:.53)*.64:(j===4?1:.53));
-    const pitch=j===0?0:j%2?gait*side:-gait*side-armPitch*strike+idle;
+    const lead=j===(external?2:4)?1:.48;
+    const pitch=j===0?0:j%2?gait*side:
+     -gait*side*(1-.38*load-.4*strike)+profile.cue.armLoad*lead*load-armPitch*(strike+.56*follow)+idle;
     writeEnemyVisualPart(part,modelScale,baseX,y,baseZ,pitch,fall);
    }
   }

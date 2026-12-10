@@ -15,8 +15,13 @@ if(enemyLabTestMode)window.__ENEMY_VISUAL_LAB__={
  state:()=>state, rig:benchmarkRig, environment:()=>benchmarkEnvironment(null),
  checkStats:()=>enemyLabRenderStats(),
  pose:e=>(enemyVisualGroups.get(e.id)?.members??[]).map(m=>({
-  ...m,x:m.off.x,z:m.off.z,yaw:m.heading,p:m.gait,gaitPhase:m.localPhase,attackTarget:m.attackTarget?.id??null
+  ...m,x:m.off.x,z:m.off.z,yaw:m.heading,p:m.gait,gaitPhase:m.localPhase,attackTarget:m.attackTarget?.id??null,
+  cue:m.visible?sampleEnemyVisualCue(m,state.time,enemyVisualProfiles[e.kind],{}):null
  })),
+ occupation:e=>{
+  const group=enemyVisualGroups.get(e.id);
+  return group?{target:group.target?.id??null,blocked:!!group.blocked,heading:group.heading}:null;
+ },
  allyPose:s=>[...(individualVisuals.get(s?.id)?.members.values()??[])].map(m=>({
   slot:m.slot,stationSlot:m.stationSlot,x:s.x+m.off.x,z:s.z+m.off.z,yaw:m.heading,phase:m.localPhase,gait:m.gait
  })),

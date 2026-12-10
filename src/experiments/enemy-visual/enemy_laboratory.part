@@ -1,7 +1,7 @@
 // Local fixture controls and direct boot. The model module does not depend on this file.
 const enemyLabKinds=['swift','wisp','brute'];
-const enemyLabMaxCount=200,enemyLabRetaliationWindow=3;
-let enemyLabAttackers=new WeakMap();
+const enemyLabMaxCount=200;
+let enemyLabGuardEngagements=new WeakMap();
 let enemyLabScript=null,enemyLabPickerKey='',enemyLabNextHud=0,enemyLabScaleBattle=null;
 const enemyLabModelFields={swift:'enemyLabSwiftModel',wisp:'enemyLabWispModel',brute:'enemyLabBruteModel'};
 const enemyLabScaleRefs=[{x:5,label:'Ordinary soldier',hero:false},{x:7,label:'Allied hero',hero:true}];
@@ -46,7 +46,7 @@ function enemyLabSetHealth(e,fraction){
  const hp=e.maxHp*clamp(fraction,0,1);
  if(hp<e.hp)hurt(e,e.hp-hp);
  else if(hp>e.hp){
-  if(e.hp<=0)enemyLabAttackers.delete(e);
+  if(e.hp<=0)enemyLabGuardEngagements.delete(e);
   e.hp=hp;e.flash=0;
  }
  dirty=true;
@@ -74,32 +74,49 @@ function enemyLabSpawn(kind,quantity,points){
 }
 function enemyLabClear(){
  state.enemies=[];
+ enemyLabGuardEngagements=new WeakMap();
  state.effects=[];state.strikes=[];state.terrainImpacts=[];
  resetEnemyVisualPresentation();
  clearWalkingVisuals();clearNavSpatialGrid();
  enemyLabRefresh();dirty=true;
 }
-// Lab guards only respond to real hits. Damage immunity can absorb the hit
-// without preventing the defender from recognizing its source.
+function enemyLabGuardCanTarget(ally){
+ return ally.alive&&ally.hp>0&&!ally.retired&&ally.owner===0&&armyLifecycle(ally)==='active';
+}
+
+// Register only attackers that a passive dummy has actually been hit by.
+// The combat loop supplies melee reach and drops candidates as they leave it.
 function enemyLabRememberAttacker(enemy,ally){
- if(!ally.alive||ally.retired||ally.owner!==0)return;
- let attackers=enemyLabAttackers.get(enemy);
- if(!attackers){attackers=new Map();enemyLabAttackers.set(enemy,attackers);}
- attackers.set(ally,state.time+enemyLabRetaliationWindow);
+ if(state.trainingEnemyAttacks||enemy.trainingPatrol||!enemyLabGuardCanTarget(ally))return;
+ let engagement=enemyLabGuardEngagements.get(enemy);
+ if(!engagement){
+  engagement={target:null,attackers:new Set()};
+  enemyLabGuardEngagements.set(enemy,engagement);
+ }
+ engagement.attackers.add(ally);
 }
 function enemyLabRetaliationTarget(enemy,range){
- const attackers=enemyLabAttackers.get(enemy);
- if(!attackers)return null;
- let target=null,nearest=range;
- for(const [ally,until] of attackers){
-  if(until<=state.time||!ally.alive||ally.retired){attackers.delete(ally);continue;}
+ const engagement=enemyLabGuardEngagements.get(enemy);
+ if(!engagement)return null;
+ let next=null,nearest=range;
+ for(const ally of engagement.attackers){
   const distance=dist(enemy,ally);
-  if(distance<nearest){target=ally;nearest=distance;}
+  if(distance>=range||!enemyLabGuardCanTarget(ally)||!state.squads.includes(ally)){
+   engagement.attackers.delete(ally);
+   continue;
+  }
+  if(distance<nearest){next=ally;nearest=distance;}
  }
- return target;
+ if(engagement.attackers.has(engagement.target))return engagement.target;
+ if(!next){
+  enemyLabGuardEngagements.delete(enemy);
+  return null;
+ }
+ return engagement.target=next;
 }
 
 function enemyLabSetAggression(on){
+ if(state.trainingEnemyAttacks!==on)enemyLabGuardEngagements=new WeakMap();
  $('trainingEnemyAttacks').checked=on;
  $('trainingEnemyAttacks').onchange();
  $('enemyLabAggressive').checked=on;
@@ -306,7 +323,7 @@ function stepEnemyLaboratory(){
 
 function startEnemyLaboratory(){
  stage.classList.add('enemy-visual-lab');
- document.querySelector('.brand small').textContent='EN-VIS-01 · ANIM-01';
+ document.querySelector('.brand small').textContent='EN-VIS-01 · ANIM-01-C01';
  $('trainingPanel').setAttribute('aria-label','Enemy Visual Laboratory');
  $('trainingPanel').querySelector('.trainingPanelTop strong').textContent='ENEMY VISUAL LAB';
  $('trainingPanel').querySelector('.trainingPanelTop strong').title='Enemy Visual Training Ground';
@@ -365,7 +382,8 @@ function startEnemyLaboratory(){
   if(benchmarkRun)return;
   resetEnemyVisualPresentation();
   resetTrainingCombatTest();
-  enemyLabAttackers=new WeakMap();
+  enemyLabGuardEngagements=new WeakMap();
+  enemyOccupationTargets=new WeakMap();
   for(const e of state.enemies){e.attackPulse=0;resetUnitNavigationState(e);}
   if(enemyLabScript){enemyLabScript.phase=0;enemyLabScript.next=0;}
   enemyLabRefresh();
