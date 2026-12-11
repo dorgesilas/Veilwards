@@ -250,11 +250,11 @@ const probeJs=`
    syncHUD(); render(); sendSnapshot();
   },
   hostUnlockOutpostAndCompleteMandatory: () => {
-   if (!act1Campaign.unlockedNodes.includes('outpost')) act1Campaign.unlockedNodes.push('outpost');
+   if (!act1Campaign.unlockedNodes.includes('eastern_front')) act1Campaign.unlockedNodes.push('eastern_front');
    act1Campaign.walletByOwner[0] = Math.max(act1Campaign.walletByOwner[0] || 0, 30);
    campaignSyncSharedWalletsToNode();
-   ensureCampaignNodeContext('outpost');
-   withCampaignNodeContext('outpost', () => {
+   ensureCampaignNodeContext('eastern_front');
+   withCampaignNodeContext('eastern_front', () => {
     for (const e of state.enemies.filter(e => (e.pcObjectiveId === 'fo-gate' || e.pcObjectiveId === 'fo-citadel') && e.hp > 0)) hurt(e, 9999);
     for (const obj of state.pointControl.objectives) {
      if (obj.role === 'mandatory' || obj.required) { obj.progress = obj.capacity; obj.owner = 'friendly'; obj.completed = true; }
@@ -423,59 +423,68 @@ test('CAM-ARCH-01-C01 Chromium WebRTC Co-op: shared battlefield party travel, Gu
  const movedS2 = (await hostPage.evaluate(() => window.__coopProbe.getState().squads.find(u => u.id === 2)));
  assert.ok(movedS2 && movedS2.x > startS2X + 0.5, `Guest move executed authoritatively on Host (start=${startS2X}, now=${movedS2?.x})`);
 
- // 4) Host clears Beachhead mandatory ridge -> Wilderness unlocks on BOTH clients
+ // 4) Host clears Beachhead mandatory ridge -> Route Selection opens on BOTH clients; Host & Guest vote Wilderness A over real WebRTC!
  await hostPage.evaluate(() => window.__coopProbe.hostCompleteBeachheadRidge());
- await guestPage.waitForFunction(() => window.__coopProbe.getCampaign()?.unlockedNodes.includes('wilderness'), null, { timeout: 10000 });
+ await Promise.all([
+  hostPage.waitForSelector('#routeSelectionOverlay:not([hidden])', { state: 'visible', timeout: 10000 }),
+  guestPage.waitForSelector('#routeSelectionOverlay:not([hidden])', { state: 'visible', timeout: 10000 })
+ ]);
+ await hostPage.click('[data-route-choice="wilderness_a"]');
+ await guestPage.click('[data-route-choice="wilderness_a"]');
+ await Promise.all([
+  hostPage.waitForFunction(() => document.getElementById('routeSelectionOverlay')?.hidden === true && window.__coopProbe.getCampaign()?.unlockedNodes.includes('wilderness_a'), null, { timeout: 10000 }),
+  guestPage.waitForFunction(() => document.getElementById('routeSelectionOverlay')?.hidden === true && window.__coopProbe.getCampaign()?.unlockedNodes.includes('wilderness_a'), null, { timeout: 10000 })
+ ]);
 
  // 5) CA-02 Shared Party Extraction: Guest alone inside inner circle while Host is away -> Host sees blocker "P1", travel disabled on BOTH!
  await hostPage.evaluate(() => window.__coopProbe.hostPositionOwnerAt(1, 'beachhead', 37, 10));
  await hostPage.waitForFunction(() => document.getElementById('campaignPanel')?.textContent?.includes('Waiting on: P1'), null, { timeout: 10000 });
- assert.equal(await hostPage.evaluate(() => document.querySelector('#campaignPanel button[data-travel-target="wilderness"]')?.disabled), true, 'Host travel blocked while Host armies outside rally');
- assert.equal(await guestPage.evaluate(() => document.querySelector('#campaignPanel button[data-travel-target="wilderness"]')?.disabled), true, 'Guest travel always disabled (host-only)');
+ assert.equal(await hostPage.evaluate(() => document.querySelector('#campaignPanel button[data-travel-target="wilderness_a"]')?.disabled), true, 'Host travel blocked while Host armies outside rally');
+ assert.equal(await guestPage.evaluate(() => document.querySelector('#campaignPanel button[data-travel-target="wilderness_a"]')?.disabled), true, 'Guest travel always disabled (host-only)');
 
  // Host moves into outer rally zone (33.5, 10 — outside inner circle 2.2, inside rally 5.5) while Guest stays in inner circle -> Host travel enables!
  await hostPage.evaluate(() => window.__coopProbe.hostPositionOwnerAt(0, 'beachhead', 33.5, 10));
  await hostPage.waitForFunction(() => {
-  const btn = document.querySelector('#campaignPanel button[data-travel-target="wilderness"]');
+  const btn = document.querySelector('#campaignPanel button[data-travel-target="wilderness_a"]');
   return btn && !btn.disabled;
  }, null, { timeout: 10000 });
- assert.equal(await guestPage.evaluate(() => document.querySelector('#campaignPanel button[data-travel-target="wilderness"]')?.disabled), true, 'Guest travel stays disabled even when party ready');
+ assert.equal(await guestPage.evaluate(() => document.querySelector('#campaignPanel button[data-travel-target="wilderness_a"]')?.disabled), true, 'Guest travel stays disabled even when party ready');
 
- // Host clicks "→ Wilderness" -> BOTH Host and Guest transition atomically to Wilderness (55x25), activationSeq=2, Guest preserves control group 1!
- await hostPage.click('#campaignPanel button[data-travel-target="wilderness"]');
+ // Host clicks "→ Wilderness A" -> BOTH Host and Guest transition atomically to Wilderness A (55x25), activationSeq=2, Guest preserves control group 1!
+ await hostPage.click('#campaignPanel button[data-travel-target="wilderness_a"]');
  await Promise.all([
-  hostPage.waitForFunction(() => window.__coopProbe.getMap().campaignNodeId === 'wilderness' && window.__coopProbe.getMap().W === 55, null, { timeout: 10000 }),
-  guestPage.waitForFunction(() => window.__coopProbe.getMap().campaignNodeId === 'wilderness' && window.__coopProbe.getMap().W === 55, null, { timeout: 10000 })
+  hostPage.waitForFunction(() => window.__coopProbe.getMap().campaignNodeId === 'wilderness_a' && window.__coopProbe.getMap().W === 55, null, { timeout: 10000 }),
+  guestPage.waitForFunction(() => window.__coopProbe.getMap().campaignNodeId === 'wilderness_a' && window.__coopProbe.getMap().W === 55, null, { timeout: 10000 })
  ]);
  assert.equal((await guestPage.evaluate(() => window.__coopProbe.getCampaign())).activationSeq, 2, 'Guest synced activationSeq=2');
  assert.deepEqual(await guestPage.evaluate(() => window.__coopProbe.getControlGroup(1)), [2, 3], 'Guest persistent control group 1 survives shared party travel');
 
- // 6) CA-06 Host-Managed Standby -> Travel while Guest in Standby -> Guest clicks "▶ Resume Playing" on Outpost!
+ // 6) CA-06 Host-Managed Standby -> Travel while Guest in Standby -> Guest clicks "▶ Resume Playing" on Eastern Front!
  await hostPage.waitForFunction(() => !!document.querySelector('#campaignPanel button[data-camp-standby="1"]'), null, { timeout: 10000 });
  await hostPage.click('#campaignPanel button[data-camp-standby="1"]');
  await guestPage.waitForFunction(() => !!document.getElementById('campResumeStandbyBtn'), null, { timeout: 10000 });
  assert.equal(await hostPage.evaluate(() => window.__coopProbe.getState().squads.filter(s => s.owner === 1).length), 0, 'Standby Guest armies removed from battlefield');
 
- // Unlock Outpost and travel with Host alone while Guest is in standby!
+ // Unlock Eastern Front and travel with Host alone while Guest is in standby!
  await hostPage.evaluate(() => {
   window.__coopProbe.hostUnlockOutpostAndCompleteMandatory();
-  window.__coopProbe.hostPositionOwnerAt(0, 'wilderness', 50, 12);
+  window.__coopProbe.hostPositionOwnerAt(0, 'wilderness_a', 50, 12);
  });
- await hostPage.waitForFunction(() => !document.querySelector('#campaignPanel button[data-travel-target="outpost"]')?.disabled, null, { timeout: 10000 });
- await hostPage.click('#campaignPanel button[data-travel-target="outpost"]');
+ await hostPage.waitForFunction(() => !document.querySelector('#campaignPanel button[data-travel-target="eastern_front"]')?.disabled, null, { timeout: 10000 });
+ await hostPage.click('#campaignPanel button[data-travel-target="eastern_front"]');
  await Promise.all([
-  hostPage.waitForFunction(() => window.__coopProbe.getMap().campaignNodeId === 'outpost', null, { timeout: 10000 }),
-  guestPage.waitForFunction(() => window.__coopProbe.getMap().campaignNodeId === 'outpost' && !!document.getElementById('campResumeStandbyBtn'), null, { timeout: 10000 })
+  hostPage.waitForFunction(() => window.__coopProbe.getMap().campaignNodeId === 'eastern_front', null, { timeout: 10000 }),
+  guestPage.waitForFunction(() => window.__coopProbe.getMap().campaignNodeId === 'eastern_front' && !!document.getElementById('campResumeStandbyBtn'), null, { timeout: 10000 })
  ]);
- // Guest clicks "▶ Resume Playing" -> armies redeploy at Outpost starting flag!
+ // Guest clicks "▶ Resume Playing" -> armies redeploy at Eastern Front starting flag!
  await guestPage.click('#campResumeStandbyBtn');
  await hostPage.waitForFunction(() => window.__coopProbe.getState().squads.filter(s => s.owner === 1).length === 2, null, { timeout: 10000 });
  await guestPage.waitForFunction(() => !document.getElementById('campResumeStandbyBtn') && window.__coopProbe.getState().squads.filter(s => s.owner === 1).length === 2, null, { timeout: 10000 });
 
- // 7) CA-04 Wiped player recovery at Outpost Military Camp!
+ // 7) CA-04 Wiped player recovery at Eastern Front Military Camp!
  await hostPage.evaluate(() => window.__coopProbe.hostWipeOwner(1));
  await guestPage.waitForFunction(() => document.getElementById('campaignPanel').textContent.includes('All your armies are defeated'), null, { timeout: 15000 });
- await hostPage.evaluate(() => window.__coopProbe.hostPositionOwnerAt(0, 'outpost', 7, 15)); // Outpost Military Camp
+ await hostPage.evaluate(() => window.__coopProbe.hostPositionOwnerAt(0, 'eastern_front', 7, 15)); // Eastern Front Military Camp
  await hostPage.waitForFunction(() => {
   const btn = document.querySelector('#campaignPanel button[data-camp-paid-recovery="1"]');
   return btn && !btn.disabled;
@@ -495,11 +504,11 @@ test('CAM-ARCH-01-C01 Chromium WebRTC Co-op: shared battlefield party travel, Gu
   return s3?.alive === true;
  }, null, { timeout: 15000 });
 
- // 8) Host-authorized Act I Departure at fo-departure on Outpost
+ // 8) Host-authorized Act I Departure at fo-departure on Eastern Front
  await hostPage.evaluate(() => {
   window.__coopProbe.hostStepSim(0.2);
-  window.__coopProbe.hostPositionOwnerAt(0, 'outpost', 47, 12);
-  window.__coopProbe.hostPositionOwnerAt(1, 'outpost', 47, 12);
+  window.__coopProbe.hostPositionOwnerAt(0, 'eastern_front', 47, 12);
+  window.__coopProbe.hostPositionOwnerAt(1, 'eastern_front', 47, 12);
  });
  await hostPage.waitForFunction(() => !document.getElementById('campCompleteActBtn')?.disabled, null, { timeout: 15000 });
  assert.equal(await guestPage.evaluate(() => document.getElementById('campCompleteActBtn')?.disabled), true, 'Guest cannot unilaterally trigger Act I departure');

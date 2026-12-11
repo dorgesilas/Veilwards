@@ -1169,7 +1169,7 @@ function hasBlockingOverlayForConfinement(){
   return el.tagName==='DIALOG'?el.open===true:el.hidden===false;
  };
  if(openEl('graphicsDialog')||openEl('rotateDevice')||openEl('frameFailureDialog')||
-    openEl('lobby')||openEl('upgradeLedger')||openEl('endOverlay')||openEl('pointControlSetup')||
+    openEl('lobby')||openEl('upgradeLedger')||openEl('endOverlay')||(typeof isCampaignRouteSelectionPaused==='function'&&isCampaignRouteSelectionPaused())||openEl('pointControlSetup')||
     openEl('mainMenu')||openEl('draftScreen')||openEl('shopScreen')||openEl('intermissionScreen')||openEl('rewardScreen'))return true;
  return false;
 }
@@ -2001,14 +2001,14 @@ $('receiverPolicyBtn').onclick=()=>{
  notify(selectiveShadowReceiversEnabled?'Fast sphere rendering active':'Original sphere receiver shading restored',1.8);
 };
 updateReceiverPolicyToggle();
-$('pauseBtn').onclick=localMutationHandler('local-pause',()=>{if(net.mode==='guest'||battlefieldRecoveryPaused()||state.phase!=='combat')return;state.paused=!state.paused;
+$('pauseBtn').onclick=localMutationHandler('local-pause',()=>{if(net.mode==='guest'||battlefieldRecoveryPaused()||(typeof isCampaignRouteSelectionPaused==='function'&&isCampaignRouteSelectionPaused())||state.phase!=='combat')return;state.paused=!state.paused;
  if(state.paused){
   resetViewerFocusInput();
   for(const session of heroFocusSessions.values())clearHeroFocusInput(session);
  }
  if(typeof syncCampaignPauseAndSpeed==='function')syncCampaignPauseAndSpeed();
  dirty=true;syncHUD();});
-$('speedBtn').onclick=localMutationHandler('local-speed',()=>{if(net.mode==='guest'||battlefieldRecoveryPaused()||state.phase!=='combat')return;state.speed=state.speed===1?2:1;if(typeof syncCampaignPauseAndSpeed==='function')syncCampaignPauseAndSpeed();syncHUD();});
+$('speedBtn').onclick=localMutationHandler('local-speed',()=>{if(net.mode==='guest'||battlefieldRecoveryPaused()||(typeof isCampaignRouteSelectionPaused==='function'&&isCampaignRouteSelectionPaused())||state.phase!=='combat')return;state.speed=state.speed===1?2:1;if(typeof syncCampaignPauseAndSpeed==='function')syncCampaignPauseAndSpeed();syncHUD();});
 $('resetBtn').onclick=$('playAgain').onclick=()=>{
  if(net.frameFatal)return exitFrameFailure();
  return runLocalMutation('local-return-to-menu',net.mode==='guest'||net.mode==='host'?leaveLocal:reset);
@@ -2031,9 +2031,16 @@ window.addEventListener('keydown',e=>{
   }
   if(now-virtualCursor.lastUnlockAt<300){e.preventDefault();return;}
  }
+ if(e.key.toLowerCase()==='escape'&&typeof act1MapOpen!=='undefined'&&act1MapOpen&&$('expeditionMapOverlay')?.hidden===false){
+  e.preventDefault();
+  if(typeof toggleExpeditionMapOverlay==='function')toggleExpeditionMapOverlay(false);
+  else $('expeditionMapOverlay').hidden=true;
+  return;
+ }
  if(e.key.toLowerCase()==='escape'&&state?.phase==='shop'&&pendingShopPurchase){e.preventDefault();cancelShopPurchase();return}
  const active=document.activeElement,activeHidden=!!active?.closest?.('[hidden],[inert]'),choiceInput=active?.tagName==='INPUT'&&['checkbox','radio','button'].includes(active.type);
- if((!activeHidden&&((['INPUT','TEXTAREA','SELECT'].includes(active?.tagName)&&!choiceInput)||active?.isContentEditable))||e.isComposing||!$('upgradeLedger').hidden||!$('lobby').hidden||$('graphicsDialog')?.open||$('rotateDevice')?.open||state.phase!=='combat'||state.ended)return;
+ const routeModalOpen=typeof isCampaignRouteSelectionPaused==='function'&&isCampaignRouteSelectionPaused();
+ if((!activeHidden&&((['INPUT','TEXTAREA','SELECT'].includes(active?.tagName)&&!choiceInput)||active?.isContentEditable))||e.isComposing||!$('upgradeLedger').hidden||!$('lobby').hidden||routeModalOpen||$('graphicsDialog')?.open||$('rotateDevice')?.open||state.phase!=='combat'||state.ended)return;
  if(e.key===' '&&(choiceInput||['BUTTON','SUMMARY'].includes(active?.tagName)))return;
  // Physical digits survive Shift punctuation. Ctrl+Shift+digit is a Set
  // alternative; native Ctrl+digit may be reserved by the browser tab strip.

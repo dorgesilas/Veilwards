@@ -374,6 +374,11 @@ function updateGuestPresentation(dt){
   const squad=squadById(id);
   if(state.phase!=='combat'||!squad?.alive||squad.retired)localMoveTargets.delete(id);
  }
+ if(typeof isCampaignRouteSelectionPaused==='function'&&isCampaignRouteSelectionPaused()){
+  if(typeof tickCampaignGuestRouteDisplay==='function')tickCampaignGuestRouteDisplay(dt);
+  stepGuestHeroFocus(0);
+  return;
+ }
  if(state.phase!=='combat'||battlefieldRecoveryPaused())return;
  if(state.paused){stepGuestHeroFocus(0);return;}
  const step=Math.min(dt,.06)*state.speed;
@@ -452,8 +457,13 @@ function updateRosterAfterDeparture(slot){
 }
 function registerHostPeer(peerId,msg){
  if(net.frameFatal||net.mode!=='host'||!msg||msg.protocol!==PROTOCOL)return;
+ const routeVer=typeof CAMPAIGN_ROUTE_VERSION==='number'?CAMPAIGN_ROUTE_VERSION:1;
+ if(typeof isAct1CampaignActive==='function'&&isAct1CampaignActive()&&(msg.campaignRouteVersion??0)<routeVer){
+  p2pSend('reject',{reason:'Incompatible Campaign version. Please update to CAM-ROUTE-01-C01.'},peerId);
+  return;
+ }
  if(net.peers.has(peerId)){
-  p2pSend('welcome',{slot:net.peers.get(peerId),members:net.members,protocol:PROTOCOL,manualTargetVersion:1,tacticalVersion:1,navigationVersion:2,...focusWelcome(peerId,msg)},peerId);
+  p2pSend('welcome',{slot:net.peers.get(peerId),members:net.members,protocol:PROTOCOL,manualTargetVersion:1,tacticalVersion:1,navigationVersion:2,campaignRouteVersion:routeVer,...focusWelcome(peerId,msg)},peerId);
   return;
  }
  // Re-admit only a previously authenticated transport peer for this same run or campaign expedition.
@@ -462,14 +472,17 @@ function registerHostPeer(peerId,msg){
  const sameRun=saved&&((state.run&&saved.runId!=null&&state.run.id===saved.runId&&state.run.owners.includes(saved.slot))||
   (typeof isAct1CampaignActive==='function'&&isAct1CampaignActive()&&saved.expeditionId&&act1Campaign.expeditionId===saved.expeditionId&&act1Campaign.players.includes(saved.slot)));
  if(sameRun&&!net.members.some(m=>m.slot===saved.slot)&&net.members.length<4){
-  net.disconnectedRunPeers.delete(peerId);net.peers.set(peerId,saved.slot);
+  net.disconnectedRunPeers.delete(peerId);
   net.members.push({...saved.member,peerId});net.members.sort((a,b)=>a.slot-b.slot);
   if(!state.players.includes(saved.slot)){state.players.push(saved.slot);state.players.sort((a,b)=>a-b);}
   const isCampReconnect=typeof isAct1CampaignActive==='function'&&isAct1CampaignActive()&&saved.expeditionId&&act1Campaign.expeditionId===saved.expeditionId;
-  if(isCampReconnect&&typeof onCampaignPeerReconnected==='function')onCampaignPeerReconnected(saved.slot);
-  p2pSend('welcome',{protocol:PROTOCOL,slot:saved.slot,members:net.members,hostId:net.localPeer,manualTargetVersion:1,tacticalVersion:1,navigationVersion:2,...focusWelcome(peerId,msg)},peerId);
+  // CA-11: Reconnecting after an expedition has ended must NEVER redeploy armies or reactivate gameplay.
+  // Redeploy before registering peerId in net.peers so internal sendSnapshot() updates other peers without
+  // racing ahead of welcome or occupying net.snapshotTransfers before sendTargetedSnapshot(peerId).
+  if(isCampReconnect&&!act1Campaign.ended&&typeof onCampaignPeerReconnected==='function')onCampaignPeerReconnected(saved.slot);
+  net.peers.set(peerId,saved.slot);
+  p2pSend('welcome',{protocol:PROTOCOL,slot:saved.slot,members:net.members,hostId:net.localPeer,manualTargetVersion:1,tacticalVersion:1,navigationVersion:2,campaignRouteVersion:routeVer,...focusWelcome(peerId,msg)},peerId);
   sendTargetedSnapshot(peerId);
-  if(isCampReconnect&&typeof sendSnapshot==='function')sendSnapshot();
   p2pSend('roster',{members:net.members});
   lobbyButtons();dirty=true;return;
  }
@@ -497,7 +510,7 @@ function registerHostPeer(peerId,msg){
   state.shopConsolationClaimed[slot]=false;rollShopOffers(slot);
   state.rewardDone[slot]=true;uiStamp='';dirty=true;
  }
- p2pSend('welcome',{protocol:PROTOCOL,slot,members:net.members,hostId:net.localPeer,manualTargetVersion:1,tacticalVersion:1,navigationVersion:2,...focusWelcome(peerId,msg)},peerId);
+ p2pSend('welcome',{protocol:PROTOCOL,slot,members:net.members,hostId:net.localPeer,manualTargetVersion:1,tacticalVersion:1,navigationVersion:2,campaignRouteVersion:routeVer,...focusWelcome(peerId,msg)},peerId);
  p2pSend('roster',{members:net.members});
  lobbyButtons();notify(name+' joined the room.',2);
 }
@@ -539,7 +552,8 @@ function configureActions(room){
    const seq=Number.isSafeInteger(msg.seq)&&msg.seq>0?msg.seq:null;
    const queueFlag=a.queue===undefined||typeof a.queue==='boolean';
    const queuing=a.queue===true&&['move','attack','attackGroup','tactical'].includes(a.type)&&squadHasActiveOrder(s);
-   const accepted=queueFlag&&state.phase==='combat'&&!state.ended&&!battlefieldRecoveryPaused()&&!!s?.alive&&!s.retired&&(!focus||focus.detached)&&
+   const routePaused=typeof isCampaignRouteSelectionPaused==='function'&&isCampaignRouteSelectionPaused();
+   const accepted=queueFlag&&state.phase==='combat'&&!state.ended&&!battlefieldRecoveryPaused()&&!routePaused&&!!s?.alive&&!s.retired&&(!focus||focus.detached)&&
     (!moveOrder||seq===null||seq>(s.lastMoveSeq||0))&&
     (!queuing||((!['attack','attackGroup','tactical'].includes(a.type)||seq!==null)&&(s.orderQueue?.length||0)<MAX_ORDER_QUEUE&&!!sanitizeQueuedOrder(s,a)))&&
     (queuing||(
@@ -579,6 +593,7 @@ function configureActions(room){
   net.lastFocusSerial=0;net.lastLoneCastSerial=0;net.focusSeq=0;
   net.navigationVersion=msg.navigationVersion===2?2:1;
   net.manualTargetSupported=msg.manualTargetVersion===1;net.tacticalSupported=msg.tacticalVersion===1;
+  net.campaignRouteVersion=Number.isInteger(msg.campaignRouteVersion)?msg.campaignRouteVersion:0;
   net.waitingNotified=false;net.lastNetError=null;net.candidates.clear();
   netLabel(`Connected! You're player ${msg.slot+1}. Waiting for host to start.`);
   presentGuestAuthority();
@@ -611,6 +626,11 @@ function configureActions(room){
    // Reject stale commands tagged for a previous battlefield node or previous activation.
    if(typeof msg.nodeId==='string'&&msg.nodeId!==ownerNodeId){rejectSequenced();return;}
    if(Number.isSafeInteger(msg.activationSeq)&&act1Campaign.activationSeq>0&&msg.activationSeq!==act1Campaign.activationSeq){rejectSequenced();return;}
+   // During authoritative route-selection pause, allow ONLY route voting and standby/resume transitions.
+   if(typeof isCampaignRouteSelectionPaused==='function'&&isCampaignRouteSelectionPaused()){
+    const allowedDuringRoute=a.type==='campaign'&&['route-vote','set-standby','resume-standby'].includes(a.op);
+    if(!allowedDuringRoute){rejectSequenced();return;}
+   }
    // Suspended (standby/disconnected) owners cannot issue ordinary army or campaign commands except Resume Playing.
    if(typeof isCampaignOwnerSuspended==='function'&&isCampaignOwnerSuspended(owner)){
     const isResume=a.type==='campaign'&&a.op==='resume-standby';
@@ -662,7 +682,7 @@ function configureActions(room){
   if(net.mode==='connecting'&&net.intent==='guest'){
    net.candidates.add(peerId);net.lastHello=performance.now();
    netLabel('Peer discovered. Negotiating WebRTC and joining the host…');
-   p2pSend('hello',{protocol:PROTOCOL,name:net.myName,focusVersion:HERO_FOCUS_VERSION},peerId);
+   p2pSend('hello',{protocol:PROTOCOL,name:net.myName,focusVersion:HERO_FOCUS_VERSION,campaignRouteVersion:typeof CAMPAIGN_ROUTE_VERSION==='number'?CAMPAIGN_ROUTE_VERSION:1},peerId);
   }
   // The host does not assume new connections are players until they introduce themselves.
  });

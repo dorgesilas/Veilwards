@@ -325,6 +325,7 @@ function desktopEdgePanBlockedReason(){
  for(const id of ['lobby','upgradeLedger','endOverlay','pointControlSetup','graphicsDialog','frameFailureDialog']){
   if(openEl(id))return 'overlay:'+id;
  }
+ if(typeof isCampaignRouteSelectionPaused==='function'&&isCampaignRouteSelectionPaused())return 'overlay:routeSelectionOverlay';
  return null;
 }
 function desktopEdgePanBlocked(){
@@ -354,6 +355,7 @@ function desktopKeyboardPanBlockedReason(){
  for(const id of ['lobby','upgradeLedger','endOverlay','pointControlSetup','graphicsDialog','frameFailureDialog','rotateDevice']){
   if(openEl(id))return 'overlay:'+id;
  }
+ if(typeof isCampaignRouteSelectionPaused==='function'&&isCampaignRouteSelectionPaused())return 'overlay:routeSelectionOverlay';
  return null;
 }
 function desktopKeyboardPanBlocked(){

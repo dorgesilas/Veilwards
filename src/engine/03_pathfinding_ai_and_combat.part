@@ -2139,7 +2139,7 @@ function sendGuestCommand(sid,a){
  }
  return true;
 }
-function applyAction(sid,a,owner=net.slot){if(net.frameFatal||!a||net.mode==='guest'||battlefieldRecoveryPaused()||state.phase!=='combat'||state.ended)return;if(typeof isCampaignOwnerSuspended==='function'&&isCampaignOwnerSuspended(owner))return false;const s=squadById(sid);if(a.type==='assist')return commandArmyAssist(sid,a.targetId,owner);if(a.type==='skip-dbno')return skipArmyDBNO(sid,owner);if(!s||!s.alive||s.retired||s.owner!==owner||focusSessionFor(s))return;
+function applyAction(sid,a,owner=net.slot){if(net.frameFatal||!a||net.mode==='guest'||battlefieldRecoveryPaused()||(typeof isCampaignRouteSelectionPaused==='function'&&isCampaignRouteSelectionPaused())||state.phase!=='combat'||state.ended)return;if(typeof isCampaignOwnerSuspended==='function'&&isCampaignOwnerSuspended(owner))return false;const s=squadById(sid);if(a.type==='assist')return commandArmyAssist(sid,a.targetId,owner);if(a.type==='skip-dbno')return skipArmyDBNO(sid,owner);if(!s||!s.alive||s.retired||s.owner!==owner||focusSessionFor(s))return;
  if(a.queue===true&&['move','attack','attackGroup','tactical'].includes(a.type)){
   const accepted=enqueueSquadOrder(s,a,owner);
   if(accepted)overrideArmyAssist(s);

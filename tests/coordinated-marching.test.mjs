@@ -459,12 +459,12 @@ test('INT-NAV-01-C01 C: Host and Guest multi-army commands coordinate authoritat
     while (blocked(tx, tz) && tx < W - 2) tx++;
     issueArmedBattlefieldOrder({ type: 'move', x: tx, z: tz });
     globalThis.__beforeCampTravel = state.squads.filter(s => s.owner === 0).map(s => !!s.marchGroup);
-    act1Campaign.unlockedNodes.push('wilderness');
+    act1Campaign.unlockedNodes.push('wilderness_a');
     const ext = act1Campaign.nodeContexts.get('beachhead').extractions[0];
     for (const s of state.squads) if (s.owner === 0) { s.x = ext.x; s.z = ext.z; s.lastCombatAt = -999; }
-    const res = travelCampaignOwner(0, 'wilderness', { extractionId: ext.id });
+    const res = travelCampaignOwner(0, 'wilderness_a', { extractionId: ext.id });
     if (!res.ok) throw new Error('travel failed: ' + JSON.stringify(res));
-    globalThis.__afterCampTravel = act1Campaign.nodeContexts.get('wilderness').state.squads.filter(s => s.owner === 0).map(s => s.marchGroup || null);
+    globalThis.__afterCampTravel = act1Campaign.nodeContexts.get('wilderness_a').state.squads.filter(s => s.owner === 0).map(s => s.marchGroup || null);
   `, host.ctx);
   assert.ok(host.ctx.__beforeCampTravel.every(Boolean), 'Campaign squads hold marchGroup during group move');
   assert.ok(host.ctx.__afterCampTravel.every(v => v === null), 'Campaign node transition clears marchGroup cleanly');

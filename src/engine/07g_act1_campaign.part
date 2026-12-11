@@ -6,6 +6,8 @@
 // remains deferred to its own gate. NAV-01 is not incorporated.
 // ============================================================================
 
+const CAMPAIGN_ROUTE_VERSION=1;
+
 const ACT1_CAMPAIGN_CONFIG=Object.freeze({
  actId:'act-1',
  actTitle:'Act I — Landing',
@@ -14,6 +16,8 @@ const ACT1_CAMPAIGN_CONFIG=Object.freeze({
  innerExtractionRadius:2.2,
  rallyExtractionRadius:5.5,
  arrivalReturnGuardSeconds:1.5,
+ routeCountdownSeconds:30,
+ routeTieRevealSeconds:2.0,
  campInteractRadius:3.8,
  medicalHealRadius:3.8,
  medicalHealPerSecond:18,
@@ -30,7 +34,8 @@ const ACT1_CAMPAIGN_CONFIG=Object.freeze({
  enemyKillGold:Object.freeze({wisp:1,swift:2,brute:4,default:1}),
  mandatoryRewardGold:Object.freeze({
   'bh-ridge':18,
-  'wl-crossing':24,
+  'wla-crossing':24,
+  'wlb-crossing':24,
   'fo-gate':15,
   'fo-citadel':35
  }),
@@ -50,7 +55,7 @@ const ACT1_CAMPAIGN_CONFIG=Object.freeze({
  })
 });
 
-const ACT1_NODE_ORDER=Object.freeze(['beachhead','wilderness','outpost']);
+const ACT1_NODE_ORDER=Object.freeze(['beachhead','wilderness_a','wilderness_b','eastern_front']);
 
 // Register dedicated Act I campaign battlefield maps via reusable 07a helper.
 if(typeof registerPointControlMap==='function'){
@@ -100,43 +105,136 @@ const ACT1_TREASURE_REWARDS=Object.freeze({
   bonusEffects:Object.freeze({atk:1}),
   summary:'+10 Gold · +1 Field ATK'
  }),
- 'act1:wilderness:raider-camp':Object.freeze({
-  rewardId:'act1:wilderness:raider-camp',
-  title:'Raider Scout Provisions',
-  sourceNode:'wilderness',
+ 'act1:wilderness_a:raider-camp':Object.freeze({
+  rewardId:'act1:wilderness_a:raider-camp',
+  title:'Briarwood Raider Arms',
+  sourceNode:'wilderness_a',
   bonusGold:12,
-  bonusEffects:Object.freeze({speed:1}),
-  summary:'+12 Gold · +0.1 Move Speed'
+  bonusEffects:Object.freeze({atk:1}),
+  summary:'+12 Gold · +1 Field ATK'
  }),
- 'act1:wilderness:hollow-stash':Object.freeze({
-  rewardId:'act1:wilderness:hollow-stash',
-  title:'Hollow Trail Stash',
-  sourceNode:'wilderness',
+ 'act1:wilderness_a:hollow-stash':Object.freeze({
+  rewardId:'act1:wilderness_a:hollow-stash',
+  title:'Briarwood Bulwark Stash',
+  sourceNode:'wilderness_a',
   bonusGold:10,
   bonusEffects:Object.freeze({hp:1}),
   summary:'+10 Gold · +1 Field HP'
  }),
- 'act1:outpost:armory':Object.freeze({
-  rewardId:'act1:outpost:armory',
-  title:'Outpost Armory Crate',
-  sourceNode:'outpost',
+ 'act1:wilderness_b:raider-camp':Object.freeze({
+  rewardId:'act1:wilderness_b:raider-camp',
+  title:'Windstep Scout Provisions',
+  sourceNode:'wilderness_b',
+  bonusGold:12,
+  bonusEffects:Object.freeze({speed:1}),
+  summary:'+12 Gold · +0.1 Move Speed'
+ }),
+ 'act1:wilderness_b:hollow-stash':Object.freeze({
+  rewardId:'act1:wilderness_b:hollow-stash',
+  title:'Windstep Vanguard Stash',
+  sourceNode:'wilderness_b',
+  bonusGold:10,
+  bonusEffects:Object.freeze({atk:1}),
+  summary:'+10 Gold · +1 Field ATK'
+ }),
+ 'act1:eastern_front:armory':Object.freeze({
+  rewardId:'act1:eastern_front:armory',
+  title:'Eastern Front Armory Crate',
+  sourceNode:'eastern_front',
   bonusGold:15,
   bonusEffects:Object.freeze({atk:1,hp:1}),
   summary:'+15 Gold · +1 Field ATK · +1 Field HP'
  })
 });
 
+function buildWildernessNodeSpec(opts){
+ const {nodeId,name,subtitle,prefix,row,lootPreview,raiderRewardId,stashRewardId}=opts;
+ return Object.freeze({
+  nodeId,
+  name,
+  subtitle,
+  template:'wilderness',
+  mapId:'act1-wilderness-55x25',
+  stageIndex:2,
+  graphPos:Object.freeze({col:1,row}),
+  unlockCondition:'beachhead:route-choice',
+  routeChoiceEligible:true,
+  outgoingRoutes:Object.freeze([
+   Object.freeze({nodeId:'eastern_front',slot:'center',directionLabel:'FORWARD'})
+  ]),
+  lootPreview,
+  defaultArrival:{x:7,z:12},
+  extractions:Object.freeze([
+   Object.freeze({id:`${prefix}-west-extract`,label:'West Trail → Beachhead',x:4,z:12,stagingPos:{x:7,z:12},kind:'return',links:['beachhead']}),
+   Object.freeze({id:`${prefix}-east-extract`,label:'East Trail → Eastern Front',x:50,z:12,stagingPos:{x:47,z:12},kind:'forward',links:['eastern_front']})
+  ]),
+  camps:Object.freeze([
+   Object.freeze({id:`${prefix}-med`,kind:'medical',label:'Trail Aid Camp',x:7,z:15}),
+   Object.freeze({id:`${prefix}-mil`,kind:'military',label:'Forward Supply Post',x:25,z:12})
+  ]),
+  battlefieldSpec:Object.freeze({
+   id:`act1-${nodeId}`,
+   title:`Act I — ${name}`,
+   mapId:'act1-wilderness-55x25',
+   crystalTile:{x:4,z:12},
+   mode:'mixed',
+   autoEndOnComplete:false,
+   config:{captureRadius:3,mandatoryCapacity:22,friendlyCap:3,enemyCaptureRate:1,activationRadius:6,pursuitLimit:9,dormancyDelay:2},
+   objectives:[
+    {id:`${prefix}-crossing`,label:'W',name:'Woodland Crossing',x:40,z:12,role:'mandatory',required:true,capacity:22,radius:3,rewardId:`act1:${nodeId}:crossing`}
+   ],
+   enemies:[
+    {key:`${prefix}-cross-1`,kind:'brute',x:40,z:11,pcRole:'defender',pcObjectiveId:`${prefix}-crossing`},
+    {key:`${prefix}-cross-2`,kind:'wisp',x:41,z:12,pcRole:'defender',pcObjectiveId:`${prefix}-crossing`},
+    {key:`${prefix}-cross-3`,kind:'wisp',x:39,z:13,pcRole:'defender',pcObjectiveId:`${prefix}-crossing`},
+    {key:`${prefix}-cross-4`,kind:'swift',x:41,z:13,pcRole:'defender',pcObjectiveId:`${prefix}-crossing`}
+   ],
+   sites:[
+    {
+     id:`${prefix}-raider-camp`,objectiveId:`${prefix}-raider-camp`,label:'C1',name:'Raider Camp (Opt)',
+     x:20,z:4,required:false,kind:'clearance',completionMode:'eliminate-only',
+     detectionRadius:6,pursuitLimit:9,rewardId:raiderRewardId,
+     defenders:[
+      {key:`${prefix}-rc-1`,kind:'swift',x:19,z:4},
+      {key:`${prefix}-rc-2`,kind:'swift',x:21,z:4},
+      {key:`${prefix}-rc-3`,kind:'wisp',x:20,z:5}
+     ]
+    },
+    {
+     id:`${prefix}-hollow-stash`,objectiveId:`${prefix}-hollow-stash`,label:'T',name:'Hollow Stash (Opt)',
+     x:29,z:21,required:false,kind:'treasure',completionMode:'eliminate-only',
+     detectionRadius:6,pursuitLimit:9,rewardId:stashRewardId,
+     defenders:[
+      {key:`${prefix}-hs-1`,kind:'brute',x:29,z:20},
+      {key:`${prefix}-hs-2`,kind:'wisp',x:28,z:21},
+      {key:`${prefix}-hs-3`,kind:'wisp',x:30,z:21}
+     ]
+    }
+   ]
+  })
+ });
+}
+
 const ACT1_NODE_SPECS=Object.freeze({
  beachhead:Object.freeze({
   nodeId:'beachhead',
   name:'Beachhead',
   subtitle:'Landing & Coastal Ridge',
+  template:'beachhead',
   mapId:'act1-beachhead-41x21',
-  unlocksNode:'wilderness',
+  stageIndex:1,
+  graphPos:Object.freeze({col:0,row:1}),
+  unlockCondition:'start',
+  routeChoiceEligible:false,
+  outgoingRoutes:Object.freeze([
+   Object.freeze({nodeId:'wilderness_a',slot:'left',directionLabel:'LEFT'}),
+   Object.freeze({nodeId:'wilderness_b',slot:'right',directionLabel:'RIGHT'})
+  ]),
+  lootPreview:null,
   defaultArrival:{x:4,z:10},
   extractions:Object.freeze([
-   Object.freeze({id:'bh-west-extract',label:'Landing Extraction',x:4,z:10,stagingPos:{x:7,z:10},kind:'hub',links:['wilderness']}),
-   Object.freeze({id:'bh-east-extract',label:'East Trail → Wilderness',x:37,z:10,stagingPos:{x:34,z:10},kind:'forward',links:['wilderness']})
+   Object.freeze({id:'bh-west-extract',label:'Landing Extraction',x:4,z:10,stagingPos:{x:7,z:10},kind:'hub',links:['wilderness_a','wilderness_b']}),
+   Object.freeze({id:'bh-east-extract',label:'East Trail → Wilderness',x:37,z:10,stagingPos:{x:34,z:10},kind:'forward',links:['wilderness_a','wilderness_b']})
   ]),
   camps:Object.freeze([
    Object.freeze({id:'bh-med',kind:'medical',label:'Field Aid Tent',x:6,z:7}),
@@ -172,88 +270,80 @@ const ACT1_NODE_SPECS=Object.freeze({
    ]
   })
  }),
- wilderness:Object.freeze({
-  nodeId:'wilderness',
-  name:'Wilderness',
-  subtitle:'Avoidable Camps & Woodland Crossing',
-  mapId:'act1-wilderness-55x25',
-  unlocksNode:'outpost',
-  defaultArrival:{x:7,z:12},
-  extractions:Object.freeze([
-   Object.freeze({id:'wl-west-extract',label:'West Trail → Beachhead',x:4,z:12,stagingPos:{x:7,z:12},kind:'return',links:['beachhead']}),
-   Object.freeze({id:'wl-east-extract',label:'East Trail → Outpost',x:50,z:12,stagingPos:{x:47,z:12},kind:'forward',links:['outpost']})
-  ]),
-  camps:Object.freeze([
-   Object.freeze({id:'wl-med',kind:'medical',label:'Trail Aid Camp',x:7,z:15}),
-   Object.freeze({id:'wl-mil',kind:'military',label:'Forward Supply Post',x:25,z:12})
-  ]),
-  battlefieldSpec:Object.freeze({
-   id:'act1-wilderness',
-   title:'Act I — Wilderness',
-   mapId:'act1-wilderness-55x25',
-   crystalTile:{x:4,z:12},
-   mode:'mixed',
-   autoEndOnComplete:false,
-   config:{captureRadius:3,mandatoryCapacity:22,friendlyCap:3,enemyCaptureRate:1,activationRadius:6,pursuitLimit:9,dormancyDelay:2},
-   objectives:[
-    {id:'wl-crossing',label:'W',name:'Woodland Crossing',x:40,z:12,role:'mandatory',required:true,capacity:22,radius:3,rewardId:'act1:wilderness:crossing'}
-   ],
-   enemies:[
-    {key:'wl-cross-1',kind:'brute',x:40,z:11,pcRole:'defender',pcObjectiveId:'wl-crossing'},
-    {key:'wl-cross-2',kind:'wisp',x:41,z:12,pcRole:'defender',pcObjectiveId:'wl-crossing'},
-    {key:'wl-cross-3',kind:'wisp',x:39,z:13,pcRole:'defender',pcObjectiveId:'wl-crossing'},
-    {key:'wl-cross-4',kind:'swift',x:41,z:13,pcRole:'defender',pcObjectiveId:'wl-crossing'}
-   ],
-   sites:[
-    {
-     id:'wl-raider-camp',objectiveId:'wl-raider-camp',label:'C1',name:'Raider Camp (Opt)',
-     x:20,z:4,required:false,kind:'clearance',completionMode:'eliminate-only',
-     detectionRadius:6,pursuitLimit:9,rewardId:'act1:wilderness:raider-camp',
-     defenders:[
-      {key:'wl-rc-1',kind:'swift',x:19,z:4},
-      {key:'wl-rc-2',kind:'swift',x:21,z:4},
-      {key:'wl-rc-3',kind:'wisp',x:20,z:5}
-     ]
-    },
-    {
-     id:'wl-hollow-stash',objectiveId:'wl-hollow-stash',label:'T',name:'Hollow Stash (Opt)',
-     x:29,z:21,required:false,kind:'treasure',completionMode:'eliminate-only',
-     detectionRadius:6,pursuitLimit:9,rewardId:'act1:wilderness:hollow-stash',
-     defenders:[
-      {key:'wl-hs-1',kind:'brute',x:29,z:20},
-      {key:'wl-hs-2',kind:'wisp',x:28,z:21},
-      {key:'wl-hs-3',kind:'wisp',x:30,z:21}
-     ]
-    }
-   ]
+ wilderness_a:buildWildernessNodeSpec({
+  nodeId:'wilderness_a',
+  name:'Wilderness A',
+  subtitle:'Briarwood Ridge · ATK / HP',
+  prefix:'wla',
+  row:0,
+  raiderRewardId:'act1:wilderness_a:raider-camp',
+  stashRewardId:'act1:wilderness_a:hollow-stash',
+  lootPreview:Object.freeze({
+   summary:'ATK / HP',
+   categories:Object.freeze(['Offensive','Defensive']),
+   items:Object.freeze([
+    Object.freeze({label:'+1 ATK',stat:'atk',delta:1}),
+    Object.freeze({label:'+1 HP',stat:'hp',delta:1})
+   ])
   })
  }),
- outpost:Object.freeze({
-  nodeId:'outpost',
-  name:'Forward Outpost',
-  subtitle:'Bastion Assault & Act I Departure',
+ wilderness_b:buildWildernessNodeSpec({
+  nodeId:'wilderness_b',
+  name:'Wilderness B',
+  subtitle:'Windstep Vale · ATK / MSPD',
+  prefix:'wlb',
+  row:2,
+  raiderRewardId:'act1:wilderness_b:raider-camp',
+  stashRewardId:'act1:wilderness_b:hollow-stash',
+  lootPreview:Object.freeze({
+   summary:'ATK / MSPD',
+   categories:Object.freeze(['Offensive','Mobility']),
+   items:Object.freeze([
+    Object.freeze({label:'+1 ATK',stat:'atk',delta:1}),
+    Object.freeze({label:'+0.1 MSPD',stat:'speed',delta:.1})
+   ])
+  })
+ }),
+ eastern_front:Object.freeze({
+  nodeId:'eastern_front',
+  name:'Eastern Front',
+  subtitle:'Bastion Assault & Act I Exit',
+  template:'outpost',
   mapId:'act1-outpost-51x25',
-  unlocksNode:null,
+  stageIndex:3,
+  graphPos:Object.freeze({col:2,row:1}),
+  unlockCondition:'wilderness:complete',
+  routeChoiceEligible:false,
+  isActExitNode:true,
+  outgoingRoutes:Object.freeze([]),
+  lootPreview:Object.freeze({
+   summary:'ATK / HP',
+   categories:Object.freeze(['Offensive','Defensive']),
+   items:Object.freeze([
+    Object.freeze({label:'+1 ATK',stat:'atk',delta:1}),
+    Object.freeze({label:'+1 HP',stat:'hp',delta:1})
+   ])
+  }),
   defaultArrival:{x:7,z:12},
   extractions:Object.freeze([
-   Object.freeze({id:'fo-west-extract',label:'West Staging → Wilderness',x:4,z:12,stagingPos:{x:7,z:12},kind:'return',links:['wilderness','beachhead']}),
-   Object.freeze({id:'fo-departure',label:'Act I Departure Boundary',x:47,z:12,stagingPos:{x:44,z:12},kind:'act-departure',links:[]})
+   Object.freeze({id:'fo-west-extract',label:'West Staging → Wilderness',x:4,z:12,stagingPos:{x:7,z:12},kind:'return',links:['wilderness_a','wilderness_b','beachhead']}),
+   Object.freeze({id:'fo-departure',label:'Act I Exit Boundary',x:47,z:12,stagingPos:{x:44,z:12},kind:'act-departure',links:[]})
   ]),
   camps:Object.freeze([
    Object.freeze({id:'fo-med',kind:'medical',label:'Outpost Aid Tent',x:7,z:9}),
    Object.freeze({id:'fo-mil',kind:'military',label:'Staging Camp',x:7,z:15})
   ]),
   battlefieldSpec:Object.freeze({
-   id:'act1-outpost',
-   title:'Act I — Forward Outpost',
+   id:'act1-eastern-front',
+   title:'Act I — Eastern Front',
    mapId:'act1-outpost-51x25',
    crystalTile:{x:4,z:12},
    mode:'mixed',
    autoEndOnComplete:false,
    config:{captureRadius:3,mandatoryCapacity:24,friendlyCap:3,enemyCaptureRate:1,activationRadius:6,pursuitLimit:9,dormancyDelay:2},
    objectives:[
-    {id:'fo-gate',label:'G',name:'Outer Bastion Gate',x:24,z:14,role:'mandatory',required:true,capacity:20,radius:3,rewardId:'act1:outpost:gate'},
-    {id:'fo-citadel',label:'C',name:'Command Citadel',x:40,z:12,role:'mandatory',required:true,capacity:28,radius:3.2,rewardId:'act1:outpost:citadel'}
+    {id:'fo-gate',label:'G',name:'Outer Bastion Gate',x:24,z:14,role:'mandatory',required:true,capacity:20,radius:3,rewardId:'act1:eastern_front:gate'},
+    {id:'fo-citadel',label:'C',name:'Command Citadel',x:40,z:12,role:'mandatory',required:true,capacity:28,radius:3.2,rewardId:'act1:eastern_front:citadel'}
    ],
    enemies:[
     {key:'fo-gate-1',kind:'brute',x:24,z:13,pcRole:'defender',pcObjectiveId:'fo-gate'},
@@ -272,7 +362,7 @@ const ACT1_NODE_SPECS=Object.freeze({
     {
      id:'fo-armory',objectiveId:'fo-armory',label:'A',name:'Outpost Armory (Opt)',
      x:24,z:4,required:false,kind:'treasure',completionMode:'eliminate-only',
-     detectionRadius:6,pursuitLimit:9,rewardId:'act1:outpost:armory',
+     detectionRadius:6,pursuitLimit:9,rewardId:'act1:eastern_front:armory',
      defenders:[
       {key:'fo-arm-1',kind:'brute',x:24,z:5},
       {key:'fo-arm-2',kind:'swift',x:23,z:4},
@@ -287,39 +377,82 @@ const ACT1_NODE_SPECS=Object.freeze({
 // Explicit paired extraction links (adjacent) and explicit fast-travel destinations (non-adjacent).
 const ACT1_EXTRACTION_ROUTES=Object.freeze({
  byDeparture:Object.freeze({
-  'bh-east-extract->wilderness':'wl-west-extract',
-  'bh-west-extract->wilderness':'wl-west-extract',
-  'wl-west-extract->beachhead':'bh-east-extract',
-  'wl-east-extract->beachhead':'bh-east-extract',
-  'wl-east-extract->outpost':'fo-west-extract',
-  'wl-west-extract->outpost':'fo-west-extract',
-  'fo-west-extract->wilderness':'wl-east-extract',
-  'fo-departure->wilderness':'wl-east-extract',
+  'bh-east-extract->wilderness_a':'wla-west-extract',
+  'bh-west-extract->wilderness_a':'wla-west-extract',
+  'bh-east-extract->wilderness_b':'wlb-west-extract',
+  'bh-west-extract->wilderness_b':'wlb-west-extract',
+  'wla-west-extract->beachhead':'bh-east-extract',
+  'wla-east-extract->beachhead':'bh-east-extract',
+  'wlb-west-extract->beachhead':'bh-east-extract',
+  'wlb-east-extract->beachhead':'bh-east-extract',
+  'wla-east-extract->eastern_front':'fo-west-extract',
+  'wla-west-extract->eastern_front':'fo-west-extract',
+  'wlb-east-extract->eastern_front':'fo-west-extract',
+  'wlb-west-extract->eastern_front':'fo-west-extract',
+  'fo-west-extract->wilderness_a':'wla-east-extract',
+  'fo-departure->wilderness_a':'wla-east-extract',
+  'fo-west-extract->wilderness_b':'wlb-east-extract',
+  'fo-departure->wilderness_b':'wlb-east-extract',
   // Non-adjacent fast travel: explicitly resolve the connected frontier staging extraction
-  'bh-west-extract->outpost':'fo-west-extract',
-  'bh-east-extract->outpost':'fo-west-extract',
+  'bh-west-extract->eastern_front':'fo-west-extract',
+  'bh-east-extract->eastern_front':'fo-west-extract',
   'fo-west-extract->beachhead':'bh-east-extract',
   'fo-departure->beachhead':'bh-east-extract'
  }),
  byNodePair:Object.freeze({
-  'beachhead->wilderness':'wl-west-extract',
-  'wilderness->beachhead':'bh-east-extract',
-  'wilderness->outpost':'fo-west-extract',
-  'outpost->wilderness':'wl-east-extract',
-  'beachhead->outpost':'fo-west-extract',
-  'outpost->beachhead':'bh-east-extract'
+  'beachhead->wilderness_a':'wla-west-extract',
+  'beachhead->wilderness_b':'wlb-west-extract',
+  'wilderness_a->beachhead':'bh-east-extract',
+  'wilderness_b->beachhead':'bh-east-extract',
+  'wilderness_a->eastern_front':'fo-west-extract',
+  'wilderness_b->eastern_front':'fo-west-extract',
+  'eastern_front->wilderness_a':'wla-east-extract',
+  'eastern_front->wilderness_b':'wlb-east-extract',
+  'beachhead->eastern_front':'fo-west-extract',
+  'eastern_front->beachhead':'bh-east-extract'
  })
 });
 
+function campaignNodeSpec(nodeId){
+ if(!nodeId)return null;
+ return act1Campaign?.nodeGraph?.nodes?.[nodeId]||ACT1_NODE_SPECS[nodeId]||null;
+}
+
+function campaignNodeOrder(){
+ return act1Campaign?.nodeGraph?.order||ACT1_NODE_ORDER;
+}
+
+function campaignActExitNodeId(){
+ for(const nid of campaignNodeOrder()){
+  if(campaignNodeSpec(nid)?.isActExitNode)return nid;
+ }
+ return 'eastern_front';
+}
+
+function campaignNodeState(nodeId){
+ const spec=campaignNodeSpec(nodeId);
+ if(!spec)return {nodeId,defined:false,availableCandidate:false,committed:false,unlocked:false,occupied:false,visited:false,completed:false,excluded:false};
+ const c=act1Campaign;
+ const excluded=!!c?.excludedNodes?.has?.(nodeId);
+ const unlocked=!excluded&&!!c?.unlockedNodes?.includes?.(nodeId);
+ const visited=!!c?.visitedNodes?.has?.(nodeId);
+ const completed=!!c?.completedNodes?.has?.(nodeId);
+ const availableCandidate=!!(c?.routeSelection&&c.routeSelection.candidates?.some(cand=>cand.nodeId===nodeId));
+ const committed=unlocked&&(!spec.routeChoiceEligible||Object.values(c?.committedRoutes||{}).some(r=>r.chosenNodeId===nodeId));
+ const occupied=!!c&&(c.occupancyMode==='shared'?c.activeNodeId===nodeId:Object.values(c.ownerNode||{}).includes(nodeId));
+ return {nodeId,defined:true,availableCandidate,committed,unlocked,occupied,visited,completed,excluded};
+}
+
 function resolveCampaignArrival(fromNodeId,fromExtractionId,targetNodeId){
- const destSpec=ACT1_NODE_SPECS[targetNodeId];
+ const destSpec=campaignNodeSpec(targetNodeId);
  if(!destSpec)return null;
  const destExtractionId=
   (fromExtractionId&&ACT1_EXTRACTION_ROUTES.byDeparture[`${fromExtractionId}->${targetNodeId}`])||
   ACT1_EXTRACTION_ROUTES.byNodePair[`${fromNodeId}->${targetNodeId}`]||
-  destSpec.extractions[0]?.id||null;
- const extraction=destSpec.extractions.find(e=>e.id===destExtractionId)||destSpec.extractions[0]||null;
- const stagingPos=extraction?.stagingPos?{...extraction.stagingPos}:{...destSpec.defaultArrival};
+  destSpec.extractions?.find(e=>e.links?.includes?.(fromNodeId))?.id||
+  destSpec.extractions?.[0]?.id||null;
+ const extraction=destSpec.extractions?.find(e=>e.id===destExtractionId)||destSpec.extractions?.[0]||null;
+ const stagingPos=extraction?.stagingPos?{...extraction.stagingPos}:{...(destSpec.defaultArrival||{x:4,z:10})};
  return {
   extractionId:extraction?.id||null,
   extraction,
@@ -332,10 +465,18 @@ let act1Campaign=null;
 let act1ActiveContextNodeId=null;
 let act1PanelCollapsed=false;
 let act1PanelStamp='';
+let act1RouteModalStamp='';
+let act1MapOpen=false;
+let act1MapStamp='';
 let act1ExpeditionSerial=0;
 
 function isAct1CampaignActive(){
  return !!act1Campaign?.active;
+}
+
+function isCampaignRouteSelectionPaused(){
+ return !!(act1Campaign?.active&&act1Campaign.routeSelection&&
+  (act1Campaign.routeSelection.phase==='voting'||act1Campaign.routeSelection.phase==='tie-reveal'));
 }
 
 function allocateCampaignSquadId(){
@@ -445,9 +586,10 @@ function campaignApplyHeadlessMap(mapId){
 
 function ensureCampaignNodeContext(nodeId){
  if(!act1Campaign)return null;
+ if(act1Campaign.excludedNodes?.has?.(nodeId))return null;
  const existing=act1Campaign.nodeContexts.get(nodeId);
  if(existing)return existing;
- const spec=ACT1_NODE_SPECS[nodeId];
+ const spec=campaignNodeSpec(nodeId);
  if(!spec)throw Error(`Unknown Act I node: ${nodeId}`);
  const prevId=act1ActiveContextNodeId;
  const prev=prevId?act1Campaign.nodeContexts.get(prevId):null;
@@ -690,24 +832,301 @@ function handleCampaignPointControlEvents(ctx){
   }else if(ev.kind==='battlefield-mandatory-complete'){
    if(!act1Campaign.completedNodes.has(ctx.nodeId)){
     act1Campaign.completedNodes.add(ctx.nodeId);
-    if(ctx.spec.unlocksNode&&!act1Campaign.unlockedNodes.includes(ctx.spec.unlocksNode)){
-     act1Campaign.unlockedNodes.push(ctx.spec.unlocksNode);
-     const nextName=ACT1_NODE_SPECS[ctx.spec.unlocksNode]?.name||ctx.spec.unlocksNode;
-     campaignRecordEvent('node-unlocked',{nodeId:ctx.spec.unlocksNode,fromNodeId:ctx.nodeId});
-     if(ctx.nodeId===act1Campaign.viewerNodeId){
-      notify(`${ctx.spec.name} secured! ${nextName} unlocked — rally at Extraction to advance.`,3.5);
+    const outgoing=(ctx.spec.outgoingRoutes||[]).filter(r=>r?.nodeId&&!act1Campaign.excludedNodes?.has?.(r.nodeId));
+    if(outgoing.length>=2&&!act1Campaign.committedRoutes?.[ctx.nodeId]&&!act1Campaign.routeSelection){
+     openCampaignRouteSelection(ctx.nodeId,outgoing);
+    }else if(outgoing.length===1){
+     const nextId=outgoing[0].nodeId;
+     if(!act1Campaign.unlockedNodes.includes(nextId)&&!act1Campaign.excludedNodes?.has?.(nextId)){
+      act1Campaign.unlockedNodes.push(nextId);
+      const nextName=campaignNodeSpec(nextId)?.name||nextId;
+      campaignRecordEvent('node-unlocked',{nodeId:nextId,fromNodeId:ctx.nodeId});
+      if(ctx.nodeId===act1Campaign.viewerNodeId){
+       notify(`${ctx.spec.name} secured! ${nextName} unlocked — rally at Extraction to advance.`,3.5);
+      }
      }
-    }else if(ctx.nodeId==='outpost'&&!act1Campaign.actComplete){
+    }else if(ctx.spec.isActExitNode&&!act1Campaign.actComplete){
      act1Campaign.actComplete=true;
-     campaignRecordEvent('act1-departure-unlocked',{nodeId:'outpost'});
+     campaignRecordEvent('act1-departure-unlocked',{nodeId:ctx.nodeId});
      if(ctx.nodeId===act1Campaign.viewerNodeId){
-      notify('Forward Outpost secured! Act I Departure unlocked — explore or rally at Departure Boundary.',4.0);
+      notify(`${ctx.spec.name} secured! Act I Exit unlocked — explore or rally at Exit Boundary.`,4.0);
      }
     }
-    act1PanelStamp='';
+    act1PanelStamp='';act1MapStamp='';
    }
   }
  }
+}
+
+// ============================================================================
+// CAM-ROUTE-01: Authoritative Route Selection, Voting, Countdown & Tie Resolution
+// ============================================================================
+
+function getRouteEligibleOwners(){
+ if(!act1Campaign?.active)return [];
+ return act1Campaign.players.filter(p=>!isCampaignOwnerDisconnected(p)&&!isCampaignOwnerInStandby(p));
+}
+
+function openCampaignRouteSelection(fromNodeId,outgoingRoutes){
+ if(!act1Campaign?.active||act1Campaign.isGuestMirror||act1Campaign.ended||net.mode==='guest')return {ok:false,reason:'not-authority'};
+ if(act1Campaign.routeSelection)return {ok:false,reason:'route-selection-active'};
+ if(act1Campaign.committedRoutes?.[fromNodeId])return {ok:false,reason:'already-committed'};
+ const raw=(outgoingRoutes||[]).filter(r=>r?.nodeId&&campaignNodeSpec(r.nodeId)&&!act1Campaign.excludedNodes?.has?.(r.nodeId));
+ if(raw.length<2)return {ok:false,reason:'insufficient-candidates'};
+ const defaultDirs=raw.length===3?['LEFT','CENTER','RIGHT']:['LEFT','RIGHT'];
+ const defaultSlots=raw.length===3?['left','center','right']:['left','right'];
+ const candidates=raw.map((r,idx)=>{
+  const spec=campaignNodeSpec(r.nodeId);
+  return {
+   nodeId:r.nodeId,
+   slot:r.slot||defaultSlots[idx]||`slot-${idx}`,
+   directionLabel:r.directionLabel||defaultDirs[idx]||`ROUTE ${idx+1}`,
+   name:spec.name,
+   subtitle:spec.subtitle||'',
+   lootPreview:spec.lootPreview?JSON.parse(JSON.stringify(spec.lootPreview)):null
+  };
+ });
+ // Safely end any active Hero Focus sessions and clear stuck inputs without altering manual pause.
+ cleanupCampaignAllFocus();
+ if(typeof cancelSessionInput==='function')cancelSessionInput();
+ else if(typeof disarmTacticalCommand==='function')disarmTacticalCommand();
+ if(typeof clearDesktopCameraKeys==='function')clearDesktopCameraKeys('route-selection');
+ if(typeof releaseFullscreenCursorConfinement==='function')releaseFullscreenCursorConfinement('route-selection');
+ act1MapOpen=false;
+ act1Campaign.routeSessionSeq=(act1Campaign.routeSessionSeq||0)+1;
+ const sessionId=`${act1Campaign.expeditionId}:route-${act1Campaign.routeSessionSeq}`;
+ const eligible=getRouteEligibleOwners();
+ act1Campaign.routeSelection={
+  sessionId,
+  fromNodeId,
+  candidates,
+  phase:'voting',
+  eligibleOwners:eligible,
+  votes:{},
+  countdownStarted:false,
+  countdownDurationSec:ACT1_CAMPAIGN_CONFIG.routeCountdownSeconds,
+  countdownRemainingSec:ACT1_CAMPAIGN_CONFIG.routeCountdownSeconds,
+  winningNodeId:null,
+  excludedNodeIds:[],
+  resolutionMethod:null,
+  tiedCandidates:[],
+  tieRevealDurationSec:ACT1_CAMPAIGN_CONFIG.routeTieRevealSeconds,
+  tieRevealRemainingSec:0,
+  tieRngRoll:null
+ };
+ campaignRecordEvent('route-selection-opened',{
+  sessionId,
+  fromNodeId,
+  candidates:candidates.map(c=>c.nodeId),
+  eligibleOwners:[...eligible]
+ });
+ act1RouteModalStamp='';act1PanelStamp='';act1MapStamp='';dirty=true;
+ renderCampaignRouteSelection();
+ renderExpeditionMapOverlay();
+ if(net.mode==='host'&&typeof sendSnapshot==='function')sendSnapshot();
+ return {ok:true,sessionId,candidates:candidates.map(c=>c.nodeId)};
+}
+
+function submitCampaignRouteVote(owner,targetNodeId,sessionId=null){
+ if(!act1Campaign?.active||act1Campaign.isGuestMirror||act1Campaign.ended||net.mode==='guest')return {ok:false,reason:'not-authority'};
+ const rs=act1Campaign.routeSelection;
+ if(!rs)return {ok:false,reason:'no-route-selection'};
+ if(rs.phase!=='voting')return {ok:false,reason:'already-resolved'};
+ if(sessionId!==null&&sessionId!==undefined&&sessionId!==rs.sessionId)return {ok:false,reason:'stale-session'};
+ const eligible=getRouteEligibleOwners();
+ rs.eligibleOwners=eligible;
+ if(!eligible.includes(owner))return {ok:false,reason:'ineligible-voter'};
+ if(!rs.candidates.some(c=>c.nodeId===targetNodeId))return {ok:false,reason:'invalid-candidate'};
+ const prevVote=rs.votes[owner]||null;
+ rs.votes[owner]=targetNodeId;
+ if(!rs.countdownStarted){
+  rs.countdownStarted=true;
+  rs.countdownRemainingSec=rs.countdownDurationSec;
+  campaignRecordEvent('route-countdown-started',{sessionId:rs.sessionId,byOwner:owner,durationSec:rs.countdownDurationSec});
+ }
+ campaignRecordEvent('route-vote-cast',{sessionId:rs.sessionId,owner,targetNodeId,revised:!!prevVote&&prevVote!==targetNodeId});
+ act1RouteModalStamp='';dirty=true;
+ const allVoted=eligible.length>0&&eligible.every(p=>typeof rs.votes[p]==='string');
+ if(allVoted){
+  const resolved=resolveCampaignRouteSelection('all-voted');
+  return {ok:true,voted:targetNodeId,resolved:true,resolution:resolved};
+ }
+ renderCampaignRouteSelection();
+ if(net.mode==='host'&&typeof sendSnapshot==='function')sendSnapshot();
+ return {ok:true,voted:targetNodeId,resolved:false,countdownStarted:rs.countdownStarted,countdownRemainingSec:rs.countdownRemainingSec};
+}
+
+function reconcileRouteSelectionEligibility(){
+ if(!act1Campaign?.active||act1Campaign.isGuestMirror||net.mode==='guest')return;
+ const rs=act1Campaign.routeSelection;
+ if(!rs||rs.phase!=='voting')return;
+ const eligible=getRouteEligibleOwners();
+ const eligibleSet=new Set(eligible);
+ for(const voterKey of Object.keys(rs.votes)){
+  if(!eligibleSet.has(Number(voterKey)))delete rs.votes[voterKey];
+ }
+ rs.eligibleOwners=eligible;
+ act1RouteModalStamp='';dirty=true;
+ const allVoted=eligible.length>0&&eligible.every(p=>typeof rs.votes[p]==='string');
+ if(allVoted){
+  resolveCampaignRouteSelection('eligibility-change');
+  return;
+ }
+ renderCampaignRouteSelection();
+}
+
+function resolveCampaignRouteSelection(trigger='countdown-expired'){
+ if(!act1Campaign?.active||act1Campaign.isGuestMirror||net.mode==='guest')return {ok:false,reason:'not-authority'};
+ const rs=act1Campaign.routeSelection;
+ if(!rs||rs.phase!=='voting')return {ok:false,reason:'not-voting'};
+ const eligible=getRouteEligibleOwners();
+ rs.eligibleOwners=eligible;
+ const eligibleSet=new Set(eligible);
+ const counts=Object.fromEntries(rs.candidates.map(c=>[c.nodeId,0]));
+ for(const [voterKey,choice] of Object.entries(rs.votes)){
+  if(!eligibleSet.has(Number(voterKey)))continue;
+  if(Object.prototype.hasOwnProperty.call(counts,choice))counts[choice]++;
+ }
+ let maxVotes=0;
+ for(const v of Object.values(counts))if(v>maxVotes)maxVotes=v;
+ if(maxVotes===0){
+  const tied=rs.candidates.map(c=>c.nodeId);
+  const rawRoll=typeof act1Campaign.routeRng==='function'?act1Campaign.routeRng():Math.random();
+  const roll=Math.max(0,Math.min(.999999999,Number.isFinite(rawRoll)?rawRoll:0));
+  const winner=tied[Math.min(tied.length-1,Math.floor(roll*tied.length))];
+  rs.phase='tie-reveal';
+  rs.winningNodeId=winner;
+  rs.excludedNodeIds=rs.candidates.map(c=>c.nodeId).filter(id=>id!==winner);
+  rs.tiedCandidates=tied;
+  rs.resolutionMethod='zero-vote-random';
+  rs.tieRngRoll=roll;
+  rs.tieRevealRemainingSec=rs.tieRevealDurationSec;
+  campaignRecordEvent('route-tie-resolved',{
+   sessionId:rs.sessionId,fromNodeId:rs.fromNodeId,winningNodeId:winner,
+   tiedCandidates:[...tied],method:'zero-vote-random',trigger,roll,counts
+  });
+  act1RouteModalStamp='';dirty=true;
+  renderCampaignRouteSelection();
+  if(net.mode==='host'&&typeof sendSnapshot==='function')sendSnapshot();
+  return {ok:true,phase:'tie-reveal',winningNodeId:winner,method:'zero-vote-random',tiedCandidates:tied,roll};
+ }
+ const top=rs.candidates.filter(c=>counts[c.nodeId]===maxVotes).map(c=>c.nodeId);
+ if(top.length===1){
+  const method=eligible.length===1?'solo':(maxVotes===eligible.length?'unanimous':'majority');
+  return finalizeCampaignRouteSelection(top[0],method,[],trigger,counts);
+ }
+ // Two-way or three-way tie among top-voted candidates only.
+ const rawRoll=typeof act1Campaign.routeRng==='function'?act1Campaign.routeRng():Math.random();
+ const roll=Math.max(0,Math.min(.999999999,Number.isFinite(rawRoll)?rawRoll:0));
+ const winner=top[Math.min(top.length-1,Math.floor(roll*top.length))];
+ rs.phase='tie-reveal';
+ rs.winningNodeId=winner;
+ rs.excludedNodeIds=rs.candidates.map(c=>c.nodeId).filter(id=>id!==winner);
+ rs.tiedCandidates=top;
+ rs.resolutionMethod='tie-random';
+ rs.tieRngRoll=roll;
+ rs.tieRevealRemainingSec=rs.tieRevealDurationSec;
+ campaignRecordEvent('route-tie-resolved',{
+  sessionId:rs.sessionId,fromNodeId:rs.fromNodeId,winningNodeId:winner,
+  tiedCandidates:[...top],method:'tie-random',trigger,roll,counts
+ });
+ act1RouteModalStamp='';dirty=true;
+ renderCampaignRouteSelection();
+ if(net.mode==='host'&&typeof sendSnapshot==='function')sendSnapshot();
+ return {ok:true,phase:'tie-reveal',winningNodeId:winner,method:'tie-random',tiedCandidates:top,roll};
+}
+
+function finalizeCampaignRouteSelection(winningNodeId,method='majority',tiedCandidates=[],trigger='resolved',counts=null){
+ if(!act1Campaign?.active||act1Campaign.isGuestMirror||net.mode==='guest')return {ok:false,reason:'not-authority'};
+ const rs=act1Campaign.routeSelection;
+ if(!rs)return {ok:false,reason:'no-route-selection'};
+ if(act1Campaign.committedRoutes?.[rs.fromNodeId]){
+  act1Campaign.routeSelection=null;
+  renderCampaignRouteSelection();
+  return {ok:false,reason:'already-committed'};
+ }
+ const excludedNodeIds=rs.candidates.map(c=>c.nodeId).filter(id=>id!==winningNodeId);
+ if(!act1Campaign.excludedNodes)act1Campaign.excludedNodes=new Set();
+ for(const exId of excludedNodeIds){
+  act1Campaign.excludedNodes.add(exId);
+  act1Campaign.unlockedNodes=act1Campaign.unlockedNodes.filter(id=>id!==exId);
+ }
+ if(!act1Campaign.unlockedNodes.includes(winningNodeId)&&!act1Campaign.excludedNodes.has(winningNodeId)){
+  act1Campaign.unlockedNodes.push(winningNodeId);
+ }
+ const record={
+  sessionId:rs.sessionId,
+  fromNodeId:rs.fromNodeId,
+  chosenNodeId:winningNodeId,
+  excludedNodeIds,
+  method,
+  trigger,
+  tiedCandidates:[...(tiedCandidates||[])],
+  votes:{...rs.votes},
+  tieRngRoll:rs.tieRngRoll
+ };
+ act1Campaign.committedRoutes[rs.fromNodeId]=record;
+ act1Campaign.routeSelection=null;
+ const winSpec=campaignNodeSpec(winningNodeId);
+ campaignRecordEvent('route-committed',record);
+ campaignRecordEvent('node-unlocked',{nodeId:winningNodeId,fromNodeId:rs.fromNodeId,routeSessionId:rs.sessionId,method});
+ if(rs.fromNodeId===act1Campaign.viewerNodeId||act1Campaign.occupancyMode==='shared'){
+  notify(`Route committed: ${winSpec?.name||winningNodeId} unlocked — rally at East Exit when ready to travel.`,3.8);
+ }
+ act1RouteModalStamp='';act1PanelStamp='';act1MapStamp='';dirty=true;
+ renderCampaignRouteSelection();
+ renderAct1CampaignPanel();
+ renderExpeditionMapOverlay();
+ if(typeof focusBattlefieldCanvas==='function')focusBattlefieldCanvas();
+ if(net.mode==='host'&&typeof sendSnapshot==='function')sendSnapshot();
+ return {ok:true,phase:'committed',winningNodeId,excludedNodeIds,method,record};
+}
+
+function tickCampaignRouteSelection(realDeltaSec){
+ if(!act1Campaign?.active||act1Campaign.isGuestMirror||net.mode==='guest')return false;
+ const rs=act1Campaign.routeSelection;
+ if(!rs)return false;
+ const step=Math.max(0,Number.isFinite(realDeltaSec)?realDeltaSec:0);
+ if(rs.phase==='voting'){
+  if(!rs.countdownStarted){
+   renderCampaignRouteSelection();
+   return true;
+  }
+  const prevCeil=Math.ceil(rs.countdownRemainingSec);
+  rs.countdownRemainingSec=Math.max(0,rs.countdownRemainingSec-step);
+  if(rs.countdownRemainingSec<=0){
+   resolveCampaignRouteSelection('countdown-expired');
+   return true;
+  }
+  if(Math.ceil(rs.countdownRemainingSec)!==prevCeil){
+   dirty=true;
+   if(net.mode==='host'&&typeof sendSnapshot==='function')sendSnapshot();
+  }
+  updateCampaignRouteCountdownDisplay();
+  return true;
+ }
+ if(rs.phase==='tie-reveal'){
+  rs.tieRevealRemainingSec=Math.max(0,rs.tieRevealRemainingSec-step);
+  if(rs.tieRevealRemainingSec<=0){
+   finalizeCampaignRouteSelection(rs.winningNodeId,rs.resolutionMethod||'tie-random',rs.tiedCandidates||[],'tie-reveal-complete');
+   return true;
+  }
+  updateCampaignRouteCountdownDisplay();
+  return true;
+ }
+ return false;
+}
+
+function tickCampaignGuestRouteDisplay(realDeltaSec){
+ if(!act1Campaign?.active||!act1Campaign.isGuestMirror||!act1Campaign.routeSelection)return;
+ const rs=act1Campaign.routeSelection;
+ const step=Math.max(0,Math.min(realDeltaSec||0,.25));
+ if(rs.phase==='voting'&&rs.countdownStarted&&rs.countdownRemainingSec>0){
+  rs.countdownRemainingSec=Math.max(0,rs.countdownRemainingSec-step);
+ }else if(rs.phase==='tie-reveal'&&rs.tieRevealRemainingSec>0){
+  rs.tieRevealRemainingSec=Math.max(0,rs.tieRevealRemainingSec-step);
+ }
+ updateCampaignRouteCountdownDisplay();
 }
 
 function updateCampaignTreasurePickups(ctx){
@@ -770,6 +1189,7 @@ function updateAct1Campaign(dt){
  const ctx=act1Campaign.nodeContexts.get(state.campaignNodeId);
  if(!ctx)return;
  handleCampaignPointControlEvents(ctx);
+ if(isCampaignRouteSelectionPaused())return;
  updateCampaignTreasurePickups(ctx);
  updateCampaignMedicalCamps(ctx,dt);
  updateCampaignTimedRecoveries(ctx,dt);
@@ -787,7 +1207,7 @@ function campaignOccupiedNodeIds(){
   const nid=act1Campaign.ownerNode[owner];
   if(nid&&act1Campaign.nodeContexts.has(nid))occupied.add(nid);
  }
- return ACT1_NODE_ORDER.filter(id=>occupied.has(id));
+ return campaignNodeOrder().filter(id=>occupied.has(id));
 }
 
 function isCampaignOwnerDisconnected(owner){
@@ -803,7 +1223,7 @@ function isCampaignOwnerSuspended(owner){
 }
 
 function suspendCampaignOwner(owner,reason='disconnect'){
- if(!act1Campaign?.active||act1Campaign.isGuestMirror||net.mode==='guest')return {ok:false,reason:'not-authority'};
+ if(!act1Campaign?.active||act1Campaign.isGuestMirror||act1Campaign.ended||net.mode==='guest')return {ok:false,reason:act1Campaign?.ended?'expedition-ended':'not-authority'};
  if(!Number.isInteger(owner)||!act1Campaign.players.includes(owner))return {ok:false,reason:'unknown-owner'};
  if(reason==='standby'){
   if(owner===0)return {ok:false,reason:'cannot-standby-host'};
@@ -868,13 +1288,14 @@ function suspendCampaignOwner(owner,reason='disconnect'){
  }
  refreshCampaignOwnerWipeStates();
  campaignRecordEvent('owner-suspended',{owner,reason,wasSuspended,alreadyStored,squadIds:storedSquadIds,nodeId:act1Campaign.activeNodeId});
+ reconcileRouteSelectionEligibility();
  act1PanelStamp='';cardsStamp='';dirty=true;
  if(net.mode==='host'&&typeof sendSnapshot==='function')sendSnapshot();
  return {ok:true,owner,reason,squadIds:storedSquadIds};
 }
 
 function redeployCampaignOwner(owner,reason='reconnect'){
- if(!act1Campaign?.active||act1Campaign.isGuestMirror||net.mode==='guest')return {ok:false,reason:'not-authority'};
+ if(!act1Campaign?.active||act1Campaign.isGuestMirror||act1Campaign.ended||net.mode==='guest')return {ok:false,reason:act1Campaign?.ended?'expedition-ended':'not-authority'};
  if(!Number.isInteger(owner)||!act1Campaign.players.includes(owner))return {ok:false,reason:'unknown-owner'};
  if(reason==='reconnect'){
   act1Campaign.disconnectedOwners.delete(owner);
@@ -930,6 +1351,7 @@ function redeployCampaignOwner(owner,reason='reconnect'){
  }
  refreshCampaignOwnerWipeStates();
  campaignRecordEvent('owner-redeployed',{owner,reason,nodeId:targetNodeId,squadIds:redeployedIds});
+ reconcileRouteSelectionEligibility();
  act1PanelStamp='';cardsStamp='';dirty=true;
  if(net.mode==='host'&&typeof sendSnapshot==='function')sendSnapshot();
  return {ok:true,owner,redeployed:true,nodeId:targetNodeId,squadIds:redeployedIds,startFlag:destCtx?.spec?.defaultArrival||null};
@@ -1296,8 +1718,10 @@ function failCampaignExpedition(reason='party-wipe'){
  if(!act1Campaign?.active||act1Campaign.isGuestMirror||act1Campaign.ended||net.mode==='guest')return false;
  const r=act1Campaign.expeditionRecovery;
  r.failureReason=reason;r.phase='failed';r.graceRemaining=0;r.pauseRemaining=0;
+ act1Campaign.routeSelection=null;
  act1Campaign.ended=true;
  act1Campaign.win=false;
+ act1MapOpen=false;
  campaignRecordEvent('expedition-failure',{reason});
  for(const ctx of act1Campaign.nodeContexts.values()){
   if(!ctx?.state)continue;
@@ -1314,6 +1738,8 @@ function failCampaignExpedition(reason='party-wipe'){
    end(false);
   });
  }
+ renderCampaignRouteSelection();
+ renderExpeditionMapOverlay();
  if(net.mode==='host')if(typeof sendSnapshot==='function')sendSnapshot();
  return true;
 }
@@ -1321,9 +1747,11 @@ function failCampaignExpedition(reason='party-wipe'){
 function endCampaignExpedition(win=true){
  if(!act1Campaign?.active||act1Campaign.isGuestMirror||act1Campaign.ended||net.mode==='guest')return false;
  if(!win)return failCampaignExpedition('party-wipe');
+ act1Campaign.routeSelection=null;
  act1Campaign.ended=true;
  act1Campaign.win=true;
  act1Campaign.departed=true;
+ act1MapOpen=false;
  for(const ctx of act1Campaign.nodeContexts.values()){
   if(!ctx?.state)continue;
   ctx.state.phase='ended';
@@ -1337,6 +1765,8 @@ function endCampaignExpedition(win=true){
    end(true);
   });
  }
+ renderCampaignRouteSelection();
+ renderExpeditionMapOverlay();
  if(net.mode==='host')if(typeof sendSnapshot==='function')sendSnapshot();
  return true;
 }
@@ -1346,12 +1776,14 @@ function updateCampaignExpeditionWipe(dt){
  const r=act1Campaign.expeditionRecovery;
  if(r.phase==='last-stand'||r.phase==='failed')return;
  const occupied=campaignOccupiedNodeIds();
- let totalEligible=0,anyActive=false;
+ // CA-11: Disconnected and standby participants do NOT count as active survivors;
+ // their stored living armies in suspendedSquadsByOwner never delay Last Stand or defeat.
+ let totalActivePartySquads=0,anyActive=false;
  for(const nodeId of occupied){
   withCampaignNodeContext(nodeId,()=>{
    for(const u of state.squads){
-    if(u.retired)continue;
-    totalEligible++;
+    if(u.retired||isCampaignOwnerSuspended(u.owner))continue;
+    totalActivePartySquads++;
     if(u.alive&&u.hp>0&&armyLifecycle(u)==='active')anyActive=true;
    }
   });
@@ -1364,7 +1796,7 @@ function updateCampaignExpeditionWipe(dt){
   }
   return;
  }
- if(!totalEligible)return;
+ if(!totalActivePartySquads)return;
  if(r.phase==='idle'){
   r.phase='grace';r.graceRemaining=5;
   campaignRecordEvent('party-wipe-grace-start',{occupiedNodes:occupied});
@@ -1400,7 +1832,8 @@ function advanceCampaignLastStand(dt){
    ctx.timedRecoveries?.clear();
    const occupiedSpots=[];
    for(const u of state.squads){
-    if(u.retired)continue;
+    // CA-11: Last Stand restores active battlefield participants only; suspended owners never receive free resurrection.
+    if(u.retired||isCampaignOwnerSuspended(u.owner))continue;
     releaseRescueAssignments(u);clearTacticalOrder(u);u.route=[];
     delete u.skillCast;delete u.skillRequested;
     u.activeSkillBusyRemaining=0;u.ordinaryBusyRemaining=0;u.ordinaryOvershoot=0;
@@ -1432,14 +1865,15 @@ function advanceCampaignLastStand(dt){
 
 function validateCampaignDepartureReadiness(){
  if(!act1Campaign?.active||act1Campaign.isGuestMirror||!act1Campaign.departureReadyOwners?.size)return;
+ const exitNodeId=campaignActExitNodeId();
  for(const owner of [...act1Campaign.departureReadyOwners]){
   const ownerNode=act1Campaign.occupancyMode==='shared'?act1Campaign.activeNodeId:act1Campaign.ownerNode[owner];
-  if(!act1Campaign.actComplete||ownerNode!=='outpost'||act1Campaign.wipedOwners.has(owner)||isCampaignOwnerSuspended(owner)){
+  if(!act1Campaign.actComplete||ownerNode!==exitNodeId||act1Campaign.wipedOwners.has(owner)||isCampaignOwnerSuspended(owner)){
    act1Campaign.departureReadyOwners.delete(owner);
    act1PanelStamp='';
    continue;
   }
-  const valid=withCampaignNodeContext('outpost',()=>evaluateExtractionStatus(owner,'fo-departure').canCompleteAct);
+  const valid=withCampaignNodeContext(exitNodeId,()=>evaluateExtractionStatus(owner,'fo-departure').canCompleteAct);
   if(!valid){
    act1Campaign.departureReadyOwners.delete(owner);
    act1PanelStamp='';
@@ -1472,10 +1906,11 @@ function setCampaignDepartureReady(owner,ready=true){
   if(net.mode==='host')if(typeof sendSnapshot==='function')sendSnapshot();
   return {ok:true,ready:false,readyCount:act1Campaign.departureReadyOwners.size,total:act1Campaign.players.length};
  }
+ const exitNodeId=campaignActExitNodeId();
  const ownerNode=act1Campaign.occupancyMode==='shared'?act1Campaign.activeNodeId:act1Campaign.ownerNode[owner];
- if(ownerNode!=='outpost')return {ok:false,reason:'wrong-node'};
+ if(ownerNode!==exitNodeId)return {ok:false,reason:'wrong-node'};
  let status=null;
- withCampaignNodeContext('outpost',()=>{status=evaluateExtractionStatus(owner,'fo-departure');});
+ withCampaignNodeContext(exitNodeId,()=>{status=evaluateExtractionStatus(owner,'fo-departure');});
  if(!status?.canCompleteAct)return {ok:false,reason:status?.reason||'not-ready',status};
  act1Campaign.departureReadyOwners.add(owner);
  act1PanelStamp='';dirty=true;
@@ -1487,6 +1922,12 @@ function setCampaignDepartureReady(owner,ready=true){
 function updateAct1CampaignFrame(dt,uncappedDelta=dt){
  if(!act1Campaign?.active||act1Campaign.isGuestMirror||net.mode==='guest')return;
  if(act1Campaign.ended)return;
+ // Authoritative route-selection pause uses a real-time clock independent of combat simulation time
+ // and stops all battlefield, navigation, enemy, objective, recovery, and wipe timers until resolved.
+ if(isCampaignRouteSelectionPaused()){
+  tickCampaignRouteSelection(uncappedDelta);
+  return;
+ }
  syncCampaignPauseAndSpeed();
  const recoveryStep=Math.min(Math.max(0,dt),.06);
  if(act1Campaign.expeditionRecovery.phase==='last-stand'){
@@ -1499,15 +1940,71 @@ function updateAct1CampaignFrame(dt,uncappedDelta=dt){
  try{
   for(const nodeId of occupied){
    withCampaignNodeContext(nodeId,()=>{
-    if(!state.ended&&state.phase==='combat')update(dt,uncappedDelta);
+    if(!state.ended&&state.phase==='combat'&&!isCampaignRouteSelectionPaused())update(dt,uncappedDelta);
    });
+   if(isCampaignRouteSelectionPaused())break;
   }
  }finally{
   act1Campaign.steppingNode=false;
  }
+ if(isCampaignRouteSelectionPaused())return;
  refreshCampaignOwnerWipeStates();
  validateCampaignDepartureReadiness();
  updateCampaignExpeditionWipe(recoveryStep*(act1Campaign.speed||1));
+}
+
+function packCampaignRouteSelectionSnapshot(rs){
+ if(!rs)return null;
+ return {
+  sessionId:rs.sessionId,
+  fromNodeId:rs.fromNodeId,
+  phase:rs.phase,
+  candidates:(rs.candidates||[]).map(c=>({
+   nodeId:c.nodeId,slot:c.slot,directionLabel:c.directionLabel,
+   name:c.name,subtitle:c.subtitle||'',
+   lootPreview:c.lootPreview?{
+    summary:c.lootPreview.summary||'',
+    categories:[...(c.lootPreview.categories||[])],
+    items:(c.lootPreview.items||[]).map(it=>({...it}))
+   }:null
+  })),
+  eligibleOwners:[...(rs.eligibleOwners||[])],
+  votes:{...(rs.votes||{})},
+  countdownStarted:!!rs.countdownStarted,
+  countdownDurationSec:rs.countdownDurationSec||ACT1_CAMPAIGN_CONFIG.routeCountdownSeconds,
+  countdownRemainingSec:Math.round(Math.max(0,rs.countdownRemainingSec||0)*100)/100,
+  winningNodeId:rs.winningNodeId||null,
+  excludedNodeIds:[...(rs.excludedNodeIds||[])],
+  resolutionMethod:rs.resolutionMethod||null,
+  tiedCandidates:[...(rs.tiedCandidates||[])],
+  tieRevealDurationSec:rs.tieRevealDurationSec||ACT1_CAMPAIGN_CONFIG.routeTieRevealSeconds,
+  tieRevealRemainingSec:Math.round(Math.max(0,rs.tieRevealRemainingSec||0)*100)/100
+ };
+}
+
+function packCampaignGraphSummary(){
+ const order=campaignNodeOrder();
+ const nodes={};
+ for(const nid of order){
+  const spec=campaignNodeSpec(nid);
+  if(!spec)continue;
+  nodes[nid]={
+   nodeId:spec.nodeId,
+   name:spec.name,
+   subtitle:spec.subtitle||'',
+   stageIndex:spec.stageIndex||1,
+   graphPos:spec.graphPos?{...spec.graphPos}:{col:0,row:0},
+   isActExitNode:!!spec.isActExitNode,
+   routeChoiceEligible:!!spec.routeChoiceEligible,
+   outgoingRoutes:(spec.outgoingRoutes||[]).map(r=>({nodeId:r.nodeId,slot:r.slot,directionLabel:r.directionLabel})),
+   lootPreview:spec.lootPreview?{
+    summary:spec.lootPreview.summary||'',
+    categories:[...(spec.lootPreview.categories||[])],
+    items:(spec.lootPreview.items||[]).map(it=>({...it}))
+   }:null
+  };
+ }
+ return {order:[...order],nodes};
 }
 
 function packCampaignGuestOverlay(nodeId){
@@ -1515,6 +2012,7 @@ function packCampaignGuestOverlay(nodeId){
  const ctx=act1Campaign.nodeContexts.get(nodeId);
  if(!ctx)return null;
  return {
+  routeVersion:CAMPAIGN_ROUTE_VERSION,
   actId:act1Campaign.actId,
   expeditionId:act1Campaign.expeditionId,
   occupancyMode:act1Campaign.occupancyMode||'shared',
@@ -1526,7 +2024,12 @@ function packCampaignGuestOverlay(nodeId){
   players:[...act1Campaign.players],
   ownerNode:{...act1Campaign.ownerNode},
   unlockedNodes:[...act1Campaign.unlockedNodes],
+  visitedNodes:[...(act1Campaign.visitedNodes||[])],
   completedNodes:[...act1Campaign.completedNodes],
+  excludedNodes:[...(act1Campaign.excludedNodes||[])],
+  committedRoutes:JSON.parse(JSON.stringify(act1Campaign.committedRoutes||{})),
+  routeSelection:packCampaignRouteSelectionSnapshot(act1Campaign.routeSelection),
+  nodeGraph:packCampaignGraphSummary(),
   actComplete:!!act1Campaign.actComplete,
   departed:!!act1Campaign.departed,
   departureReadyOwners:[...act1Campaign.departureReadyOwners],
@@ -1555,13 +2058,15 @@ function packCampaignGuestOverlay(nodeId){
 function syncAct1CampaignGuest(pkt,prevNodeId=null,prevActivationSeq=0){
  if(net.mode!=='guest')return;
  const c=pkt?.campaign;
- if(!c||!c.nodeId||!ACT1_NODE_SPECS[c.nodeId]){
+ const guestGraph=c?.nodeGraph?.order?.length?c.nodeGraph:null;
+ const resolveGuestSpec=id=>guestGraph?.nodes?.[id]||ACT1_NODE_SPECS[id]||null;
+ if(!c||!c.nodeId||!resolveGuestSpec(c.nodeId)){
   if(act1Campaign?.isGuestMirror)cleanupAct1Campaign();
   return;
  }
  const prevExpeditionId=act1Campaign?.expeditionId||null;
  const nextActivationSeq=Number.isSafeInteger(c.activationSeq)?c.activationSeq:1;
- const spec=ACT1_NODE_SPECS[c.nodeId];
+ const spec=ACT1_NODE_SPECS[c.nodeId]||resolveGuestSpec(c.nodeId);
  const entitlementLedger=new Map();
  for(const e of c.entitlements||[]){
   entitlementLedger.set(e.rewardId,{...e,claimedBy:new Set(e.claimedBy||[])});
@@ -1573,14 +2078,15 @@ function syncAct1CampaignGuest(pkt,prevNodeId=null,prevActivationSeq=0){
   mapId:c.mapId||spec.mapId,
   spec,
   state:pkt,
-  extractions:(c.extractions||spec.extractions).map(e=>({...e})),
-  camps:(c.camps||spec.camps).map(cm=>({...cm})),
+  extractions:(c.extractions||spec.extractions||[]).map(e=>({...e})),
+  camps:(c.camps||spec.camps||[]).map(cm=>({...cm})),
   pickups:(c.pickups||[]).map(p=>({...p})),
   timedRecoveries:timedMap
  };
  act1Campaign={
   active:true,
   isGuestMirror:true,
+  routeVersion:c.routeVersion||CAMPAIGN_ROUTE_VERSION,
   occupancyMode:c.occupancyMode||'shared',
   activeNodeId:c.activeNodeId||c.nodeId,
   activationSeq:nextActivationSeq,
@@ -1590,8 +2096,16 @@ function syncAct1CampaignGuest(pkt,prevNodeId=null,prevActivationSeq=0){
   ownerNode:{...(c.ownerNode||{})},
   viewerNodeId:c.nodeId,
   nextSquadId:0,
+  nodeGraph:guestGraph?{
+   order:[...guestGraph.order],
+   nodes:Object.fromEntries(Object.entries(guestGraph.nodes||{}).map(([k,v])=>[k,{...(ACT1_NODE_SPECS[k]||{}),...v}]))
+  }:null,
   unlockedNodes:[...(c.unlockedNodes||['beachhead'])],
+  visitedNodes:new Set(c.visitedNodes||[c.nodeId]),
   completedNodes:new Set(c.completedNodes||[]),
+  excludedNodes:new Set(c.excludedNodes||[]),
+  committedRoutes:c.committedRoutes?JSON.parse(JSON.stringify(c.committedRoutes)):{},
+  routeSelection:c.routeSelection?JSON.parse(JSON.stringify(c.routeSelection)):null,
   awardedMandatoryObjectives:new Set(),
   arrivalGuard:c.arrivalGuard?{...c.arrivalGuard}:null,
   arrivalGuardByOwner:c.arrivalGuardByOwner||{},
@@ -1622,7 +2136,7 @@ function syncAct1CampaignGuest(pkt,prevNodeId=null,prevActivationSeq=0){
   if(typeof invalidateNavigationCache==='function')invalidateNavigationCache();
   if(typeof clearNavSpatialGrid==='function')clearNavSpatialGrid();
   if(typeof clearWalkingVisuals==='function')clearWalkingVisuals();
-  if(expeditionChanged)clearViewerControls();
+  if(expeditionChanged){clearViewerControls();act1MapOpen=false;}
   stopViewerFocus(true,true,'campaign-node-change');
   if(typeof cancelSessionInput==='function')cancelSessionInput();
   else disarmTacticalCommand();
@@ -1642,7 +2156,7 @@ function syncAct1CampaignGuest(pkt,prevNodeId=null,prevActivationSeq=0){
    cameraRig.z=clamp(focusPos.z-(H-1)/2,-(H-1)/2-1.2,(H-1)/2+1.2);
    if(typeof updateCameraPose==='function')updateCameraPose();
   }
-  pcTrackerStamp='';act1PanelStamp='';cardsStamp='';uiStamp='';
+  pcTrackerStamp='';act1PanelStamp='';act1RouteModalStamp='';act1MapStamp='';cardsStamp='';uiStamp='';
   makeCards();
   if(typeof syncHUD==='function')syncHUD();
   if(typeof renderFlow==='function')renderFlow();
@@ -1654,17 +2168,31 @@ function syncAct1CampaignGuest(pkt,prevNodeId=null,prevActivationSeq=0){
   $('endTitle').textContent=copy.title;
   $('endText').textContent=copy.text;
  }
+ renderCampaignRouteSelection();
+ renderExpeditionMapOverlay();
  renderAct1CampaignPanel();
 }
 
 function handleCampaignPlayerAction(owner,a,peerId=null){
  if(!act1Campaign?.active||act1Campaign.isGuestMirror||net.mode==='guest')return {ok:false,reason:'not-authority'};
+ if(act1Campaign.ended)return {ok:false,reason:'expedition-ended'};
  if(!act1Campaign.players.includes(owner))return {ok:false,reason:'unknown-owner'};
  if(a.op==='resume-standby'){
   const res=resumeCampaignStandby(owner);
   if(net.mode==='host'&&res?.ok&&typeof sendSnapshot==='function')sendSnapshot();
   return res;
  }
+ if(a.op==='set-standby'&&Number.isInteger(a.targetOwner)){
+  if(isCampaignOwnerSuspended(owner))return {ok:false,reason:'owner-suspended'};
+  const res=setCampaignOwnerStandby(owner,a.targetOwner,a.standby!==false);
+  if(net.mode==='host'&&res?.ok&&typeof sendSnapshot==='function')sendSnapshot();
+  return res;
+ }
+ if(a.op==='route-vote'&&typeof a.targetNodeId==='string'){
+  const res=submitCampaignRouteVote(owner,a.targetNodeId,typeof a.sessionId==='string'?a.sessionId:null);
+  return res;
+ }
+ if(isCampaignRouteSelectionPaused())return {ok:false,reason:'route-selection-paused'};
  if(isCampaignOwnerSuspended(owner))return {ok:false,reason:'owner-suspended'};
  if(Number.isSafeInteger(a.activationSeq)&&act1Campaign.activationSeq>0&&a.activationSeq!==act1Campaign.activationSeq){
   return {ok:false,reason:'stale-activation'};
@@ -1677,8 +2205,6 @@ function handleCampaignPlayerAction(owner,a,peerId=null){
   });
  }else if(a.op==='complete-act'){
   res=completeAct1Departure(owner);
- }else if(a.op==='set-standby'&&Number.isInteger(a.targetOwner)){
-  res=setCampaignOwnerStandby(owner,a.targetOwner,a.standby!==false);
  }else if(a.op==='recruit'&&typeof a.catalogKey==='string'){
   res=campaignRecruit(owner,a.catalogKey);
  }else if(a.op==='upgrade'&&typeof a.effectKey==='string'){
@@ -1746,7 +2272,7 @@ function isCampaignExtractionEligibleUnlocked(ex,ctx=null){
  const nodeId=ctx?.nodeId||state?.campaignNodeId;
  if(!nodeId)return false;
  if(ex.kind==='act-departure')return !!act1Campaign.actComplete;
- return act1Campaign.unlockedNodes.some(nid=>nid!==nodeId);
+ return act1Campaign.unlockedNodes.some(nid=>nid!==nodeId&&!act1Campaign.excludedNodes?.has?.(nid));
 }
 
 // CA-03: Localized conditional extraction phasing for disengaged friendly armies inside an eligible, unlocked extraction zone.
@@ -1844,8 +2370,8 @@ function evaluateOwnerExtractionStatus(owner,explicitExtractionId=null){
  else if(!allRallied)reason='rally-all-armies';
  else if(combat.nearbyThreats>0)reason='enemies-nearby';
  else if(combat.cooldownRemaining>0)reason='combat-disengaging';
- const destinations=act1Campaign.unlockedNodes.filter(id=>id!==ctx.nodeId);
- const canCompleteAct=ready&&ctx.nodeId==='outpost'&&act1Campaign.actComplete&&chosen.kind==='act-departure';
+ const destinations=act1Campaign.unlockedNodes.filter(id=>id!==ctx.nodeId&&!act1Campaign.excludedNodes?.has?.(id));
+ const canCompleteAct=ready&&ctx.nodeId===campaignActExitNodeId()&&act1Campaign.actComplete&&chosen.kind==='act-departure';
  return {
   ready,extraction:chosen,inInner,allRallied,ralliedCount,totalCount:squads.length,
   disengaged:combat.disengaged,cooldownRemaining:Math.max(combat.cooldownRemaining,Math.round(guardRemaining*10)/10),
@@ -1882,7 +2408,7 @@ function evaluatePartyExtractionStatus(explicitExtractionId=null){
    ...empty,
    reason:'no-armies',
    exemptOwners,
-   destinations:act1Campaign.unlockedNodes.filter(id=>id!==ctx.nodeId)
+   destinations:act1Campaign.unlockedNodes.filter(id=>id!==ctx.nodeId&&!act1Campaign.excludedNodes?.has?.(id))
   };
  }
 
@@ -1976,8 +2502,8 @@ function evaluatePartyExtractionStatus(explicitExtractionId=null){
  else if(combat.nearbyThreats>0)reason='enemies-nearby';
  else if(combat.cooldownRemaining>0)reason='combat-disengaging';
 
- const destinations=act1Campaign.unlockedNodes.filter(id=>id!==ctx.nodeId);
- const canCompleteAct=ready&&ctx.nodeId==='outpost'&&act1Campaign.actComplete&&chosen.kind==='act-departure';
+ const destinations=act1Campaign.unlockedNodes.filter(id=>id!==ctx.nodeId&&!act1Campaign.excludedNodes?.has?.(id));
+ const canCompleteAct=ready&&ctx.nodeId===campaignActExitNodeId()&&act1Campaign.actComplete&&chosen.kind==='act-departure';
  return {
   ready,
   extraction:chosen,
@@ -2120,6 +2646,7 @@ function activateViewerCampaignNode(nodeId,owner=net.slot,options=null){
 function travelCampaignParty(initiatorOwner,targetNodeId,options=null){
  if(!act1Campaign?.active||act1Campaign.isGuestMirror||net.mode==='guest')return {ok:false,reason:'not-authority'};
  if(act1Campaign.ended)return {ok:false,reason:'expedition-ended'};
+ if(isCampaignRouteSelectionPaused())return {ok:false,reason:'route-selection-paused'};
  if(initiatorOwner!==0)return {ok:false,reason:'host-only'};
  if(act1Campaign.transitionInProgress)return {ok:false,reason:'transition-in-progress'};
  if(Number.isSafeInteger(options?.activationSeq)&&act1Campaign.activationSeq>0&&options.activationSeq!==act1Campaign.activationSeq){
@@ -2127,8 +2654,9 @@ function travelCampaignParty(initiatorOwner,targetNodeId,options=null){
  }
  const fromNodeId=act1Campaign.activeNodeId;
  if(!fromNodeId||fromNodeId===targetNodeId)return {ok:false,reason:'same-node'};
+ if(act1Campaign.excludedNodes?.has?.(targetNodeId))return {ok:false,reason:'route-excluded'};
  if(!act1Campaign.unlockedNodes.includes(targetNodeId))return {ok:false,reason:'node-locked'};
- if(!ACT1_NODE_SPECS[targetNodeId])return {ok:false,reason:'unknown-node'};
+ if(!campaignNodeSpec(targetNodeId))return {ok:false,reason:'unknown-node'};
 
  let status=null;
  withCampaignNodeContext(fromNodeId,()=>{
@@ -2143,6 +2671,7 @@ function travelCampaignParty(initiatorOwner,targetNodeId,options=null){
  let movingSquads=[];
  let landedCenter=arrival.stagingPos;
  const destCtx=ensureCampaignNodeContext(targetNodeId);
+ if(!destCtx){act1Campaign.transitionInProgress=false;return {ok:false,reason:'route-excluded'};}
  try{
   // 1) Atomically extract all active & wiped party squads from departing battlefield and reset unfinished captures.
   withCampaignNodeContext(fromNodeId,ctx=>{
@@ -2183,6 +2712,7 @@ function travelCampaignParty(initiatorOwner,targetNodeId,options=null){
 
   // 2) Advance single active battlefield identity & activation sequence for all expedition players.
   act1Campaign.activeNodeId=targetNodeId;
+  act1Campaign.visitedNodes?.add?.(targetNodeId);
   act1Campaign.activationSeq=(act1Campaign.activationSeq||1)+1;
   act1Campaign.departureReadyOwners.clear();
   for(const p of act1Campaign.players)act1Campaign.ownerNode[p]=targetNodeId;
@@ -2230,7 +2760,7 @@ function travelCampaignParty(initiatorOwner,targetNodeId,options=null){
    innerTriggerOwners:status.innerTriggerOwners||[],
    exemptOwners:(status.exemptOwners||[]).map(e=>e.owner)
   });
-  act1PanelStamp='';dirty=true;
+  act1PanelStamp='';act1MapStamp='';dirty=true;
   activateViewerCampaignNode(targetNodeId,net.slot,{cameraFocus:landedCenter});
   notify(`Party arrived at ${destCtx.spec.name} near ${arrival.extraction?.label||destCtx.spec.name}.`,2.4);
   if(net.mode==='host'&&typeof sendSnapshot==='function'){
@@ -2259,12 +2789,14 @@ function travelCampaignOwner(owner,targetNodeId,options=null){
   return travelCampaignParty(owner,targetNodeId,options);
  }
  // Lab-only independent occupancy path preserved exclusively for future PERF-CAM-01 benchmarking.
+ if(isCampaignRouteSelectionPaused())return {ok:false,reason:'route-selection-paused'};
  if(act1Campaign.wipedOwners?.has(owner))return {ok:false,reason:'owner-wiped'};
  if(isCampaignOwnerSuspended(owner))return {ok:false,reason:'owner-suspended'};
  const fromNodeId=act1Campaign.ownerNode[owner];
  if(!fromNodeId||fromNodeId===targetNodeId)return {ok:false,reason:'same-node'};
+ if(act1Campaign.excludedNodes?.has?.(targetNodeId))return {ok:false,reason:'route-excluded'};
  if(!act1Campaign.unlockedNodes.includes(targetNodeId))return {ok:false,reason:'node-locked'};
- if(!ACT1_NODE_SPECS[targetNodeId])return {ok:false,reason:'unknown-node'};
+ if(!campaignNodeSpec(targetNodeId))return {ok:false,reason:'unknown-node'};
 
  let status=null;
  let movingSquads=[];
@@ -2305,7 +2837,9 @@ function travelCampaignOwner(owner,targetNodeId,options=null){
  act1Campaign.departureReadyOwners?.delete(owner);
  const arrival=resolveCampaignArrival(fromNodeId,status.extraction?.id||null,targetNodeId);
  const destCtx=ensureCampaignNodeContext(targetNodeId);
+ if(!destCtx)return {ok:false,reason:'route-excluded'};
  act1Campaign.ownerNode[owner]=targetNodeId;
+ act1Campaign.visitedNodes?.add?.(targetNodeId);
  let landedCenter=arrival.stagingPos;
  withCampaignNodeContext(targetNodeId,()=>{
   const existingIds=new Set(state.squads.map(s=>s.id));
@@ -2343,7 +2877,7 @@ function travelCampaignOwner(owner,targetNodeId,options=null){
   targetNodeId,arrivalExtractionId:arrival.extractionId,
   squadIds:movingSquads.map(s=>s.id)
  });
- act1PanelStamp='';dirty=true;
+ act1PanelStamp='';act1MapStamp='';dirty=true;
  if(owner===net.slot){
   activateViewerCampaignNode(targetNodeId,owner,{cameraFocus:landedCenter});
   notify(`Arrived at ${destCtx.spec.name} near ${arrival.extraction?.label||destCtx.spec.name}.`,2.4);
@@ -2362,6 +2896,7 @@ function travelCampaignOwner(owner,targetNodeId,options=null){
 
 function campaignRecruit(owner,catalogKey){
  if(!act1Campaign?.active||act1Campaign.isGuestMirror||act1Campaign.ended||state?.ended||net.mode==='guest')return {ok:false,reason:'inactive'};
+ if(isCampaignRouteSelectionPaused())return {ok:false,reason:'route-selection-paused'};
  if(isCampaignOwnerSuspended(owner))return {ok:false,reason:'owner-suspended'};
  const item=ACT1_CAMPAIGN_CONFIG.recruitCatalog.find(c=>c.key===catalogKey);
  if(!item)return {ok:false,reason:'unknown-unit'};
@@ -2402,15 +2937,17 @@ function campaignRecruit(owner,catalogKey){
 
 function completeAct1Departure(owner=net.slot){
  if(!act1Campaign?.active||act1Campaign.isGuestMirror||act1Campaign.ended||net.mode==='guest')return {ok:false,reason:'inactive'};
+ if(isCampaignRouteSelectionPaused())return {ok:false,reason:'route-selection-paused'};
  if(!act1Campaign.actComplete)return {ok:false,reason:'act-incomplete'};
  if(act1Campaign.occupancyMode==='independent'&&act1Campaign.players.length>1){
   return setCampaignDepartureReady(owner,true);
  }
  if(owner!==0)return {ok:false,reason:'host-only'};
+ const exitNodeId=campaignActExitNodeId();
  const nodeId=act1Campaign.activeNodeId;
- if(nodeId!=='outpost')return {ok:false,reason:'wrong-node'};
+ if(nodeId!==exitNodeId)return {ok:false,reason:'wrong-node'};
  let result={ok:false,reason:'not-ready'};
- withCampaignNodeContext('outpost',()=>{
+ withCampaignNodeContext(exitNodeId,()=>{
   const status=evaluatePartyExtractionStatus('fo-departure');
   if(!status.canCompleteAct){result={ok:false,reason:status.reason||'not-ready',status};return;}
   act1Campaign.departureReadyOwners.add(owner);
@@ -2438,15 +2975,16 @@ function campaignEndCopy(win){
  const gold=act1Campaign.walletByOwner[net.slot]||0;
  const prog=campaignProgressionFor(net.slot);
  const coopTag=act1Campaign.players.length>1?` · Co-op party: ${act1Campaign.players.length} players`:'';
+ const exitName=campaignNodeSpec(campaignActExitNodeId())?.name||'Eastern Front';
  if(win){
   return {
    title:'Act I — Landing Complete!',
-   text:`Forward Outpost secured and Act I departure reached.${coopTag} Defeated ${act1Campaign.totalEnemiesDefeated} enemies · Optional sites cleared: ${clearedSites.length}/4 · Gold: ${gold} · Field buffs: +${prog.atk} ATK, +${prog.hp} HP, +${(prog.speed*.1).toFixed(1)} SPD. (Act II is outside Act I experimental scope.)`
+   text:`${exitName} secured and Act I exit reached.${coopTag} Defeated ${act1Campaign.totalEnemiesDefeated} enemies · Optional sites cleared: ${clearedSites.length}/4 · Gold: ${gold} · Field buffs: +${prog.atk} ATK, +${prog.hp} HP, +${(prog.speed*.1).toFixed(1)} SPD. (Act II is outside Act I experimental scope.)`
   };
  }
  return {
   title:'Act I Expedition Failed',
-  text:`The expedition fell across the frontier (${ACT1_NODE_SPECS[act1Campaign.viewerNodeId]?.name||'Act I'}).${coopTag} Defeated ${act1Campaign.totalEnemiesDefeated} enemies.`
+  text:`The expedition fell across the frontier (${campaignNodeSpec(act1Campaign.viewerNodeId)?.name||'Act I'}).${coopTag} Defeated ${act1Campaign.totalEnemiesDefeated} enemies.`
  };
 }
 
@@ -2470,6 +3008,7 @@ function exportCampaignNodePersistence(nodeId){
 function exportCampaignLedgerSnapshot(){
  if(!act1Campaign)return null;
  return {
+  routeVersion:CAMPAIGN_ROUTE_VERSION,
   actId:act1Campaign.actId,
   expeditionId:act1Campaign.expeditionId,
   occupancyMode:act1Campaign.occupancyMode||'shared',
@@ -2480,7 +3019,11 @@ function exportCampaignLedgerSnapshot(){
   viewerNodeId:act1Campaign.viewerNodeId,
   nextSquadId:act1Campaign.nextSquadId,
   unlockedNodes:[...act1Campaign.unlockedNodes],
+  visitedNodes:[...(act1Campaign.visitedNodes||[])],
   completedNodes:[...act1Campaign.completedNodes],
+  excludedNodes:[...(act1Campaign.excludedNodes||[])],
+  committedRoutes:JSON.parse(JSON.stringify(act1Campaign.committedRoutes||{})),
+  routeSelection:packCampaignRouteSelectionSnapshot(act1Campaign.routeSelection),
   wipedOwners:[...(act1Campaign.wipedOwners||[])],
   disconnectedOwners:[...(act1Campaign.disconnectedOwners||[])],
   standbyOwners:[...(act1Campaign.standbyOwners||[])],
@@ -2511,21 +3054,35 @@ function startAct1Campaign(options=null){
  const playersList=Array.isArray(options?.players)&&options.players.length?[...options.players]:[0];
  const startGold=Number.isFinite(options?.startingGold)?options.startingGold:ACT1_CAMPAIGN_CONFIG.startingGold;
  const occupancyMode=options?.labOccupancyMode==='independent'?'independent':'shared';
+ let nodeGraph=null;
+ if(options?.graphOverride&&Array.isArray(options.graphOverride.order)&&options.graphOverride.nodes){
+  const mergedNodes={...ACT1_NODE_SPECS,...options.graphOverride.nodes};
+  nodeGraph={order:[...options.graphOverride.order],nodes:mergedNodes};
+ }
+ const startNodeId=options?.startNodeId||'beachhead';
  act1Campaign={
   active:true,
   isGuestMirror:false,
+  routeVersion:CAMPAIGN_ROUTE_VERSION,
   occupancyMode,
-  activeNodeId:'beachhead',
+  activeNodeId:startNodeId,
   activationSeq:1,
   transitionInProgress:false,
   actId:ACT1_CAMPAIGN_CONFIG.actId,
   expeditionId:`act1-${++act1ExpeditionSerial}`,
   players:playersList,
-  ownerNode:Object.fromEntries(playersList.map(p=>[p,'beachhead'])),
-  viewerNodeId:'beachhead',
+  ownerNode:Object.fromEntries(playersList.map(p=>[p,startNodeId])),
+  viewerNodeId:startNodeId,
   nextSquadId:0,
-  unlockedNodes:['beachhead'],
+  nodeGraph,
+  unlockedNodes:[startNodeId],
+  visitedNodes:new Set([startNodeId]),
   completedNodes:new Set(),
+  excludedNodes:new Set(),
+  committedRoutes:{},
+  routeSelection:null,
+  routeSessionSeq:0,
+  routeRng:typeof options?.routeRng==='function'?options.routeRng:null,
   awardedMandatoryObjectives:new Set(),
   arrivalGuard:null,
   arrivalGuardByOwner:{},
@@ -2553,11 +3110,14 @@ function startAct1Campaign(options=null){
  act1ActiveContextNodeId=null;
  act1PanelCollapsed=false;
  act1PanelStamp='';
+ act1RouteModalStamp='';
+ act1MapOpen=false;
+ act1MapStamp='';
 
- const bh=ensureCampaignNodeContext('beachhead');
+ const bh=ensureCampaignNodeContext(startNodeId);
  bh.visitCount=1;
  const roster=Array.isArray(options?.roster)&&options.roster.length?options.roster:ACT1_CAMPAIGN_CONFIG.startingRoster;
- withCampaignNodeContext('beachhead',()=>{
+ withCampaignNodeContext(startNodeId,()=>{
   const occupied=[];
   for(const owner of playersList){
    for(let i=0;i<roster.length;i++){
@@ -2573,8 +3133,8 @@ function startAct1Campaign(options=null){
   }
  });
 
- activateViewerCampaignNode('beachhead',net.slot,{resetControls:true});
- notify(playersList.length>1?`Act I Co-op (${playersList.length}P) — Beachhead: Secure Landing Ridge to unlock Wilderness.`:'Act I — Beachhead: Secure Landing Ridge to unlock Wilderness.',3.2);
+ activateViewerCampaignNode(startNodeId,net.slot,{resetControls:true});
+ notify(playersList.length>1?`Act I Co-op (${playersList.length}P) — Beachhead: Secure Landing Ridge to choose your Wilderness route.`:'Act I — Beachhead: Secure Landing Ridge to choose your Wilderness route.',3.2);
  if(net.mode==='host')if(typeof sendSnapshot==='function')sendSnapshot();
  return true;
 }
@@ -2584,12 +3144,19 @@ function cleanupAct1Campaign(){
  act1ActiveContextNodeId=null;
  act1PanelCollapsed=false;
  act1PanelStamp='';
+ act1RouteModalStamp='';
+ act1MapOpen=false;
+ act1MapStamp='';
  if(typeof installNavigationCacheState==='function')installNavigationCacheState();
  if(typeof invalidateNavigationCache==='function')invalidateNavigationCache();
  if(typeof clearNavSpatialGrid==='function')clearNavSpatialGrid();
  if(typeof clearWalkingVisuals==='function')clearWalkingVisuals();
  const panel=$('campaignPanel');
  if(panel)panel.hidden=true;
+ const routeOv=$('routeSelectionOverlay');
+ if(routeOv){routeOv.hidden=true;routeOv.replaceChildren?.();}
+ const mapOv=$('expeditionMapOverlay');
+ if(mapOv){mapOv.hidden=true;mapOv.replaceChildren?.();}
 }
 
 // ============================================================================
@@ -2719,7 +3286,7 @@ function drawAct1CampaignOverlay(scale=1){
 }
 
 // ============================================================================
-// NON-BLOCKING CAMPAIGN HUD PANEL (NEVER PAUSES GAMEPLAY)
+// NON-BLOCKING CAMPAIGN HUD PANEL, ROUTE SELECTION UI & MINIATURE EXPEDITION MAP
 // ============================================================================
 function syncAct1CampaignHUD(){
  if(!act1Campaign?.active||!state?.campaignNodeId)return;
@@ -2727,9 +3294,11 @@ function syncAct1CampaignHUD(){
  if(!ctx)return;
  const gold=act1Campaign.walletByOwner[net.slot]||0;
  $('stageTitle').textContent=`ACT I · ${ctx.spec.name.toUpperCase()}`;
- $('waveText').textContent=`${ACT1_NODE_ORDER.indexOf(ctx.nodeId)+1}/3`;
+ $('waveText').textContent=`${ctx.spec.stageIndex||1}/3`;
  $('scaleText').textContent=`💰 ${gold}g · ${usedSlots(net.slot)}/${MAX_SLOTS} slots`;
  renderAct1CampaignPanel();
+ renderCampaignRouteSelection();
+ renderExpeditionMapOverlay();
 }
 
 function renderAct1CampaignFlow(){
@@ -2737,7 +3306,425 @@ function renderAct1CampaignFlow(){
  if(!panel)return;
  const show=!!act1Campaign?.active&&state?.phase==='combat'&&!state?.training;
  panel.hidden=!show;
- if(show)renderAct1CampaignPanel();
+ if(show){
+  renderAct1CampaignPanel();
+  renderCampaignRouteSelection();
+  renderExpeditionMapOverlay();
+ }else{
+  const routeOv=$('routeSelectionOverlay');
+  if(routeOv)routeOv.hidden=true;
+  const mapOv=$('expeditionMapOverlay');
+  if(mapOv)mapOv.hidden=true;
+ }
+}
+
+function createExpeditionSvgEl(tag,attrs={}){
+ if(typeof document==='undefined')return null;
+ const el=typeof document.createElementNS==='function'
+  ?document.createElementNS('http://www.w3.org/2000/svg',tag)
+  :document.createElement(tag);
+ for(const [k,v] of Object.entries(attrs)){
+  if(v!==undefined&&v!==null&&typeof el.setAttribute==='function')el.setAttribute(k,String(v));
+ }
+ return el;
+}
+
+function buildExpeditionGraphSVG(localPickNodeId=null){
+ if(typeof document==='undefined'||typeof document.createElement!=='function')return null;
+ const order=campaignNodeOrder();
+ const specs=order.map(id=>campaignNodeSpec(id)).filter(Boolean);
+ const maxCol=specs.reduce((m,s)=>Math.max(m,s.graphPos?.col??0),2);
+ const maxRow=specs.reduce((m,s)=>Math.max(m,s.graphPos?.row??1),2);
+ const colX=col=>78+col*146;
+ const rowY=row=>{
+  if(maxRow<=0)return 84;
+  return 34+(row/maxRow)*100;
+ };
+ const exitCol=maxCol+1;
+ const width=Math.max(540,colX(exitCol)+68);
+ const height=168;
+ const svg=createExpeditionSvgEl('svg',{
+  class:'expeditionMapSvg',
+  viewBox:`0 0 ${width} ${height}`,
+  role:'img',
+  'aria-label':'Act I expedition route map'
+ });
+ if(!svg)return null;
+
+ const rs=act1Campaign?.routeSelection||null;
+ const candidateSet=new Set((rs?.candidates||[]).map(c=>c.nodeId));
+ const posById=new Map();
+ for(const s of specs){
+  posById.set(s.nodeId,{x:colX(s.graphPos?.col??0),y:rowY(s.graphPos?.row??1),spec:s,st:campaignNodeState(s.nodeId)});
+ }
+
+ // 1) Draw edges between nodes
+ for(const s of specs){
+  const from=posById.get(s.nodeId);
+  if(!from)continue;
+  for(const edge of s.outgoingRoutes||[]){
+   const to=posById.get(edge.nodeId);
+   if(!to)continue;
+   const fromSt=from.st,toSt=to.st;
+   const isExcluded=fromSt.excluded||toSt.excluded;
+   const isCommitted=!isExcluded&&(
+    act1Campaign?.committedRoutes?.[s.nodeId]?.chosenNodeId===edge.nodeId||
+    (fromSt.completed&&toSt.unlocked&&!candidateSet.has(edge.nodeId))
+   );
+   const isLocalPick=!isExcluded&&candidateSet.has(edge.nodeId)&&localPickNodeId===edge.nodeId;
+   const isCandidate=!isExcluded&&candidateSet.has(edge.nodeId);
+   const isTieWinner=!isExcluded&&rs?.phase==='tie-reveal'&&rs.winningNodeId===edge.nodeId;
+   const stroke=isExcluded?'#5c3e44':isTieWinner?'#f2c967':isCommitted?'#72e0ad':isLocalPick?'#74e8ff':isCandidate?'#f0c45c':'#3b596e';
+   const strokeWidth=isTieWinner||isCommitted?3:isLocalPick||isCandidate?2.4:1.6;
+   const dash=isExcluded?'3 4':isLocalPick||isCandidate?'6 4':undefined;
+   const mx=(from.x+to.x)/2;
+   const path=createExpeditionSvgEl('path',{
+    d:`M ${from.x+52} ${from.y} C ${mx} ${from.y}, ${mx} ${to.y}, ${to.x-52} ${to.y}`,
+    fill:'none',
+    stroke,
+    'stroke-width':strokeWidth,
+    ...(dash?{'stroke-dasharray':dash}:{}),
+    opacity:isExcluded?'0.45':'0.95'
+   });
+   if(path)svg.append(path);
+  }
+  if(s.isActExitNode){
+   const exX=colX(exitCol)-12,exY=from.y;
+   const exitEdge=createExpeditionSvgEl('line',{
+    x1:from.x+52,y1:from.y,x2:exX-32,y2:exY,
+    stroke:act1Campaign?.actComplete?'#f2c967':'#3b596e',
+    'stroke-width':act1Campaign?.actComplete?2.8:1.6,
+    'stroke-dasharray':act1Campaign?.actComplete?undefined:'4 4'
+   });
+   if(exitEdge)svg.append(exitEdge);
+   const exitG=createExpeditionSvgEl('g',{'data-map-node':'act-exit'});
+   const exitRect=createExpeditionSvgEl('rect',{
+    x:exX-32,y:exY-18,width:68,height:36,rx:8,
+    fill:act1Campaign?.actComplete?'#372e15':'#111e2b',
+    stroke:act1Campaign?.actComplete?'#f2c967':'#496578',
+    'stroke-width':act1Campaign?.actComplete?2:1.2
+   });
+   const exitTxt=createExpeditionSvgEl('text',{
+    x:exX+2,y:exY+4,'text-anchor':'middle',fill:act1Campaign?.actComplete?'#ffefc2':'#94b2c2',
+    'font-size':'10.5','font-weight':'700'
+   });
+   if(exitTxt)exitTxt.textContent='Act I Exit';
+   if(exitG){exitG.append(exitRect,exitTxt);svg.append(exitG);}
+  }
+ }
+
+ // 2) Draw battlefield nodes
+ for(const s of specs){
+  const entry=posById.get(s.nodeId);
+  if(!entry)continue;
+  const {x,y,st}=entry;
+  const isLocalPick=!st.excluded&&st.availableCandidate&&localPickNodeId===s.nodeId;
+  const isTieWinner=!st.excluded&&rs?.phase==='tie-reveal'&&rs.winningNodeId===s.nodeId;
+  const fill=st.excluded?'#1e1619':isTieWinner?'#3c3116':st.occupied?'#183e52':st.completed?'#153629':st.availableCandidate?'#2b2615':st.unlocked?'#152d40':'#101d2b';
+  const stroke=st.excluded?'#6e4950':isTieWinner?'#f2c967':st.occupied?'#7ce0c3':isLocalPick?'#74e8ff':st.availableCandidate?'#f0c45c':st.completed||st.committed?'#72e0ad':'#436175';
+  const g=createExpeditionSvgEl('g',{'data-map-node':s.nodeId,'data-node-excluded':st.excluded?'1':'0','data-node-committed':st.committed?'1':'0','data-node-occupied':st.occupied?'1':'0'});
+  if(st.occupied||isLocalPick){
+   const halo=createExpeditionSvgEl('rect',{
+    x:x-56,y:y-25,width:112,height:50,rx:11,fill:'none',
+    stroke:st.occupied?'#7ce0c3':'#74e8ff',
+    'stroke-width':st.occupied?2:1.8,
+    ...(isLocalPick&&!st.occupied?{'stroke-dasharray':'5 3'}:{}),
+    opacity:'0.75'
+   });
+   if(halo)g.append(halo);
+  }
+  const rect=createExpeditionSvgEl('rect',{
+   x:x-52,y:y-21,width:104,height:42,rx:8,fill,stroke,
+   'stroke-width':st.occupied||isTieWinner||st.committed?2:1.4,
+   ...(st.availableCandidate&&!isTieWinner?{'stroke-dasharray':'5 3'}:{})
+  });
+  const title=createExpeditionSvgEl('text',{
+   x,y:y-3,'text-anchor':'middle',
+   fill:st.excluded?'#9a7f84':st.occupied||isTieWinner?'#ffffff':'#e4f3fb',
+   'font-size':'11','font-weight':'700',
+   ...(st.excluded?{'text-decoration':'line-through'}:{})
+  });
+  if(title)title.textContent=(st.completed?'✓ ':st.excluded?'✕ ':'')+s.name;
+  const sub=createExpeditionSvgEl('text',{
+   x,y:y+12,'text-anchor':'middle',
+   fill:st.excluded?'#8a6d72':st.occupied?'#9cf5db':isLocalPick?'#9beeff':st.availableCandidate?'#f5d788':st.completed?'#8de8b8':'#8faec0',
+   'font-size':'9.2','font-weight':'600'
+  });
+  let subCopy='';
+  if(st.excluded)subCopy='Excluded';
+  else if(isTieWinner)subCopy='Fate Chosen';
+  else if(st.occupied)subCopy=st.completed?'Current · Done':'Current';
+  else if(isLocalPick)subCopy='Your Pick (Voting)';
+  else if(st.availableCandidate)subCopy=s.lootPreview?.summary||'Candidate';
+  else if(st.completed)subCopy='Completed';
+  else if(st.visited)subCopy='Visited';
+  else if(st.committed&&st.unlocked)subCopy=s.lootPreview?.summary?`Committed · ${s.lootPreview.summary}`:'Committed';
+  else subCopy=s.lootPreview?.summary||'Locked';
+  if(sub)sub.textContent=subCopy;
+  if(g){g.append(rect,title,sub);svg.append(g);}
+ }
+ return svg;
+}
+
+function buildExpeditionMapLegend(){
+ const legend=document.createElement('div');legend.className='routeMapLegend';
+ const items=[
+  ['#7ce0c3','Current'],
+  ['#72e0ad','Committed / Done'],
+  ['#f0c45c','Candidate'],
+  ['#74e8ff','Your Pick'],
+  ['#6e4950','Excluded']
+ ];
+ for(const [col,label] of items){
+  const span=document.createElement('span');
+  const dot=document.createElement('i');
+  dot.style.background=col;
+  span.append(dot,label);
+  legend.append(span);
+ }
+ return legend;
+}
+
+function formatRouteCountdownText(rs){
+ if(!rs)return '';
+ const eligible=rs.eligibleOwners||[];
+ const votedCount=eligible.filter(p=>typeof rs.votes?.[p]==='string').length;
+ if(rs.phase==='tie-reveal'){
+  return `🪙 Fate resolves the tie · ${Math.max(0,rs.tieRevealRemainingSec||0).toFixed(1)}s`;
+ }
+ if(eligible.length<=1){
+  return 'Select a route to commit immediately';
+ }
+ if(!rs.countdownStarted){
+  return `⏱ Awaiting first vote (30s timer starts on first vote) · ${votedCount}/${eligible.length}`;
+ }
+ return `⏱ ${Math.ceil(Math.max(0,rs.countdownRemainingSec||0))}s remaining · ${votedCount}/${eligible.length} voted`;
+}
+
+function updateCampaignRouteCountdownDisplay(){
+ const pill=$('routeCountdownPill');
+ const rs=act1Campaign?.routeSelection;
+ if(!pill||!rs)return;
+ const next=formatRouteCountdownText(rs);
+ if(pill.textContent!==next)pill.textContent=next;
+}
+
+function renderCampaignRouteSelection(){
+ const overlay=$('routeSelectionOverlay');
+ if(!overlay||typeof document==='undefined'||typeof document.createElement!=='function')return;
+ const rs=act1Campaign?.active&&!act1Campaign.ended?act1Campaign.routeSelection:null;
+ if(!rs||(rs.phase!=='voting'&&rs.phase!=='tie-reveal')){
+  overlay.hidden=true;
+  if(act1RouteModalStamp){act1RouteModalStamp='';overlay.replaceChildren?.();}
+  return;
+ }
+ overlay.hidden=false;
+ const owner=net.slot;
+ const isCoop=(act1Campaign.players?.length||1)>1;
+ const eligible=rs.eligibleOwners||[];
+ const localEligible=eligible.includes(owner);
+ const localPick=rs.votes?.[owner]||null;
+ const stamp=JSON.stringify([
+  rs.sessionId,rs.phase,rs.countdownStarted,rs.winningNodeId,rs.resolutionMethod,
+  rs.candidates.map(c=>c.nodeId),eligible,rs.votes,
+  [...(act1Campaign.disconnectedOwners||[])],[...(act1Campaign.standbyOwners||[])],[...(act1Campaign.wipedOwners||[])],
+  owner
+ ]);
+ if(act1RouteModalStamp===stamp){
+  updateCampaignRouteCountdownDisplay();
+  return;
+ }
+ act1RouteModalStamp=stamp;
+ overlay.replaceChildren();
+
+ const modal=document.createElement('div');modal.className='routeModal';
+ const fromSpec=campaignNodeSpec(rs.fromNodeId);
+
+ // Header + Countdown
+ const header=document.createElement('div');header.className='routeHeader';
+ const titleWrap=document.createElement('div');titleWrap.className='routeTitleWrap';
+ const h2=document.createElement('h2');h2.className='routeTitle';
+ h2.textContent=rs.phase==='tie-reveal'?'✦ THE PARTY IS DIVIDED — LET FATE DECIDE':'✦ EXPEDITION ROUTE SELECTION';
+ const sub=document.createElement('div');sub.className='routeSubtitle';
+ sub.textContent=rs.phase==='tie-reveal'
+  ?'Authoritative fate resolution complete. Battlefield gameplay resumes momentarily.'
+  :`Choose the party's next destination from ${fromSpec?.name||rs.fromNodeId}. Committing unlocks the route; physical extraction is still required to travel.`;
+ titleWrap.append(h2,sub);
+
+ const countdown=document.createElement('div');
+ countdown.id='routeCountdownPill';
+ countdown.className='routeCountdown'+(rs.phase==='tie-reveal'?' tie':rs.countdownStarted?' active':'');
+ countdown.textContent=formatRouteCountdownText(rs);
+ header.append(titleWrap,countdown);
+ modal.append(header);
+
+ // Co-op voter eligibility row
+ if(isCoop){
+  const votersRow=document.createElement('div');votersRow.className='routeVotersRow';
+  for(const p of act1Campaign.players){
+   const pill=document.createElement('span');
+   const pDisc=isCampaignOwnerDisconnected(p);
+   const pStandby=isCampaignOwnerInStandby(p);
+   const pWiped=act1Campaign.wipedOwners?.has(p);
+   const pElig=eligible.includes(p);
+   const pVoted=pElig&&typeof rs.votes?.[p]==='string';
+   pill.className='routeVoterPill'+(p===owner?' self':'')+(pVoted?' voted':'')+(!pElig?' excluded':'');
+   const role=p===0?' (H)':'';
+   let tag='…';
+   if(pDisc)tag='⊘ Offline (excluded)';
+   else if(pStandby)tag='⏸ Standby (excluded)';
+   else if(pVoted)tag=`✓ ${campaignNodeSpec(rs.votes[p])?.name||rs.votes[p]}`;
+   else if(pWiped)tag='☠ Wiped (eligible)';
+   pill.textContent=`P${p+1}${role}: ${tag}`;
+   votersRow.append(pill);
+  }
+  modal.append(votersRow);
+ }
+
+ // Tie resolution presentation banner
+ if(rs.phase==='tie-reveal'){
+  const tieBanner=document.createElement('div');tieBanner.className='routeTieBanner';
+  const copyWrap=document.createElement('div');
+  const strong=document.createElement('strong');
+  strong.textContent='The party is divided. Let fate decide.';
+  const detail=document.createElement('span');
+  const winName=campaignNodeSpec(rs.winningNodeId)?.name||rs.winningNodeId;
+  const tiedCount=(rs.tiedCandidates||[]).length;
+  detail.textContent=rs.resolutionMethod==='zero-vote-random'
+   ?` No valid votes remained — fate selected ${winName}.`
+   :` ${tiedCount===2?'Coin toss':'Random draw'} among ${tiedCount} tied routes selected ${winName}.`;
+  copyWrap.append(strong,detail);
+  const coin=document.createElement('span');coin.className='routeTieCoin';
+  coin.textContent=`🪙 ${winName}`;
+  tieBanner.append(copyWrap,coin);
+  modal.append(tieBanner);
+ }
+
+ // Primary interface: Route selection cards (supports 2 or 3 simultaneous choices)
+ const grid=document.createElement('div');
+ grid.className='routeCardsGrid'+(rs.candidates.length>=3?' cols-3':'');
+ const votersByCand=new Map(rs.candidates.map(c=>[c.nodeId,[]]));
+ for(const p of eligible){
+  const choice=rs.votes?.[p];
+  if(choice&&votersByCand.has(choice))votersByCand.get(choice).push(p);
+ }
+ for(const cand of rs.candidates){
+  const card=document.createElement('button');
+  card.type='button';
+  card.dataset.routeChoice=cand.nodeId;
+  card.dataset.routeSlot=cand.slot;
+  const voters=votersByCand.get(cand.nodeId)||[];
+  const isSelected=localPick===cand.nodeId;
+  const isWinner=rs.phase==='tie-reveal'&&rs.winningNodeId===cand.nodeId;
+  const isDimmed=rs.phase==='tie-reveal'&&!isWinner;
+  card.className='routeCard'+(isSelected?' selected':'')+(isWinner?' winner':'')+(isDimmed?' dimmed':'');
+  card.disabled=!localEligible||rs.phase!=='voting';
+
+  const top=document.createElement('div');top.className='routeCardTop';
+  const dir=document.createElement('span');dir.className='routeDirBadge';dir.textContent=cand.directionLabel;
+  const vc=document.createElement('span');vc.className='routeVoteCount';
+  vc.textContent=isCoop?`${voters.length} vote${voters.length===1?'':'s'}`:(isSelected?'Selected':'Choose');
+  top.append(dir,vc);
+
+  const nameEl=document.createElement('div');nameEl.className='routeCardName';nameEl.textContent=cand.name;
+  const subEl=document.createElement('div');subEl.className='routeCardSub';subEl.textContent=cand.subtitle||'';
+
+  const lootBox=document.createElement('div');lootBox.className='routeLootBlock';
+  const lootTitle=document.createElement('div');lootTitle.className='routeLootTitle';lootTitle.textContent='Available Loot (Encounters)';
+  const lootList=document.createElement('ul');lootList.className='routeLootList';
+  for(const it of cand.lootPreview?.items||[]){
+   const li=document.createElement('li');li.textContent=it.label;lootList.append(li);
+  }
+  const lootNote=document.createElement('div');lootNote.className='routeLootNote';
+  lootNote.textContent='Acquired via battlefield encounters (not granted on selection)';
+  lootBox.append(lootTitle,lootList,lootNote);
+
+  const footer=document.createElement('div');footer.className='routeCardFooter';
+  const chips=document.createElement('div');chips.className='routeVoteChips';
+  for(const vp of voters){
+   const ch=document.createElement('span');ch.className='routeVoteChip';
+   ch.textContent=`P${vp+1}${vp===0?' (H)':''}`;
+   chips.append(ch);
+  }
+  const statusEl=document.createElement('span');
+  statusEl.className='routeCardStatus'+(isWinner?' winner':'');
+  if(isWinner)statusEl.textContent='✦ Fate Selected';
+  else if(isSelected)statusEl.textContent='✓ Your Vote';
+  else if(!localEligible)statusEl.textContent='Ineligible (Standby)';
+  footer.append(chips,statusEl);
+
+  card.append(top,nameEl,subEl,lootBox,footer);
+  card.onclick=e=>{
+   e.stopPropagation();
+   if(!localEligible||rs.phase!=='voting')return;
+   const res=requestCampaignAction({op:'route-vote',targetNodeId:cand.nodeId,sessionId:rs.sessionId});
+   if(res&&!res.ok&&!res.sent)notify(`Vote rejected: ${res.reason}`,1.6);
+  };
+  grid.append(card);
+ }
+ modal.append(grid);
+
+ // Secondary interface: Informational Miniature Expedition Map beneath route cards
+ const mapSec=document.createElement('div');mapSec.className='routeMapSection';
+ const mapHead=document.createElement('div');mapHead.className='routeMapHead';
+ const mapTitle=document.createElement('strong');mapTitle.textContent='Expedition Map (Informational)';
+ mapHead.append(mapTitle,buildExpeditionMapLegend());
+ mapSec.append(mapHead);
+ const svg=buildExpeditionGraphSVG(localPick);
+ if(svg)mapSec.append(svg);
+ modal.append(mapSec);
+
+ overlay.append(modal);
+}
+
+function toggleExpeditionMapOverlay(force=null){
+ if(!act1Campaign?.active||isCampaignRouteSelectionPaused()){
+  act1MapOpen=false;
+  renderExpeditionMapOverlay();
+  return false;
+ }
+ act1MapOpen=typeof force==='boolean'?force:!act1MapOpen;
+ act1MapStamp='';
+ renderExpeditionMapOverlay();
+ return act1MapOpen;
+}
+
+function renderExpeditionMapOverlay(){
+ const overlay=$('expeditionMapOverlay');
+ if(!overlay||typeof document==='undefined'||typeof document.createElement!=='function')return;
+ if(!act1Campaign?.active||act1Campaign.ended||!act1MapOpen||isCampaignRouteSelectionPaused()){
+  overlay.hidden=true;
+  if(act1MapStamp){act1MapStamp='';overlay.replaceChildren?.();}
+  return;
+ }
+ overlay.hidden=false;
+ const stamp=JSON.stringify([
+  act1Campaign.expeditionId,act1Campaign.activeNodeId,act1Campaign.unlockedNodes,
+  [...(act1Campaign.visitedNodes||[])],[...(act1Campaign.completedNodes||[])],
+  [...(act1Campaign.excludedNodes||[])],act1Campaign.committedRoutes,act1Campaign.actComplete
+ ]);
+ if(act1MapStamp===stamp)return;
+ act1MapStamp=stamp;
+ overlay.replaceChildren();
+
+ const head=document.createElement('div');head.className='expeditionMapPopHead';
+ const title=document.createElement('strong');title.textContent='✦ ACT I EXPEDITION MAP (LIVE — NO PAUSE)';
+ const closeBtn=document.createElement('button');closeBtn.type='button';closeBtn.id='expeditionMapCloseBtn';
+ closeBtn.textContent='✕ Close';
+ closeBtn.onclick=e=>{e.stopPropagation();toggleExpeditionMapOverlay(false);};
+ head.append(title,closeBtn);
+
+ const summary=document.createElement('div');summary.className='expeditionMapSummary';
+ const curSpec=campaignNodeSpec(act1Campaign.activeNodeId);
+ const committed=Object.values(act1Campaign.committedRoutes||{}).map(r=>campaignNodeSpec(r.chosenNodeId)?.name||r.chosenNodeId);
+ const excluded=[...(act1Campaign.excludedNodes||[])].map(id=>campaignNodeSpec(id)?.name||id);
+ summary.textContent=`Current: ${curSpec?.name||act1Campaign.activeNodeId}`+
+  (committed.length?` · Committed: ${committed.join(', ')}`:' · Route decision pending Beachhead completion')+
+  (excluded.length?` · Excluded: ${excluded.join(', ')}`:'');
+
+ overlay.append(head,summary,buildExpeditionMapLegend());
+ const svg=buildExpeditionGraphSVG(null);
+ if(svg)overlay.append(svg);
 }
 
 function renderAct1CampaignPanel(){
@@ -2751,6 +3738,7 @@ function renderAct1CampaignPanel(){
  const selfStandby=isCampaignOwnerInStandby(owner);
  const selfDisconnected=isCampaignOwnerDisconnected(owner);
  const selfSuspended=selfStandby||selfDisconnected;
+ const routePaused=isCampaignRouteSelectionPaused();
  const gold=act1Campaign.walletByOwner[owner]||0;
  const prog=campaignProgressionFor(owner);
  const ext=evaluateExtractionStatus(owner);
@@ -2764,9 +3752,9 @@ function renderAct1CampaignPanel(){
  const disconnectedList=[...(act1Campaign.disconnectedOwners||[])].sort((a,b)=>a-b);
  const standbyList=[...(act1Campaign.standbyOwners||[])].sort((a,b)=>a-b);
  const readyList=[...(act1Campaign.departureReadyOwners||[])].sort((a,b)=>a-b);
+ const excludedList=[...(act1Campaign.excludedNodes||[])].sort();
  const timedList=[...(ctx.timedRecoveries?.values()||[])].map(ch=>[ch.targetOwner,Math.ceil(Math.max(0,(ch.duration||20)-(ch.elapsed||0)))]);
  const partyStamp=(ext.party||[]).map(pm=>`${pm.owner}:${pm.status}:${pm.rallied}/${pm.total}:${pm.inInner?1:0}`);
- const blockerStamp=(ext.blockers||[]).map(b=>b.text);
  const reasonCopy={
   'ready':isCoop&&isShared
    ?(isHost
@@ -2782,8 +3770,8 @@ function renderAct1CampaignPanel(){
  }[ext.reason]||ext.reason;
  const blockerText=isCoop&&isShared&&ext.blockers?.length&&!ext.ready?'Waiting on: '+ext.blockers.map(b=>b.text).join(', '):'';
  const stamp=JSON.stringify([
-  ctx.nodeId,act1Campaign.activationSeq||1,act1PanelCollapsed,gold,slotsFree,prog.atk,prog.hp,prog.speed,
-  act1Campaign.unlockedNodes,act1Campaign.actComplete,act1Campaign.ownerNode,
+  ctx.nodeId,act1Campaign.activationSeq||1,act1PanelCollapsed,act1MapOpen,routePaused,gold,slotsFree,prog.atk,prog.hp,prog.speed,
+  act1Campaign.unlockedNodes,excludedList,act1Campaign.actComplete,act1Campaign.ownerNode,
   wipedList,disconnectedList,standbyList,readyList,timedList,!!milCamp?.camp,
   ext.ready,ext.extraction?.id,ext.ralliedCount,ext.totalCount,ext.reason,ext.nearbyThreats,ext.canCompleteAct,
   partyStamp,ext.blockers?.map(b=>`${b.owner}:${b.reason}`),
@@ -2801,21 +3789,29 @@ function renderAct1CampaignPanel(){
 
  const head=document.createElement('div');head.className='campHead';
  const title=document.createElement('strong');title.textContent=`✦ ACT I · ${ctx.spec.name.toUpperCase()}`;
+ const actions=document.createElement('span');actions.className='campHeadActions';
+ const mapBtn=document.createElement('button');mapBtn.type='button';mapBtn.id='campMapBtn';
+ mapBtn.textContent=act1MapOpen?'🗺 Hide':'🗺 Map';
+ mapBtn.title='Inspect the Act I expedition route map (does not pause gameplay)';
+ mapBtn.disabled=routePaused;
+ mapBtn.onclick=e=>{e.stopPropagation();toggleExpeditionMapOverlay();act1PanelStamp='';renderAct1CampaignPanel();};
  const colBtn=document.createElement('button');colBtn.type='button';colBtn.id='campCollapseBtn';
  colBtn.textContent=act1PanelCollapsed?'+':'−';
  colBtn.onclick=e=>{e.stopPropagation();act1PanelCollapsed=!act1PanelCollapsed;act1PanelStamp='';renderAct1CampaignPanel();};
- head.append(title,colBtn);
+ actions.append(mapBtn,colBtn);
+ head.append(title,actions);
  panel.append(head);
  if(act1PanelCollapsed)return;
 
- // Breadcrumb & expedition summary
+ // Breadcrumb & expedition graph summary
  const crumbs=document.createElement('div');crumbs.className='campCrumbs';
- for(const nid of ACT1_NODE_ORDER){
+ for(const nid of campaignNodeOrder()){
+  const nSpec=campaignNodeSpec(nid);
+  if(!nSpec)continue;
+  const st=campaignNodeState(nid);
   const span=document.createElement('span');
-  const unlocked=act1Campaign.unlockedNodes.includes(nid);
-  const done=act1Campaign.completedNodes.has(nid);
-  span.className='campNodePill'+(nid===ctx.nodeId?' current':unlocked?' unlocked':' locked')+(done?' done':'');
-  span.textContent=(done?'✓ ':'')+ACT1_NODE_SPECS[nid].name;
+  span.className='campNodePill'+(st.excluded?' excluded':st.occupied?' current':st.unlocked?' unlocked':' locked')+(st.completed?' done':'');
+  span.textContent=(st.completed?'✓ ':st.excluded?'✕ ':'')+nSpec.name;
   crumbs.append(span);
  }
  panel.append(crumbs);
@@ -2858,7 +3854,7 @@ function renderAct1CampaignPanel(){
    if(pDisc)stateTag=pStandby?'⊘ Offline/Standby':'⊘ Offline';
    else if(pStandby)stateTag='⏸ Standby';
    else if(pWiped)stateTag='☠ Wiped';
-   else if(!isShared)stateTag=ACT1_NODE_SPECS[act1Campaign.ownerNode[p]]?.name||'?';
+   else if(!isShared)stateTag=campaignNodeSpec(act1Campaign.ownerNode[p])?.name||'?';
    else if(pStatus==='ready')stateTag=`${pm?.inInner?'★ ':''}✓`;
    else if(pStatus==='outside-rally')stateTag=`${pm?.rallied||0}/${pm?.total||0}`;
    else if(pStatus==='downed')stateTag='Downed';
@@ -2913,7 +3909,7 @@ function renderAct1CampaignPanel(){
     const row=document.createElement('div');row.className='campBtnRow';
     const paidBtn=document.createElement('button');paidBtn.type='button';paidBtn.className='campActionBtn primary';
     paidBtn.dataset.campPaidRecovery=String(targetOwner);
-    paidBtn.disabled=!milCamp||gold<cost;
+    paidBtn.disabled=routePaused||!milCamp||gold<cost;
     paidBtn.textContent=`💰 Recover P${targetOwner+1} (${cost}g)`;
     paidBtn.title=milCamp?`Immediately recover P${targetOwner+1}'s leftmost army at ${milCamp.camp.label}`:'Move an operational army to an established Military Camp';
     paidBtn.onclick=e=>{
@@ -2924,7 +3920,7 @@ function renderAct1CampaignPanel(){
     const timedBtn=document.createElement('button');timedBtn.type='button';timedBtn.className='campActionBtn';
     timedBtn.dataset.campTimedRecovery=String(targetOwner);
     const rem=activeCh?Math.max(0,Math.ceil((activeCh.duration||20)-(activeCh.elapsed||0))):ACT1_CAMPAIGN_CONFIG.reinforcementTimedSeconds;
-    timedBtn.disabled=!milCamp||!!activeCh;
+    timedBtn.disabled=routePaused||!milCamp||!!activeCh;
     timedBtn.textContent=activeCh?`⏱ Holding P${targetOwner+1} · ${rem}s`:`⏱ Hold 20s Free · P${targetOwner+1}`;
     timedBtn.title=activeCh?'Keep the designated helper army stationary at the Military Camp':'Hold 1 stationary army at a Military Camp for 20 uninterrupted seconds (free)';
     timedBtn.onclick=e=>{
@@ -2959,7 +3955,7 @@ function renderAct1CampaignPanel(){
  const focusRow=document.createElement('div');focusRow.className='campBtnRow';
  for(const ex of ctx.extractions){
   const fb=document.createElement('button');fb.type='button';fb.className='campMiniBtn';
-  fb.textContent=`⌖ ${ex.kind==='act-departure'?'Departure':ex.kind==='forward'?'East Exit':'West Exit'}`;
+  fb.textContent=`⌖ ${ex.kind==='act-departure'?'Act Exit':ex.kind==='forward'?'East Exit':'West Exit'}`;
   fb.onclick=e=>{e.stopPropagation();if(typeof centerCameraOnTile==='function')centerCameraOnTile(ex.x,ex.z);};
   focusRow.append(fb);
  }
@@ -2975,12 +3971,14 @@ function renderAct1CampaignPanel(){
  // Destination travel buttons (Host-initiated party travel in shared mode)
  const destRow=document.createElement('div');destRow.className='campBtnRow';
  for(const destId of ext.destinations){
+  const destSpec=campaignNodeSpec(destId);
+  if(!destSpec)continue;
   const btn=document.createElement('button');btn.type='button';btn.className='campActionBtn';
   btn.dataset.travelTarget=destId;
   const hostGate=isShared&&!isHost;
-  btn.disabled=!ext.ready||hostGate||selfSuspended||(!isShared&&act1Campaign.wipedOwners?.has(owner));
-  btn.textContent=`→ ${ACT1_NODE_SPECS[destId].name}`;
-  btn.title=hostGate?'Only the Host can authorize party travel':ext.ready?`Travel party to ${ACT1_NODE_SPECS[destId].name}`:reasonCopy;
+  btn.disabled=routePaused||!ext.ready||hostGate||selfSuspended||(!isShared&&act1Campaign.wipedOwners?.has(owner));
+  btn.textContent=`→ ${destSpec.name}`;
+  btn.title=routePaused?'Resolve route selection first':hostGate?'Only the Host can authorize party travel':ext.ready?`Travel party to ${destSpec.name}`:reasonCopy;
   btn.onclick=e=>{
    e.stopPropagation();
    const res=requestCampaignAction({op:'travel',targetNodeId:destId,extractionId:ext.extraction?.id||null});
@@ -2988,25 +3986,25 @@ function renderAct1CampaignPanel(){
   };
   destRow.append(btn);
  }
- if(ctx.nodeId==='outpost'&&act1Campaign.actComplete){
+ if(ctx.nodeId===campaignActExitNodeId()&&act1Campaign.actComplete){
   const depBtn=document.createElement('button');depBtn.type='button';depBtn.className='campActionBtn primary';
   depBtn.id='campCompleteActBtn';
   if(isCoop&&!isShared){
    const selfReady=act1Campaign.departureReadyOwners?.has(owner);
-   depBtn.disabled=!selfReady&&!ext.canCompleteAct;
+   depBtn.disabled=routePaused||(!selfReady&&!ext.canCompleteAct);
    depBtn.textContent=selfReady
     ?`✓ Ready to Depart (${readyList.length}/${act1Campaign.players.length}) · Cancel`
     :`✦ Ready to Depart (${readyList.length}/${act1Campaign.players.length})`;
-   depBtn.title=selfReady?'Cancel your departure readiness':'All participating players must rally at the East Departure Boundary and confirm readiness';
+   depBtn.title=selfReady?'Cancel your departure readiness':'All participating players must rally at the Act I Exit Boundary and confirm readiness';
    depBtn.onclick=e=>{
     e.stopPropagation();
     requestCampaignAction({op:'departure-ready',ready:!selfReady});
    };
   }else{
    const hostGate=isCoop&&!isHost;
-   depBtn.disabled=!ext.canCompleteAct||hostGate||selfSuspended;
+   depBtn.disabled=routePaused||!ext.canCompleteAct||hostGate||selfSuspended;
    depBtn.textContent=hostGate?'✦ Depart (Host Authorizes)':'✦ Depart (Complete Act I)';
-   depBtn.title=hostGate?'Only the Host can authorize Act I departure':ext.canCompleteAct?'Conclude Act I Expedition':'Rally all required armies at the East Departure Boundary and disengage combat';
+   depBtn.title=hostGate?'Only the Host can authorize Act I exit':ext.canCompleteAct?'Conclude Act I Expedition':'Rally all required armies at the Act I Exit Boundary and disengage combat';
    depBtn.onclick=e=>{e.stopPropagation();requestCampaignAction({op:'complete-act'});};
   }
   destRow.append(depBtn);
@@ -3019,7 +4017,7 @@ function renderAct1CampaignPanel(){
   const entSec=document.createElement('div');entSec.className='campSection';
   const eh=document.createElement('div');eh.className='campSubHead';eh.textContent='Special Entitlements (Extraction)';
   entSec.append(eh);
-  const atExt=!selfSuspended&&isOwnerNearExtraction(owner);
+  const atExt=!routePaused&&!selfSuspended&&isOwnerNearExtraction(owner);
   for(const ent of entitlements){
    const eb=document.createElement('button');eb.type='button';eb.className='campActionBtn';
    eb.disabled=!atExt;
@@ -3039,7 +4037,7 @@ function renderAct1CampaignPanel(){
   const stacks=prog[def.key]||0;
   const ub=document.createElement('button');ub.type='button';ub.className='campMiniBtn';
   ub.dataset.campUpgrade=def.key;
-  ub.disabled=selfSuspended||gold<def.cost||stacks>=def.maxStacks;
+  ub.disabled=routePaused||selfSuspended||gold<def.cost||stacks>=def.maxStacks;
   ub.textContent=`+${def.delta} ${def.unit} (${def.cost}g) [${stacks}/${def.maxStacks}]`;
   ub.onclick=e=>{e.stopPropagation();requestCampaignAction({op:'upgrade',effectKey:def.key});};
   upgRow.append(ub);
@@ -3056,7 +4054,7 @@ function renderAct1CampaignPanel(){
  for(const item of ACT1_CAMPAIGN_CONFIG.recruitCatalog){
   const rb=document.createElement('button');rb.type='button';rb.className='campMiniBtn';
   rb.dataset.campRecruit=item.key;
-  rb.disabled=selfSuspended||!nearCamp||gold<item.cost||slotsFree<item.slots;
+  rb.disabled=routePaused||selfSuspended||!nearCamp||gold<item.cost||slotsFree<item.slots;
   rb.textContent=`${item.label} (${item.cost}g)`;
   rb.onclick=e=>{e.stopPropagation();requestCampaignAction({op:'recruit',catalogKey:item.key});};
   recRow.append(rb);
@@ -3065,10 +4063,13 @@ function renderAct1CampaignPanel(){
  panel.append(recSec);
 }
 
-// Contain pointer/touch events on #campaignPanel so clicking never issues canvas commands
-if($('campaignPanel')?.addEventListener){
- for(const evt of ['pointerdown','pointerup','mousedown','touchstart','click']){
-  $('campaignPanel').addEventListener(evt,e=>e.stopPropagation(),{passive:evt==='touchstart'});
+// Contain pointer/touch events on Campaign HUD & overlays so clicking never issues canvas commands
+for(const ovId of ['campaignPanel','routeSelectionOverlay','expeditionMapOverlay']){
+ const el=$(ovId);
+ if(el?.addEventListener){
+  for(const evt of ['pointerdown','pointerup','mousedown','touchstart','click']){
+   el.addEventListener(evt,e=>e.stopPropagation(),{passive:evt==='touchstart'});
+  }
  }
 }
 if($('startAct1Campaign')){

@@ -538,7 +538,8 @@ function receiveHostFocus(msg,peerId){
  if(net.mode!=='host'||!Number.isInteger(owner)||!auth||msg?.epoch!==auth.epoch||
     !Number.isSafeInteger(msg.seq)||msg.seq<=auth.lastSeq)return;
  if(typeof isAct1CampaignActive==='function'&&isAct1CampaignActive()&&typeof withCampaignNodeContext==='function'){
-  if(typeof isCampaignOwnerSuspended==='function'&&isCampaignOwnerSuspended(owner)){
+  if((typeof isCampaignOwnerSuspended==='function'&&isCampaignOwnerSuspended(owner))||
+     (typeof isCampaignRouteSelectionPaused==='function'&&isCampaignRouteSelectionPaused())){
    auth.lastSeq=msg.seq;
    if(msg.kind==='begin')p2pSend('focus',{kind:'rejected',epoch:auth.epoch,beginSeq:msg.seq},peerId);
    return;

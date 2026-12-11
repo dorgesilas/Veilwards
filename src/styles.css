@@ -1016,5 +1016,132 @@
  padding:1px 6px;border-radius:999px;background:#274f66;border:1px solid #8bd4c9;
  color:#d7fbf3;font-size:10px;font-weight:800
 }
+.campHeadActions{display:inline-flex;align-items:center;gap:4px}
+.campNodePill.excluded{border-color:#533e42;background:#1b1518;color:#8c7479;text-decoration:line-through;opacity:.72}
+.routeModalBG{
+ z-index:48;background:rgba(7,15,24,.78);backdrop-filter:blur(5px);
+ padding:10px;align-items:center;justify-content:center;overflow:auto
+}
+.routeModalBG[hidden]{display:none!important}
+.routeModal{
+ width:min(760px,96cqw);max-height:94cqh;overflow:auto;
+ border-radius:14px;border:1px solid #597c91;background:linear-gradient(180deg,#122436f7,#0d1b2af7);
+ color:var(--ink);padding:14px 16px;display:grid;gap:11px;
+ box-shadow:0 16px 46px rgba(0,0,0,.65)
+}
+.routeHeader{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;border-bottom:1px solid #2b4557;padding-bottom:8px}
+.routeTitleWrap{display:grid;gap:2px}
+.routeTitle{margin:0;font-size:15px;letter-spacing:.04em;color:#f3d27a;text-transform:uppercase}
+.routeSubtitle{font-size:11.5px;color:#b7ceda;line-height:1.3}
+.routeCountdown{
+ padding:5px 10px;border-radius:999px;border:1px solid #5d8299;background:#132a3d;
+ color:#dff4ff;font-size:12px;font-weight:700;white-space:nowrap
+}
+.routeCountdown.active{border-color:#f0c45c;background:#372b14;color:#ffebc0}
+.routeCountdown.tie{border-color:#c892ff;background:#2c1d3d;color:#f0ddff}
+.routeVotersRow{display:flex;flex-wrap:wrap;gap:5px}
+.routeVoterPill{padding:2px 7px;border-radius:999px;font-size:10.5px;border:1px solid #486477;background:#102232;color:#cfe2ec}
+.routeVoterPill.voted{border-color:#7ce0c3;background:#15362c;color:#c2fde0;font-weight:700}
+.routeVoterPill.self{box-shadow:0 0 0 1px rgba(124,224,195,.65)}
+.routeVoterPill.excluded{border-color:#685d50;background:#241e17;color:#b8aa97;opacity:.8}
+.routeTieBanner{
+ padding:9px 12px;border-radius:10px;border:1px solid #c892ff;
+ background:linear-gradient(90deg,#2a1b3d,#1e2a44);color:#f3e5ff;
+ display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px
+}
+.routeTieBanner strong{font-size:13px;letter-spacing:.02em;color:#ffe49c}
+.routeTieBanner span{font-size:11.5px;color:#e4d6f5}
+.routeTieCoin{
+ display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border-radius:999px;
+ border:1px solid #f0c45c;background:#3b2f15;color:#fff0c4;font-weight:700;font-size:11.5px
+}
+.routeCardsGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.routeCardsGrid.cols-3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.routeCard{
+ text-align:left;padding:11px 12px;border-radius:11px;
+ border:1.5px solid #4e7084;background:linear-gradient(180deg,#162d42,#112334);
+ color:var(--ink);cursor:pointer;display:grid;gap:7px;align-content:start;
+ transition:border-color .14s,transform .12s,box-shadow .14s,background .14s
+}
+.routeCard:hover:not(:disabled){border-color:#93d6c8;transform:translateY(-1px);box-shadow:0 6px 18px rgba(0,0,0,.35)}
+.routeCard:disabled{cursor:default;opacity:.82}
+.routeCard.selected{
+ border-color:#7ce0c3;background:linear-gradient(180deg,#1a3b4c,#122938);
+ box-shadow:0 0 0 1px rgba(124,224,195,.6),0 8px 20px rgba(0,0,0,.4)
+}
+.routeCard.winner{
+ border-color:#f2c967;background:linear-gradient(180deg,#393018,#242112);
+ box-shadow:0 0 0 1.5px rgba(242,201,103,.85),0 8px 22px rgba(0,0,0,.45);opacity:1
+}
+.routeCard.dimmed{opacity:.42;filter:saturate(.6)}
+.routeCardTop{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.routeDirBadge{
+ font-size:10px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;
+ padding:2px 7px;border-radius:999px;border:1px solid #638aa1;background:#102233;color:#a9d6ec
+}
+.routeCard.selected .routeDirBadge{border-color:#7ce0c3;color:#aef7e0}
+.routeCard.winner .routeDirBadge{border-color:#f2c967;color:#ffebc0}
+.routeVoteCount{font-size:11px;font-weight:700;color:#e7d39b}
+.routeCardName{font-size:15px;font-weight:800;color:#f4fbff;line-height:1.15}
+.routeCardSub{font-size:10.5px;color:#9bb9c8}
+.routeLootBlock{
+ padding:7px 8px;border-radius:8px;border:1px solid #2b475a;background:#0c1a27;
+ display:grid;gap:3px
+}
+.routeLootTitle{font-size:9.5px;text-transform:uppercase;letter-spacing:.05em;color:#93b6c7;font-weight:700}
+.routeLootList{margin:0;padding-left:15px;display:grid;gap:2px;font-size:12px;color:#e8f6ff;font-weight:700}
+.routeLootNote{font-size:9.5px;color:#8aa8b8}
+.routeCardFooter{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:5px;min-height:20px}
+.routeVoteChips{display:flex;flex-wrap:wrap;gap:4px}
+.routeVoteChip{padding:1px 6px;border-radius:5px;font-size:10px;background:#1e4154;border:1px solid #5989a3;color:#e6f6ff}
+.routeCardStatus{font-size:10.5px;font-weight:700;color:#86f2ba}
+.routeCardStatus.winner{color:#ffd978}
+.routeMapSection{
+ border-top:1px solid #2b4557;padding-top:9px;display:grid;gap:6px
+}
+.routeMapHead{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px}
+.routeMapHead strong{font-size:10.5px;text-transform:uppercase;letter-spacing:.05em;color:#9fc1d1}
+.routeMapLegend{display:flex;flex-wrap:wrap;gap:8px;font-size:10px;color:#b4cdd9}
+.routeMapLegend span{display:inline-flex;align-items:center;gap:4px}
+.routeMapLegend i{display:inline-block;width:8px;height:8px;border-radius:999px}
+.expeditionMapSvg{
+ width:100%;height:auto;max-height:168px;display:block;
+ border-radius:9px;border:1px solid #2b4557;background:#0a1622
+}
+.expeditionMapPopover{
+ position:absolute;top:62px;left:50%;transform:translateX(-50%);z-index:34;
+ width:min(500px,94cqw);max-height:76cqh;overflow:auto;
+ border-radius:12px;border:1px solid #5a7f94;background:rgba(11,22,34,.94);
+ backdrop-filter:blur(6px);color:var(--ink);padding:10px 12px;display:grid;gap:7px;
+ box-shadow:0 12px 34px rgba(0,0,0,.55);pointer-events:auto
+}
+@media (min-width:1100px){.expeditionMapPopover{left:40%}}
+.expeditionMapPopover[hidden]{display:none!important}
+.expeditionMapPopHead{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.expeditionMapPopHead strong{font-size:12px;color:#f3d27a;letter-spacing:.04em;text-transform:uppercase}
+.expeditionMapPopHead button{
+ border:1px solid #5e7c8f;background:#173044;color:var(--ink);
+ border-radius:6px;padding:3px 9px;cursor:pointer;font-size:11px
+}
+.expeditionMapSummary{font-size:11px;color:#c9dde7;line-height:1.3}
+@media (max-width:640px){
+ .routeModal{padding:10px 11px;gap:8px}
+ .routeTitle{font-size:13px}
+ .routeSubtitle{font-size:10.5px}
+ .routeCountdown{font-size:11px;padding:4px 8px}
+ .routeCardsGrid{gap:7px}
+ .routeCardsGrid.cols-3{grid-template-columns:1fr}
+ .routeCard{padding:9px 10px;gap:5px;min-height:44px}
+ .routeCardName{font-size:13.5px}
+ .routeCardSub,.routeLootNote{display:none}
+ .routeLootList{font-size:11.5px}
+ .expeditionMapSvg{max-height:132px}
+}
+@container (max-height:460px){
+ .routeModal{padding:8px 10px;gap:6px}
+ .routeSubtitle,.routeCardSub,.routeLootNote{display:none}
+ .routeCard{padding:7px 9px;gap:4px}
+ .expeditionMapSvg{max-height:112px}
+}
 
 

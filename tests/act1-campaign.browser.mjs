@@ -154,49 +154,52 @@ test('ACT-I-01A browser: launch Act I from menu, non-pausing upgrades, camp recr
  assert.equal(afterUpg.paused,false,'clicking field upgrade must not pause gameplay');
  assert.equal(afterUpg.atkStacks,1);
 
- // Capture Beachhead mandatory Landing Ridge -> unlocks Wilderness without ending battlefield
+ // Capture Beachhead mandatory Landing Ridge -> opens Route Selection overlay!
  await page.evaluate(()=>{
   window.__campProbe.killObjectiveEnemies('bh-ridge');
   window.__campProbe.moveAllOwned(21,10);
   window.__campProbe.stepSim(10);
  });
- // Rally at Beachhead East Extraction (37,10) and click Travel -> Wilderness button
+ await page.waitForSelector('#routeSelectionOverlay:not([hidden])',{state:'visible'});
+ await page.click('[data-route-choice="wilderness_a"]');
+ await page.waitForFunction(()=>document.getElementById('routeSelectionOverlay')?.hidden===true,null,{timeout:5000});
+ // Rally at Beachhead East Extraction (37,10) and click Travel -> Wilderness A button
  await page.evaluate(()=>{
   window.__campProbe.moveAllOwned(37,10);
   window.__campProbe.stepSim(.1);
  });
- await page.click('[data-travel-target="wilderness"]');
+ await page.click('[data-travel-target="wilderness_a"]');
  await page.evaluate(()=>window.__campProbe.renderNow());
  const onWilderness=await page.evaluate(()=>({
   map:window.__campProbe.getMap(),
   node:window.__campProbe.getCampaign().viewerNodeId,
   stageTitle:document.getElementById('stageTitle').textContent
  }));
- assert.equal(onWilderness.node,'wilderness');
+ assert.equal(onWilderness.node,'wilderness_a');
  assert.equal(onWilderness.map.W,55);
  assert.equal(onWilderness.map.H,25);
  assert.match(onWilderness.stageTitle,/WILDERNESS/i);
 
- // Recruit Mira at Wilderness West Extraction via real HUD button (armies arrive at x=7, within camp radius 3.8 of wl-west-extract (4,12)!)
+ // Recruit Mira at Wilderness West Extraction via real HUD button (armies arrive at x=7, within camp radius 3.8 of wla-west-extract (4,12)!)
  await page.click('[data-camp-recruit="hero:healer"]');
  const afterRecruit=await page.evaluate(()=>window.__campProbe.getState().squads.map(s=>s.id));
  assert.deepEqual(afterRecruit,[0,1,2]);
 
- // Capture Wilderness Woodland Crossing -> unlocks Forward Outpost
+ // Capture Wilderness A Woodland Crossing -> unlocks Eastern Front (single onward destination, no route vote)
  await page.evaluate(()=>{
-  window.__campProbe.killObjectiveEnemies('wl-crossing');
+  window.__campProbe.killObjectiveEnemies('wla-crossing');
   window.__campProbe.moveAllOwned(40,12);
   window.__campProbe.stepSim(10);
   window.__campProbe.moveAllOwned(50,12);
   window.__campProbe.stepSim(.1);
  });
- await page.click('[data-travel-target="outpost"]');
+ await page.click('[data-travel-target="eastern_front"]');
  await page.evaluate(()=>window.__campProbe.renderNow());
  const onOutpost=await page.evaluate(()=>({
   map:window.__campProbe.getMap(),
   node:window.__campProbe.getCampaign().viewerNodeId
  }));
- assert.equal(onOutpost.node,'outpost');
+ assert.equal(onOutpost.node,'eastern_front');
  assert.equal(onOutpost.map.W,51);
  assert.equal(onOutpost.map.H,25);
 
@@ -245,17 +248,22 @@ test('ACT-I-01A-C01 browser: persistent control groups, connected east Beachhead
  await page.waitForSelector('#campaignPanel',{state:'visible'});
  await page.evaluate(()=>window.__campProbe.setFreeze(true));
 
- // C01-A & C01-B: Assign Group 3 = [0], Group 5 = [1]; unlock Wilderness & travel Beachhead -> Wilderness -> Beachhead
+ // C01-A & C01-B: Assign Group 3 = [0], Group 5 = [1]; unlock Wilderness A via route choice & travel Beachhead -> Wilderness A -> Beachhead
  await page.evaluate(()=>{
   window.__campProbe.assignGroup(3,[0]);
   window.__campProbe.assignGroup(5,[1]);
   window.__campProbe.killObjectiveEnemies('bh-ridge');
   window.__campProbe.moveAllOwned(21,10);
   window.__campProbe.stepSim(10);
+ });
+ await page.waitForSelector('#routeSelectionOverlay:not([hidden])',{state:'visible'});
+ await page.click('[data-route-choice="wilderness_a"]');
+ await page.waitForFunction(()=>document.getElementById('routeSelectionOverlay')?.hidden===true,null,{timeout:5000});
+ await page.evaluate(()=>{
   window.__campProbe.moveAllOwned(37,10);
   window.__campProbe.stepSim(.1);
  });
- await page.click('[data-travel-target="wilderness"]');
+ await page.click('[data-travel-target="wilderness_a"]');
  await page.evaluate(()=>window.__campProbe.renderNow());
  const onWl=await page.evaluate(()=>({
   groups:window.__campProbe.getControlGroups(),
@@ -266,7 +274,7 @@ test('ACT-I-01A-C01 browser: persistent control groups, connected east Beachhead
  assert.deepEqual(onWl.groups.g5,[1],'Group 5 preserved on Wilderness');
  assert.equal(onWl.btnDisabled,true,'immediate accidental return travel disabled on arrival');
 
- // Step past arrival cooldown, enter wl-west-extract (4,12), and return to Beachhead
+ // Step past arrival cooldown, enter wla-west-extract (4,12), and return to Beachhead
  await page.evaluate(()=>{
   window.__campProbe.stepSim(1.6);
   window.__campProbe.moveAllOwned(4,12);
@@ -278,7 +286,7 @@ test('ACT-I-01A-C01 browser: persistent control groups, connected east Beachhead
   groups:window.__campProbe.getControlGroups(),
   squads:window.__campProbe.getState().squads.map(s=>({id:s.id,x:s.x,z:s.z})),
   cam:window.__campProbe.getCamera(),
-  btnDisabled:document.querySelector('[data-travel-target="wilderness"]')?.disabled
+  btnDisabled:document.querySelector('[data-travel-target="wilderness_a"]')?.disabled
  }));
  assert.deepEqual(backOnBh.groups.g3,[0],'Group 3 preserved after returning to Beachhead');
  assert.deepEqual(backOnBh.groups.g5,[1],'Group 5 preserved after returning to Beachhead');

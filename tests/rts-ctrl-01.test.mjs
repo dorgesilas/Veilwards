@@ -501,14 +501,14 @@ test('RTS-CTRL-01 B01: NAV-01 temporary hostile blocking never prematurely compl
   runInContext(`
     startAct1Campaign([0]);
     const cid = ownSquads(0)[0].id;
-    act1Campaign.unlockedNodes.push('wilderness');
+    act1Campaign.unlockedNodes.push('wilderness_a');
     const u = squadById(cid);
     const ext = act1Campaign.nodeContexts.get('beachhead').extractions[0];
     u.x = ext.x; u.z = ext.z; u.lastCombatAt = -999;
     u.orderQueue = [{type:'move', x:ext.x+1, z:ext.z}];
-    const res = travelCampaignOwner(0, 'wilderness', { extractionId: ext.id });
+    const res = travelCampaignOwner(0, 'wilderness_a', { extractionId: ext.id });
     if (!res.ok) throw new Error('travel failed: ' + JSON.stringify(res));
-    globalThis.__travelQ = act1Campaign.nodeContexts.get('wilderness').state.squads.find(x => x.id === cid).orderQueue;
+    globalThis.__travelQ = act1Campaign.nodeContexts.get('wilderness_a').state.squads.find(x => x.id === cid).orderQueue;
   `, h.ctx);
   assert.equal(h.ctx.__travelQ, undefined, 'Campaign travel clears orderQueue');
 });
@@ -945,11 +945,12 @@ test('RTS-CTRL-01-C02-A: Dormant encounter enemy targeting (all Act I optional c
     assert.ok(info.targetableCount > info.activeEnemiesCount, `${nodeId}: allTargetableEnemies includes dormant defenders without mutating state.enemies`);
     return info;
   };
-  // Ensure all 3 Act I nodes are instantiated and inspected
-  runInContext(`ensureCampaignNodeContext('wilderness'); ensureCampaignNodeContext('outpost');`, h.ctx);
+  // Ensure all 4 Act I nodes are instantiated and inspected
+  runInContext(`ensureCampaignNodeContext('wilderness_a'); ensureCampaignNodeContext('wilderness_b'); ensureCampaignNodeContext('eastern_front');`, h.ctx);
   checkNodeSites('beachhead', ['bh-cache'], ['bh-ridge']);
-  checkNodeSites('wilderness', ['wl-raider-camp', 'wl-hollow-stash'], ['wl-crossing']);
-  checkNodeSites('outpost', ['fo-armory'], ['fo-gate', 'fo-citadel']);
+  checkNodeSites('wilderness_a', ['wla-raider-camp', 'wla-hollow-stash'], ['wla-crossing']);
+  checkNodeSites('wilderness_b', ['wlb-raider-camp', 'wlb-hollow-stash'], ['wlb-crossing']);
+  checkNodeSites('eastern_front', ['fo-armory'], ['fo-gate', 'fo-citadel']);
 
   // 1) Beachhead Sunken Cache (bh-cache): RMB drag from outside activation radius using RANGED Archer + Melee Warband
   const bhSetup = plain(runInContext(`(() => {
@@ -1020,12 +1021,12 @@ test('RTS-CTRL-01-C02-A: Dormant encounter enemy targeting (all Act I optional c
   assert.equal(retainedAcrossActivation, true, 'armies retained continuous target identity across dormant -> active transition');
   assert.equal(clearedDefenders, true, 'armies progressed through and defeated all marked dormant defenders');
 
-  // 2) Wilderness: mixed active (wl-crossing) + dormant (wl-raider-camp) attackGroup + Shift-queued dormant attack (wl-hollow-stash) + Host/Guest Wire v10 snapshot
+  // 2) Wilderness A: mixed active (wla-crossing) + dormant (wla-raider-camp) attackGroup + Shift-queued dormant attack (wla-hollow-stash) + Host/Guest Wire v10 snapshot
   const h2 = createRtsHarness();
-  runInContext(`startAct1Campaign([0, 1]); ensureCampaignNodeContext('wilderness');`, h2.ctx);
-  const wlCheck = plain(runInContext(`withCampaignNodeContext('wilderness', () => {
-    const camp = state.pointControl.sites.find(s => s.id === 'wl-raider-camp');
-    const stash = state.pointControl.sites.find(s => s.id === 'wl-hollow-stash');
+  runInContext(`startAct1Campaign([0, 1]); ensureCampaignNodeContext('wilderness_a');`, h2.ctx);
+  const wlCheck = plain(runInContext(`withCampaignNodeContext('wilderness_a', () => {
+    const camp = state.pointControl.sites.find(s => s.id === 'wla-raider-camp');
+    const stash = state.pointControl.sites.find(s => s.id === 'wla-hollow-stash');
     const activeE = state.enemies.find(e => e.hp > 0);
     const campDef = camp.dormantEnemies[0];
     const stashDef = stash.dormantEnemies[0];
@@ -1039,7 +1040,7 @@ test('RTS-CTRL-01-C02-A: Dormant encounter enemy targeting (all Act I optional c
     const mixedOrder = JSON.parse(JSON.stringify(s0.tacticalOrder));
     const campStatusAfterMix = camp.status;
 
-    // Shift-queued explicit RMB attack against dormant wl-hollow-stash defender
+    // Shift-queued explicit RMB attack against dormant wla-hollow-stash defender
     const qOk = applyAction(s0.id, { type: 'attack', targetId: stashDef.id, x: Math.round(stashDef.x), z: Math.round(stashDef.z), queue: true }, 0);
     const stashStatusAfterQueue = stash.status;
     const queuedEntry = JSON.parse(JSON.stringify(s0.orderQueue));
@@ -1058,19 +1059,19 @@ test('RTS-CTRL-01-C02-A: Dormant encounter enemy targeting (all Act I optional c
 
     // Host/Guest Wire v10 additive pointControl snapshot includes dormantEnemies cleanly
     const pkt = packState();
-    const snapCamp = pkt.pointControl.sites.find(s => s.id === 'wl-raider-camp');
+    const snapCamp = pkt.pointControl.sites.find(s => s.id === 'wla-raider-camp');
 
-    // Host validates Campaign node isolation: stale-node Guest command tagged 'beachhead' cannot target 'wilderness' dormant defender
+    // Host validates Campaign node isolation: stale-node Guest command tagged 'beachhead' cannot target 'wilderness_a' dormant defender
     net.mode = 'host'; net.slot = 0; net.peers.set('peer-g', 1);
-    act1Campaign.activeNodeId = 'wilderness';
-    act1Campaign.ownerNode[1] = 'wilderness';
+    act1Campaign.activeNodeId = 'wilderness_a';
+    act1Campaign.ownerNode[1] = 'wilderness_a';
     recruit(1, 'hero', 'vanguard', { position: { x: 8, z: 12 }, ignoreCap: true });
     const sGuest = state.squads[state.squads.length - 1];
     acts.cmd.onMessage({ squadId: sGuest.id, seq: 1, nodeId: 'beachhead', action: { type: 'attackGroup', targetIds: [campDef.id] } }, { peerId: 'peer-g' });
     const crossNodeOrder = JSON.parse(JSON.stringify(sGuest.tacticalOrder || null));
 
-    // Valid same-node Guest command on active 'wilderness' -> Host accepts Guest attackGroup targeting dormant camp defender!
-    acts.cmd.onMessage({ squadId: sGuest.id, seq: 2, nodeId: 'wilderness', action: { type: 'attackGroup', targetIds: [campDef.id] } }, { peerId: 'peer-g' });
+    // Valid same-node Guest command on active 'wilderness_a' -> Host accepts Guest attackGroup targeting dormant camp defender!
+    acts.cmd.onMessage({ squadId: sGuest.id, seq: 2, nodeId: 'wilderness_a', action: { type: 'attackGroup', targetIds: [campDef.id] } }, { peerId: 'peer-g' });
     const guestOrder = JSON.parse(JSON.stringify(sGuest.tacticalOrder || null));
 
     return {

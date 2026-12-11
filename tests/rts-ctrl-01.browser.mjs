@@ -801,13 +801,13 @@ test('RTS-CTRL-01-C02 Act I Campaign browser acceptance: all optional dormant ca
     assert.equal(bhCacheResult.retained, true, 'continuous target retention across bh-cache activation');
     assert.equal(bhCacheResult.defeatedAll, true, 'all bh-cache dormant defenders defeated sequentially');
 
-    // --- PART 3: C02-A Wilderness (C1 Raider Camp, T Hollow Stash, W Woodland Crossing) ---
-    await page.evaluate(() => window.__rtsProbe.switchCampaignNodeForTest('wilderness'));
+    // --- PART 3: C02-A Wilderness A (C1 Raider Camp, T Hollow Stash, W Woodland Crossing) ---
+    await page.evaluate(() => window.__rtsProbe.switchCampaignNodeForTest('wilderness_a'));
     await page.waitForTimeout(150);
 
     // 3a) C1 — Raider Camp (dormant): RMB drag marks all dormant defenders without premature activation, then naturally activates on approach!
-    const wlCamp = await page.evaluate(() => window.__rtsProbe.getSites().find(s => s.id === 'wl-raider-camp'));
-    assert.equal(wlCamp.status, 'dormant', 'Wilderness C1 Raider Camp starts dormant');
+    const wlCamp = await page.evaluate(() => window.__rtsProbe.getSites().find(s => s.id === 'wla-raider-camp'));
+    assert.equal(wlCamp.status, 'dormant', 'Wilderness A C1 Raider Camp starts dormant');
     const campBox = await boxAroundTargets(wlCamp.dormantEnemies);
     await page.mouse.move(campBox.minX, campBox.minY);
     await page.mouse.down({ button: 'right' });
@@ -815,7 +815,7 @@ test('RTS-CTRL-01-C02 Act I Campaign browser acceptance: all optional dormant ca
     await page.mouse.up({ button: 'right' });
 
     const afterCampMark = await page.evaluate(() => ({
-      status: window.__rtsProbe.getSites().find(s => s.id === 'wl-raider-camp').status,
+      status: window.__rtsProbe.getSites().find(s => s.id === 'wla-raider-camp').status,
       orders: window.__rtsProbe.getSquads().map(s => ({ kind: s.tacticalOrder?.kind || null, targetIds: s.tacticalOrder?.targetIds || [] })),
     }));
     assert.equal(afterCampMark.status, 'dormant', 'C1 Raider Camp stays dormant when marked');
@@ -823,8 +823,8 @@ test('RTS-CTRL-01-C02 Act I Campaign browser acceptance: all optional dormant ca
     assert.deepEqual([...afterCampMark.orders[0].targetIds].sort((a, b) => a - b), campBox.ids);
 
     // 3b) T — Hollow Stash (dormant): Shift+RMB click queues dormant defender cleanly without premature activation!
-    const wlStash = await page.evaluate(() => window.__rtsProbe.getSites().find(s => s.id === 'wl-hollow-stash'));
-    assert.equal(wlStash.status, 'dormant', 'Wilderness T Hollow Stash starts dormant');
+    const wlStash = await page.evaluate(() => window.__rtsProbe.getSites().find(s => s.id === 'wla-hollow-stash'));
+    assert.equal(wlStash.status, 'dormant', 'Wilderness A T Hollow Stash starts dormant');
     const stashTarget = wlStash.dormantEnemies[0];
     const stashPt = await page.evaluate(e => {
       window.__rtsProbe.panCameraTo(e.x, e.z);
@@ -834,7 +834,7 @@ test('RTS-CTRL-01-C02 Act I Campaign browser acceptance: all optional dormant ca
     await page.mouse.click(stashPt.x, stashPt.y, { button: 'right' });
     await page.keyboard.up('Shift');
     const afterStashQueue = await page.evaluate(() => ({
-      status: window.__rtsProbe.getSites().find(s => s.id === 'wl-hollow-stash').status,
+      status: window.__rtsProbe.getSites().find(s => s.id === 'wla-hollow-stash').status,
       queue: window.__rtsProbe.getSquads()[0].orderQueue,
     }));
     assert.equal(afterStashQueue.status, 'dormant', 'T Hollow Stash stays dormant when Shift-queued');
@@ -844,7 +844,7 @@ test('RTS-CTRL-01-C02 Act I Campaign browser acceptance: all optional dormant ca
     // Also test direct RMB click (replace) on T Hollow Stash dormant defender
     await page.mouse.click(stashPt.x, stashPt.y, { button: 'right' });
     const afterStashDirect = await page.evaluate(() => ({
-      status: window.__rtsProbe.getSites().find(s => s.id === 'wl-hollow-stash').status,
+      status: window.__rtsProbe.getSites().find(s => s.id === 'wla-hollow-stash').status,
       order: window.__rtsProbe.getSquads()[0].tacticalOrder,
     }));
     assert.equal(afterStashDirect.status, 'dormant', 'T Hollow Stash stays dormant on direct RMB click');
@@ -859,10 +859,10 @@ test('RTS-CTRL-01-C02 Act I Campaign browser acceptance: all optional dormant ca
     await page.mouse.move(crossBox.maxX, crossBox.maxY, { steps: 6 });
     await page.mouse.up({ button: 'right' });
     const afterCross = await page.evaluate(() => window.__rtsProbe.getSquads()[0].tacticalOrder);
-    assert.equal(afterCross?.kind, 'attackGroup', 'Wilderness W Woodland Crossing RMB drag passes');
+    assert.equal(afterCross?.kind, 'attackGroup', 'Wilderness A W Woodland Crossing RMB drag passes');
 
-    // --- PART 4: C02-A Forward Outpost (A Armory dormant, G Gate active, C Citadel active) ---
-    await page.evaluate(() => window.__rtsProbe.switchCampaignNodeForTest('outpost'));
+    // --- PART 4: C02-A Eastern Front (A Armory dormant, G Gate active, C Citadel active) ---
+    await page.evaluate(() => window.__rtsProbe.switchCampaignNodeForTest('eastern_front'));
     await page.waitForTimeout(150);
 
     const foArmory = await page.evaluate(() => window.__rtsProbe.getSites().find(s => s.id === 'fo-armory'));
@@ -1172,8 +1172,8 @@ test('RTS-CTRL-01-C03 + Owner Amendment 01 Act I Campaign browser acceptance: em
     await desktopDragCard(loneId, w0, 'before');
     assert.deepEqual(await page.evaluate(() => window.__rtsProbe.getDomCardIds()), [loneId, w0, regQ, w2], 'Manual card drag stays enabled while locked');
 
-    // Lock state & manual order persist across Act I Campaign node transition (beachhead -> wilderness)
-    await page.evaluate(() => window.__rtsProbe.switchCampaignNodeForTest('wilderness'));
+    // Lock state & manual order persist across Act I Campaign node transition (beachhead -> wilderness_a)
+    await page.evaluate(() => window.__rtsProbe.switchCampaignNodeForTest('wilderness_a'));
     await page.waitForTimeout(120);
     assert.equal(await page.evaluate(() => window.__rtsProbe.isAutoArrangeLocked()), true, 'Lock state persists across Campaign node transition');
     assert.deepEqual(await page.evaluate(() => window.__rtsProbe.getDomCardIds()), [loneId, w0, regQ, w2], 'Manual card order persists across Campaign node transition');

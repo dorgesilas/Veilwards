@@ -241,21 +241,21 @@ test('P02 Section 6: Original vs C09 authoritative simulation, NAV-01 telemetry,
 test('P02 Section 5.1–5.5: squadById in drawCoordinatedStations, viewer/guest node-switch visual cleanup, battle keys, and off-screen host cue isolation', () => {
   const { ctx, fxOps } = createCombinedHarness();
   assert.equal(ctx.startAct1Campaign({ players: [0, 1], labOccupancyMode: 'independent' }), true);
-  // Unlock Wilderness and travel P1 (slot 1) there while Host (slot 0) stays in Beachhead.
+  // Unlock Wilderness A and travel P1 (slot 1) there while Host (slot 0) stays in Beachhead.
   runInContext(`
-    act1Campaign.unlockedNodes.push('wilderness');
+    act1Campaign.unlockedNodes.push('wilderness_a');
     for (const s of state.squads) {
       if (s.owner === 1) { s.x = act1Campaign.nodeContexts.get('beachhead').extractions[0].x; s.z = act1Campaign.nodeContexts.get('beachhead').extractions[0].z; s.lastCombatAt = -999; }
     }
   `, ctx);
-  const travelP1 = ctx.travelCampaignOwner(1, 'wilderness');
+  const travelP1 = ctx.travelCampaignOwner(1, 'wilderness_a');
   assert.equal(travelP1.ok, true);
 
-  // Now Host (slot 0) views Beachhead; P1 is in Wilderness with non-index squad IDs!
+  // Now Host (slot 0) views Beachhead; P1 is in Wilderness A with non-index squad IDs!
   // 1) Test off-screen host simulation does NOT contaminate viewer occupationAttacks.
   runInContext(`
     prepareIndividualVisuals(state.time);
-    withCampaignNodeContext('wilderness', () => {
+    withCampaignNodeContext('wilderness_a', () => {
       const p1Squad = state.squads.find(s => s.owner === 1 && s.archetype !== 'lone');
       const dummyEnemy = { id: 999, x: p1Squad.x + 0.8, z: p1Squad.z, hp: 50, maxHp: 50 };
       rememberIndividualAttack(p1Squad, dummyEnemy, 'stab', false, state.time);
@@ -263,14 +263,14 @@ test('P02 Section 5.1–5.5: squadById in drawCoordinatedStations, viewer/guest 
   `, ctx);
   assert.equal(runInContext('occupationAttacks.size', ctx), 0, 'Background-node host simulation must not record viewer occupationAttacks');
 
-  // 2) Test drawCoordinatedStations works with non-index squad.id in Wilderness.
+  // 2) Test drawCoordinatedStations works with non-index squad.id in Wilderness A.
   runInContext(`
-    activateViewerCampaignNode('wilderness', 1);
+    activateViewerCampaignNode('wilderness_a', 1);
     prepareIndividualVisuals(state.time);
     const p1Squad = state.squads.find(s => s.owner === 1 && s.archetype !== 'lone');
-    // Verify squad.id !== array index in Wilderness!
+    // Verify squad.id !== array index in Wilderness A!
     const idx = state.squads.indexOf(p1Squad);
-    if (p1Squad.id === idx) throw Error('Expected non-index squad id in Wilderness');
+    if (p1Squad.id === idx) throw Error('Expected non-index squad id in Wilderness A');
     selected = p1Squad.id;
   `, ctx);
   fxOps.length = 0;
@@ -285,21 +285,21 @@ test('P02 Section 5.1–5.5: squadById in drawCoordinatedStations, viewer/guest 
   `, ctx);
   assert.ok(runInContext('individualVisuals.size', ctx) > 0);
   const keyWilderness = runInContext('individualAnimationBattleKey()', ctx);
-  assert.ok(keyWilderness.includes('wilderness'));
+  assert.ok(keyWilderness.includes('wilderness_a'));
   ctx.activateViewerCampaignNode('beachhead', 0);
   assert.equal(runInContext('individualVisuals.size', ctx), 0, 'activateViewerCampaignNode must clear viewer visuals immediately');
   const keyBeachhead = runInContext('individualAnimationBattleKey()', ctx);
   assert.notEqual(keyWilderness, keyBeachhead, 'Animation battle key must include Campaign nodeId');
 
   // 4) Test Guest syncAct1CampaignGuest clears animation state on node change.
-  const pktWilderness = runInContext(`withCampaignNodeContext('wilderness', () => packState())`, ctx);
+  const pktWilderness = runInContext(`withCampaignNodeContext('wilderness_a', () => packState())`, ctx);
   const pktBeachhead = runInContext(`withCampaignNodeContext('beachhead', () => packState())`, ctx);
   runInContext(`net.mode = 'guest'; net.slot = 1;`, ctx);
   ctx.useGuestState(pktWilderness);
   runInContext('prepareIndividualVisuals(state.time)', ctx);
   assert.ok(runInContext('individualVisuals.size', ctx) > 0);
   const guestBattle1 = runInContext('occupationGuestBattle', ctx);
-  assert.ok(guestBattle1.includes('wilderness'));
+  assert.ok(guestBattle1.includes('wilderness_a'));
   ctx.useGuestState(pktBeachhead);
   assert.equal(runInContext('individualVisuals.size', ctx), 0, 'Guest node switch must clear individualVisuals immediately');
   runInContext('prepareIndividualVisuals(state.time)', ctx);
