@@ -74,6 +74,8 @@ function packState(){
  return {...(net.mode==='host'?{...focusSnapshot(),...loneCastSnapshot()}:{}),cadenceVersion:1,ordinaryById:Object.fromEntries(state.squads.map(u=>[u.id,ordinaryActionStats(u)])),expeditionRecoveryVersion:1,expeditionRecovery:{...expeditionRecovery()},lifecycleVersion:1,recoveryById:Object.fromEntries(state.squads.map(u=>[u.id,{lifecycle:armyLifecycle(u),dbnoRemaining:u.dbnoRemaining,resurrectionProgress:u.resurrectionProgress,respawnRemaining:u.respawnRemaining,rescueHelperCount:u.rescueHelperCount,assistTargetId:u.assistTargetId,pendingAssistTargetId:u.pendingAssistTargetId,respawnProtectionRemaining:u.respawnProtectionRemaining}])),wireVersion:10,navigationVersion:2,manualTargetVersion:1,tacticalVersion:1,defensiveConfig:{...TACTICAL_CONFIG},
   tacticalModesById:Object.fromEntries(state.squads.filter(s=>s.alive&&!s.retired).map(s=>[s.id,squadTacticalMode(s)])),
   tacticalOrdersById:Object.fromEntries(state.squads.filter(s=>s.alive&&!s.retired&&s.tacticalOrder).map(s=>[s.id,{kind:s.tacticalOrder.kind,targetId:s.tacticalOrder.targetId,destination:{...s.tacticalOrder.destination},anchor:s.tacticalOrder.anchor?{...s.tacticalOrder.anchor}:undefined,engagementTargetId:s.tacticalOrder.engagementTargetId,stage:s.tacticalOrder.stage,...(s.tacticalOrder.targetIds?{targetIds:s.tacticalOrder.targetIds.slice(0,typeof MAX_GROUP_TARGETS==='number'?MAX_GROUP_TARGETS:64)}:{})}])),
+  ...(state.squads.some(s=>s.alive&&!s.retired&&s.route?.length)?{moveGoalsById:Object.fromEntries(state.squads.filter(s=>s.alive&&!s.retired&&s.route?.length).map(s=>{const end=s.route[s.route.length-1];return [s.id,[Math.round(end.x*100)/100,Math.round(end.z*100)/100]];}))}:{}),
+  ...(state.enemies.some(e=>e.hp>0&&e.pcReturning)?{returningEnemyIds:state.enemies.filter(e=>e.hp>0&&e.pcReturning).map(e=>e.id)}:{}),
   ...(state.squads.some(s=>s.alive&&!s.retired&&s.orderQueue?.length)?{orderQueuesById:Object.fromEntries(state.squads.filter(s=>s.alive&&!s.retired&&s.orderQueue?.length).map(s=>[s.id,s.orderQueue.slice(0,typeof MAX_ORDER_QUEUE==='number'?MAX_ORDER_QUEUE:12).map(q=>q.type==='attackGroup'?{type:'attackGroup',targetIds:(q.targetIds||[]).slice(0,typeof MAX_GROUP_TARGETS==='number'?MAX_GROUP_TARGETS:64)}:q.type==='attack'?{type:'attack',targetId:q.targetId,x:q.x,z:q.z}:q.type==='tactical'?{type:'tactical',mode:q.mode,x:q.x,z:q.z}:{type:'move',x:q.x,z:q.z})]))}:{}),
   run:publicRunState(state.run),phase:state.phase,time:state.time,wave:state.wave,beacon:state.beacon,maxBeacon:state.maxBeacon,
   paused:state.paused,speed:state.speed,ended:state.ended,win:state.win,
@@ -111,7 +113,9 @@ const GUEST_MOVE_FIELDS='x z heading bodyHeading turnFrom turnTo turnProgress tu
 const guestMoveAuthority=new Map();
 function rememberGuestMoveAuthority(s){
  const saved={};for(const key of GUEST_MOVE_FIELDS)saved[key]=s[key];
- saved.route=(s.route||[]).map(p=>({...p}));guestMoveAuthority.set(s.id,saved);
+ saved.route=(s.route||[]).map(p=>({...p}));
+ saved.moveGoal=s.moveGoal?{...s.moveGoal}:null;
+ guestMoveAuthority.set(s.id,saved);
 }
 function discardGuestMove(sid,seq,restore=true){
  const pending=net.pendingMoves.get(sid);
@@ -121,6 +125,11 @@ function discardGuestMove(sid,seq,restore=true){
  const squad=squadById(sid),host=guestMoveAuthority.get(sid);
  if(restore&&squad?.alive&&!squad.retired&&state.phase==='combat'){
   squad.route=(host?.route||[]).map(p=>({...p}));
+  if(host?.moveGoal)squad.moveGoal={...host.moveGoal};else delete squad.moveGoal;
+  if(typeof alliedPathPreview!=='undefined'){
+   if(squad.route.length)triggerAlliedPathPreview(sid,'command',{route:squad.route});
+   else alliedPathPreview.delete(sid);
+  }
   if(host){
    // Preserve displayed position and use the existing host correction smoothing.
    const previous={x:squad.x,z:squad.z};
@@ -129,7 +138,8 @@ function discardGuestMove(sid,seq,restore=true){
    net.remoteTargets.set('s'+sid,correctVisual(squad,host,previous));
   }else{ squad.moveVelocity=0;net.remoteTargets.delete('s'+sid); }
  }else{
-  if(squad)squad.route=[];
+  if(squad){squad.route=[];delete squad.moveGoal;}
+  if(typeof alliedPathPreview!=='undefined')alliedPathPreview.delete(sid);
   net.remoteTargets.delete('s'+sid);
  }
  dirty=true;return true;
@@ -203,7 +213,8 @@ function useGuestState(packet){
  net.hostTacticalConfig=net.tacticalSupported&&Number.isFinite(config?.defensiveDetectionRadius)&&config.defensiveDetectionRadius>0&&
   Number.isFinite(config?.defensivePursuitRadius)&&config.defensivePursuitRadius>0?{defensiveDetectionRadius:config.defensiveDetectionRadius,defensivePursuitRadius:config.defensivePursuitRadius}:null;
  packet.squads=packet.squads.map(v=>{const u=unpackRecord(v,SQUAD_WIRE_KEYS);Object.assign(u,packet.recoveryById?.[u.id]||{});const cadence=packet.ordinaryById?.[u.id];if(cadence){u[ordinaryCountdownKey(u)]=cadence.remaining;u.attackSpeedBonus=cadence.attackSpeedBonus;u.ordinaryScheduledInterval=cadence.scheduledInterval;u.ordinaryBusyRemaining=cadence.ordinaryBusyRemaining;u.activeSkillBusyRemaining=cadence.activeSkillBusyRemaining;}return u;});
- packet.enemies=packet.enemies.map(v=>unpackRecord(v,ENEMY_WIRE_KEYS));
+ const returningSet=Array.isArray(packet.returningEnemyIds)&&packet.returningEnemyIds.length?new Set(packet.returningEnemyIds):null;
+ packet.enemies=packet.enemies.map(v=>{const e=unpackRecord(v,ENEMY_WIRE_KEYS);if(returningSet?.has(e.id))e.pcReturning=true;return e;});
  const prevCampaignActivationSeq=state?.campaign?.activationSeq??0;
  const nextCampaignActivationSeq=packet.campaign?.activationSeq??0;
  const wasWaiting=state.phase==='lobby', sameBattle=state.phase==='combat'&&packet.phase==='combat'&&state.wave===packet.wave&&
@@ -211,7 +222,7 @@ function useGuestState(packet){
   state.campaignNodeId===packet.campaignNodeId&&prevCampaignActivationSeq===nextCampaignActivationSeq;
  if(typeof benchmarkWaveStart!=='undefined'&&!sameBattle&&packet.phase==='combat')
   benchmarkWaveStart={run:packet.run?.id??null,encounter:packet.run?.encounterIndex??null,wave:packet.wave,time:packet.time,source:'first guest snapshot'};
- if(!sameBattle){stopViewerFocus(true,true,'battlefield-transition');if(typeof clearDesktopCameraKeys==='function')clearDesktopCameraKeys('guest-battle-change');disarmTacticalCommand();net.pendingMoves.clear();net.pendingTargets.clear();localMoveTargets.clear();guestMoveAuthority.clear();}
+ if(!sameBattle){stopViewerFocus(true,true,'battlefield-transition');if(typeof clearDesktopCameraKeys==='function')clearDesktopCameraKeys('guest-battle-change');disarmTacticalCommand();net.pendingMoves.clear();net.pendingTargets.clear();localMoveTargets.clear();guestMoveAuthority.clear();if(typeof clearAlliedPathPreviews==='function')clearAlliedPathPreviews();}
  const castSerial=Number.isSafeInteger(packet.loneCastSerial)?packet.loneCastSerial:0;
  net.lastLoneCastSerial=Math.max(net.lastLoneCastSerial,castSerial);
  const previousSquads=sameBattle?new Map(state.squads.map(s=>[s.id,s])):new Map();
@@ -231,12 +242,20 @@ function useGuestState(packet){
  for(const [id,pending] of net.pendingTargets)if(!activeIds.has(id)||squadById(id).lastMoveSeq>=pending.seq)net.pendingTargets.delete(id);
  for(const id of localMoveTargets.keys())if(!activeIds.has(id))localMoveTargets.delete(id);
  for(const id of guestMoveAuthority.keys())if(!activeIds.has(id))guestMoveAuthority.delete(id);
+ if(typeof alliedPathPreview!=='undefined')for(const id of alliedPathPreview.keys())if(!activeIds.has(id))alliedPathPreview.delete(id);
  for(const s of state.squads){
   // The room owns one allocator. The Host tracks acceptance per squad and
   // can retain it when the same peer reclaims its seat. Never rewind across
   // snapshots or a stage change while this Guest admission remains active.
   if(s.owner===net.slot&&Number.isSafeInteger(s.lastMoveSeq)&&s.lastMoveSeq>net.nextMoveSeq)
    net.nextMoveSeq=s.lastMoveSeq;
+  const rawGoal=state.phase==='combat'&&s.alive&&!s.retired?packet.moveGoalsById?.[s.id]:null;
+  if(Array.isArray(rawGoal)&&Number.isFinite(rawGoal[0])&&Number.isFinite(rawGoal[1])){
+   s.moveGoal={x:rawGoal[0],z:rawGoal[1]};
+  }else{
+   delete s.moveGoal;
+   if(!net.pendingMoves.has(s.id)&&!s.route?.length)localMoveTargets.delete(s.id);
+  }
   const order=packet.tacticalOrdersById?.[s.id];
   const focusMetadata=packet.focusById?.[s.id];
   s.tacticalMode=net.tacticalSupported&&validTacticalMode(packet.tacticalModesById?.[s.id])?packet.tacticalModesById[s.id]:'neutral';

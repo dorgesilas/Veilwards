@@ -161,7 +161,10 @@ test('ACT-I-01A browser: launch Act I from menu, non-pausing upgrades, camp recr
   window.__campProbe.stepSim(10);
  });
  await page.waitForSelector('#routeSelectionOverlay:not([hidden])',{state:'visible'});
+ assert.equal(await page.isDisabled('#routeConfirmBtn'),true,'C02-05: Confirm disabled before draft selection');
  await page.click('[data-route-choice="wilderness_a"]');
+ assert.equal(await page.isVisible('#routeSelectionOverlay'),true,'C02-05: card click selects draft without committing');
+ await page.click('#routeConfirmBtn');
  await page.waitForFunction(()=>document.getElementById('routeSelectionOverlay')?.hidden===true,null,{timeout:5000});
  // Rally at Beachhead East Extraction (37,10) and click Travel -> Wilderness A button
  await page.evaluate(()=>{
@@ -258,6 +261,7 @@ test('ACT-I-01A-C01 browser: persistent control groups, connected east Beachhead
  });
  await page.waitForSelector('#routeSelectionOverlay:not([hidden])',{state:'visible'});
  await page.click('[data-route-choice="wilderness_a"]');
+ await page.click('#routeConfirmBtn');
  await page.waitForFunction(()=>document.getElementById('routeSelectionOverlay')?.hidden===true,null,{timeout:5000});
  await page.evaluate(()=>{
   window.__campProbe.moveAllOwned(37,10);

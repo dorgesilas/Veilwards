@@ -219,6 +219,13 @@ function makeCards(){
    button.onclick=e=>{e.stopPropagation();selectCard(s,!!e.shiftKey);};
   }
   card.style.setProperty('--portrait-bg',`linear-gradient(160deg, ${blendHex('#435867',colors[s.type]||'#80a8ad',.50)}, #203249)`);
+  card.style.setProperty('--card-accent',colors[s.type]||'#90b1bc');
+  const selBadge=document.createElement('span');
+  selBadge.className='cardSelectedBadge';
+  selBadge.setAttribute('aria-hidden','true');
+  selBadge.hidden=true;
+  selBadge.textContent='✓';
+  card.appendChild(selBadge);
   card.querySelectorAll('.selectionCheck').forEach(input=>{
    input.onclick=e=>e.stopPropagation();
    input.onchange=()=>{const id=Number(input.dataset.selectId);if(input.checked!==isSquadSelected(id))setSelected(id,true);};
@@ -383,14 +390,29 @@ function updateCards(){if(!state)return;renderArmyRecoveryControls();
  for(const s of ownDeployments()){
   const card=$('card-'+s.id);if(card?.dataset.archetype!==s.archetype)continue;
   const family=s.archetype==='regiment'?[s,partnerOf(s)].filter(Boolean):[s];
-  card.classList.toggle('active',family.some(t=>isSquadSelected(t.id)));
-  card.classList.toggle('focused',family.some(t=>t.id===selected));
+  const isSel=family.some(t=>isSquadSelected(t.id));
+  const isFoc=family.some(t=>t.id===selected);
+  const anyDbno=family.some(t=>typeof armyLifecycle==='function'&&armyLifecycle(t)==='dbno');
+  const minHpFrac=family.reduce((m,t)=>t.alive?Math.min(m,clamp(t.hp/Math.max(1,t.maxHp),0,1)):m,1);
+  card.classList.toggle('active',isSel);
+  card.classList.toggle('focused',isFoc);
+  card.classList.toggle('status-dbno',anyDbno);
+  card.classList.toggle('status-lowhp',!anyDbno&&family.some(t=>t.alive)&&minHpFrac<=.35);
+  card.classList.toggle('status-wounded',!anyDbno&&family.some(t=>t.alive)&&minHpFrac>.35&&minHpFrac<=.70);
+  if(card.dataset){card.dataset.selected=isSel?'true':'false';card.dataset.focused=isFoc?'true':'false';}
+  const selBadge=card.querySelector?.('.cardSelectedBadge');
+  if(selBadge){
+   selBadge.hidden=!isSel;
+   selBadge.textContent=isFoc?'★ ✓':'✓';
+   selBadge.classList?.toggle('primary',isFoc);
+  }
   const badge=card.querySelector('.slot b');if(badge)badge.textContent=[...new Set(family.map(t=>fieldSlotLabel(t)))].join('/');
   card.querySelectorAll('.selectionCheck').forEach(input=>{const id=Number(input.dataset.selectId);input.checked=isSquadSelected(id);input.disabled=!commandableSquad(squadById(id))||state.phase!=='combat';});
   card.classList.toggle('dead',family.every(t=>!t.alive));
   for(const button of card.querySelectorAll('.cardSelect,.desktopPortrait'))
    button.disabled=state.phase!=='combat'||!family.some(commandableSquad);
-  card.style.borderTopColor=colors[s.type]||'#90b1bc';
+  if(typeof card.style?.setProperty==='function')card.style.setProperty('--card-accent',colors[s.type]||'#90b1bc');
+  else if(card.style)card.style.borderTopColor=colors[s.type]||'#90b1bc';
   if(s.archetype==='regiment'){
    for(const t of family){const btn=card.querySelector(`[data-half-id="${t.id}"]`);if(!btn)continue;
     btn.classList.toggle('selected',isSquadSelected(t.id));btn.classList.toggle('focused',selected===t.id);btn.classList.toggle('routed',!t.alive);
@@ -681,6 +703,12 @@ function tacticalModeCounts(){
 function updateTacticalDock(){
  const dock=$('tacticalDock');if(!dock)return;
  dock.hidden=state?.phase!=='combat';
+ if(dock.dataset)dock.dataset.armedMode=armedTacticalMode;
+ const nextLbl=$('tacticalNextLabel');
+ if(nextLbl){
+  nextLbl.textContent=armedTacticalMode==='attackMove'?'NEXT: Z · ATK':armedTacticalMode==='defend'?'NEXT: X · DEF':'NEXT: C · MOVE';
+  if(nextLbl.dataset)nextLbl.dataset.mode=armedTacticalMode;
+ }
  const counts=tacticalModeCounts();
  for(const mode of TACTICAL_MODES){
   const button=$('tactical-'+mode);if(!button)continue;
@@ -947,34 +975,54 @@ function applyArmedBattlefieldOrder(a,keepArmed=false){
  if(!squads.length){keepArmedWhileShift=false;disarmTacticalCommand();updateTacticalDock();return false;}
  const spaced=squads.length>1&&(a.type==='move'||a.type==='tactical'||(a.type==='attack'&&a.mode!==undefined&&mode!=='neutral'))?
   spacedSquadDestinations(squads,a,a.queue===true):null;
- const coordinatedMove=!!spaced&&spaced.size>1&&(a.type==='move'||(a.type==='tactical'&&a.mode==='attackMove'));
+ const coordinatedMove=(!!spaced&&spaced.size>1&&(a.type==='move'||(a.type==='tactical'&&a.mode==='attackMove')))||
+  (squads.length>1&&(a.type==='attackGroup'||a.type==='attack'));
  let marchMeta=null;
+ let batchIds=null;
  if(coordinatedMove){
   const marchGroupId=++localMarchGroupSeq;
   let cx=0,cz=0,count=0;
+  batchIds=new Set();
   for(const s of squads){
-   if(!spaced.has(s.id))continue;
+   if(spaced&&!spaced.has(s.id))continue;
+   batchIds.add(s.id);
    const o=a.queue===true&&typeof queuedOrderOrigin==='function'?queuedOrderOrigin(s):s;
    cx+=o.x;cz+=o.z;count++;
   }
   if(count>0){cx/=count;cz/=count;}
-  let dx=a.x-cx,dz=a.z-cz,len=Math.hypot(dx,dz);
+  let tx=a.x,tz=a.z;
+  if(a.type==='attackGroup'){
+   let ex=0,ez=0,ec=0;
+   for(const tid of a.targetIds||[]){
+    const e=typeof targetableEnemyById==='function'?targetableEnemyById(tid):null;
+    if(e){ex+=e.x;ez+=e.z;ec++;}
+   }
+   if(ec>0){tx=ex/ec;tz=ez/ec;}
+   else{tx=cx+1;tz=cz;}
+  }
+  let dx=tx-cx,dz=tz-cz,len=Math.hypot(dx,dz);
   if(len>1e-5){dx=Math.round(dx/len*1000)/1000;dz=Math.round(dz/len*1000)/1000;}
   else{dx=1;dz=0;}
   marchMeta={marchGroupId,marchDirX:dx,marchDirZ:dz};
  }
  let issued=0;
- for(const s of squads){
-  if(spaced&&!spaced.has(s.id))continue;
-  const command={...a,...(spaced?spaced.get(s.id):{}),...(marchMeta||{})};
-  if(command.type==='attack'&&mode==='neutral'){
-   delete command.mode;
-   // Legacy hosts already accept these coordinates. Current hosts preserve
-   // their own canonical base order when mode is omitted, even after a delay.
-   const base=s.tacticalOrder?.anchor||s.tacticalOrder?.destination;
-   if(!command.queue&&base&&squadTacticalMode(s)!=='neutral'){command.x=base.x;command.z=base.z;}
+ const prevBatch=typeof activeBatchMarchSquadIds!=='undefined'?activeBatchMarchSquadIds:null;
+ if(typeof activeBatchMarchSquadIds!=='undefined')activeBatchMarchSquadIds=batchIds;
+ try{
+  for(const s of squads){
+   if(spaced&&!spaced.has(s.id))continue;
+   const command={...a,...(spaced?spaced.get(s.id):{}),...(marchMeta||{})};
+   if(command.type==='attack'&&mode==='neutral'){
+    delete command.mode;
+    // Legacy hosts already accept these coordinates. Current hosts preserve
+    // their own canonical base order when mode is omitted, even after a delay.
+    const base=s.tacticalOrder?.anchor||s.tacticalOrder?.destination;
+    if(!command.queue&&base&&squadTacticalMode(s)!=='neutral'){command.x=base.x;command.z=base.z;}
+   }
+   if(action(s.id,command,keepArmed))issued++;
   }
-  if(action(s.id,command,keepArmed))issued++;
+ }finally{
+  if(typeof activeBatchMarchSquadIds!=='undefined')activeBatchMarchSquadIds=prevBatch;
  }
  // Input is one-shot unless Shift is held to queue repeated armed orders;
  // releasing Shift disarms the mode cleanly without altering assigned orders.
@@ -2013,10 +2061,17 @@ $('resetBtn').onclick=$('playAgain').onclick=()=>{
  if(net.frameFatal)return exitFrameFailure();
  return runLocalMutation('local-return-to-menu',net.mode==='guest'||net.mode==='host'?leaveLocal:reset);
 };
-window.addEventListener('keyup',e=>{const k=e.key.toLowerCase();focusView.keys.delete(k);if(typeof desktopCameraKeys!=='undefined')desktopCameraKeys.delete(k);if(k==='shift'&&keepArmedWhileShift){keepArmedWhileShift=false;disarmTacticalCommand();updateTacticalDock();}});
-window.addEventListener('blur',()=>typeof handleWindowBlur==='function'?handleWindowBlur():(focusView.lastMouse=null,cancelViewportGestures()));
+let rtsShiftHeld=false;
+window.addEventListener('keyup',e=>{const k=e.key.toLowerCase();focusView.keys.delete(k);if(typeof desktopCameraKeys!=='undefined')desktopCameraKeys.delete(k);if(k==='shift'){rtsShiftHeld=false;if(keepArmedWhileShift){keepArmedWhileShift=false;disarmTacticalCommand();updateTacticalDock();}}});
+window.addEventListener('blur',()=>{rtsShiftHeld=false;typeof handleWindowBlur==='function'?handleWindowBlur():(focusView.lastMouse=null,cancelViewportGestures());});
 window.addEventListener('keydown',e=>{
  if(net.frameFatal)return;
+ if(e.key==='Shift'){
+  rtsShiftHeld=true;
+  if(state?.phase==='combat'&&typeof triggerAlliedQueuePreview==='function'&&selectedCommandableSquads().some(s=>s.orderQueue?.length)){
+   triggerAlliedQueuePreview();
+  }
+ }
  if(state.phase==='showcase'){showcaseKeyCommand(e);return;}
  if(e.key.toLowerCase()==='escape'&&typeof virtualCursor!=='undefined'){
   const now=performance.now();

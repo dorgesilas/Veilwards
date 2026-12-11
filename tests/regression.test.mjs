@@ -171,22 +171,22 @@ test('field badges use persistent default groups with separate detachment groups
 });
 
 test('only viewer-owned squad path is drawn, even when allies have routes',()=>{
+ // Updated for CAM-ROUTE-01-C02 (C02-06 circular destination rings + C02-07 brief owned path preview on selection/command).
  const h=makeHarness(),a=h.api;a.reset([0,1]);
  a.recruit(0,'hero','archer');a.recruit(1,'hero','vanguard');
  a.setRoute(0,[{x:7,z:7},{x:8,z:7}]);
  a.setRoute(1,[{x:7,z:7}]);
- a.select(0);a.drawOwnedPaths(1);
+ a.select(-1);a.select(0);a.drawOwnedPaths(1);
  const lines=h.draws.filter(d=>d.kind==='dashed-stroke');
- assert.equal(lines.length,1);
+ assert.equal(lines.length,1,'newly selected owned moving squad briefly previews its route');
  assert.equal(lines[0].color,h.ctx.colors.archer);
- assert.ok(lines[0].alpha<=.14,'path should be less prominent than v4.5');
- assert.ok(lines[0].dashOffset<0&&lines[0].dashOffset>-8,'dashes should drift gently rather than rapidly');
- assert.equal(h.draws.filter(d=>d.kind==='fill').length,1,'owner destination is tinted');
- assert.ok(h.draws.find(d=>d.kind==='fill').alpha<=.10,'destination tint should be subtle');
+ assert.ok(lines[0].alpha>.10&&lines[0].alpha<=.40,'brief path preview is readable without overwhelming');
+ assert.ok(lines[0].dashOffset<0&&lines[0].dashOffset>-10,'dashes should drift gently rather than rapidly');
+ assert.ok(h.draws.some(d=>d.kind==='stroke'&&d.color==='#7be8d8'),'owner destination draws circular ring');
  assert.equal(a.shouldDrawOwnedPath(a.getUnit(1)),false);
- a.setMode('guest',1);h.draws.length=0;a.drawOwnedPaths(1);
+ a.setMode('guest',1);a.select(1);h.draws.length=0;a.drawOwnedPaths(1);
  const guestLines=h.draws.filter(d=>d.kind==='dashed-stroke');
- assert.equal(guestLines.length,1);
+ assert.equal(guestLines.length,1,'guest sees brief preview only for own selected squad');
  assert.equal(guestLines[0].color,h.ctx.colors.vanguard);
  a.setPhase('shop');h.draws.length=0;a.drawOwnedPaths(1);
  assert.equal(h.draws.length,0,'routes and destinations never show between waves');
@@ -635,17 +635,19 @@ test('enemy trail is reconstructed when compact route is absent, but not when en
 });
 
 test('destination floor tint belongs only to selected unit; owner paths remain visible',()=>{
+ // Updated for CAM-ROUTE-01-C02 (C02-06 circular destination rings + C02-07 brief preview only on newly selected/commanded squad).
  const h=makeHarness(),a=h.api;a.reset();a.recruit(0,'hero','archer');a.recruit(0,'hero','lancer');
  a.setRoute(0,[{x:6,z:7}]);a.setRoute(1,[{x:8,z:6}]);
- a.select(0);a.drawOwnedPaths(1);
- assert.equal(h.draws.filter(d=>d.kind==='dashed-stroke').length,2);
- assert.equal(h.draws.filter(d=>d.kind==='fill').length,1,'only selected destination is tinted');
+ a.select(-1);a.select(0);a.drawOwnedPaths(1);
+ assert.equal(h.draws.filter(d=>d.kind==='dashed-stroke').length,1,'only newly selected squad shows brief path preview');
+ assert.equal(h.draws.filter(d=>d.kind==='stroke'&&d.color==='#7be8d8').length,1,'only selected destination draws circular ring');
  a.select(-1);h.draws.length=0;a.drawOwnedPaths(1);
- assert.equal(h.draws.filter(d=>d.kind==='fill').length,0,'no tint when no unit is selected');
+ assert.equal(h.draws.filter(d=>d.kind==='stroke'&&d.color==='#7be8d8').length,0,'no persistent destination ring when deselected');
 });
 
 
 test('selected regiments and heroes use a projected circular ground marker, not a scaled box',()=>{
+ // Updated for CAM-ROUTE-01-C02 (C02-06 high-contrast terrain-aligned selection ring with dark backing + bright ring).
  const h=makeHarness(),a=h.api;a.reset();a.recruit(0,'regiment','archer');
  a.select(1);a.drawSquad(a.getUnit(0),0);a.drawSquad(a.getUnit(1),0);
  assert.equal(h.draws.filter(d=>d.kind==='mesh'&&d.sx===.87).length,0,'old selection floor cube is gone');
@@ -654,8 +656,8 @@ test('selected regiments and heroes use a projected circular ground marker, not 
  a.select(1);a.drawSelectedUnitCircle();
  const fill=h.draws.filter(d=>d.kind==='fill'),stroke=h.draws.filter(d=>d.kind==='stroke');
  assert.equal(fill.length,1,'one faint circular ground interior');
- assert.equal(stroke.length,1,'one circular outline, not a square plate');
- assert.ok(fill[0].alpha<=.06);assert.ok(stroke[0].alpha>.5);
+ assert.equal(stroke.length,2,'dark contrast backing + bright circular outline, not a square plate');
+ assert.ok(fill[0].alpha<=.12);assert.ok(stroke.some(s=>s.color==='#07141f')&&stroke.some(s=>s.alpha>.85));
  a.setMode('guest',1);h.draws.length=0;a.drawSelectedUnitCircle();
  assert.equal(h.draws.length,0,'another owner cannot receive this circle');
 });
@@ -1874,7 +1876,7 @@ test('Phase 2 Wide Slash retains the original thin AoE perimeter renderer',()=>{
  assert.match(source,/const SKILL_AREA_OUTLINE_ALPHA=\.38/);
  assert.match(source,/const SKILL_AREA_OUTLINE_WIDTH=1\.35/);
  assert.match(source,/drawSkillAreaBoundary\(tiles,color,SKILL_AREA_OUTLINE_ALPHA\*fade\)/);
- assert.match(source,/fxCtx\.globalAlpha=\.64;fxCtx\.lineWidth=1\.6;fxCtx\.stroke\(\)/);
+ assert.match(source,/function drawSelectedUnitCircle\(\)\{[\s\S]*?fxCtx\.strokeStyle='#07141f'[\s\S]*?fxCtx\.strokeStyle=ringColor/);
  const h=makeHarness(),a=h.api;a.reset();a.recruit(0,'lone','vanguard');
  const s=a.getUnit(0);s.x=8;s.z=7;s.bodyHeading=0;
  a.getState().enemies=[{id:88,x:8,z:8,hp:10000,maxHp:10000,flash:0,attack:100,rate:100,speed:0,route:[]}];

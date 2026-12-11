@@ -245,13 +245,36 @@
 }
 
 /* v4.43: compact right-edge tactical dock; armed and assigned are independent. */
-.tacticalDock{position:absolute;z-index:16;right:10px;top:40%;transform:translateY(-50%);display:flex;flex-direction:column;gap:5px;pointer-events:auto}
+.tacticalDock{position:absolute;z-index:16;right:10px;top:40%;transform:translateY(-50%);display:flex;flex-direction:column;align-items:flex-end;gap:5px;pointer-events:auto}
 .tacticalDock[hidden]{display:none!important}
-.tacticalMode{--mode:#d8c27f;position:relative;width:35px;height:35px;display:grid;place-items:center;padding:6px;background:#10263888;border:1px solid #6d87915c;border-radius:7px;color:var(--mode);opacity:.78;touch-action:manipulation}
-.tacticalMode[data-mode="attackMove"]{--mode:#d98d83}.tacticalMode[data-mode="defend"]{--mode:#88bcd6}
-.tacticalMode svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
-.tacticalMode.assigned{border-color:var(--mode);outline:1px solid var(--mode);outline-offset:1px}
-.tacticalMode.armed{background:#385565d9;opacity:1}.tacticalMode:disabled{opacity:.32;cursor:default}
+.tacticalNextLabel{
+ padding:2px 7px;border-radius:999px;font-size:10px;font-weight:900;letter-spacing:.05em;white-space:nowrap;
+ background:#102233ee;border:1.5px solid #f4d274;color:#fff4cc;
+ box-shadow:0 0 12px rgba(244,210,116,.45),0 2px 6px rgba(0,0,0,.55);pointer-events:none
+}
+.tacticalNextLabel[hidden]{display:none!important}
+.tacticalDock[data-armed-mode="attackMove"] .tacticalNextLabel{border-color:#ff9385;background:#44191be8;color:#ffe6e2;box-shadow:0 0 14px rgba(255,147,133,.55),0 2px 6px rgba(0,0,0,.55)}
+.tacticalDock[data-armed-mode="defend"] .tacticalNextLabel{border-color:#7fd2ff;background:#13324ae8;color:#e3f6ff;box-shadow:0 0 14px rgba(127,210,255,.55),0 2px 6px rgba(0,0,0,.55)}
+.tacticalDock[data-armed-mode="neutral"] .tacticalNextLabel{border-color:#f2d178;background:#3a2f15e8;color:#fff3cc;box-shadow:0 0 14px rgba(242,209,120,.55),0 2px 6px rgba(0,0,0,.55)}
+.tacticalMode{--mode:#f0d27a;position:relative;width:35px;height:35px;display:grid;place-items:center;padding:6px;background:#102638b8;border:1.5px solid #6d879166;border-radius:8px;color:var(--mode);opacity:.78;touch-action:manipulation}
+.tacticalMode[data-mode="attackMove"]{--mode:#ff9185}.tacticalMode[data-mode="defend"]{--mode:#7dd0ff}
+.tacticalMode svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+.tacticalMode.assigned{background:#163146d4;border-color:color-mix(in srgb,var(--mode) 72%,#ffffff 12%);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--mode) 40%,transparent);opacity:.92}
+.tacticalMode.armed{
+ background:var(--mode);color:#091722;border:2px solid #ffffff;opacity:1;
+ box-shadow:0 0 0 2px #07141f,0 0 18px color-mix(in srgb,var(--mode) 85%,#ffffff 15%),0 4px 12px rgba(0,0,0,.55);
+ transform:scale(1.06);z-index:2
+}
+.tacticalMode.armed svg{stroke:#0b1a26;stroke-width:2.2}
+.tacticalMode.armed .tacticalCount{color:#0b1a26;background:rgba(255,255,255,.78);padding:0 3px;border-radius:4px}
+.tacticalMode.armed .tacticalShortcut{color:#ffffff;text-shadow:0 1px 4px #05111b;font-weight:900}
+.tacticalNextTag{
+ display:none;position:absolute;top:-7px;left:50%;transform:translateX(-50%);
+ padding:0 4px;border-radius:4px;background:#081622;border:1px solid #ffffff;color:#ffffff;
+ font-size:7.5px;line-height:11px;font-weight:900;letter-spacing:.05em;pointer-events:none;white-space:nowrap
+}
+.tacticalMode.armed .tacticalNextTag{display:block}
+.tacticalMode:disabled{opacity:.32;cursor:default}
 .tacticalCount{position:absolute;right:2px;bottom:0;font-size:9px;line-height:11px;font-weight:750;color:#d8e4e6;pointer-events:none}
 .stage.training-active .trainingPanel{right:58px}
 @media(pointer:coarse){.tacticalDock{right:7px}.tacticalMode{width:39px;height:39px}.stage.training-active .trainingPanel{right:55px}}
@@ -1065,9 +1088,13 @@
 }
 .routeCard:hover:not(:disabled){border-color:#93d6c8;transform:translateY(-1px);box-shadow:0 6px 18px rgba(0,0,0,.35)}
 .routeCard:disabled{cursor:default;opacity:.82}
-.routeCard.selected{
- border-color:#7ce0c3;background:linear-gradient(180deg,#1a3b4c,#122938);
- box-shadow:0 0 0 1px rgba(124,224,195,.6),0 8px 20px rgba(0,0,0,.4)
+.routeCard.draft{
+ border-color:#74e8ff;background:linear-gradient(180deg,#18384d,#102536);
+ box-shadow:0 0 0 2px rgba(116,232,255,.72),0 8px 20px rgba(0,0,0,.42)
+}
+.routeCard.selected,.routeCard.confirmed{
+ border-color:#7ce0c3;background:linear-gradient(180deg,#183d39,#11292a);
+ box-shadow:0 0 0 2px rgba(124,224,195,.7),0 8px 20px rgba(0,0,0,.4)
 }
 .routeCard.winner{
  border-color:#f2c967;background:linear-gradient(180deg,#393018,#242112);
@@ -1079,7 +1106,8 @@
  font-size:10px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;
  padding:2px 7px;border-radius:999px;border:1px solid #638aa1;background:#102233;color:#a9d6ec
 }
-.routeCard.selected .routeDirBadge{border-color:#7ce0c3;color:#aef7e0}
+.routeCard.draft .routeDirBadge{border-color:#74e8ff;color:#baf4ff}
+.routeCard.selected .routeDirBadge,.routeCard.confirmed .routeDirBadge{border-color:#7ce0c3;color:#aef7e0}
 .routeCard.winner .routeDirBadge{border-color:#f2c967;color:#ffebc0}
 .routeVoteCount{font-size:11px;font-weight:700;color:#e7d39b}
 .routeCardName{font-size:15px;font-weight:800;color:#f4fbff;line-height:1.15}
@@ -1095,7 +1123,24 @@
 .routeVoteChips{display:flex;flex-wrap:wrap;gap:4px}
 .routeVoteChip{padding:1px 6px;border-radius:5px;font-size:10px;background:#1e4154;border:1px solid #5989a3;color:#e6f6ff}
 .routeCardStatus{font-size:10.5px;font-weight:700;color:#86f2ba}
+.routeCardStatus.draft{color:#89ecff}
 .routeCardStatus.winner{color:#ffd978}
+.routeConfirmBar{
+ display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;
+ padding:8px 10px;border-radius:10px;border:1px solid #35586d;background:#0e2030
+}
+.routeConfirmStatus{font-size:11.5px;color:#cfe4ef;font-weight:600;line-height:1.3;flex:1 1 200px}
+.routeConfirmStatus strong{color:#9beeff}
+.routeConfirmBtn{
+ padding:8px 18px;min-height:36px;border-radius:9px;font-size:12.5px;font-weight:850;letter-spacing:.03em;
+ border:1.5px solid #96f0dc;background:linear-gradient(120deg,#82e6cc,#5bc4bd);color:#0b232b;
+ box-shadow:0 4px 14px rgba(102,226,204,.35);cursor:pointer;white-space:nowrap;
+ transition:transform .1s,filter .12s,opacity .12s
+}
+.routeConfirmBtn:hover:not(:disabled){filter:brightness(1.08);transform:translateY(-1px)}
+.routeConfirmBtn:disabled{
+ opacity:.45;cursor:not-allowed;background:#1d3546;border-color:#4b6a7c;color:#93aebc;box-shadow:none;transform:none
+}
 .routeMapSection{
  border-top:1px solid #2b4557;padding-top:9px;display:grid;gap:6px
 }
@@ -1135,13 +1180,96 @@
  .routeCardName{font-size:13.5px}
  .routeCardSub,.routeLootNote{display:none}
  .routeLootList{font-size:11.5px}
+ .routeConfirmBar{padding:6px 8px;gap:6px}
+ .routeConfirmBtn{padding:7px 14px;min-height:34px;font-size:12px}
  .expeditionMapSvg{max-height:132px}
 }
 @container (max-height:460px){
- .routeModal{padding:8px 10px;gap:6px}
+ .routeModal{padding:7px 10px;gap:5px}
  .routeSubtitle,.routeCardSub,.routeLootNote{display:none}
- .routeCard{padding:7px 9px;gap:4px}
- .expeditionMapSvg{max-height:112px}
+ .routeCard{padding:6px 9px;gap:3px}
+ .routeConfirmBar{padding:5px 8px;gap:6px}
+ .routeConfirmStatus{font-size:10.5px}
+ .routeConfirmBtn{padding:5px 12px;min-height:30px;font-size:11.5px}
+ .expeditionMapSvg{max-height:98px}
 }
+
+/* ============================================================================
+ * C02-03: Unambiguous selected army cards (independent of red/yellow status & archetype accents)
+ * ============================================================================ */
+.hudLayout .bar,.stage.training-active .hudLayout .bar{
+ padding:10px 6px 5px
+}
+.bar .card:not(.emptyCard){
+ border:1.5px solid #516f84;
+ background:linear-gradient(155deg,#192c3fed,#0c1828f2);
+ transition:border-color .12s,box-shadow .12s,transform .12s,background .12s
+}
+/* Inner archetype top stripe: completely independent of the outer selection border. */
+.bar .card:not(.emptyCard)::before{
+ content:'';position:absolute;top:2px;left:8px;right:8px;height:3px;border-radius:999px;
+ background:var(--card-accent,#729bb0);opacity:.82;pointer-events:none
+}
+/* Inner status cues (DBNO, low-HP, wounded) stay strictly inside the card body so they never mimic selection. */
+.bar .card.status-wounded:not(.emptyCard){
+ background:linear-gradient(155deg,#2a281eed,#131926f2)
+}
+.bar .card.status-lowhp:not(.emptyCard){
+ background:linear-gradient(155deg,#331e24ed,#171320f2)
+}
+.bar .card.status-dbno:not(.emptyCard){
+ background:linear-gradient(155deg,#3d1a20ed,#1a1019f2)
+}
+.bar .card.status-lowhp:not(.emptyCard)::after,.bar .card.status-dbno:not(.emptyCard)::after{
+ content:'';position:absolute;bottom:2px;left:8px;right:8px;height:2.5px;border-radius:999px;
+ background:#eb6464;opacity:.88;pointer-events:none
+}
+.bar .card.status-wounded:not(.emptyCard)::after{
+ content:'';position:absolute;bottom:2px;left:8px;right:8px;height:2px;border-radius:999px;
+ background:#e6b85c;opacity:.75;pointer-events:none
+}
+/* Dominant outer selection ring + dark contrast separator + subtle upward lift across Desktop & Mobile. */
+.bar .card.active:not(.emptyCard),
+.hudLayout .bar>.card.active:not(.emptyCard){
+ border:2px solid #7cefff;
+ background:linear-gradient(155deg,#1d4057f5,#10263af5);
+ box-shadow:0 0 0 2px #07141f,0 0 0 4px #7cefff,0 0 18px rgba(116,232,255,.52),0 4px 14px rgba(0,0,0,.55);
+ transform:translateY(-2px);
+ z-index:2
+}
+.bar .card.active.status-lowhp:not(.emptyCard),
+.bar .card.active.status-dbno:not(.emptyCard){
+ background:linear-gradient(155deg,#382231f5,#19192bf5)
+}
+.bar .card.active.focused:not(.emptyCard),
+.hudLayout .bar>.card.active.focused:not(.emptyCard){
+ border-color:#ffffff;
+ box-shadow:0 0 0 2px #07141f,0 0 0 4.5px #ffffff,0 0 22px rgba(145,244,255,.72),0 5px 16px rgba(0,0,0,.6);
+ z-index:3
+}
+/* Persistent non-color corner selection indicator badge (✓ for selected, ★ ✓ for focused). */
+.cardSelectedBadge{
+ position:absolute;top:-8px;right:6px;z-index:4;
+ display:inline-flex;align-items:center;justify-content:center;gap:2px;
+ padding:1px 6px;min-height:16px;border-radius:999px;
+ background:#7cefff;color:#061a26;border:1.5px solid #07141f;
+ font-size:9.5px;line-height:1;font-weight:950;letter-spacing:.02em;
+ box-shadow:0 2px 6px rgba(0,0,0,.55);pointer-events:none
+}
+.card.active.focused .cardSelectedBadge{
+ background:#ffffff;color:#061a26;border-color:#07141f;
+ box-shadow:0 0 10px rgba(124,239,255,.8),0 2px 6px rgba(0,0,0,.6)
+}
+.cardSelectedBadge[hidden]{display:none!important}
+/* Selected regiment detachment half: high-contrast cyan frame clearly distinguishable from gold/red cues. */
+.regHalf.selected{
+ background:#1b4559;border:1.5px solid #80f0ff;color:#f3fdff;
+ box-shadow:inset 0 0 0 1px rgba(128,240,255,.55)
+}
+.regHalf.selected.focused{
+ border-color:#ffffff;background:#21546b;
+ box-shadow:inset 0 0 0 1px rgba(255,255,255,.8)
+}
+
 
 

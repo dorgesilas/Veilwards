@@ -395,8 +395,12 @@ test('CAM-ROUTE-01 browser (Desktop Solo): normal menu launch, non-pausing map &
   assert.ok(layout2.cards[0].bottom <= layout2.mapRect.top + 2, 'miniature map sits cleanly below cards');
   assert.ok(layout2.modal.top >= 0 && layout2.modal.bottom <= layout2.vh + 2, 'route modal fits cleanly inside 1280x720 desktop viewport');
 
-  // 3) Click LEFT — Wilderness A -> Solo resolves immediately, no auto-travel, no free loot!
+  // 3) C02-05: Click LEFT — Wilderness A selects viewer-local draft ONLY (no commit yet); Confirm commits immediately!
+  assert.equal(await page.isDisabled('#routeConfirmBtn'), true, 'C02-05: Confirm disabled before draft selection');
   await page.click('[data-route-choice="wilderness_a"]');
+  assert.equal(await page.isVisible('#routeSelectionOverlay'), true, 'C02-05: Solo card click selects draft without committing');
+  assert.equal(await page.isDisabled('#routeConfirmBtn'), false, 'C02-05: Confirm enabled once draft is selected');
+  await page.click('#routeConfirmBtn');
   await page.waitForFunction(() => document.getElementById('routeSelectionOverlay')?.hidden === true, null, { timeout: 5000 });
   const afterSoloCommit = await page.evaluate(() => window.__routeProbe.getCampaign());
   assert.equal(afterSoloCommit.activeNodeId, 'beachhead', 'still on Beachhead after commit');
@@ -489,12 +493,15 @@ test('CAM-ROUTE-01 browser (Real WebRTC Co-op): live Host+Guest route voting, ac
    guestPage.waitForSelector('#routeSelectionOverlay:not([hidden])', { state: 'visible', timeout: 10000 })
   ]);
 
-  // Verify NO countdown has started before first vote!
+  // Verify NO countdown has started before first confirmed vote!
   const preVoteCountdown = await hostPage.textContent('#routeCountdownPill');
-  assert.match(preVoteCountdown, /Awaiting first vote/i);
+  assert.match(preVoteCountdown, /Awaiting first/i);
 
-  // Host clicks LEFT — Wilderness A -> starts 30s countdown and syncs voter indicator to Guest!
+  // C02-05: Host selects draft ONLY -> countdown MUST NOT start yet!
   await hostPage.click('[data-route-choice="wilderness_a"]');
+  assert.match(await hostPage.textContent('#routeCountdownPill'), /Awaiting first/i, 'C02-05: unconfirmed draft must not start countdown');
+  // Host clicks Confirm -> starts 30s countdown and syncs voter indicator to Guest!
+  await hostPage.click('#routeConfirmBtn');
   await Promise.all([
    hostPage.waitForFunction(() => /remaining/i.test(document.getElementById('routeCountdownPill')?.textContent || ''), null, { timeout: 10000 }),
    guestPage.waitForFunction(() => /remaining/i.test(document.getElementById('routeCountdownPill')?.textContent || ''), null, { timeout: 10000 })
@@ -503,12 +510,13 @@ test('CAM-ROUTE-01 browser (Real WebRTC Co-op): live Host+Guest route voting, ac
    await hostPage.screenshot({ path: join(screenshotDir, 'cam_route_desktop_voting.png') });
   }
 
-  // Guest clicks RIGHT — Wilderness B -> 1-1 tie -> authoritative tie-reveal on BOTH!
+  // Guest clicks RIGHT — Wilderness B (draft), then Confirm -> 1-1 tie -> authoritative tie-reveal on BOTH!
   const waitTieBoth = Promise.all([
    hostPage.waitForFunction(() => /The party is divided/i.test(document.getElementById('routeSelectionOverlay')?.textContent || ''), null, { timeout: 10000 }),
    guestPage.waitForFunction(() => /The party is divided/i.test(document.getElementById('routeSelectionOverlay')?.textContent || ''), null, { timeout: 10000 })
   ]);
   await guestPage.click('[data-route-choice="wilderness_b"]');
+  await guestPage.click('#routeConfirmBtn');
   await waitTieBoth;
   const [hostTie, guestTie] = await Promise.all([
    hostPage.evaluate(() => window.__routeProbe.getCampaign().routeSelection),
@@ -584,8 +592,10 @@ test('CAM-ROUTE-01 browser (Mobile Touch Landscape 844x390): responsive cards, a
    await page.screenshot({ path: join(screenshotDir, 'cam_route_mobile_voting.png') });
   }
 
-  // Tap Wilderness B (agreeing with P2 -> immediate commit!)
+  // Tap Wilderness B (draft), then tap Confirm (agreeing with P2 -> immediate commit!)
   await page.tap('[data-route-choice="wilderness_b"]');
+  assert.equal(await page.isVisible('#routeSelectionOverlay'), true, 'C02-05: mobile tap selects draft without committing');
+  await page.tap('#routeConfirmBtn');
   await page.waitForFunction(() => document.getElementById('routeSelectionOverlay')?.hidden === true, null, { timeout: 5000 });
   const mobDone = await page.evaluate(() => window.__routeProbe.getCampaign());
   assert.equal(mobDone.committedRoutes.beachhead.chosenNodeId, 'wilderness_b');

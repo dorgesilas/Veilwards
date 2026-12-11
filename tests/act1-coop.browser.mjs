@@ -430,7 +430,9 @@ test('CAM-ARCH-01-C01 Chromium WebRTC Co-op: shared battlefield party travel, Gu
   guestPage.waitForSelector('#routeSelectionOverlay:not([hidden])', { state: 'visible', timeout: 10000 })
  ]);
  await hostPage.click('[data-route-choice="wilderness_a"]');
+ await hostPage.click('#routeConfirmBtn');
  await guestPage.click('[data-route-choice="wilderness_a"]');
+ await guestPage.click('#routeConfirmBtn');
  await Promise.all([
   hostPage.waitForFunction(() => document.getElementById('routeSelectionOverlay')?.hidden === true && window.__coopProbe.getCampaign()?.unlockedNodes.includes('wilderness_a'), null, { timeout: 10000 }),
   guestPage.waitForFunction(() => document.getElementById('routeSelectionOverlay')?.hidden === true && window.__coopProbe.getCampaign()?.unlockedNodes.includes('wilderness_a'), null, { timeout: 10000 })

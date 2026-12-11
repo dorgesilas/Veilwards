@@ -466,6 +466,9 @@ let act1ActiveContextNodeId=null;
 let act1PanelCollapsed=false;
 let act1PanelStamp='';
 let act1RouteModalStamp='';
+let act1RouteDraftNodeId=null;
+let act1RouteDraftSessionId=null;
+function clearRouteSelectionDraft(){act1RouteDraftNodeId=null;act1RouteDraftSessionId=null;}
 let act1MapOpen=false;
 let act1MapStamp='';
 let act1ExpeditionSerial=0;
@@ -2141,6 +2144,7 @@ function syncAct1CampaignGuest(pkt,prevNodeId=null,prevActivationSeq=0){
   if(typeof cancelSessionInput==='function')cancelSessionInput();
   else disarmTacticalCommand();
   localMoveTargets.clear();
+  if(typeof clearAlliedPathPreviews==='function')clearAlliedPathPreviews();
   net.pendingMoves.clear();
   net.pendingTargets.clear();
   guestMoveAuthority.clear();
@@ -2611,6 +2615,7 @@ function activateViewerCampaignNode(nodeId,owner=net.slot,options=null){
  if(typeof cancelSessionInput==='function')cancelSessionInput();
  else disarmTacticalCommand();
  localMoveTargets.clear();
+ if(typeof clearAlliedPathPreviews==='function')clearAlliedPathPreviews();
  net.pendingTargets.clear();
  if(net.pendingMoves?.clear)net.pendingMoves.clear();
  if(options?.resetControls)clearViewerControls();
@@ -3145,8 +3150,10 @@ function cleanupAct1Campaign(){
  act1PanelCollapsed=false;
  act1PanelStamp='';
  act1RouteModalStamp='';
+ clearRouteSelectionDraft();
  act1MapOpen=false;
  act1MapStamp='';
+ if(typeof clearAlliedPathPreviews==='function')clearAlliedPathPreviews();
  if(typeof installNavigationCacheState==='function')installNavigationCacheState();
  if(typeof invalidateNavigationCache==='function')invalidateNavigationCache();
  if(typeof clearNavSpatialGrid==='function')clearNavSpatialGrid();
@@ -3329,7 +3336,7 @@ function createExpeditionSvgEl(tag,attrs={}){
  return el;
 }
 
-function buildExpeditionGraphSVG(localPickNodeId=null){
+function buildExpeditionGraphSVG(confirmedPickNodeId=null,draftPickNodeId=null){
  if(typeof document==='undefined'||typeof document.createElement!=='function')return null;
  const order=campaignNodeOrder();
  const specs=order.map(id=>campaignNodeSpec(id)).filter(Boolean);
@@ -3371,12 +3378,13 @@ function buildExpeditionGraphSVG(localPickNodeId=null){
     act1Campaign?.committedRoutes?.[s.nodeId]?.chosenNodeId===edge.nodeId||
     (fromSt.completed&&toSt.unlocked&&!candidateSet.has(edge.nodeId))
    );
-   const isLocalPick=!isExcluded&&candidateSet.has(edge.nodeId)&&localPickNodeId===edge.nodeId;
+   const isConfirmedPick=!isExcluded&&candidateSet.has(edge.nodeId)&&confirmedPickNodeId===edge.nodeId;
+   const isDraftPick=!isExcluded&&candidateSet.has(edge.nodeId)&&draftPickNodeId===edge.nodeId&&!isConfirmedPick;
    const isCandidate=!isExcluded&&candidateSet.has(edge.nodeId);
    const isTieWinner=!isExcluded&&rs?.phase==='tie-reveal'&&rs.winningNodeId===edge.nodeId;
-   const stroke=isExcluded?'#5c3e44':isTieWinner?'#f2c967':isCommitted?'#72e0ad':isLocalPick?'#74e8ff':isCandidate?'#f0c45c':'#3b596e';
-   const strokeWidth=isTieWinner||isCommitted?3:isLocalPick||isCandidate?2.4:1.6;
-   const dash=isExcluded?'3 4':isLocalPick||isCandidate?'6 4':undefined;
+   const stroke=isExcluded?'#5c3e44':isTieWinner?'#f2c967':isCommitted?'#72e0ad':isConfirmedPick?'#7ce0c3':isDraftPick?'#74e8ff':isCandidate?'#f0c45c':'#3b596e';
+   const strokeWidth=isTieWinner||isCommitted?3:isConfirmedPick||isDraftPick||isCandidate?2.5:1.6;
+   const dash=isExcluded?'3 4':isConfirmedPick?undefined:(isDraftPick||isCandidate?'6 4':undefined);
    const mx=(from.x+to.x)/2;
    const path=createExpeditionSvgEl('path',{
     d:`M ${from.x+52} ${from.y} C ${mx} ${from.y}, ${mx} ${to.y}, ${to.x-52} ${to.y}`,
@@ -3418,43 +3426,45 @@ function buildExpeditionGraphSVG(localPickNodeId=null){
   const entry=posById.get(s.nodeId);
   if(!entry)continue;
   const {x,y,st}=entry;
-  const isLocalPick=!st.excluded&&st.availableCandidate&&localPickNodeId===s.nodeId;
+  const isConfirmedPick=!st.excluded&&st.availableCandidate&&confirmedPickNodeId===s.nodeId;
+  const isDraftPick=!st.excluded&&st.availableCandidate&&draftPickNodeId===s.nodeId&&!isConfirmedPick;
   const isTieWinner=!st.excluded&&rs?.phase==='tie-reveal'&&rs.winningNodeId===s.nodeId;
-  const fill=st.excluded?'#1e1619':isTieWinner?'#3c3116':st.occupied?'#183e52':st.completed?'#153629':st.availableCandidate?'#2b2615':st.unlocked?'#152d40':'#101d2b';
-  const stroke=st.excluded?'#6e4950':isTieWinner?'#f2c967':st.occupied?'#7ce0c3':isLocalPick?'#74e8ff':st.availableCandidate?'#f0c45c':st.completed||st.committed?'#72e0ad':'#436175';
-  const g=createExpeditionSvgEl('g',{'data-map-node':s.nodeId,'data-node-excluded':st.excluded?'1':'0','data-node-committed':st.committed?'1':'0','data-node-occupied':st.occupied?'1':'0'});
-  if(st.occupied||isLocalPick){
+  const fill=st.excluded?'#1e1619':isTieWinner?'#3c3116':st.occupied?'#183e52':st.completed?'#153629':isConfirmedPick?'#153932':isDraftPick?'#173447':st.availableCandidate?'#2b2615':st.unlocked?'#152d40':'#101d2b';
+  const stroke=st.excluded?'#6e4950':isTieWinner?'#f2c967':st.occupied?'#7ce0c3':isConfirmedPick?'#7ce0c3':isDraftPick?'#74e8ff':st.availableCandidate?'#f0c45c':st.completed||st.committed?'#72e0ad':'#436175';
+  const g=createExpeditionSvgEl('g',{'data-map-node':s.nodeId,'data-node-excluded':st.excluded?'1':'0','data-node-committed':st.committed?'1':'0','data-node-occupied':st.occupied?'1':'0','data-node-draft':isDraftPick?'1':'0','data-node-confirmed':isConfirmedPick?'1':'0'});
+  if(st.occupied||isConfirmedPick||isDraftPick){
    const halo=createExpeditionSvgEl('rect',{
     x:x-56,y:y-25,width:112,height:50,rx:11,fill:'none',
-    stroke:st.occupied?'#7ce0c3':'#74e8ff',
-    'stroke-width':st.occupied?2:1.8,
-    ...(isLocalPick&&!st.occupied?{'stroke-dasharray':'5 3'}:{}),
-    opacity:'0.75'
+    stroke:st.occupied||isConfirmedPick?'#7ce0c3':'#74e8ff',
+    'stroke-width':st.occupied||isConfirmedPick?2:1.8,
+    ...(isDraftPick&&!st.occupied?{'stroke-dasharray':'5 3'}:{}),
+    opacity:'0.8'
    });
    if(halo)g.append(halo);
   }
   const rect=createExpeditionSvgEl('rect',{
    x:x-52,y:y-21,width:104,height:42,rx:8,fill,stroke,
-   'stroke-width':st.occupied||isTieWinner||st.committed?2:1.4,
-   ...(st.availableCandidate&&!isTieWinner?{'stroke-dasharray':'5 3'}:{})
+   'stroke-width':st.occupied||isTieWinner||st.committed||isConfirmedPick?2:1.5,
+   ...(st.availableCandidate&&!isTieWinner&&!isConfirmedPick?{'stroke-dasharray':'5 3'}:{})
   });
   const title=createExpeditionSvgEl('text',{
    x,y:y-3,'text-anchor':'middle',
-   fill:st.excluded?'#9a7f84':st.occupied||isTieWinner?'#ffffff':'#e4f3fb',
+   fill:st.excluded?'#9a7f84':st.occupied||isTieWinner||isConfirmedPick||isDraftPick?'#ffffff':'#e4f3fb',
    'font-size':'11','font-weight':'700',
    ...(st.excluded?{'text-decoration':'line-through'}:{})
   });
   if(title)title.textContent=(st.completed?'✓ ':st.excluded?'✕ ':'')+s.name;
   const sub=createExpeditionSvgEl('text',{
    x,y:y+12,'text-anchor':'middle',
-   fill:st.excluded?'#8a6d72':st.occupied?'#9cf5db':isLocalPick?'#9beeff':st.availableCandidate?'#f5d788':st.completed?'#8de8b8':'#8faec0',
+   fill:st.excluded?'#8a6d72':st.occupied||isConfirmedPick?'#9cf5db':isDraftPick?'#9beeff':st.availableCandidate?'#f5d788':st.completed?'#8de8b8':'#8faec0',
    'font-size':'9.2','font-weight':'600'
   });
   let subCopy='';
   if(st.excluded)subCopy='Excluded';
   else if(isTieWinner)subCopy='Fate Chosen';
   else if(st.occupied)subCopy=st.completed?'Current · Done':'Current';
-  else if(isLocalPick)subCopy='Your Pick (Voting)';
+  else if(isConfirmedPick)subCopy='✓ Your Vote';
+  else if(isDraftPick)subCopy='Draft · Pending';
   else if(st.availableCandidate)subCopy=s.lootPreview?.summary||'Candidate';
   else if(st.completed)subCopy='Completed';
   else if(st.visited)subCopy='Visited';
@@ -3469,10 +3479,9 @@ function buildExpeditionGraphSVG(localPickNodeId=null){
 function buildExpeditionMapLegend(){
  const legend=document.createElement('div');legend.className='routeMapLegend';
  const items=[
-  ['#7ce0c3','Current'],
-  ['#72e0ad','Committed / Done'],
+  ['#7ce0c3','Current / Confirmed'],
+  ['#74e8ff','Draft'],
   ['#f0c45c','Candidate'],
-  ['#74e8ff','Your Pick'],
   ['#6e4950','Excluded']
  ];
  for(const [col,label] of items){
@@ -3493,10 +3502,10 @@ function formatRouteCountdownText(rs){
   return `🪙 Fate resolves the tie · ${Math.max(0,rs.tieRevealRemainingSec||0).toFixed(1)}s`;
  }
  if(eligible.length<=1){
-  return 'Select a route to commit immediately';
+  return 'Select a route and click Confirm to commit';
  }
  if(!rs.countdownStarted){
-  return `⏱ Awaiting first vote (30s timer starts on first vote) · ${votedCount}/${eligible.length}`;
+  return `⏱ Awaiting first confirmed vote (30s timer starts on first confirm) · ${votedCount}/${eligible.length}`;
  }
  return `⏱ ${Math.ceil(Math.max(0,rs.countdownRemainingSec||0))}s remaining · ${votedCount}/${eligible.length} voted`;
 }
@@ -3515,6 +3524,7 @@ function renderCampaignRouteSelection(){
  const rs=act1Campaign?.active&&!act1Campaign.ended?act1Campaign.routeSelection:null;
  if(!rs||(rs.phase!=='voting'&&rs.phase!=='tie-reveal')){
   overlay.hidden=true;
+  clearRouteSelectionDraft();
   if(act1RouteModalStamp){act1RouteModalStamp='';overlay.replaceChildren?.();}
   return;
  }
@@ -3523,10 +3533,15 @@ function renderCampaignRouteSelection(){
  const isCoop=(act1Campaign.players?.length||1)>1;
  const eligible=rs.eligibleOwners||[];
  const localEligible=eligible.includes(owner);
- const localPick=rs.votes?.[owner]||null;
+ const confirmedPick=rs.votes?.[owner]||null;
+ const candidateIds=new Set(rs.candidates.map(c=>c.nodeId));
+ if(rs.phase!=='voting'||!localEligible||act1RouteDraftSessionId!==rs.sessionId||!candidateIds.has(act1RouteDraftNodeId)){
+  clearRouteSelectionDraft();
+ }
+ const draftPick=act1RouteDraftNodeId;
  const stamp=JSON.stringify([
   rs.sessionId,rs.phase,rs.countdownStarted,rs.winningNodeId,rs.resolutionMethod,
-  rs.candidates.map(c=>c.nodeId),eligible,rs.votes,
+  rs.candidates.map(c=>c.nodeId),eligible,rs.votes,draftPick,
   [...(act1Campaign.disconnectedOwners||[])],[...(act1Campaign.standbyOwners||[])],[...(act1Campaign.wipedOwners||[])],
   owner
  ]);
@@ -3548,7 +3563,7 @@ function renderCampaignRouteSelection(){
  const sub=document.createElement('div');sub.className='routeSubtitle';
  sub.textContent=rs.phase==='tie-reveal'
   ?'Authoritative fate resolution complete. Battlefield gameplay resumes momentarily.'
-  :`Choose the party's next destination from ${fromSpec?.name||rs.fromNodeId}. Committing unlocks the route; physical extraction is still required to travel.`;
+  :`Choose the party's next destination from ${fromSpec?.name||rs.fromNodeId}, then confirm. Committing unlocks the route; physical extraction is still required to travel.`;
  titleWrap.append(h2,sub);
 
  const countdown=document.createElement('div');
@@ -3600,7 +3615,7 @@ function renderCampaignRouteSelection(){
   modal.append(tieBanner);
  }
 
- // Primary interface: Route selection cards (supports 2 or 3 simultaneous choices)
+ // Primary interface: Route selection cards (C02-05: click selects viewer-local draft only)
  const grid=document.createElement('div');
  grid.className='routeCardsGrid'+(rs.candidates.length>=3?' cols-3':'');
  const votersByCand=new Map(rs.candidates.map(c=>[c.nodeId,[]]));
@@ -3614,16 +3629,18 @@ function renderCampaignRouteSelection(){
   card.dataset.routeChoice=cand.nodeId;
   card.dataset.routeSlot=cand.slot;
   const voters=votersByCand.get(cand.nodeId)||[];
-  const isSelected=localPick===cand.nodeId;
+  const isConfirmed=confirmedPick===cand.nodeId;
+  const isDraft=draftPick===cand.nodeId&&!isConfirmed;
   const isWinner=rs.phase==='tie-reveal'&&rs.winningNodeId===cand.nodeId;
   const isDimmed=rs.phase==='tie-reveal'&&!isWinner;
-  card.className='routeCard'+(isSelected?' selected':'')+(isWinner?' winner':'')+(isDimmed?' dimmed':'');
+  card.className='routeCard'+(isConfirmed?' selected confirmed':'')+(isDraft?' draft':'')+(isWinner?' winner':'')+(isDimmed?' dimmed':'');
+  card.setAttribute('aria-pressed',isDraft||isConfirmed?'true':'false');
   card.disabled=!localEligible||rs.phase!=='voting';
 
   const top=document.createElement('div');top.className='routeCardTop';
   const dir=document.createElement('span');dir.className='routeDirBadge';dir.textContent=cand.directionLabel;
   const vc=document.createElement('span');vc.className='routeVoteCount';
-  vc.textContent=isCoop?`${voters.length} vote${voters.length===1?'':'s'}`:(isSelected?'Selected':'Choose');
+  vc.textContent=isCoop?`${voters.length} vote${voters.length===1?'':'s'}`:(isDraft?'Selected (Draft)':'Choose');
   top.append(dir,vc);
 
   const nameEl=document.createElement('div');nameEl.className='routeCardName';nameEl.textContent=cand.name;
@@ -3647,9 +3664,10 @@ function renderCampaignRouteSelection(){
    chips.append(ch);
   }
   const statusEl=document.createElement('span');
-  statusEl.className='routeCardStatus'+(isWinner?' winner':'');
+  statusEl.className='routeCardStatus'+(isWinner?' winner':isDraft?' draft':'');
   if(isWinner)statusEl.textContent='✦ Fate Selected';
-  else if(isSelected)statusEl.textContent='✓ Your Vote';
+  else if(isConfirmed)statusEl.textContent='✓ Confirmed Vote';
+  else if(isDraft)statusEl.textContent='◎ Draft (Unconfirmed)';
   else if(!localEligible)statusEl.textContent='Ineligible (Standby)';
   footer.append(chips,statusEl);
 
@@ -3657,20 +3675,88 @@ function renderCampaignRouteSelection(){
   card.onclick=e=>{
    e.stopPropagation();
    if(!localEligible||rs.phase!=='voting')return;
-   const res=requestCampaignAction({op:'route-vote',targetNodeId:cand.nodeId,sessionId:rs.sessionId});
-   if(res&&!res.ok&&!res.sent)notify(`Vote rejected: ${res.reason}`,1.6);
+   // C02-05: Card click ONLY updates viewer-local draft selection; never submits or commits!
+   act1RouteDraftNodeId=cand.nodeId;
+   act1RouteDraftSessionId=rs.sessionId;
+   act1RouteModalStamp='';
+   renderCampaignRouteSelection();
   };
   grid.append(card);
  }
  modal.append(grid);
 
- // Secondary interface: Informational Miniature Expedition Map beneath route cards
+ // C02-05: Explicit confirmation bar (required in BOTH Solo and Co-op)
+ if(rs.phase==='voting'){
+  const confirmBar=document.createElement('div');confirmBar.className='routeConfirmBar';
+  const statusWrap=document.createElement('div');statusWrap.id='routeConfirmStatus';statusWrap.className='routeConfirmStatus';
+  const confirmBtn=document.createElement('button');
+  confirmBtn.type='button';confirmBtn.id='routeConfirmBtn';confirmBtn.className='routeConfirmBtn';
+
+  const draftName=draftPick?campaignNodeSpec(draftPick)?.name||draftPick:null;
+  const confirmedName=confirmedPick?campaignNodeSpec(confirmedPick)?.name||confirmedPick:null;
+  const canConfirm=localEligible&&!!draftPick&&draftPick!==confirmedPick;
+  confirmBtn.disabled=!canConfirm;
+
+  if(!localEligible){
+   statusWrap.textContent='You are currently ineligible to vote (Standby / Offline).';
+   confirmBtn.textContent='Confirm Unavailable';
+  }else if(eligible.length<=1){
+   if(draftName){
+    statusWrap.innerHTML='';
+    const b=document.createElement('strong');b.textContent=draftName;
+    statusWrap.append('Selected: ',b,' — click Confirm to permanently commit this route.');
+    confirmBtn.textContent=`Confirm ${draftName}`;
+   }else{
+    statusWrap.textContent='Select a route card above, then confirm to commit.';
+    confirmBtn.textContent='Confirm Route';
+   }
+  }else{
+   if(confirmedName&&draftName&&draftPick!==confirmedPick){
+    statusWrap.innerHTML='';
+    const b1=document.createElement('strong');b1.textContent=confirmedName;
+    const b2=document.createElement('strong');b2.textContent=draftName;
+    statusWrap.append('Current vote: ',b1,' · Draft change: ',b2,' (confirm to update).');
+    confirmBtn.textContent=`Confirm ${draftName}`;
+   }else if(confirmedName){
+    statusWrap.innerHTML='';
+    const b=document.createElement('strong');b.textContent=confirmedName;
+    statusWrap.append('Confirmed vote: ',b,'. Click another route and Confirm to revise.');
+    confirmBtn.textContent='Vote Confirmed';
+   }else if(draftName){
+    statusWrap.innerHTML='';
+    const b=document.createElement('strong');b.textContent=draftName;
+    statusWrap.append('Draft: ',b,' — click Confirm to cast your vote (unconfirmed drafts do not count).');
+    confirmBtn.textContent=`Confirm ${draftName}`;
+   }else{
+    statusWrap.textContent='Select a route card above, then confirm your vote.';
+    confirmBtn.textContent='Confirm Vote';
+   }
+  }
+
+  confirmBtn.onclick=e=>{
+   e.stopPropagation();
+   if(!canConfirm)return;
+   const target=draftPick,sess=rs.sessionId;
+   const res=requestCampaignAction({op:'route-vote',targetNodeId:target,sessionId:sess});
+   if(res&&(res.ok||res.sent)){
+    clearRouteSelectionDraft();
+    act1RouteModalStamp='';
+    renderCampaignRouteSelection();
+   }else if(res&&!res.ok&&!res.sent){
+    notify(`Vote rejected: ${res.reason}`,1.6);
+   }
+  };
+  confirmBar.append(statusWrap,confirmBtn);
+  modal.append(confirmBar);
+ }
+
+ // Secondary interface: Informational Miniature Expedition Map beneath route cards + confirm bar
  const mapSec=document.createElement('div');mapSec.className='routeMapSection';
  const mapHead=document.createElement('div');mapHead.className='routeMapHead';
  const mapTitle=document.createElement('strong');mapTitle.textContent='Expedition Map (Informational)';
  mapHead.append(mapTitle,buildExpeditionMapLegend());
  mapSec.append(mapHead);
- const svg=buildExpeditionGraphSVG(localPick);
+ const svg=buildExpeditionGraphSVG(confirmedPick,draftPick);
  if(svg)mapSec.append(svg);
  modal.append(mapSec);
 

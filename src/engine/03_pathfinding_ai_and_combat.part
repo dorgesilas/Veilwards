@@ -342,9 +342,9 @@ function findPathOptimized(from,target,allowed,diagonal){
 function findPath(from,target,allowed,diagonal){
  return navOptimizationEnabled?findPathOptimized(from,target,allowed,diagonal):findPathLegacy(from,target,allowed,diagonal);
 }
-function move(s,x,z){
+function move(s,x,z,ignoreMarchGroupKey=null){
  if(!s||!s.alive||blocked(x,z))return false;
- const path=navOccupancyEnabled?findOccupancyRoute(s,{x,z}):pf(s,{x,z});
+ const path=navOccupancyEnabled?findOccupancyRoute(s,{x,z},null,undefined,ignoreMarchGroupKey):pf(s,{x,z});
  if(!path.length&&dist(s,{x,z})>.65){notify('Cannot reach that tile.',1);return false;}
  s.route=path;s.navBlockedTime=0;s.navRepathStrikes=0;dirty=true;return true;
 }
@@ -419,7 +419,10 @@ const navSpatial={
  touchedAlly:[],touchedEnemy:[],inTick:false,built:false,contextState:null
 };
 const NAV_ROW_LEAD_HYSTERESIS=.14;
+const NAV_MARCH_DIVERGENCE_COS=.25;
 const navMarchGroups=new Map();
+let navMarchGroupsDirty=false;
+let activeBatchMarchSquadIds=null;
 function navValidMarchGroupId(id){return Number.isSafeInteger(id)&&id>0;}
 function navMarchGroupKey(owner,groupId){return `${owner}:${groupId}`;}
 function clearSquadMarchGroup(s){
@@ -427,6 +430,8 @@ function clearSquadMarchGroup(s){
  delete s.marchGroup;
  delete s._navRowLeader;
  delete s._navRowScore;
+ delete s._navMarchDiverged;
+ navMarchGroupsDirty=true;
 }
 function assignSquadMarchGroup(s,owner,groupId,kind,destX,destZ,dirX,dirZ){
  if(!s||!navValidMarchGroupId(groupId)){clearSquadMarchGroup(s);return;}
@@ -436,24 +441,32 @@ function assignSquadMarchGroup(s,owner,groupId,kind,destX,destZ,dirX,dirZ){
  if(len>1e-5){dx/=len;dz/=len;}else{dx=1;dz=0;}
  s.marchGroup={id:navMarchGroupKey(owner,groupId),kind,goalX:destX,goalZ:destZ,dirX:dx,dirZ:dz};
  s._navRowLeader=false;
+ s._navMarchDiverged=false;
+ navMarchGroupsDirty=true;
 }
 function navMarchGroupActiveParticipant(s){
  if(!s?.marchGroup||!navEntityActive(s,'ally'))return false;
  if(typeof focusSessionFor==='function'&&focusSessionFor(s))return false;
- if(s.assistTargetId!==undefined||s.skillCast)return false;
+ if(s.assistTargetId!==undefined||s.skillCast||s._navMarchDiverged)return false;
  if(s.marchGroup.kind==='move')return (s.route?.length||0)>0;
  if(s.marchGroup.kind==='attackMove'){
   const o=s.tacticalOrder;
   return !!o&&o.kind==='attackMove'&&!o.arrived&&o.stage!=='engage'&&o.stage!=='idle'&&o.stage!=='blocked';
  }
+ if(s.marchGroup.kind==='attackGroup'||s.marchGroup.kind==='manualAttack'){
+  const o=s.tacticalOrder;
+  return !!o&&o.kind===s.marchGroup.kind&&o.stage==='target'&&!o.inAttackPosition&&(s.route?.length||0)>0;
+ }
  return false;
 }
 function rebuildNavMarchGroups(){
  navMarchGroups.clear();
+ navMarchGroupsDirty=false;
  const squads=state?.squads||[];
  for(let i=0;i<squads.length;i++){
   const s=squads[i];
   if(!s?.marchGroup)continue;
+  s._navMarchDiverged=false;
   if(!navEntityActive(s,'ally')||(typeof focusSessionFor==='function'&&focusSessionFor(s))||s.assistTargetId!==undefined){
    clearSquadMarchGroup(s);continue;
   }
@@ -470,21 +483,32 @@ function rebuildNavMarchGroups(){
     s._navRowLeader=false;
     continue;
    }
+  }else if(s.marchGroup.kind==='attackGroup'||s.marchGroup.kind==='manualAttack'){
+   const o=s.tacticalOrder;
+   if(!o||o.kind!==s.marchGroup.kind){
+    clearSquadMarchGroup(s);continue;
+   }
+   if(o.inAttackPosition||!(s.route?.length>0)){
+    // Suspend coordination while fighting in range; keep marchGroup so advancing to next marked enemy resumes cohesion.
+    s._navRowLeader=false;
+    continue;
+   }
   }
   if(s.skillCast){s._navRowLeader=false;continue;}
   const gid=s.marchGroup.id;
   let grp=navMarchGroups.get(gid);
   if(!grp){
-   grp={count:0,minNormalSpeed:Infinity,sumDirX:0,sumDirZ:0,fallbackDirX:s.marchGroup.dirX||1,fallbackDirZ:s.marchGroup.dirZ||0,members:[]};
+   grp={kind:s.marchGroup.kind,count:0,queuedPeers:0,minNormalSpeed:Infinity,sumDirX:0,sumDirZ:0,fallbackDirX:s.marchGroup.dirX||1,fallbackDirZ:s.marchGroup.dirZ||0,members:[]};
    navMarchGroups.set(gid,grp);
   }
-  grp.count++;
-  const spd=marchMaxSpeed(s);
-  if(spd<grp.minNormalSpeed)grp.minNormalSpeed=spd;
   const wp=s.route?.[0];
-  let ux=wp?wp.x-s.x:s.marchGroup.goalX-s.x,uz=wp?wp.z-s.z:s.marchGroup.goalZ-s.z;
+  const goalPt=s.tacticalOrder?.destination;
+  let ux=wp?wp.x-s.x:(goalPt?goalPt.x-s.x:s.marchGroup.goalX-s.x);
+  let uz=wp?wp.z-s.z:(goalPt?goalPt.z-s.z:s.marchGroup.goalZ-s.z);
   const ulen=Math.hypot(ux,uz);
-  if(ulen>1e-5){grp.sumDirX+=ux/ulen;grp.sumDirZ+=uz/ulen;}
+  if(ulen>1e-5){ux/=ulen;uz/=ulen;}else{ux=s.marchGroup.dirX||1;uz=s.marchGroup.dirZ||0;}
+  s._navApproachDirX=ux;s._navApproachDirZ=uz;
+  grp.sumDirX+=ux;grp.sumDirZ+=uz;
   grp.members.push(s);
  }
  for(const grp of navMarchGroups.values()){
@@ -492,24 +516,60 @@ function rebuildNavMarchGroups(){
   if(glen>.25){gx/=glen;gz/=glen;}
   else{gx=grp.fallbackDirX;gz=grp.fallbackDirZ;}
   grp.dirX=gx;grp.dirZ=gz;
+  // Release clearly diverging approach members cleanly (e.g. wide attackGroup spanning opposite sides).
+  const checkDivergence=grp.kind==='attackGroup'||grp.kind==='manualAttack';
+  const aligned=[];
   for(let i=0;i<grp.members.length;i++){
    const s=grp.members[i];
+   if(checkDivergence&&grp.members.length>1){
+    const dot=(s._navApproachDirX??gx)*gx+(s._navApproachDirZ??gz)*gz;
+    if(dot<NAV_MARCH_DIVERGENCE_COS){
+     s._navMarchDiverged=true;
+     s._navRowLeader=false;
+     continue;
+    }
+   }
+   aligned.push(s);
+  }
+  grp.members=aligned;
+  grp.count=aligned.length;
+  grp.minNormalSpeed=Infinity;
+  for(let i=0;i<aligned.length;i++){
+   const s=aligned[i];
+   const spd=marchMaxSpeed(s);
+   if(spd<grp.minNormalSpeed)grp.minNormalSpeed=spd;
    const stalled=!!s.navHostileBlocked&&(s.moveVelocity||0)<.05;
    const prog=s.x*gx+s.z*gz;
    s._navRowScore=prog+(s._navRowLeader?NAV_ROW_LEAD_HYSTERESIS:0)-(stalled?100:0);
   }
  }
+ // Preserve slowest-member speed cap across brief Shift-queued leg handoffs when one army pops leg N+1 slightly earlier.
+ if(navMarchGroups.size){
+  for(let i=0;i<squads.length;i++){
+   const s=squads[i];
+   if(!s?.orderQueue?.length||!navEntityActive(s,'ally')||!squadHasActiveOrder(s))continue;
+   if((typeof focusSessionFor==='function'&&focusSessionFor(s))||s.assistTargetId!==undefined)continue;
+   const q0=s.orderQueue[0];
+   if(!q0||!navValidMarchGroupId(q0.marchGroupId))continue;
+   const qGid=navMarchGroupKey(s.owner,q0.marchGroupId);
+   const grp=navMarchGroups.get(qGid);
+   if(!grp||s.marchGroup?.id===qGid)continue;
+   grp.queuedPeers++;
+   const spd=marchMaxSpeed(s);
+   if(spd<grp.minNormalSpeed)grp.minNormalSpeed=spd;
+  }
+ }
 }
 function navMarchGroupStats(gid){
  if(!gid)return null;
- if(!navSpatial.inTick||navSpatial.contextState!==state)rebuildNavMarchGroups();
+ if(!navSpatial.inTick||navSpatial.contextState!==state||navMarchGroupsDirty)rebuildNavMarchGroups();
  return navMarchGroups.get(gid)||null;
 }
 function effectiveMarchMaxSpeed(s){
  const base=marchMaxSpeed(s);
  if(!navMarchGroupActiveParticipant(s))return base;
  const grp=navMarchGroupStats(s.marchGroup.id);
- if(!grp||grp.count<2)return base;
+ if(!grp||(grp.count+grp.queuedPeers)<2)return base;
  return Math.min(base,grp.minNormalSpeed);
 }
 function clearNavSpatialGrid(){
@@ -595,6 +655,7 @@ function navAlliedSpeedMultiplier(entity,x=entity.x,z=entity.z,selfId=entity.id,
  const t0=navTelemetry.recordTicks?performance.now():0;
  navTelemetry.occupancyQueries++;
  if(!navSpatial.inTick||navSpatial.contextState!==state){rebuildNavSpatialGrid();rebuildNavMarchGroups();}
+ else if(navMarchGroupsDirty)rebuildNavMarchGroups();
  const rSelf=navFootprintRadius(entity,side);
  const buckets=side==='ally'?navSpatial.allyBuckets:navSpatial.enemyBuckets;
  const gw=navSpatial.gw,gh=navSpatial.gh;
@@ -752,7 +813,7 @@ function navTileHasHostile(tx,tz,rSelf,selfSide){
  }
  return false;
 }
-function navTileHasAlly(tx,tz,rSelf,entity,selfId,selfSide){
+function navTileHasAlly(tx,tz,rSelf,entity,selfId,selfSide,ignoreMarchGroupKey=null){
  const buckets=selfSide==='ally'?navSpatial.allyBuckets:navSpatial.enemyBuckets;
  const gw=navSpatial.gw,gh=navSpatial.gh;
  const cx=Math.floor(tx/NAV_CELL_SIZE),cz=Math.floor(tz/NAV_CELL_SIZE);
@@ -767,6 +828,7 @@ function navTileHasAlly(tx,tz,rSelf,entity,selfId,selfSide){
     const other=list[i];
     if(other===entity||(selfId!==undefined&&other.id===selfId))continue;
     if(!navEntityActive(other,selfSide))continue;
+    if(ignoreMarchGroupKey&&selfSide==='ally'&&(other.marchGroup?.id===ignoreMarchGroupKey||activeBatchMarchSquadIds?.has(other.id)))continue;
     const sumR=rSelf+navFootprintRadius(other,selfSide);
     const ox=tx-other.x,oz=tz-other.z;
     if(ox*ox+oz*oz<sumR*sumR-1e-6)return true;
@@ -775,7 +837,7 @@ function navTileHasAlly(tx,tz,rSelf,entity,selfId,selfSide){
  }
  return false;
 }
-function navEstimateRouteTime(entity,route,side,rSelf,penalty,maxSpeed,profile){
+function navEstimateRouteTime(entity,route,side,rSelf,penalty,maxSpeed,profile,ignoreMarchGroupKey=null){
  if(!route||!route.length)return Infinity;
  const selfId=entity.id,slowSpeed=Math.max(.05,maxSpeed*(1-penalty));
  const turnPenalty=profile?(profile.turn*.85+maxSpeed/Math.max(.5,profile.accel)*.35):.45;
@@ -787,8 +849,8 @@ function navEstimateRouteTime(entity,route,side,rSelf,penalty,maxSpeed,profile){
   if(Math.abs(angleDelta(prevHeading,heading))>.34)total+=turnPenalty;
   prevHeading=heading;
   // Sample midpoint and endpoint for allied footprint overlap
-  const midAlly=navTileHasAlly((px+wp.x)*.5,(pz+wp.z)*.5,rSelf,entity,selfId,side);
-  const endAlly=navTileHasAlly(wp.x,wp.z,rSelf,entity,selfId,side);
+  const midAlly=navTileHasAlly((px+wp.x)*.5,(pz+wp.z)*.5,rSelf,entity,selfId,side,ignoreMarchGroupKey);
+  const endAlly=navTileHasAlly(wp.x,wp.z,rSelf,entity,selfId,side,ignoreMarchGroupKey);
   const overlapFrac=(midAlly&&endAlly)?1:(midAlly||endAlly)?.55:0;
   total+=len*(1-overlapFrac)/maxSpeed+len*overlapFrac/slowSpeed;
   px=wp.x;pz=wp.z;
@@ -798,7 +860,7 @@ function navEstimateRouteTime(entity,route,side,rSelf,penalty,maxSpeed,profile){
 // Layer 2: Bounded local occupancy-aware detour search.
 // Never mutates global terrain cache; prefers unobstructed routes when genuinely faster
 // (including Veilwards' turning time) and routes around hostile blockers when a clear bypass exists.
-function findLocalOccupancyPath(entity,target,allowed,diagonal,side,rSelf,allyCostMult,avoidHostiles,turnBias=.35){
+function findLocalOccupancyPath(entity,target,allowed,diagonal,side,rSelf,allyCostMult,avoidHostiles,turnBias=.35,ignoreMarchGroupKey=null){
  const sx=clamp(Math.round(entity.x),0,W-1),sz=clamp(Math.round(entity.z),0,H-1);
  const tx=Math.round(target.x),tz=Math.round(target.z);
  if(tx<0||tz<0||tx>=W||tz>=H)return null;
@@ -843,7 +905,7 @@ function findLocalOccupancyPath(entity,target,allowed,diagonal,side,rSelf,allyCo
     if(seen&&status[next]===2)continue;
     if(avoidHostiles&&next!==goal&&navTileHasHostile(nx,nz,rSelf,side))continue;
     let stepCost=step[2];
-    if(allyCostMult>1.01&&navTileHasAlly(nx,nz,rSelf,entity,selfId,side))stepCost*=allyCostMult;
+    if(allyCostMult>1.01&&navTileHasAlly(nx,nz,rSelf,entity,selfId,side,ignoreMarchGroupKey))stepCost*=allyCostMult;
     if(pid>=0&&(dx!==pdx||dz!==pdz))stepCost+=turnBias;
     const candidate=baseG+stepCost;
     if(seen&&candidate>=g[next]-1e-9)continue;
@@ -860,11 +922,12 @@ function findLocalOccupancyPath(entity,target,allowed,diagonal,side,rSelf,allyCo
   navReleaseSearchBuffer();
  }
 }
-function findOccupancyRoute(entity,target,allowed=null,diagonal=net.mode!=='guest'||net.navigationVersion>=2){
+function findOccupancyRoute(entity,target,allowed=null,diagonal=net.mode!=='guest'||net.navigationVersion>=2,ignoreMarchGroupKey=null){
  const base=pf(entity,target,allowed,diagonal);
  if(!navOccupancyEnabled||!base.length||!entity)return base;
  if(!navSpatial.inTick||navSpatial.contextState!==state)rebuildNavSpatialGrid();
  const side=navEntitySide(entity),rSelf=navFootprintRadius(entity,side),selfId=entity.id;
+ const effectiveIgnore=ignoreMarchGroupKey||(side==='ally'?entity.marchGroup?.id||null:null);
  const penalty=navAlliedPenalty(entity,side);
  const allyCostMult=1/Math.max(.05,1-penalty);
  // Quick scan of global route: only invoke local detour if path hits a hostile blocker
@@ -875,18 +938,18 @@ function findOccupancyRoute(entity,target,allowed=null,diagonal=net.mode!=='gues
   const wp=base[i],isFinal=i===base.length-1;
   const segLen=Math.hypot(wp.x-px,wp.z-pz)||1;
   if(!isFinal&&navTileHasHostile(wp.x,wp.z,rSelf,side))hitsHostile=true;
-  if(navTileHasAlly(wp.x,wp.z,rSelf,entity,selfId,side))extraAllyCost+=segLen*(allyCostMult-1);
+  if(navTileHasAlly(wp.x,wp.z,rSelf,entity,selfId,side,effectiveIgnore))extraAllyCost+=segLen*(allyCostMult-1);
   px=wp.x;pz=wp.z;
  }
  if(!hitsHostile&&extraAllyCost<.72)return base;
  const profile=side==='ally'?marchProfile(entity):enemyMarchProfile(entity);
  const maxSpeed=side==='ally'?marchMaxSpeed(entity):enemyMarchMaxSpeed(entity);
  const turnBias=clamp((profile?.turn||.35)*1.2,.25,.85);
- const detour=findLocalOccupancyPath(entity,target,allowed,diagonal,side,rSelf,allyCostMult,true,turnBias);
+ const detour=findLocalOccupancyPath(entity,target,allowed,diagonal,side,rSelf,allyCostMult,true,turnBias,effectiveIgnore);
  if(detour){
   if(hitsHostile)return detour.route;
-  const baseTime=navEstimateRouteTime(entity,base,side,rSelf,penalty,maxSpeed,profile);
-  const detourTime=navEstimateRouteTime(entity,detour.route,side,rSelf,penalty,maxSpeed,profile);
+  const baseTime=navEstimateRouteTime(entity,base,side,rSelf,penalty,maxSpeed,profile,effectiveIgnore);
+  const detourTime=navEstimateRouteTime(entity,detour.route,side,rSelf,penalty,maxSpeed,profile,effectiveIgnore);
   if(detourTime<baseTime-.15)return detour.route;
  }
  return base;
@@ -1726,12 +1789,12 @@ function sanitizeQueuedOrder(s,a){
   const e=targetableEnemyById(a.targetId);
   if(!e)return null;
   const tile=Number.isInteger(a.x)&&Number.isInteger(a.z)&&!blocked(a.x,a.z)?{x:a.x,z:a.z}:enemyGroundTile(e);
-  return {type:'attack',targetId:e.id,x:tile.x,z:tile.z,...(a.mode!==undefined&&validTacticalMode(a.mode)?{mode:a.mode}:{})};
+  return attachQueuedMarchMeta({type:'attack',targetId:e.id,x:tile.x,z:tile.z,...(a.mode!==undefined&&validTacticalMode(a.mode)?{mode:a.mode}:{})},a);
  }
  if(a.type==='attackGroup'){
   const targetIds=sanitizeAttackGroupIds(a.targetIds);
   if(!targetIds.length)return null;
-  return {type:'attackGroup',targetIds};
+  return attachQueuedMarchMeta({type:'attackGroup',targetIds},a);
  }
  return null;
 }
@@ -1806,6 +1869,7 @@ function applyManualTarget(s,a,owner,fromQueue=false){
  const destination={x:base.x,z:base.z};s.tacticalMode=mode;
  s.tacticalOrder={kind:'manualAttack',targetId:a.targetId,destination,stage:'target'};
  if(mode==='defend')s.tacticalOrder.anchor={...destination};
+ if(navValidMarchGroupId(a.marchGroupId))assignSquadMarchGroup(s,owner,a.marchGroupId,'manualAttack',destination.x,destination.z,a.marchDirX,a.marchDirZ);
  localMoveTargets.delete(s.id);s.route=[];updateManualTargetOrder(s);dirty=true;return true;
 }
 function applyAttackGroup(s,a,owner,fromQueue=false){
@@ -1816,22 +1880,24 @@ function applyAttackGroup(s,a,owner,fromQueue=false){
  if(!first)return false;
  if(!fromQueue)clearOrderQueue(s);
  clearSquadMarchGroup(s);
+ const dest=enemyGroundTile(first);
  s.tacticalMode='neutral';
- s.tacticalOrder={kind:'attackGroup',targetIds,targetId:first.id,destination:enemyGroundTile(first),stage:'target'};
+ s.tacticalOrder={kind:'attackGroup',targetIds,targetId:first.id,destination:dest,stage:'target'};
+ if(navValidMarchGroupId(a.marchGroupId))assignSquadMarchGroup(s,owner,a.marchGroupId,'attackGroup',dest.x,dest.z,a.marchDirX,a.marchDirZ);
  localMoveTargets.delete(s.id);s.route=[];updateManualTargetOrder(s);dirty=true;return true;
 }
 function applyTacticalDestination(s,a,owner,fromQueue=false){
  if(!validTacticalDestination(s,a,owner))return false;
  clearTacticalOrder(s,fromQueue);s.tacticalMode=a.mode;localMoveTargets.delete(s.id);
+ const gid=navValidMarchGroupId(a.marchGroupId)?navMarchGroupKey(owner,a.marchGroupId):null;
  if(a.mode==='neutral'){
-  move(s,a.x,a.z);
-  if(s.route.length&&navValidMarchGroupId(a.marchGroupId))assignSquadMarchGroup(s,owner,a.marchGroupId,'move',a.x,a.z,a.marchDirX,a.marchDirZ);
+  move(s,a.x,a.z,gid);
+  if(s.route.length&&gid)assignSquadMarchGroup(s,owner,a.marchGroupId,'move',a.x,a.z,a.marchDirX,a.marchDirZ);
  }else{
   s.tacticalOrder=assignedTacticalOrder(a.mode,{x:a.x,z:a.z});
+  if(a.mode==='attackMove'&&gid)assignSquadMarchGroup(s,owner,a.marchGroupId,'attackMove',a.x,a.z,a.marchDirX,a.marchDirZ);
   updateManualTargetOrder(s);
-  if(a.mode==='attackMove'&&navValidMarchGroupId(a.marchGroupId)&&s.tacticalOrder&&!s.tacticalOrder.arrived){
-   assignSquadMarchGroup(s,owner,a.marchGroupId,'attackMove',a.x,a.z,a.marchDirX,a.marchDirZ);
-  }
+  if(a.mode==='attackMove'&&s.tacticalOrder?.arrived)clearSquadMarchGroup(s);
  }
  dirty=true;return true;
 }
@@ -1859,9 +1925,10 @@ function advanceOrderQueue(s){
    if(blocked(next.x,next.z))continue;
    if(dist(s,next)<.025){if(tacticalOrderFinished(s))clearTacticalOrder(s,true);continue;}
    clearTacticalOrder(s,true);
-   if(move(s,next.x,next.z)){
+   const gid=navValidMarchGroupId(next.marchGroupId)?navMarchGroupKey(s.owner,next.marchGroupId):null;
+   if(move(s,next.x,next.z,gid)){
     if(s.route.length){
-     if(navValidMarchGroupId(next.marchGroupId))assignSquadMarchGroup(s,s.owner,next.marchGroupId,'move',next.x,next.z,next.marchDirX,next.marchDirZ);
+     if(gid)assignSquadMarchGroup(s,s.owner,next.marchGroupId,'move',next.x,next.z,next.marchDirX,next.marchDirZ);
      dirty=true;return true;
     }
    }
@@ -1871,7 +1938,7 @@ function advanceOrderQueue(s){
    const target=targetableEnemyById(next.targetId);
    if(!target)continue;
    const tile=enemyGroundTile(target);
-   const cmd={type:'attack',targetId:target.id,x:tile.x,z:tile.z,...(next.mode!==undefined?{mode:next.mode}:{})};
+   const cmd={type:'attack',targetId:target.id,x:tile.x,z:tile.z,...(next.mode!==undefined?{mode:next.mode}:{}),...(navValidMarchGroupId(next.marchGroupId)?{marchGroupId:next.marchGroupId,marchDirX:next.marchDirX,marchDirZ:next.marchDirZ}:{})};
    if(applyManualTarget(s,cmd,s.owner,true)&&squadHasActiveOrder(s))return true;
    continue;
   }
@@ -2010,11 +2077,13 @@ function updateManualTargetOrder(s){
  if(net.mode==='guest'||!s.tacticalOrder)return;
  if(!s.alive||s.retired){clearTacticalOrder(s);return;}
  let o=s.tacticalOrder;
+ const prevInPos=!!o.inAttackPosition,prevStage=o.stage,prevTargetId=o.targetId;
  if(o.kind==='attackGroup'){
   const current=manualOrderTarget(s);
   // Retain committed target until defeated/invalid (no continuous retargeting on distance changes).
   if(current&&pursueTacticalTarget(s,o,current)){
    o.destination=enemyGroundTile(current);
+   if(prevInPos!==!!o.inAttackPosition||prevStage!==o.stage)navMarchGroupsDirty=true;
    return;
   }
   const aliveIds=[];
@@ -2027,6 +2096,8 @@ function updateManualTargetOrder(s){
    if(pursueTacticalTarget(s,o,candidate)){
     o.targetId=candidate.id;
     o.destination=enemyGroundTile(candidate);
+    if(s.marchGroup?.kind==='attackGroup'){s.marchGroup.goalX=o.destination.x;s.marchGroup.goalZ=o.destination.z;}
+    navMarchGroupsDirty=true;
     return;
    }
   }
@@ -2035,12 +2106,16 @@ function updateManualTargetOrder(s){
  }
  if(o.kind==='manualAttack'){
   const target=manualOrderTarget(s);
-  if(target&&pursueTacticalTarget(s,o,target))return;
+  if(target&&pursueTacticalTarget(s,o,target)){
+   if(prevInPos!==!!o.inAttackPosition||prevStage!==o.stage||prevTargetId!==o.targetId)navMarchGroupsDirty=true;
+   return;
+  }
   if(s.orderQueue?.length){clearTacticalOrder(s,true);return;}
   // Neutral stops on target loss. The other modes resume the fixed issued tile.
   resumeAssignedTacticalOrder(s);o=s.tacticalOrder;if(!o)return;
  }
  updateAssignedTacticalOrder(s,o);
+ if(prevStage!==o.stage||prevInPos!==!!o.inAttackPosition)navMarchGroupsDirty=true;
 }
 function action(sid,a,keepArmed=false){
  return runLocalMutation('local-squad-action',applyLocalSquadAction,sid,a,keepArmed);
@@ -2081,8 +2156,19 @@ function applyLocalSquadAction(sid,a,keepArmed=false){
   const origin=queuing?queuedOrderOrigin(s):s;
   if(!pf(origin,a).length&&dist(origin,a)>.65){notify('Cannot reach that tile.',1);return false;}
   if(net.mode!=='guest'&&!queuing)localMoveTargets.set(sid,{x:a.x,z:a.z});
- }else if(a.type==='hold')localMoveTargets.delete(sid);
+ }else if(a.type==='hold'){
+  localMoveTargets.delete(sid);
+  if(typeof clearAlliedPathPreviews==='function')clearAlliedPathPreviews(sid);
+ }
  const issued=net.mode==='guest'?sendGuestCommand(sid,a):applyAction(sid,a,net.slot);
+ if(issued&&['move','attack','attackGroup','tactical'].includes(a.type)&&typeof triggerAlliedPathPreview==='function'){
+  const guestRoute=net.mode==='guest'?(net.pendingMoves.get(sid)?.route||null):null;
+  triggerAlliedPathPreview(sid,'command',{
+   queue:queuing,
+   route:guestRoute,
+   isApprox:net.mode==='guest'&&!guestRoute
+  });
+ }
  if(issued&&!keepArmed&&['move','hold','attack','attackGroup','tactical'].includes(a.type)){disarmTacticalCommand();updateTacticalDock();}
  return issued;
 }
@@ -2151,9 +2237,10 @@ function applyAction(sid,a,owner=net.slot){if(net.frameFatal||!a||net.mode==='gu
   return accepted;
  }
  if(a.type==='move'){
-  if(!Number.isInteger(a.x)||!Number.isInteger(a.z)||!move(s,a.x,a.z))return false;
+  const gid=navValidMarchGroupId(a.marchGroupId)?navMarchGroupKey(owner,a.marchGroupId):null;
+  if(!Number.isInteger(a.x)||!Number.isInteger(a.z)||!move(s,a.x,a.z,gid))return false;
   const route=s.route;clearTacticalOrder(s);s.route=route;
-  if(s.route.length&&navValidMarchGroupId(a.marchGroupId))assignSquadMarchGroup(s,owner,a.marchGroupId,'move',a.x,a.z,a.marchDirX,a.marchDirZ);
+  if(s.route.length&&gid)assignSquadMarchGroup(s,owner,a.marchGroupId,'move',a.x,a.z,a.marchDirX,a.marchDirZ);
   overrideArmyAssist(s);return true;
  }
  if(a.type==='formation'&&s.archetype==='hero')change(sid,a.key);

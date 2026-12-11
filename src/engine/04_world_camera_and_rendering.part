@@ -2432,20 +2432,97 @@ function drawManualTargetOrder(){
   drawTargetRingAt(point,target?'#ef9186':'#e4bf83',.65,1.4,false,.35);
  }
 }
+const UNIT_RING_32_COS=Float32Array.from({length:33},(_,i)=>Math.cos(i*Math.PI*2/32));
+const UNIT_RING_32_SIN=Float32Array.from({length:33},(_,i)=>Math.sin(i*Math.PI*2/32));
+const DEST_RING_28_COS=Float32Array.from({length:29},(_,i)=>Math.cos(i*Math.PI*2/28));
+const DEST_RING_28_SIN=Float32Array.from({length:29},(_,i)=>Math.sin(i*Math.PI*2/28));
 function drawSelectedUnitCircle(){
  if(state.phase!=='combat'&&state.phase!=='showcase')return;
- for(const s of selectedCommandableSquads()){
- const centerY=terrain(s.x,s.z)-tileCompressionAt(Math.round(s.x),Math.round(s.z))+.075;
- const radius=.43,segments=36,color=s.type==='knight'?'#91b9b3':(colors[s.type]||'#b8e1d8');
- fxCtx.save();fxCtx.strokeStyle=color;fxCtx.fillStyle=color;
+ const list=selectedCommandableSquads();
+ if(!list.length)return;
+ const multi=list.length>1;
+ for(const s of list){
+  const isFocused=s.id===selected;
+  const radius=s.archetype==='lone'?.52:.45;
+  const ringColor=isFocused?'#fff3c4':'#74e8ff';
+  fxCtx.save();
+  fxCtx.beginPath();
+  for(let j=0;j<=32;j++){
+   const px=s.x+UNIT_RING_32_COS[j]*radius,pz=s.z+UNIT_RING_32_SIN[j]*radius;
+   const py=terrain(px,pz)-tileCompressionAt(Math.round(px),Math.round(pz))+.078;
+   const p=project(px,py,pz);
+   if(j===0)fxCtx.moveTo(p.x,p.y);else fxCtx.lineTo(p.x,p.y);
+  }
+  fxCtx.closePath();
+  // Soft ground fill + dark contrast backing halo + crisp bright ring.
+  fxCtx.fillStyle=ringColor;
+  fxCtx.globalAlpha=isFocused?.10:.07;
+  fxCtx.fill();
+  fxCtx.strokeStyle='#07141f';
+  fxCtx.globalAlpha=.74;
+  fxCtx.lineWidth=isFocused?4.4:3.6;
+  fxCtx.stroke();
+  fxCtx.strokeStyle=ringColor;
+  fxCtx.globalAlpha=isFocused?.96:.88;
+  fxCtx.lineWidth=isFocused?2.4:1.9;
+  fxCtx.stroke();
+  // In multi-selection, add a subtle outer cyan rim around the focused squad so Tab focus is readable.
+  if(multi&&isFocused){
+   const outerR=radius+.085;
+   fxCtx.beginPath();
+   for(let j=0;j<=32;j++){
+    const px=s.x+UNIT_RING_32_COS[j]*outerR,pz=s.z+UNIT_RING_32_SIN[j]*outerR;
+    const py=terrain(px,pz)-tileCompressionAt(Math.round(px),Math.round(pz))+.082;
+    const p=project(px,py,pz);
+    if(j===0)fxCtx.moveTo(p.x,p.y);else fxCtx.lineTo(p.x,p.y);
+   }
+   fxCtx.closePath();
+   fxCtx.strokeStyle='#74e8ff';
+   fxCtx.globalAlpha=.68;
+   fxCtx.lineWidth=1.35;
+   fxCtx.stroke();
+  }
+  fxCtx.restore();
+ }
+}
+function drawDestinationRingAt(point,kind='move',alpha=.92,scale=1){
+ if(!point||!Number.isFinite(point.x)||!Number.isFinite(point.z)||alpha<=.01)return;
+ const isQueued=kind==='queued';
+ const color=kind==='attackMove'?'#f4b06e':kind==='defend'?'#7bc4f2':isQueued?'#9ad9d4':'#7be8d8';
+ const radius=isQueued?.27:.38;
+ fxCtx.save();
  fxCtx.beginPath();
- for(let j=0;j<=segments;j++){
-  const angle=j*Math.PI*2/segments,p=project(s.x+Math.cos(angle)*radius,centerY,s.z+Math.sin(angle)*radius);
+ for(let j=0;j<=28;j++){
+  const px=point.x+DEST_RING_28_COS[j]*radius,pz=point.z+DEST_RING_28_SIN[j]*radius;
+  const py=terrain(px,pz)-tileCompressionAt(Math.round(px),Math.round(pz))+.082;
+  const p=project(px,py,pz);
   if(j===0)fxCtx.moveTo(p.x,p.y);else fxCtx.lineTo(p.x,p.y);
  }
- fxCtx.closePath();fxCtx.globalAlpha=.055;fxCtx.fill();
- fxCtx.globalAlpha=.64;fxCtx.lineWidth=1.6;fxCtx.stroke();fxCtx.restore();
+ fxCtx.closePath();
+ fxCtx.fillStyle=color;
+ fxCtx.globalAlpha=(isQueued?.06:.11)*alpha;
+ fxCtx.fill();
+ if(isQueued)fxCtx.setLineDash([4*scale,3.5*scale]);
+ fxCtx.strokeStyle='#07141f';
+ fxCtx.globalAlpha=(isQueued?.48:.68)*alpha;
+ fxCtx.lineWidth=isQueued?2.6:3.6;
+ fxCtx.stroke();
+ fxCtx.strokeStyle=color;
+ fxCtx.globalAlpha=(isQueued?.78:.94)*alpha;
+ fxCtx.lineWidth=isQueued?1.5:2.05;
+ fxCtx.stroke();
+ if(!isQueued){
+  const cy=terrain(point.x,point.z)-tileCompressionAt(Math.round(point.x),Math.round(point.z))+.09;
+  const c=project(point.x,cy,point.z);
+  fxCtx.setLineDash([]);
+  fxCtx.fillStyle='#07141f';
+  fxCtx.globalAlpha=.7*alpha;
+  fxCtx.beginPath();fxCtx.arc(c.x,c.y,Math.max(2.6,3.4*scale),0,Math.PI*2);fxCtx.fill();
+  fxCtx.fillStyle=color;
+  fxCtx.globalAlpha=.95*alpha;
+  fxCtx.beginPath();fxCtx.arc(c.x,c.y,Math.max(1.7,2.2*scale),0,Math.PI*2);fxCtx.fill();
  }
+ fxCtx.restore();
 }
 // NAV-01B experimental visualization toggle: draws one logical collision footprint
 // per active operational entity (omits dead, DBNO, respawning, retired and dormant).
@@ -2523,12 +2600,19 @@ function drawCrystalHealingZone(){
 }
 // Estimate the next approach from CURRENT public AI intent. On guests the
 // compact wire packet contains only two route nodes, so reconstruct the rest
-// with the same grid pathfinder. Do not imply an intent when already engaged.
+// with the same grid pathfinder for crystal-defense modes.
+// C02-01: In Campaign / Point Control, dormant, unactivated, or stationary defenders
+// have NO Crystal destination and must NEVER trigger preview pf() or path spoilers.
 function enemyPreviewRoute(e){
- if(e.hp<=0)return [];
+ if(!e||e.hp<=0||e.dormant)return [];
  // Passive training dummies have no intent. Never draw a fake route to
  // the crystal, which does not exist in Training Ground.
  if(isTrainingGround())return (e.trainingPatrol||state.trainingEnemyAttacks)?(e.route||[]).slice(0,6):[];
+ const isObjectiveMode=(typeof isPointControlActive==='function'&&isPointControlActive())||!!state?.pointControl||!!state?.campaign;
+ if(isObjectiveMode){
+  // Strictly truthful authoritative route only; zero pf() and zero fabricated crystal routes.
+  return e.route?.length?e.route.slice(0,6):[];
+ }
  const nearby=state.squads.filter(s=>s.alive&&!s.retired&&dist(s,e)<2.5)
   .sort((a,b)=>dist(a,e)-dist(b,e));
  const target=nearby[0]||CRYSTAL_TILE;
@@ -2545,18 +2629,37 @@ function enemyPreviewRoute(e){
 // noticeably softer than selection feedback. Cap overlaps on large waves.
 function drawEnemyPaths(scale){
  if(state.phase!=='combat')return;
+ const isObjectiveMode=(typeof isPointControlActive==='function'&&isPointControlActive())||!!state?.pointControl||!!state?.campaign;
  const seen=new Set();let drawn=0;
- const approaching=state.enemies.filter(e=>e.hp>0)
-  .sort((a,b)=>dist(a,CRYSTAL_TILE)-dist(b,CRYSTAL_TILE));
+ let approaching;
+ if(isObjectiveMode){
+  const liveAllies=(state.squads||[]).filter(s=>s.alive&&!s.retired);
+  const nearestAllyDist=e=>{
+   if(!liveAllies.length)return e.id||0;
+   let best=Infinity;
+   for(const s of liveAllies){const d=dist(e,s);if(d<best)best=d;}
+   return best;
+  };
+  approaching=state.enemies.filter(e=>e&&e.hp>0&&!e.dormant&&e.route?.length)
+   .sort((a,b)=>nearestAllyDist(a)-nearestAllyDist(b)||a.id-b.id);
+ }else{
+  approaching=state.enemies.filter(e=>e&&e.hp>0&&!e.dormant)
+   .sort((a,b)=>dist(a,CRYSTAL_TILE)-dist(b,CRYSTAL_TILE));
+ }
  for(const e of approaching){
   if(drawn>=10)break;
   const route=enemyPreviewRoute(e),first=route[0];if(!first)continue;
   const key=`${Math.round(e.x)},${Math.round(e.z)}:${first.x},${first.z}`;
   if(seen.has(key))continue;
   seen.add(key);drawn++;
-  fxCtx.save();fxCtx.globalAlpha=.21;fxCtx.strokeStyle='#f0a69f';
-  fxCtx.lineWidth=1.05+.8*scale;fxCtx.lineCap='round';fxCtx.lineJoin='round';
-  fxCtx.setLineDash([5.5*scale,6*scale]);fxCtx.lineDashOffset=0;
+  const returning=!!e.pcReturning;
+  fxCtx.save();
+  fxCtx.globalAlpha=returning?.14:.21;
+  fxCtx.strokeStyle=returning?'#8fb2c4':'#f0a69f';
+  fxCtx.lineWidth=(returning?.85:1.05)+.8*scale;
+  fxCtx.lineCap='round';fxCtx.lineJoin='round';
+  fxCtx.setLineDash(returning?[3.5*scale,5.5*scale]:[5.5*scale,6*scale]);
+  fxCtx.lineDashOffset=0;
   const begin=project(e.x,terrain(e.x,e.z)+.16,e.z);
   fxCtx.beginPath();fxCtx.moveTo(begin.x,begin.y);
   for(const tile of route){
@@ -2566,70 +2669,155 @@ function drawEnemyPaths(scale){
   fxCtx.stroke();fxCtx.restore();
  }
 }
-// Player-only routes and their final tiles. Deliberately faint, with a slow 5px/s
-// dash drift; there is no high-contrast pulse or moving beacon at the endpoint.
-// Guest snapshots contain only two route waypoints; local intended endpoints fill the gap.
+// C02-06 + C02-07: Player-owned destination rings and brief fading allied path previews.
+// Strictly ZERO per-frame pathfinding (pf() is never called here).
+// Destination rings remain visible while selected and moving; route preview lines fade out
+// cleanly after ~1.0s hold + ~0.4s fade unless retriggered by a new explicit command or selection.
 function drawOwnedPaths(scale){
  if(state.phase!=='combat')return;
+ const now=typeof performance!=='undefined'?performance.now():Date.now();
+ const seenSegs=new Set();
+ const shiftHeld=typeof rtsShiftHeld!=='undefined'&&!!rtsShiftHeld;
+ const drawDestRing=(pt,kind,alpha)=>{
+  if(typeof drawDestinationRingAt==='function')drawDestinationRingAt(pt,kind,alpha,scale);
+  else drawTargetRingAt(pt,kind==='attackMove'?'#f4b06e':kind==='defend'?'#7bc4f2':'#7be8d8',alpha,1.8,kind==='queued',kind==='queued'?.27:.38);
+ };
  for(const s of state.squads){
   if(!shouldDrawOwnedPath(s))continue;
-  let route=s.route||[];
   const intended=localMoveTargets.get(s.id);
-  if(intended&&dist(s,intended)<.23){localMoveTargets.delete(s.id);}
-  else if(net.mode==='guest'&&intended&&!s.orderQueue?.length){
-   const rest=pf(s,intended,undefined,undefined,'guestIntendedPreview');
-   if(rest.length)route=rest;
+  if(intended&&dist(s,intended)<.23)localMoveTargets.delete(s.id);
+  let preview=typeof alliedPathPreview!=='undefined'?alliedPathPreview.get(s.id):null;
+  let previewFade=0;
+  if(preview){
+   const holdMs=preview.holdMs??(typeof ALLIED_PATH_HOLD_MS==='number'?ALLIED_PATH_HOLD_MS:1000);
+   const fadeMs=preview.fadeMs??(typeof ALLIED_PATH_FADE_MS==='number'?ALLIED_PATH_FADE_MS:400);
+   const elapsed=Math.max(0,now-preview.startedAt);
+   if(elapsed>=holdMs+fadeMs){
+    alliedPathPreview.delete(s.id);
+    preview=null;
+   }else{
+    previewFade=elapsed<=holdMs?1:clamp(1-(elapsed-holdMs)/Math.max(1,fadeMs),0,1);
+   }
   }
+  const endpoint=typeof squadDestinationEndpoint==='function'?squadDestinationEndpoint(s):
+   (s.route?.length?{x:s.route[s.route.length-1].x,z:s.route[s.route.length-1].z,kind:'move'}:null);
+  const selectedNow=isSquadSelected(s.id);
   const color=s.type==='knight'?'#91b9b3':(colors[s.type]||'#a7d8cb');
-  if(route.length){
-   const destination=route[route.length-1];
-   if(isSquadSelected(s.id))tintGroundTile(destination.x,destination.z,color,.10,.16);
-   fxCtx.save();fxCtx.globalAlpha=.13;fxCtx.strokeStyle=color;
-   fxCtx.lineWidth=.8+.8*scale;fxCtx.lineCap='round';fxCtx.lineJoin='round';
-   fxCtx.setLineDash([4.5*scale,7*scale]);
-   fxCtx.lineDashOffset=-performance.now()*.005*scale;
-   const start=project(s.x,terrain(s.x,s.z)+.14,s.z);
-   fxCtx.beginPath();fxCtx.moveTo(start.x,start.y);
-   for(const tile of route){const pt=project(tile.x,terrain(tile.x,tile.z)+.14,tile.z);fxCtx.lineTo(pt.x,pt.y)}
-   fxCtx.stroke();fxCtx.restore();
+
+  // C02-06: Clear terrain-aligned circular destination ring at actual accepted movement endpoint.
+  // Moving enemy targets are already marked by drawManualTargetOrder(); show fixed ground rings here.
+  if(endpoint&&endpoint.kind!=='approach'){
+   if(selectedNow){
+    drawDestRing(endpoint,endpoint.kind,.92);
+   }else if(preview&&preview.reason==='command'&&previewFade>0){
+    drawDestRing(endpoint,endpoint.kind,.72*previewFade);
+   }
   }
-  // Lightweight queued-order chain visualization (strictly zero per-frame pathfinding).
-  if(s.orderQueue?.length&&isSquadSelected(s.id)){
-   let anchor=route.length?route[route.length-1]:(manualOrderTarget(s)||s.tacticalOrder?.destination||s);
-   for(const q of s.orderQueue){
-    let nextPt=null,segColor=color,isCombat=false;
-    if(q.type==='move'){
-     nextPt={x:q.x,z:q.z};
-    }else if(q.type==='tactical'){
-     nextPt={x:q.x,z:q.z};segColor='#e4bf83';
-    }else if(q.type==='attack'){
-     const target=typeof targetableEnemyById==='function'?targetableEnemyById(q.targetId):(typeof liveEnemyById==='function'?liveEnemyById(q.targetId):state.enemies.find(e=>e.id===q.targetId&&e.hp>0&&!e.dormant));
-     if(!target)continue;
-     nextPt=target;segColor='#ef9186';isCombat=true;
-     drawTargetRingAt(target,'#ef9186',.38,1.15,true,.30);
-    }else if(q.type==='attackGroup'){
-     const targets=(q.targetIds||[]).map(id=>typeof targetableEnemyById==='function'?targetableEnemyById(id):(typeof liveEnemyById==='function'?liveEnemyById(id):state.enemies.find(e=>e.id===id&&e.hp>0&&!e.dormant))).filter(Boolean);
-     if(!targets.length)continue;
-     targets.sort((a,b)=>dist(anchor,a)-dist(anchor,b)||a.id-b.id);
-     nextPt=targets[0];segColor='#ef9186';isCombat=true;
-     for(const t of targets)drawTargetRingAt(t,'#f6b672',.48,1.25,true,.32);
+
+  // C02-07: Brief viewer-local allied path preview (triggered only on explicit command or new selection).
+  if(preview&&previewFade>0){
+   let route=s.route||[];
+   let approxTail=null;
+   if(net.mode==='guest'){
+    if(preview.cachedRoute?.length){
+     // Walk from nearest remaining cached waypoint without invoking pf().
+     let startIdx=0,bestD=Infinity;
+     for(let i=0;i<preview.cachedRoute.length;i++){
+      const d=dist(s,preview.cachedRoute[i]);
+      if(d<bestD){bestD=d;startIdx=i;}
+     }
+     if(startIdx<preview.cachedRoute.length-1&&bestD<.45)startIdx++;
+     route=preview.cachedRoute.slice(startIdx);
+    }else if(endpoint){
+     const tail=route.length?route[route.length-1]:s;
+     if(dist(tail,endpoint)>.65)approxTail=endpoint;
     }
-    if(!nextPt)continue;
-    const from=project(anchor.x,terrain(anchor.x,anchor.z)+.15,anchor.z);
-    const to=project(nextPt.x,terrain(nextPt.x,nextPt.z)+.15,nextPt.z);
+   }
+   if(route.length){
+    const strokeColor=endpoint?.kind==='attackMove'?'#f4b06e':endpoint?.kind==='defend'?'#7bc4f2':color;
     fxCtx.save();
-    fxCtx.globalAlpha=isCombat?.38:(q.type==='tactical'?.38:.28);
-    fxCtx.strokeStyle=segColor;
-    fxCtx.lineWidth=.9+.65*scale;
-    fxCtx.setLineDash([3.5*scale,4.5*scale]);
-    fxCtx.beginPath();fxCtx.moveTo(from.x,from.y);fxCtx.lineTo(to.x,to.y);fxCtx.stroke();
-    fxCtx.setLineDash([]);
-    fxCtx.fillStyle=segColor;
-    fxCtx.globalAlpha=isCombat?.62:(q.type==='tactical'?.58:.46);
-    const r=2.6*scale;
-    fxCtx.beginPath();fxCtx.arc(to.x,to.y,r,0,Math.PI*2);fxCtx.fill();
+    fxCtx.globalAlpha=.34*previewFade;
+    fxCtx.strokeStyle=strokeColor;
+    fxCtx.lineWidth=1.1+.75*scale;
+    fxCtx.lineCap='round';fxCtx.lineJoin='round';
+    fxCtx.setLineDash([5*scale,5.5*scale]);
+    fxCtx.lineDashOffset=-now*.006*scale;
+    fxCtx.beginPath();
+    let prevPt={x:s.x,z:s.z},hasSeg=false;
+    for(const tile of route){
+     const ax=Math.round(prevPt.x*2),az=Math.round(prevPt.z*2),bx=Math.round(tile.x*2),bz=Math.round(tile.z*2);
+     const segKey=ax<bx||(ax===bx&&az<=bz)?`${ax},${az}:${bx},${bz}`:`${bx},${bz}:${ax},${az}`;
+     if(!seenSegs.has(segKey)){
+      seenSegs.add(segKey);
+      const p0=project(prevPt.x,terrain(prevPt.x,prevPt.z)+.14,prevPt.z);
+      const p1=project(tile.x,terrain(tile.x,tile.z)+.14,tile.z);
+      fxCtx.moveTo(p0.x,p0.y);fxCtx.lineTo(p1.x,p1.y);
+      hasSeg=true;
+     }
+     prevPt=tile;
+    }
+    if(hasSeg)fxCtx.stroke();
     fxCtx.restore();
-    anchor=nextPt;
+   }
+   if(approxTail){
+    const tail=route.length?route[route.length-1]:s;
+    const p0=project(tail.x,terrain(tail.x,tail.z)+.14,tail.z);
+    const p1=project(approxTail.x,terrain(approxTail.x,approxTail.z)+.14,approxTail.z);
+    fxCtx.save();
+    fxCtx.globalAlpha=.20*previewFade;
+    fxCtx.strokeStyle=endpoint?.kind==='attackMove'?'#f4b06e':endpoint?.kind==='defend'?'#7bc4f2':color;
+    fxCtx.lineWidth=.95+.6*scale;
+    fxCtx.lineCap='round';
+    fxCtx.setLineDash([3.5*scale,6*scale]);
+    fxCtx.beginPath();fxCtx.moveTo(p0.x,p0.y);fxCtx.lineTo(p1.x,p1.y);fxCtx.stroke();
+    fxCtx.restore();
+   }
+  }
+
+  // Lightweight queued-order chain visualization (strictly zero per-frame pathfinding).
+  // Shown only during the brief command/queue inspection window or while Shift is held.
+  const queueUntil=typeof alliedQueuePreviewUntil==='number'?alliedQueuePreviewUntil:0;
+  const queueWindowActive=shiftHeld||now<queueUntil||(preview&&previewFade>0);
+  if(s.orderQueue?.length&&selectedNow&&queueWindowActive){
+   let qFade=1;
+   if(!shiftHeld){
+    const rem=queueUntil-now;
+    const winFade=rem<=0?0:rem<400?clamp(rem/400,0,1):1;
+    qFade=Math.max(previewFade,winFade);
+   }
+   if(qFade>.01){
+    let anchor=endpoint||(s.route?.length?s.route[s.route.length-1]:(manualOrderTarget(s)||s.tacticalOrder?.destination||s));
+    for(const q of s.orderQueue){
+     let nextPt=null,segColor=color,isCombat=false;
+     if(q.type==='move'){
+      nextPt={x:q.x,z:q.z};
+     }else if(q.type==='tactical'){
+      nextPt={x:q.x,z:q.z};segColor='#f4b06e';
+     }else if(q.type==='attack'){
+      const target=typeof targetableEnemyById==='function'?targetableEnemyById(q.targetId):(typeof liveEnemyById==='function'?liveEnemyById(q.targetId):state.enemies.find(e=>e.id===q.targetId&&e.hp>0&&!e.dormant));
+      if(!target)continue;
+      nextPt=target;segColor='#ef9186';isCombat=true;
+      drawTargetRingAt(target,'#ef9186',.38*qFade,1.15,true,.30);
+     }else if(q.type==='attackGroup'){
+      const targets=(q.targetIds||[]).map(id=>typeof targetableEnemyById==='function'?targetableEnemyById(id):(typeof liveEnemyById==='function'?liveEnemyById(id):state.enemies.find(e=>e.id===id&&e.hp>0&&!e.dormant))).filter(Boolean);
+      if(!targets.length)continue;
+      targets.sort((a,b)=>dist(anchor,a)-dist(anchor,b)||a.id-b.id);
+      nextPt=targets[0];segColor='#ef9186';isCombat=true;
+      for(const t of targets)drawTargetRingAt(t,'#f6b672',.48*qFade,1.25,true,.32);
+     }
+     if(!nextPt)continue;
+     const from=project(anchor.x,terrain(anchor.x,anchor.z)+.15,anchor.z);
+     const to=project(nextPt.x,terrain(nextPt.x,nextPt.z)+.15,nextPt.z);
+     fxCtx.save();
+     fxCtx.globalAlpha=(isCombat?.42:(q.type==='tactical'?.42:.34))*qFade;
+     fxCtx.strokeStyle=segColor;
+     fxCtx.lineWidth=.95+.65*scale;
+     fxCtx.setLineDash([3.5*scale,4.5*scale]);
+     fxCtx.beginPath();fxCtx.moveTo(from.x,from.y);fxCtx.lineTo(to.x,to.y);fxCtx.stroke();
+     fxCtx.restore();
+     if(!isCombat)drawDestRing(nextPt,'queued',.82*qFade);
+     anchor=nextPt;
+    }
    }
   }
  }
