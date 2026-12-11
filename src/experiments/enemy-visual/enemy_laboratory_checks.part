@@ -41,7 +41,7 @@ if(enemyLabTestMode)window.__ENEMY_VISUAL_LAB__={
    }
    return true;
   }),
-  triangles:parts.reduce((n,p)=>n+p.geometry.attributes.position.count/3,0)
+  triangles:parts.reduce((n,{geometry})=>n+(geometry.index?.count??geometry.attributes.position.count)/3,0)
  })),
  step:(dt=1/30,draw=true)=>{stepEnemyLaboratory();update(dt);updateEnemyOccupation();if(draw)render(null);},
  authority:enemyLabAuthority,

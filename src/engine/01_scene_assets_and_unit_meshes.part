@@ -314,19 +314,19 @@ const figureSphereMatrix=new THREE.Matrix4(),figureSphereRotation=new THREE.Quat
 const figurePartEuler=new THREE.Euler(0,0,0,'YXZ');
 const figureSpherePosition=new THREE.Vector3(),figureSphereScale=new THREE.Vector3();
 let instanceFigureSpheres=false,figureSphereInstanceCapacity=0;
-function growPaintedFigureBatch(geometry,previous,name){
+function growPaintedFigureBatch(geometry,previous,name,instanceColors=true){
  const capacity=previous?previous.instanceMatrix.count*2:32;
  const batch=new THREE.InstancedMesh(geometry,paintedVertexMaterial('#ffffff'),capacity);
  batch.name=name;
  // Match the individual meshes in both the camera and light views.
  batch.frustumCulled=false;
  batch.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
- batch.instanceColor=new THREE.InstancedBufferAttribute(new Float32Array(capacity*3),3)
+ if(instanceColors)batch.instanceColor=new THREE.InstancedBufferAttribute(new Float32Array(capacity*3),3)
   .setUsage(THREE.DynamicDrawUsage);
  batch.count=previous?.count??0;
  if(previous){
   batch.instanceMatrix.array.set(previous.instanceMatrix.array);
-  batch.instanceColor.array.set(previous.instanceColor.array);
+  if(instanceColors)batch.instanceColor.array.set(previous.instanceColor.array);
   scene.remove(previous);
   previous.dispose(); // Release the instance buffers, keeping the shared geometry and material.
  }

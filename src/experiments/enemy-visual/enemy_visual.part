@@ -18,7 +18,6 @@ const enemyVisualEyeRing=Array.from({length:12},(_,i)=>{
  const angle=i*Math.PI/6;
  return [Math.cos(angle),Math.sin(angle)];
 });
-const enemyVisualWhite=new THREE.Color(0xffffff);
 const enemyVisualModels=new Map(),enemyVisualBatches=new Map(),enemyVisualGroups=new Map();
 const enemyVisualExperimentalScales=Object.freeze({swift:1.10,wisp:1.50,brute:1.80});
 const enemyVisualScales={...enemyVisualExperimentalScales};
@@ -90,10 +89,11 @@ function buildEnemyVisualModel(kind){
     if(socket)face([aperture[i],socket[i],socket[next],aperture[next]],shell.body);
    }
   }
-  build({plate,box,eye,points,colors});
+  const index=build({plate,box,eye,points,colors});
   const geometry=new THREE.BufferGeometry();
   geometry.setAttribute('position',new THREE.Float32BufferAttribute(points,3));
   geometry.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+  if(index)geometry.setIndex(index);
   geometry.computeBoundingSphere();
   // The torso carries the head. The two alternating leg sections keep its
   // cast shadow attached to the planted pose; arms and equipment stay out.
@@ -107,7 +107,8 @@ function buildEnemyVisualModel(kind){
  }
  const external=enemyVisualExternalAssets[kind];
  if(external){
-  const floats=encoded=>new Float32Array(Uint8Array.from(atob(encoded),c=>c.charCodeAt(0)).buffer);
+  const bytes=encoded=>Uint8Array.from(atob(encoded),c=>c.charCodeAt(0)).buffer;
+  const floats=encoded=>new Float32Array(bytes(encoded));
   for(const part of external.parts){
    const [x,y,z]=part.pivot;
    section(x,y,z,({box,points,colors})=>{
@@ -120,6 +121,15 @@ function buildEnemyVisualModel(kind){
      colors.push(r*tone,g*tone,b*tone);
     }
     if(part.grip)paintSword(box,...part.grip);
+    if(!part.indices)return null;
+    const imported=new Uint16Array(bytes(part.indices));
+    if(!part.grip)return new THREE.BufferAttribute(imported,1);
+    // The authored sword keeps its face records and winding within the arm.
+    const added=(points.length-vertices.length)/3;
+    const indices=new Uint16Array(imported.length+added);
+    indices.set(imported);
+    for(let i=0;i<added;i++)indices[imported.length+i]=vertices.length/3+i;
+    return new THREE.BufferAttribute(indices,1);
    },part.grip?'sword':null,part.sole);
    results.at(-1).geometry.userData.meshySection=part.name;
    results.at(-1).geometry.userData.meshyModel=kind;
@@ -237,7 +247,7 @@ function enemyVisualStation(index,count,external,ratio,kind){
 function writeEnemyVisualPart(part,scale,x,y,z,pitch,scatter,yaw=0,roll=0){
  let batch=enemyVisualBatches.get(part.geometry);
  if(!batch||batch.count===batch.instanceMatrix.count){
-  batch=growPaintedFigureBatch(part.geometry,batch,'EN-VIS enemy section');
+  batch=growPaintedFigureBatch(part.geometry,batch,'EN-VIS enemy section',false);
   enemyVisualBatches.set(part.geometry,batch);
  }
  enemyVisualPosition.set(part.x*(1+scatter),part.y,part.z+scatter*.12).multiplyScalar(scale);
@@ -246,8 +256,7 @@ function writeEnemyVisualPart(part,scale,x,y,z,pitch,scatter,yaw=0,roll=0){
  enemyVisualLimb.setFromEuler(enemyVisualEuler.set(pitch,yaw,roll));
  enemyVisualLimb.premultiply(enemyVisualRoot);
  enemyVisualMatrix.compose(enemyVisualPosition,enemyVisualLimb,enemyVisualScale.setScalar(scale));
- batch.setMatrixAt(batch.count,enemyVisualMatrix);
- batch.setColorAt(batch.count++,enemyVisualWhite);
+ batch.setMatrixAt(batch.count++,enemyVisualMatrix);
  enemyVisualParts++;
 }
 
@@ -403,7 +412,6 @@ function finishEnemyVisualFrame(time,capture){
   batch.castShadow=shadowsEnabled&&geometry.userData.enemyShadowCaster;
   if(batch.castShadow)casters+=batch.count;
   uploadFigureSphereAttribute(batch.instanceMatrix,batch.count);
-  uploadFigureSphereAttribute(batch.instanceColor,batch.count);
  }
  if(capture){
   capture.stat('enemyVisualLiving',enemyVisualLiving);

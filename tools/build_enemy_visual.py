@@ -1,4 +1,4 @@
-"""Build the offline EN-VIS-01-OPT-01-A Solo laboratory from the shared engine."""
+"""Build the offline EN-VIS-01-OPT-01 Solo laboratory from the shared engine."""
 import argparse
 from base64 import b64encode
 import hashlib
@@ -12,7 +12,7 @@ from build import ENGINE_ORDER, source_revision  # noqa: E402
 from prepare_enemy_model import prepare_model  # noqa: E402
 
 LAB = ROOT / "src" / "experiments" / "enemy-visual"
-BUILD_ID = "EN-VIS-01-OPT-01-A"
+BUILD_ID = "EN-VIS-01-OPT-01"
 ARTIFACT = f"Veilwards_{BUILD_ID}_Solo.html"
 THREE_HASHES = {
     "three.core.min.js": "61ba0df005b05991361d040d8ff670e1aadfd0ce7aeebd1fdb0725957a8957de",
@@ -140,7 +140,7 @@ def build(three_directory, output):
     for archetype in ("Swift", "Wisp", "Brute"):
         asset = LAB / "assets" / f"Veilwards_{archetype}_RigidSections.glb"
         models[f"meshy-{archetype.lower()}"] = prepare_model(
-            asset, asset.with_suffix(".json"), attach_sword=archetype == "Wisp",
+            asset, asset.with_suffix(".json"), attach_sword=archetype == "Wisp", indexed=True,
         )
     experiment = "const enemyVisualExternalAssets=" + json.dumps(models, separators=(",", ":")) + ";\n"
     experiment += "\n".join((LAB / part).read_text(encoding="utf-8") for part in (

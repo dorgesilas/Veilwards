@@ -48,7 +48,7 @@ def pack(vectors):
     return b64encode(b"".join(struct.pack("<3f", *point) for point in vectors)).decode("ascii")
 
 
-def prepare_model(asset_path, metadata_path, *, attach_sword=False):
+def prepare_model(asset_path, metadata_path, *, attach_sword=False, indexed=False):
     payload = asset_path.read_bytes()
     meta = json.loads(metadata_path.read_text(encoding="utf-8"))
     gltf, binary = read_glb(payload)
@@ -90,12 +90,30 @@ def prepare_model(asset_path, metadata_path, *, attach_sword=False):
         px, py, pz = node["translation"]
         pivot = [px / height, (py - ground) / height, pz / height]
         normalized = [tuple(v / height for v in vertex) for vertex in positions]
+        remap = None
+        used = indices
+        if indexed:
+            # Match the exact float32 record used by the renderer. Retain
+            # COLOR_0 and normal splits even when positions coincide.
+            unique, distinct, candidate = {}, [], []
+            for vertex in indices:
+                record = struct.pack("<9f", *normalized[vertex], *colors[vertex], *normals[vertex])
+                if record not in unique:
+                    unique[record] = len(distinct)
+                    distinct.append(vertex)
+                candidate.append(unique[record])
+            # The runtime uploads position and baked RGB as Float32. Avoid
+            # an index buffer where the duplicate savings cannot pay for it.
+            if len(distinct) * 24 + len(candidate) * 2 < len(indices) * 24:
+                used, remap = distinct, candidate
         part = {
             "name": name, "pivot": pivot, "triangles": len(indices) // 3,
-            "positions": pack(normalized[i] for i in indices),
-            "colors": pack(colors[i] for i in indices),
-            "normals": pack(normals[i] for i in indices),
+            "positions": pack(normalized[i] for i in used),
+            "colors": pack(colors[i] for i in used),
+            "normals": pack(normals[i] for i in used),
         }
+        if remap is not None:
+            part["indices"] = b64encode(struct.pack(f"<{len(remap)}H", *remap)).decode("ascii")
         if name == "right_arm" and grip is not None:
             part["grip"] = [(coord - origin) / height for coord, origin in zip(grip, (px, py, pz), strict=True)]
         if name.endswith("_leg"):

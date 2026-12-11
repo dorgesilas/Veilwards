@@ -138,21 +138,22 @@ function enemyCombatStation(index,count,span,ratio,profile,front){
  // A shallow arc keeps the three Swift figures in reach. Depth is a
  // result of target distance and lateral spacing, not a permanent rear rank.
  const z=span-Math.sqrt(Math.max(.30**2,reach**2-x*x));
- const limit=Math.min(.82,.58*ratio+.08);
- const scale=Math.min(1,limit/Math.max(.001,Math.hypot(x,z)));
- if(!front)return [x*scale,z*scale];
+ if(!front){
+  const limit=Math.min(.82,.58*ratio+.08);
+  const scale=Math.min(1,limit/Math.max(.001,Math.hypot(x,z)));
+  return [x*scale,z*scale];
+ }
  // Flanks sit just behind the center of Swift's shallow fighting arc.
  const arcInset=count===3&&lane!==0?.06*ratio:0;
  return [x,Math.min(z,front.limit-arcInset)];
 }
 
-function chooseEnemyCombatGoal(e,m,home,claim,neighbors,alternates,tx,tz,heading,front){
+function chooseEnemyCombatGoal(e,m,home,claim,neighbors,alternates,tx,tz,cs,sn,front){
  const {off}=m,clearance=e.kind==='brute'?.52:.38;
  let best=Infinity;
  m.goalX=off.x;m.goalZ=off.z;
  for(const [side,back] of alternates){
-  const shift=localOff(side,back,heading);
-  const x=home.x+shift.x,z=home.z+shift.z;
+  const x=home.x+(side*cs+back*sn),z=home.z+(-side*sn+back*cs);
   if(front&&enemyForwardProjection(front,x,z)>front.limit+1e-8||
      x*x+z*z>.93**2||(x-tx)**2+(z-tz)**2<clearance**2||
      !occupationGroundOpen(e,x,z,off.x,off.z)||
@@ -198,6 +199,7 @@ function planEnemyOccupation(e,group,count,heading,target,external,ratio,rematch
  const stations=group.layout.soldiers;
  const members=group.members.filter(m=>m.visible);
  const front=group.frontage=target?enemyCombatFrontage(e,count,heading,span,external,ratio):null;
+ const cs=front?.z??Math.cos(heading),sn=front?.x??Math.sin(heading);
  group.forwardPreset=enemyLabOccupationPreset;
  stations.length=count;
  for(let index=0;index<count;index++){
@@ -216,7 +218,7 @@ function planEnemyOccupation(e,group,count,heading,target,external,ratio,rematch
    m.y=terrain(e.x+m.off.x,e.z+m.off.z);m.heading=heading;
    m.initialized=true;m.vx=m.vz=m.velocity=0;m.gait=0;m.localMoving=m.terrainHeld=false;
   }
-  if(count>1)assignCoordinatedStations({members,layout:group.layout},Math.cos(heading),Math.sin(heading));
+  if(count>1)assignCoordinatedStations({members,layout:group.layout},cs,sn);
   else members[0].stationSlot=0;
   group.heading=heading;
   group.nextRematch=time+.32;
@@ -230,7 +232,7 @@ function planEnemyOccupation(e,group,count,heading,target,external,ratio,rematch
   for(const m of members){
    const home=localOff(...stations[m.stationSlot],heading);
    m.detour=null;m.triedSidestep=false;
-   if(!chooseEnemyCombatGoal(e,m,home,claimed,neighbors,alternates,tx,tz,heading,front))group.blocked=true;
+   if(!chooseEnemyCombatGoal(e,m,home,claimed,neighbors,alternates,tx,tz,cs,sn,front))group.blocked=true;
    claimed.push(m);
   }
  }else for(const m of members){
@@ -245,9 +247,12 @@ function planEnemyOccupation(e,group,count,heading,target,external,ratio,rematch
 // For short steps, at most one cell edge on each axis can be crossed. Check the
 // intervening cell as well, which a midpoint can miss on a close diagonal.
 function enemyOccupationTerrainOpen(e,x,z,from){
- if(!occupationGroundOpen(e,x,z,from.x,from.z))return false;
  const ax=e.x+from.x,az=e.z+from.z,bx=e.x+x,bz=e.z+z;
  const col=Math.round(ax),row=Math.round(az),nextCol=Math.round(bx),nextRow=Math.round(bz);
+ if(blocked(nextCol,nextRow))return false;
+ // Terrain is constant inside a rounded grid cell.
+ if(col===nextCol&&row===nextRow)return true;
+ if(Math.abs(terrain(bx,bz)-terrain(ax,az))>.65)return false;
  if(col===nextCol||row===nextRow)return true;
  const crossX=(col+Math.sign(bx-ax)*.5-ax)/(bx-ax);
  const crossZ=(row+Math.sign(bz-az)*.5-az)/(bz-az);
@@ -276,6 +281,7 @@ function canAdvanceEnemyOccupation(e,m,group,x,z){
 
 function commitEnemyOccupationStep(m,group,x,z,dt){
  const {off}=m,{entity, motion:{limit}}=group;
+ if(x===off.x&&z===off.z&&m.vx===0&&m.vz===0){m.motionBlocked=false;return;}
  // The leash constrains the destination. It never projects a displayed figure.
  const stationDistance=Math.hypot(x,z);
  if(stationDistance>limit&&!m.terrainHeld&&off.x*off.x+off.z*off.z<=limit*limit){
@@ -420,11 +426,11 @@ function prepareEnemyOccupation(e,time,dt){
  const freshStrike=seen?.strikeAt>group.attackAt&&time-seen.strikeAt<=dt+1e-6;
  const struckAim=freshStrike&&seen.strikeTarget===aim;
  // Give a real strike precedence over a still-legal held target.
- const held=group.target;
+ const held=group.target,aimDistance=aim?dist(e,aim):0;
  const holding=eligible&&held?.hp>0&&held.alive!==false&&!held.retired&&
-  dist(e,held)<seen.range&&(held===aim||state.trainingEnemyAttacks&&!struckAim);
+  (held===aim?aimDistance:dist(e,held))<seen.range&&(held===aim||state.trainingEnemyAttacks&&!struckAim);
  const target=holding?held:eligible&&(struckAim||time-group.eligibleAt>=.10)?aim:null;
- const tx=target?target.x-e.x:0,tz=target?target.z-e.z:0,span=target?Math.hypot(tx,tz):0;
+ const tx=target?target.x-e.x:0,tz=target?target.z-e.z:0,span=target?(target===aim?aimDistance:Math.hypot(tx,tz)):0;
  const routeHeading=enemyOccupationDirection(e),heading=target?Math.atan2(tx,tz):routeHeading;
  const changed=group.target!==target;
  const configuration=roster||jump||group.external!==external||group.ratio!==ratio||
@@ -452,7 +458,7 @@ function prepareEnemyOccupation(e,time,dt){
   if(dx||dz)rememberEnemyOccupationTrail(e,group);
   // C09's local recovery budget is separate from the archetype's march pace.
   group.pace=enemyLabParityPace(e)??enemyMarchMaxSpeed(e);
-  const timeToHit=enemyOccupationTimeToStrike(e,group,aim,seen?.range,aim?dist(e,aim):0,dt);
+  const timeToHit=enemyOccupationTimeToStrike(e,group,aim,seen?.range,aimDistance,dt);
   const motion=enemyOccupationProfiles[e.kind];
   for(const m of group.members)if(m.visible)stepEnemyOccupationMember(e,m,group,dx,dz,dt,time,motion,aim,timeToHit);
  }
