@@ -4,6 +4,15 @@ const enemyLabReachPresets={legacy:1.10,experimental:1.42};
 const enemyLabCorrectionPresets=[1,.9,.8,.7];
 let enemyLabReachPreset='experimental',enemyLabMeleeReach=enemyLabReachPresets[enemyLabReachPreset];
 let enemyLabCorrectionScale=.8;
+const enemyLabOccupationPresets=['original','conservative','hold'];
+let enemyLabOccupationPreset='conservative';
+
+function enemyLabSetOccupation(preset){
+ if(!enemyLabOccupationPresets.includes(preset))return;
+ enemyLabOccupationPreset=preset;
+ $('enemyLabOccupation').value=preset;
+ dirty=true;
+}
 
 function enemyLabSetReach(preset){
  if(!Object.hasOwn(enemyLabReachPresets,preset)||preset===enemyLabReachPreset)return;
@@ -347,7 +356,7 @@ function stepEnemyLaboratory(){
 
 function startEnemyLaboratory(){
  stage.classList.add('enemy-visual-lab');
- document.querySelector('.brand small').textContent='EN-VIS-01 · ANIM-01-C03';
+ document.querySelector('.brand small').textContent='EN-VIS-01 · ANIM-01-C04';
  $('trainingPanel').setAttribute('aria-label','Enemy Visual Laboratory');
  $('trainingPanel').querySelector('.trainingPanelTop strong').textContent='ENEMY VISUAL LAB';
  $('trainingPanel').querySelector('.trainingPanelTop strong').title='Enemy Visual Training Ground';
@@ -367,7 +376,7 @@ function startEnemyLaboratory(){
   if(benchmarkRun)benchmarkFinishRun('mode-changed');
   $('enemyLabMode').value='full';setEnemyVisualMode('full');
   for(const [kind,id] of Object.entries(enemyLabModelFields)){$(id).value='meshy';setEnemyVisualModel(kind,'meshy');}
-  enemyLabSetScalePreset(true);enemyLabSetReach('experimental');enemyLabSetCorrection(.8);
+  enemyLabSetScalePreset(true);enemyLabSetReach('experimental');enemyLabSetCorrection(.8);enemyLabSetOccupation('conservative');
   $('enemyLabQuantity').value='1';enemyLabLineup();
  });
  $('enemyLabMode').onchange=()=>{
@@ -394,6 +403,10 @@ function startEnemyLaboratory(){
  $('enemyLabCorrection').onchange=()=>{
   if(!benchmarkRun)enemyLabSetCorrection(Number($('enemyLabCorrection').value));
   else $('enemyLabCorrection').value=String(enemyLabCorrectionScale);
+ };
+ $('enemyLabOccupation').onchange=()=>{
+  if(!benchmarkRun)enemyLabSetOccupation($('enemyLabOccupation').value);
+  else $('enemyLabOccupation').value=enemyLabOccupationPreset;
  };
  $('enemyLabReach').onchange=()=>{
   if(!benchmarkRun)enemyLabSetReach($('enemyLabReach').value);

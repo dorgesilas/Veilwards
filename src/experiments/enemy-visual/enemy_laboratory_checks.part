@@ -10,6 +10,7 @@ if(enemyLabTestMode)window.__ENEMY_VISUAL_LAB__={
  },
  batches:()=>[...enemyVisualBatches.values()], prepare:enemyLabPrepareScenario, focus:enemyLabFocus,
  draw:()=>render(null), lineup:enemyLabLineup, clear:enemyLabClear, hp:enemyLabSetHealth,
+ deploy:(archetype,type,position)=>recruit(0,archetype,type,{position}),
  fractions:enemyVisualExpectedModels, radius:navFootprintRadius,
  invincible:enemyLabSetInvincible, swordSweep:enemyVisualSwordSweep,
  state:()=>state, rig:benchmarkRig, environment:()=>benchmarkEnvironment(null),
@@ -20,7 +21,7 @@ if(enemyLabTestMode)window.__ENEMY_VISUAL_LAB__={
  })),
  occupation:e=>{
   const group=enemyVisualGroups.get(e.id);
-  return group?{target:group.target?.id??null,blocked:!!group.blocked,heading:group.heading}:null;
+  return group?{target:group.target?.id??null,blocked:!!group.blocked,heading:group.heading,frontage:group.frontage,planHeading:group.planHeading}:null;
  },
  allyPose:s=>[...(individualVisuals.get(s?.id)?.members.values()??[])].map(m=>({
   slot:m.slot,stationSlot:m.stationSlot,x:s.x+m.off.x,z:s.z+m.off.z,yaw:m.heading,phase:m.localPhase,gait:m.gait

@@ -1,9 +1,9 @@
 // Run the C09 march, occupation and recovery solvers at the lab's simulation cadence.
 // Enemy figures have their own stations and a world-space velocity at the draw root.
 const enemyOccupationProfiles=Object.freeze({
- swift:{turn:11.5,cycle:10,reach:.65,spread:.35},
- wisp:{turn:9,cycle:8.8,reach:.77,spread:.28},
- brute:{turn:6,cycle:7.6,reach:.84,spread:0}
+ swift:{turn:11.5,cycle:10,reach:.65,spread:.35,bodyDepth:.12},
+ wisp:{turn:9,cycle:8.8,reach:.77,spread:.28,bodyDepth:.17},
+ brute:{turn:6,cycle:7.6,reach:.84,spread:0,bodyDepth:.25}
 });
 let enemyOccupationTargets=new WeakMap(),enemyOccupationTime=-1,enemyOccupationNeighbors=null;
 const enemyOccupationCandidate={x:0,z:0};
@@ -39,7 +39,12 @@ function enemyOccupationGroup(e,profile){
   members:[],layout:{soldiers:[]},target:null,nextPlan:-Infinity,nextRematch:-Infinity,
   plans:0,travelling:false,trail:[{x:e.x,z:e.z}]};
  group.motion={
-  canMove:(m,x,z)=>canAdvanceEnemyOccupation(e,m,group,x,z),
+  canMove:(m,x,z)=>{
+   const front=group.frontage;
+   return (!front||enemyForwardProjection(front,x,z)<=
+    Math.max(front.limit,enemyForwardProjection(front,m.off.x,m.off.z))+1e-8)&&
+    canAdvanceEnemyOccupation(e,m,group,x,z);
+  },
   move:(m,x,z,dt)=>commitEnemyOccupationStep(m,group,x,z,dt)
  };
  for(let slot=0;slot<profile.count;slot++)group.members.push({
@@ -107,7 +112,25 @@ function enemyOccupationTimeToStrike(e,group,target,range,span,dt){
  return Math.max(approach,e.attack,0);
 }
 
-function enemyCombatStation(index,count,span,ratio,profile){
+function enemyForwardProjection(front,x,z){
+ return x*front.x+z*front.z;
+}
+
+function enemyCombatFrontage(e,count,heading,span,external,ratio){
+ if(enemyLabOccupationPreset==='original')return null;
+ let marchFront=0;
+ for(let slot=0;slot<count;slot++){
+  const [,depth]=enemyVisualStation(slot,count,external,ratio,e.kind);
+  marchFront=Math.max(marchFront,depth*ratio);
+ }
+ const bodyDepth=enemyOccupationProfiles[e.kind].bodyDepth*ratio;
+ const allowance=enemyLabOccupationPreset==='conservative'?.25*bodyDepth:0;
+ // Reserve room for the figure's body between its root and the front edge.
+ const limit=Math.min(marchFront+bodyDepth,span*.5)+allowance-bodyDepth;
+ return {x:Math.sin(heading),z:Math.cos(heading),limit,span};
+}
+
+function enemyCombatStation(index,count,span,ratio,profile,front){
  const width=clamp(profile.spread*ratio,0,.54);
  const reach=clamp(profile.reach+(ratio-1)*.14,.50,1.0);
  const lane=count===1?0:count===3?index-1:index*2-1;
@@ -117,23 +140,27 @@ function enemyCombatStation(index,count,span,ratio,profile){
  const z=span-Math.sqrt(Math.max(.30**2,reach**2-x*x));
  const limit=Math.min(.82,.58*ratio+.08);
  const scale=Math.min(1,limit/Math.max(.001,Math.hypot(x,z)));
- return [x*scale,z*scale];
+ if(!front)return [x*scale,z*scale];
+ // Flanks sit just behind the center of Swift's shallow fighting arc.
+ const arcInset=count===3&&lane!==0?.06*ratio:0;
+ return [x,Math.min(z,front.limit-arcInset)];
 }
 
-function chooseEnemyCombatGoal(e,m,home,claim,neighbors,alternates,tx,tz,heading){
+function chooseEnemyCombatGoal(e,m,home,claim,neighbors,alternates,tx,tz,heading,front){
  const {off}=m,clearance=e.kind==='brute'?.52:.38;
  let best=Infinity;
  m.goalX=off.x;m.goalZ=off.z;
  for(const [side,back] of alternates){
   const shift=localOff(side,back,heading);
   const x=home.x+shift.x,z=home.z+shift.z;
-  if(x*x+z*z>.93**2||(x-tx)**2+(z-tz)**2<clearance**2||
+  if(front&&enemyForwardProjection(front,x,z)>front.limit+1e-8||
+     x*x+z*z>.93**2||(x-tx)**2+(z-tz)**2<clearance**2||
      !occupationGroundOpen(e,x,z,off.x,off.z)||
      !occupationGroundOpen(e,(x+off.x)*.5,(z+off.z)*.5,off.x,off.z)||
      claim.some(other=>(x-other.goalX)**2+(z-other.goalZ)**2<.24**2))continue;
   // Prefer clear neighboring stations. Crowded groups still receive a
   // reachable goal instead of permanently yielding their entire front.
-  let score=side*side+back*back;
+  let score=side*side+back*back*(front?1.35:1);
   for(const near of neighbors){
    const overlap=near.clearance**2-(x-near.x)**2-(z-near.z)**2;
    if(overlap>0)score+=(near.reserved?6:1.6)*overlap;
@@ -170,9 +197,11 @@ function enemyOccupationLocalNeighbors(e,target,ratio){
 function planEnemyOccupation(e,group,count,heading,target,external,ratio,rematch,time,tx,tz,span){
  const stations=group.layout.soldiers;
  const members=group.members.filter(m=>m.visible);
+ const front=group.frontage=target?enemyCombatFrontage(e,count,heading,span,external,ratio):null;
+ group.forwardPreset=enemyLabOccupationPreset;
  stations.length=count;
  for(let index=0;index<count;index++){
-  if(target)stations[index]=enemyCombatStation(index,count,span,ratio,enemyOccupationProfiles[e.kind]);
+  if(target)stations[index]=enemyCombatStation(index,count,span,ratio,enemyOccupationProfiles[e.kind],front);
   else{
    const [x,z]=enemyVisualStation(index,count,external,ratio,e.kind);
    stations[index]=[x*ratio,z*ratio];
@@ -196,12 +225,12 @@ function planEnemyOccupation(e,group,count,heading,target,external,ratio,rematch
  group.planHeading=heading;
  if(target){
   const neighbors=enemyOccupationLocalNeighbors(e,target,ratio);
-  const alternates=neighbors.some(p=>p.reserved)?enemyOccupationCrowdAlternates:enemyOccupationAlternates;
+  const alternates=front||neighbors.some(p=>p.reserved)?enemyOccupationCrowdAlternates:enemyOccupationAlternates;
   const claimed=[];
   for(const m of members){
    const home=localOff(...stations[m.stationSlot],heading);
    m.detour=null;m.triedSidestep=false;
-   if(!chooseEnemyCombatGoal(e,m,home,claimed,neighbors,alternates,tx,tz,heading))group.blocked=true;
+   if(!chooseEnemyCombatGoal(e,m,home,claimed,neighbors,alternates,tx,tz,heading,front))group.blocked=true;
    claimed.push(m);
   }
  }else for(const m of members){
@@ -255,14 +284,23 @@ function commitEnemyOccupationStep(m,group,x,z,dt){
  let vx=(x-off.x)/dt,vz=(z-off.z)/dt;
  const requested=Math.hypot(vx,vz),cap=group.motion.speedLimit;
  if(requested>cap){vx*=cap/requested;vz*=cap/requested;}
- const dx=vx-m.vx,dz=vz-m.vz,change=Math.hypot(dx,dz);
  const velocityBudget=group.motion.acceleration*dt;
+ const front=group.frontage;
+ if(front&&!m.trailGoal){
+  const gap=Math.max(0,front.limit-enemyForwardProjection(front,off.x,off.z));
+  // Plan ahead for braking. Existing velocity still eases down if the
+  // boundary moves inward during combat or when the owner changes presets.
+  const speed=Math.sqrt(velocityBudget**2+2*group.motion.acceleration*gap)-velocityBudget;
+  const excess=enemyForwardProjection(front,vx,vz)-speed;
+  if(excess>0){vx-=front.x*excess;vz-=front.z*excess;}
+ }
+ const dx=vx-m.vx,dz=vz-m.vz,change=Math.hypot(dx,dz);
  if(change>velocityBudget){
   const scale=velocityBudget/change;
   vx=m.vx+dx*scale;vz=m.vz+dz*scale;
  }
  let stepX=vx*dt,stepZ=vz*dt;
- m.motionBlocked=(vx!==0||vz!==0)&&!group.motion.canMove(m,off.x+stepX,off.z+stepZ);
+ m.motionBlocked=(vx!==0||vz!==0)&&!canAdvanceEnemyOccupation(entity,m,group,off.x+stepX,off.z+stepZ);
  if(m.motionBlocked){
   let clear=0;
   if(!enemyOccupationTerrainOpen(entity,off.x+stepX,off.z+stepZ,off))m.terrainHeld=true;
@@ -278,14 +316,14 @@ function commitEnemyOccupationStep(m,group,x,z,dt){
     if(inward<0){stepX-=rx*inward;stepZ-=rz*inward;}
    }
    vx=stepX/dt;vz=stepZ/dt;
-   if(group.motion.canMove(m,off.x+stepX,off.z+stepZ))clear=1;
+   if(canAdvanceEnemyOccupation(entity,m,group,off.x+stepX,off.z+stepZ))clear=1;
   }
   // Keep the safe portion of a clipped step. Discarding the full step made
   // close siblings stop abruptly even when almost all the movement was clear.
   let blocked=1;
   for(let i=0;i<5&&clear<1;i++){
    const fraction=(clear+blocked)*.5;
-   if(group.motion.canMove(m,off.x+stepX*fraction,off.z+stepZ*fraction))clear=fraction;
+   if(canAdvanceEnemyOccupation(entity,m,group,off.x+stepX*fraction,off.z+stepZ*fraction))clear=fraction;
    else blocked=fraction;
   }
   vx*=clear;vz*=clear;
@@ -389,11 +427,13 @@ function prepareEnemyOccupation(e,time,dt){
  const tx=target?target.x-e.x:0,tz=target?target.z-e.z:0,span=target?Math.hypot(tx,tz):0;
  const routeHeading=enemyOccupationDirection(e),heading=target?Math.atan2(tx,tz):routeHeading;
  const changed=group.target!==target;
- const configuration=roster||jump||group.external!==external||group.ratio!==ratio;
+ const configuration=roster||jump||group.external!==external||group.ratio!==ratio||
+  !!target&&group.forwardPreset!==enemyLabOccupationPreset;
  const rematch=configuration||changed||time>=group.nextRematch&&Math.abs(angleDelta(group.heading,heading))>.55;
  const justDeparted=travelling&&!group.travelling,arrived=!travelling&&group.travelling;
  const moved=target&&((target.x-group.planX)**2+(target.z-group.planZ)**2>.35**2||
-  (e.x-group.planAnchorX)**2+(e.z-group.planAnchorZ)**2>.35**2);
+  (e.x-group.planAnchorX)**2+(e.z-group.planAnchorZ)**2>.35**2||
+  group.frontage&&span<group.frontage.span-.12);
  group.ratio=ratio;group.motion.limit=.98+Math.max(0,ratio-1)*.35;
  // Restore world position across anchor movement, including the last route snap.
  if(!jump)for(const m of group.members)if(m.visible&&m.initialized){m.off.x-=dx;m.off.z-=dz;}

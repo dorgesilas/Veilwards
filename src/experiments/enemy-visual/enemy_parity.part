@@ -100,6 +100,11 @@ function enemyLabDrawDiagnostics(){
  if(ally){const a=point(ally.x,ally.z);line(center,a,allyColor);mark(a,allyColor,5);}
  mark(center,enemyColor,5);
  fxCtx.setLineDash([]);
+ const front=group?.frontage;
+ if(front){
+  const x=e.x+front.x*front.limit,z=e.z+front.z*front.limit;
+  line(point(x-.65*front.z,z+.65*front.x),point(x+.65*front.z,z-.65*front.x),'#f1a4e8');
+ }
  const roots=[];
  for(const root of enemyLabDrawRoots.values()){
   const own=root.side==='enemy'&&root.army===e,other=root.side==='ally'&&root.army===ally;
@@ -117,6 +122,7 @@ function enemyLabDrawDiagnostics(){
  const lines=[e.kind+' #'+e.id+' · '+enemyLabDiagnosticStatus(e,seen,group,rejection),targetText+span+decision];
  if(rejection)lines.push('Last retaliation rejection · '+(rejection.reason==='outside'?'outside range at '+rejection.distance.toFixed(2):'invalid target')+' · '+age.toFixed(1)+' s ago');
  if(group?.target&&group.target!==realTarget&&dist(e,group.target)<range)lines.push('Visual occupation · ally #'+group.target.id);
+ if(front)lines.push('Forward station limit · '+front.limit.toFixed(2)+' tiles');
  if(roots.length)lines.push('Model speed / correction (tiles/s)  '+roots.map(root=>
   (root.slot+1)+'  '+Math.hypot(root.vx,root.vz).toFixed(2)+' / '+Math.hypot(root.cx,root.cz).toFixed(2)+(root.blocked?' ×':'')).join('    '));
  fxCtx.font='600 11px system-ui';fxCtx.textBaseline='top';
