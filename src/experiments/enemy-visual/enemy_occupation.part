@@ -252,14 +252,29 @@ function commitEnemyOccupationStep(m,group,x,z,dt){
   const scale=coordinatedAcceleration*dt/change;
   vx=m.vx+dx*scale;vz=m.vz+dz*scale;
  }
- const stepX=vx*dt,stepZ=vz*dt;
+ let stepX=vx*dt,stepZ=vz*dt;
  m.motionBlocked=(vx!==0||vz!==0)&&!group.motion.canMove(m,off.x+stepX,off.z+stepZ);
  if(m.motionBlocked){
+  let clear=0;
   if(!enemyOccupationTerrainOpen(entity,off.x+stepX,off.z+stepZ,off))m.terrainHeld=true;
+  else if(m.terrainHeld){
+   // Figures sharing a recovery trail can obstruct each other at a corner.
+   // Slide along the sibling's clearance only while recovering from terrain.
+   const clearance=(.20*group.ratio)**2;
+   for(const other of group.members){
+    if(other===m||!other.visible)continue;
+    const rx=off.x-other.off.x,rz=off.z-other.off.z,prior=rx*rx+rz*rz;
+    if(!prior||(rx+stepX)**2+(rz+stepZ)**2+1e-8>=Math.min(clearance,prior))continue;
+    const inward=(rx*stepX+rz*stepZ)/prior;
+    if(inward<0){stepX-=rx*inward;stepZ-=rz*inward;}
+   }
+   vx=stepX/dt;vz=stepZ/dt;
+   if(group.motion.canMove(m,off.x+stepX,off.z+stepZ))clear=1;
+  }
   // Keep the safe portion of a clipped step. Discarding the full step made
   // close siblings stop abruptly even when almost all the movement was clear.
-  let clear=0,blocked=1;
-  for(let i=0;i<5;i++){
+  let blocked=1;
+  for(let i=0;i<5&&clear<1;i++){
    const fraction=(clear+blocked)*.5;
    if(group.motion.canMove(m,off.x+stepX*fraction,off.z+stepZ*fraction))clear=fraction;
    else blocked=fraction;
