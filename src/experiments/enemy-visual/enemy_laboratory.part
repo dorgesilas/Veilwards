@@ -1,5 +1,26 @@
 // Local fixture controls and direct boot. The model module does not depend on this file.
 const enemyLabKinds=['swift','wisp','brute'];
+const enemyLabReachPresets={legacy:1.10,experimental:1.42};
+const enemyLabCorrectionPresets=[1,.9,.8,.7];
+let enemyLabReachPreset='experimental',enemyLabMeleeReach=enemyLabReachPresets[enemyLabReachPreset];
+let enemyLabCorrectionScale=.8;
+
+function enemyLabSetReach(preset){
+ if(!Object.hasOwn(enemyLabReachPresets,preset)||preset===enemyLabReachPreset)return;
+ enemyLabReachPreset=preset;
+ enemyLabMeleeReach=enemyLabReachPresets[preset];
+ // Invalidate observations and let the next authority tick revalidate committed
+ // attackers against the new reach. Keep earned hits and running cooldowns.
+ enemyOccupationTargets=new WeakMap();
+ enemyLabResetDrawTrace();
+ $('enemyLabReach').value=preset;
+ dirty=true;
+}
+function enemyLabSetCorrection(scale){
+ if(!enemyLabCorrectionPresets.includes(scale))return;
+ enemyLabCorrectionScale=scale;
+ $('enemyLabCorrection').value=String(scale);
+}
 const enemyLabMaxCount=200;
 let enemyLabGuardEngagements=new WeakMap();
 let enemyLabScript=null,enemyLabPickerKey='',enemyLabNextHud=0,enemyLabScaleBattle=null;
@@ -326,7 +347,7 @@ function stepEnemyLaboratory(){
 
 function startEnemyLaboratory(){
  stage.classList.add('enemy-visual-lab');
- document.querySelector('.brand small').textContent='EN-VIS-01 · ANIM-01-C02';
+ document.querySelector('.brand small').textContent='EN-VIS-01 · ANIM-01-C03';
  $('trainingPanel').setAttribute('aria-label','Enemy Visual Laboratory');
  $('trainingPanel').querySelector('.trainingPanelTop strong').textContent='ENEMY VISUAL LAB';
  $('trainingPanel').querySelector('.trainingPanelTop strong').title='Enemy Visual Training Ground';
@@ -346,7 +367,8 @@ function startEnemyLaboratory(){
   if(benchmarkRun)benchmarkFinishRun('mode-changed');
   $('enemyLabMode').value='full';setEnemyVisualMode('full');
   for(const [kind,id] of Object.entries(enemyLabModelFields)){$(id).value='meshy';setEnemyVisualModel(kind,'meshy');}
-  enemyLabSetScalePreset(true);$('enemyLabQuantity').value='1';enemyLabLineup();
+  enemyLabSetScalePreset(true);enemyLabSetReach('experimental');enemyLabSetCorrection(.8);
+  $('enemyLabQuantity').value='1';enemyLabLineup();
  });
  $('enemyLabMode').onchange=()=>{
   if(benchmarkRun){$('enemyLabMode').value=enemyVisualMode;return;}
@@ -369,6 +391,14 @@ function startEnemyLaboratory(){
   focusBattlefieldCanvas();
  };
  $('enemyLabTarget').onchange=enemyLabRefresh;
+ $('enemyLabCorrection').onchange=()=>{
+  if(!benchmarkRun)enemyLabSetCorrection(Number($('enemyLabCorrection').value));
+  else $('enemyLabCorrection').value=String(enemyLabCorrectionScale);
+ };
+ $('enemyLabReach').onchange=()=>{
+  if(!benchmarkRun)enemyLabSetReach($('enemyLabReach').value);
+  else $('enemyLabReach').value=enemyLabReachPreset;
+ };
  $('enemyLabOverlay').onchange=()=>{
   enemyLabDiagnostics=$('enemyLabOverlay').checked;
   enemyLabResetDrawTrace();dirty=true;

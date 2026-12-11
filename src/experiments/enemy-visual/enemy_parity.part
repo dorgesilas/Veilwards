@@ -80,7 +80,7 @@ function enemyLabDrawDiagnostics(){
  const sample=enemyOccupationTargets.get(e),seen=sample?.time===state.time?sample:null;
  const rejected=enemyLabGuardRejections.get(e),age=state.time-(rejected?.time??-Infinity);
  const rejection=seen?.reason==='passive'&&age<=2.2?rejected:null;
- const ally=rejection?.ally??enemyLabDiagnosticTarget(e,seen),range=seen?.range??1.1,group=enemyVisualGroups.get(e.id);
+ const ally=rejection?.ally??enemyLabDiagnosticTarget(e,seen),range=seen?.range??enemyLabMeleeReach,group=enemyVisualGroups.get(e.id);
  const point=(x,z)=>project(x,terrain(x,z)+.065,z);
  const mark=(p,color,r)=>{
   fxCtx.beginPath();fxCtx.arc(p.x,p.y,r,0,Math.PI*2);fxCtx.fillStyle=color;fxCtx.fill();
@@ -116,7 +116,7 @@ function enemyLabDrawDiagnostics(){
  const decision=Number.isFinite(seen?.distance)?' · checked '+seen.distance.toFixed(2):'';
  const lines=[e.kind+' #'+e.id+' · '+enemyLabDiagnosticStatus(e,seen,group,rejection),targetText+span+decision];
  if(rejection)lines.push('Last retaliation rejection · '+(rejection.reason==='outside'?'outside range at '+rejection.distance.toFixed(2):'invalid target')+' · '+age.toFixed(1)+' s ago');
- if(group?.target&&group.target!==realTarget)lines.push('Visual occupation · ally #'+group.target.id);
+ if(group?.target&&group.target!==realTarget&&dist(e,group.target)<range)lines.push('Visual occupation · ally #'+group.target.id);
  if(roots.length)lines.push('Model speed / correction (tiles/s)  '+roots.map(root=>
   (root.slot+1)+'  '+Math.hypot(root.vx,root.vz).toFixed(2)+' / '+Math.hypot(root.cx,root.cz).toFixed(2)+(root.blocked?' ×':'')).join('    '));
  fxCtx.font='600 11px system-ui';fxCtx.textBaseline='top';
@@ -178,6 +178,6 @@ function enemyLabStepParityMarch(e,dt){
  const speed=enemyLabParityPace(e);
  if(speed===undefined)return false;
  stepMarchRoute(e,dt,marchProfile(enemyLabScript.ally),speed);
- if(enemyLabDiagnostics)observeEnemyOccupationTarget(e,null,Infinity,1.1,'match');
+ if(enemyLabDiagnostics)observeEnemyOccupationTarget(e,null,Infinity,enemyLabMeleeReach,'match');
  return true;
 }

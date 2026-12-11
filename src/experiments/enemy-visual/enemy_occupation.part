@@ -253,11 +253,12 @@ function commitEnemyOccupationStep(m,group,x,z,dt){
   x*=limit/stationDistance;z*=limit/stationDistance;
  }
  let vx=(x-off.x)/dt,vz=(z-off.z)/dt;
- const requested=Math.hypot(vx,vz),cap=group.speedLimit;
+ const requested=Math.hypot(vx,vz),cap=group.motion.speedLimit;
  if(requested>cap){vx*=cap/requested;vz*=cap/requested;}
  const dx=vx-m.vx,dz=vz-m.vz,change=Math.hypot(dx,dz);
- if(change>coordinatedAcceleration*dt){
-  const scale=coordinatedAcceleration*dt/change;
+ const velocityBudget=group.motion.acceleration*dt;
+ if(change>velocityBudget){
+  const scale=velocityBudget/change;
   vx=m.vx+dx*scale;vz=m.vz+dz*scale;
  }
  let stepX=vx*dt,stepZ=vz*dt;
@@ -317,8 +318,12 @@ function enemyOccupationTrailGoal(e,m,group){
 }
 
 function stepEnemyOccupationMember(e,m,group,dx,dz,dt,time,profile,aim,timeToHit){
- const {off}=m,{travelling,motion,speedLimit}=group;
+ const {off}=m,{travelling,motion,pace}=group;
  const trailGoal=m.trailGoal=m.terrainHeld?enemyOccupationTrailGoal(e,m,group):null;
+ // Terrain escape keeps its C02 budget so a corner cannot strand a slowed figure.
+ const stationScale=motion.stationScale=trailGoal?1:enemyLabCorrectionScale;
+ const speedLimit=motion.speedLimit=travelling?pace+.45*stationScale:Math.min(pace+.45,1.35)*stationScale;
+ motion.acceleration=coordinatedAcceleration*(1+stationScale)*.5;
  if(travelling){
   // Drop the anchor feed-forward while recovering around a corner.
   stepLooseMarch(e,m,group.heading,trailGoal?0:dx,trailGoal?0:dz,time,dt,true,trailGoal,null,false,motion);
@@ -328,7 +333,7 @@ function stepEnemyOccupationMember(e,m,group,dx,dz,dt,time,profile,aim,timeToHit
   const candidate=enemyOccupationCandidate;
   candidate.x=off.x;candidate.z=off.z;
   const gx=trailGoal?.x??m.goalX,gz=trailGoal?.z??m.goalZ;
-  if(!advanceFormationOffset(e,candidate,gx,gz,dt,speedLimit,.38)&&
+  if(!advanceFormationOffset(e,candidate,gx,gz,dt,speedLimit,.38,stationScale)&&
      (gx-off.x)**2+(gz-off.z)**2>.02**2)m.terrainHeld=true;
   motion.move(m,candidate.x,candidate.z,dt);
  }
@@ -406,8 +411,7 @@ function prepareEnemyOccupation(e,time,dt){
  if(dt&&!jump){
   if(dx||dz)rememberEnemyOccupationTrail(e,group);
   // C09's local recovery budget is separate from the archetype's march pace.
-  const pace=enemyLabParityPace(e)??enemyMarchMaxSpeed(e);
-  group.speedLimit=travelling?pace+.45:Math.min(pace+.45,1.35);
+  group.pace=enemyLabParityPace(e)??enemyMarchMaxSpeed(e);
   const timeToHit=enemyOccupationTimeToStrike(e,group,aim,seen?.range,aim?dist(e,aim):0,dt);
   const motion=enemyOccupationProfiles[e.kind];
   for(const m of group.members)if(m.visible)stepEnemyOccupationMember(e,m,group,dx,dz,dt,time,motion,aim,timeToHit);

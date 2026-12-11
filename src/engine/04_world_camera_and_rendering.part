@@ -1592,8 +1592,9 @@ function stepLooseMarch(s,m,heading,dx,dz,t,dt,consolidated,waypoint,spread,stea
   const lateral=spread.layout.soldiers[m.stationSlot??m.slot][0];
   goalX+=lateral*spread.formationSpreadX;goalZ+=lateral*spread.formationSpreadZ;
  }
- let x=oldX+(goalX-oldX)*mix+dx*(1-mix)*.88;
- let z=oldZ+(goalZ-oldZ)*mix+dz*(1-mix)*.88;
+ const correction=mix*(motion?.stationScale??1);
+ let x=oldX+(goalX-oldX)*correction+dx*(1-mix)*.88;
+ let z=oldZ+(goalZ-oldZ)*correction+dz*(1-mix)*.88;
  // An adapter may commit the shared march proposal with its own displacement budget.
  if(motion){motion.move(m,x,z,dt);return;}
  if(x*x+z*z>limit*limit){const scale=limit/Math.hypot(x,z);x*=scale;z*=scale;}
@@ -1667,10 +1668,10 @@ function stepFormationSpread(group,stance,heading,dt){
 
 // Viewer-local motion toward the authored station. A blocked step keeps its
 // destination so an unobstructed route can resume without a replan.
-function advanceFormationOffset(s,off,gx,gz,dt,speed,minSpeed=.55){
+function advanceFormationOffset(s,off,gx,gz,dt,speed,minSpeed=.55,response=1){
  const dx=gx-off.x,dz=gz-off.z,distance2=dx*dx+dz*dz;
  if(distance2<=1e-10||dt<=0)return 0;
- const distance=Math.sqrt(distance2),step=Math.min(distance,dt*Math.min(speed,minSpeed+6*distance));
+ const distance=Math.sqrt(distance2),step=Math.min(distance,dt*Math.min(speed,response*(minSpeed+6*distance)));
  const x=off.x+dx*step/distance,z=off.z+dz*step/distance;
  if(!occupationGroundOpen(s,x,z,off.x,off.z))return 0;
  off.x=x;off.z=z;
@@ -2142,7 +2143,8 @@ function stepCoordinated(s,m,group,hero,target,dt,marching,waypoint,speedLimit=m
   else m.velocity=0;
  }else if(dt>0){
   const distance=Math.sqrt(distance2);
-  const speed=Math.min(speedLimit,.38+6*distance,(m.velocity||0)+coordinatedAcceleration*dt);
+  const speed=Math.min(speedLimit,(motion?.stationScale??1)*(.38+6*distance),
+   (m.velocity||0)+(motion?.acceleration??coordinatedAcceleration)*dt);
   const step=Math.min(distance,speed*dt),ux=dx/distance,uz=dz/distance;
   const x=off.x+ux*step,z=off.z+uz*step;
   const clearanceHero=m.isBanner&&group.members.size===1?null:hero;
