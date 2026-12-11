@@ -1,0 +1,65 @@
+{
+  "buildId": "CAM-ROUTE-01-C02",
+  "title": "Veilwards \u2014 CAM-ROUTE-01-C02 Experimental Playables (RTS Command Cohesion, Visual Readability & Route Confirmation)",
+  "status": "experimental-owner-acceptance",
+  "productionRelease": false,
+  "sourceBranch": "feature/cam-route-01-expedition-branching",
+  "sourceCommit": "a07c118d46bd81a7a70a0b14b8a1b4f84dcd0069",
+  "parentBaselineCommit": "724b7e790b3515c8badc164625ca83e701d68a2e",
+  "runtimeTree": "e760e588a0c1e6b330b04f543de01b65fca63764",
+  "checkpointTag": "checkpoint/cam-route-01-c02",
+  "compatibility": {
+    "protocol": 438,
+    "wireVersion": 10,
+    "campaignRouteVersion": 1,
+    "wireExtensions": "optional additive moveGoalsById (moving squads only) and returningEnemyIds (returning Point Control defenders only)"
+  },
+  "artifacts": {
+    "Veilwards_CAM-ROUTE-01-C02_Solo.html": {
+      "bytes": 1356336,
+      "sha256": "0a42f52c0c2db609703ec565c23b86ccf590453bb5bdeb9080b082ed8504e50c"
+    },
+    "Veilwards_CAM-ROUTE-01-C02_Itch_Multiplayer.zip": {
+      "bytes": 372109,
+      "sha256": "9404e1cfc406bb7705c7f66fb4a536edee166e24f24b9f124e88b3e55f9b98ee"
+    }
+  },
+  "screenshots": {
+    "screenshots/c02_01_beachhead_no_spoilers.png": {
+      "bytes": 512994,
+      "sha256": "9d43254623ee0503e95ec54ac77aa10933ac4030757c0bad8ff520c51d8f5bec"
+    },
+    "screenshots/c02_02_coordinated_attack_group.png": {
+      "bytes": 519284,
+      "sha256": "77477e29fb2fbb5a8ff360c2577bb1c9eb541a46906dd8d19f91541a779c1ca5"
+    },
+    "screenshots/c02_03_04_cards_and_tactical_dock.png": {
+      "bytes": 513899,
+      "sha256": "d02ba8ad73f2989d7c82aec4646787621299071c5356d63bbff7b1c42a32cddb"
+    },
+    "screenshots/c02_05_route_draft_confirm_desktop.png": {
+      "bytes": 250958,
+      "sha256": "7e2ecdf24f078e2369b52e29f99d2321860b3323960a19a28fd7acc909663a57"
+    },
+    "screenshots/c02_05_route_draft_confirm_mobile.png": {
+      "bytes": 90360,
+      "sha256": "c3e4dd4d78ee3e11eb023e3e2418ba6bb4b8ee2c1490d7b590c6056c4fd4f58a"
+    },
+    "screenshots/c02_06_07_after_path_fade.png": {
+      "bytes": 497591,
+      "sha256": "16e54a3e3e2e4eaf67c4866c14f80ec3e614faff52ddf16a81e651fa33a169c4"
+    },
+    "screenshots/c02_06_07_rings_and_brief_path.png": {
+      "bytes": 497491,
+      "sha256": "31fb17a80888e24ff8ce120c20d375be0aa0c3c235c3fa4d0c2107b173ba6d0a"
+    }
+  },
+  "verification": {
+    "regression": "1147/1147 pass",
+    "benchmarks": "32/32 pass",
+    "batch1NumericalParity": "exact pass",
+    "specializedNodeSuites": "51/51 pass (cam-route-01-c02, cam-route-01, cam-arch-01, coordinated-marching, navigation-occupancy, rts-ctrl-01, combined-anim-nav-campaign) + individual-animation.mjs pass",
+    "chromiumBrowserSuites": "20/20 pass (cam-route-01-c02, cam-route-01, act1-coop, act1-campaign, rts-ctrl-01, point-control)",
+    "physicalMultiplayerAndDeviceAcceptance": "outstanding (automated local WebRTC and headless/SwiftShader Chromium only)"
+  }
+}
