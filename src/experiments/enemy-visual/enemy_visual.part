@@ -95,7 +95,9 @@ function buildEnemyVisualModel(kind){
   geometry.setAttribute('position',new THREE.Float32BufferAttribute(points,3));
   geometry.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
   geometry.computeBoundingSphere();
-  geometry.userData.enemyShadowCaster=results.length===0;
+  // The torso carries the head. The two alternating leg sections keep its
+  // cast shadow attached to the planted pose; arms and equipment stay out.
+  geometry.userData.enemyShadowCaster=results.length===0||results.length%2===1;
   results.push({x,y,z,geometry,equipment,sole});
  }
  function paintSword(box,x,y,z){
