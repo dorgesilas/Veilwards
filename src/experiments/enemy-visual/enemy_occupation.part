@@ -9,6 +9,7 @@ let enemyOccupationTargets=new WeakMap(),enemyOccupationTime=-1,enemyOccupationN
 const enemyOccupationCandidate={x:0,z:0};
 const enemyOccupationAnchor={x:0,z:0};
 const enemyOccupationAlternates=[[0,0],[-.15,0],[.15,0],[0,-.18],[-.15,-.18],[.15,-.18]];
+const enemyOccupationCrowdAlternates=[...enemyOccupationAlternates,[-.30,0],[.30,0],[0,-.34],[-.30,-.23],[.30,-.23]];
 
 function observeEnemyOccupationTarget(enemy,target,distance,range,reason){
  if(!enemyVisualProfiles[enemy.kind]||enemyVisualMode!=='full'&&!enemyLabDiagnostics)return;
@@ -119,11 +120,11 @@ function enemyCombatStation(index,count,span,ratio,profile){
  return [x*scale,z*scale];
 }
 
-function chooseEnemyCombatGoal(e,m,home,claim,neighbors,tx,tz,heading){
+function chooseEnemyCombatGoal(e,m,home,claim,neighbors,alternates,tx,tz,heading){
  const {off}=m,clearance=e.kind==='brute'?.52:.38;
  let best=Infinity;
  m.goalX=off.x;m.goalZ=off.z;
- for(const [side,back] of enemyOccupationAlternates){
+ for(const [side,back] of alternates){
   const shift=localOff(side,back,heading);
   const x=home.x+shift.x,z=home.z+shift.z;
   if(x*x+z*z>.93**2||(x-tx)**2+(z-tz)**2<clearance**2||
@@ -135,7 +136,7 @@ function chooseEnemyCombatGoal(e,m,home,claim,neighbors,tx,tz,heading){
   let score=side*side+back*back;
   for(const near of neighbors){
    const overlap=near.clearance**2-(x-near.x)**2-(z-near.z)**2;
-   if(overlap>0)score+=1.6*overlap;
+   if(overlap>0)score+=(near.reserved?6:1.6)*overlap;
   }
   if(score<best){m.goalX=x;m.goalZ=z;best=score;}
   if(best===0)break;
@@ -143,9 +144,9 @@ function chooseEnemyCombatGoal(e,m,home,claim,neighbors,tx,tz,heading){
  return Number.isFinite(best);
 }
 
-function enemyOccupationLocalNeighbors(e,target){
- // The shared grid contains authoritative anchors. The allied visual
- // caches are advanced by rendering and must not feed this tick controller.
+function enemyOccupationLocalNeighbors(e,target,ratio){
+ // Consider reservations only from earlier enemy groups on this tick. Allied
+ // visual caches advance in rendering and must not feed this controller.
  const cells=enemyOccupationNeighbors??=occupationNeighborGrid(),points=[];
  const row=Math.floor(e.z/2),column=Math.floor(e.x/2);
  let budget=20;
@@ -153,8 +154,14 @@ function enemyOccupationLocalNeighbors(e,target){
   for(const other of cells.get(x+z*32)??[]){
    if(!budget--||points.length>=8)return points;
    const dx=other.x-e.x,dz=other.z-e.z;
-   if(other!==e&&other!==target&&dx*dx+dz*dz<1.65**2)
-    points.push({x:dx,z:dz,clearance:other.kind==='brute'?.40:.30});
+   const distance2=dx*dx+dz*dz;
+   if(other===e||other===target||distance2>=1.65**2)continue;
+   const peer=other.kind&&other.id<e.id&&distance2<1.10**2?enemyVisualGroups.get(other.id):null;
+   if(peer?.entity===other&&peer.target){
+    const clearance=clamp(.115*(peer.ratio+ratio),.24,.40);
+    for(const m of peer.members)if(m.visible&&points.length<8)
+     points.push({x:dx+m.goalX,z:dz+m.goalZ,clearance,reserved:true});
+   }else points.push({x:dx,z:dz,clearance:other.kind==='brute'?.40:.30,reserved:false});
   }
  }
  return points;
@@ -188,12 +195,13 @@ function planEnemyOccupation(e,group,count,heading,target,external,ratio,rematch
  group.blocked=group.stalled=false;
  group.planHeading=heading;
  if(target){
-  const neighbors=enemyOccupationLocalNeighbors(e,target);
+  const neighbors=enemyOccupationLocalNeighbors(e,target,ratio);
+  const alternates=neighbors.some(p=>p.reserved)?enemyOccupationCrowdAlternates:enemyOccupationAlternates;
   const claimed=[];
   for(const m of members){
    const home=localOff(...stations[m.stationSlot],heading);
    m.detour=null;m.triedSidestep=false;
-   if(!chooseEnemyCombatGoal(e,m,home,claimed,neighbors,tx,tz,heading))group.blocked=true;
+   if(!chooseEnemyCombatGoal(e,m,home,claimed,neighbors,alternates,tx,tz,heading))group.blocked=true;
    claimed.push(m);
   }
  }else for(const m of members){
