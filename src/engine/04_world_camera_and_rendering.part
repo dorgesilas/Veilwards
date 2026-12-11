@@ -1566,9 +1566,9 @@ function continuousOccupationCue(m,opening,committed,target,t){
 }
 
 const looseMarchLimits={regiment:1.45,hero:.98};
-function beginLooseMarch(s,m,t,steadyRegiment=false){
+function beginLooseMarch(s,m,t,steadyRegiment=false,limit=looseMarchLimits[s.archetype]){
  const {off,gesture}=m,regiment=s.archetype==='regiment';
- const max=looseMarchLimits[s.archetype]-.20,scale=Math.min(regiment?(steadyRegiment?1:1.14):1.04,
+ const max=limit-.20,scale=Math.min(regiment?(steadyRegiment?1:1.14):1.04,
   max/Math.max(.001,Math.hypot(off.x,off.z)));
  m.marchX=off.x*scale;m.marchZ=off.z*scale;
  const activity=Math.max(Math.abs(gesture.swing),gesture.draw,gesture.cast);
@@ -1576,11 +1576,12 @@ function beginLooseMarch(s,m,t,steadyRegiment=false){
  m.detour=null;m.velocity=0;
 }
 
-function stepLooseMarch(s,m,heading,dx,dz,t,dt,consolidated,waypoint,spread,steadyRegiment=false){
- const {off}=m,limit=looseMarchLimits[s.archetype];
- const oldX=off.x-dx,oldZ=off.z-dz;
+function stepLooseMarch(s,m,heading,dx,dz,t,dt,consolidated,waypoint,spread,steadyRegiment=false,motion){
+ const {off}=m,limit=motion?.limit??looseMarchLimits[s.archetype];
+ const oldX=motion?off.x:off.x-dx,oldZ=motion?off.z:off.z-dz;
  const lag=oldX*oldX+oldZ*oldZ;
  if(t<m.departAt&&lag<(limit-.10)**2){
+  if(motion){motion.move(m,oldX,oldZ,dt);return;}
   off.x=oldX;off.z=oldZ;m.localMoving=false;
   return;
  }
@@ -1593,6 +1594,8 @@ function stepLooseMarch(s,m,heading,dx,dz,t,dt,consolidated,waypoint,spread,stea
  }
  let x=oldX+(goalX-oldX)*mix+dx*(1-mix)*.88;
  let z=oldZ+(goalZ-oldZ)*mix+dz*(1-mix)*.88;
+ // An adapter may commit the shared march proposal with its own displacement budget.
+ if(motion){motion.move(m,x,z,dt);return;}
  if(x*x+z*z>limit*limit){const scale=limit/Math.hypot(x,z);x*=scale;z*=scale;}
  if(!occupationOpen(s,x,z,oldX,oldZ,null,m.profile)){
   if(lag<=limit*limit){x=oldX;z=oldZ;}
@@ -2120,7 +2123,8 @@ function followFormationCentroid(s,m,group,hero,t,stable){
  m.goalX=bx;m.goalZ=bz;m.detour=null;m.triedSidestep=false;
 }
 
-function stepCoordinated(s,m,group,hero,target,dt,marching,waypoint,speedLimit=m.isBanner?1.5:m.profile.step){
+const coordinatedAcceleration=8;
+function stepCoordinated(s,m,group,hero,target,dt,marching,waypoint,speedLimit=m.isBanner?1.5:m.profile.step,motion){
  const off=m.off;
  let gx=waypoint?.x??m.detour?.x??m.goalX,gz=waypoint?.z??m.detour?.z??m.goalZ;
  if(group.formationSpread&&!m.isBanner&&!m.detour){
@@ -2134,26 +2138,30 @@ function stepCoordinated(s,m,group,hero,target,dt,marching,waypoint,speedLimit=m
  let moved=0;
  if(distance2<=.018**2){
   m.detour=null;
-  m.velocity=0;
+  if(motion)motion.move(m,off.x,off.z,dt);
+  else m.velocity=0;
  }else if(dt>0){
   const distance=Math.sqrt(distance2);
-  const speed=Math.min(speedLimit,.38+6*distance,(m.velocity||0)+8*dt);
+  const speed=Math.min(speedLimit,.38+6*distance,(m.velocity||0)+coordinatedAcceleration*dt);
   const step=Math.min(distance,speed*dt),ux=dx/distance,uz=dz/distance;
   const x=off.x+ux*step,z=off.z+uz*step;
   const clearanceHero=m.isBanner&&group.members.size===1?null:hero;
-  if(canMoveOccupation(s,m,x,z,group,clearanceHero,target)){
-   off.x=x;off.z=z;moved=step;m.velocity=step/dt;
+  if(motion?motion.canMove(m,x,z):canMoveOccupation(s,m,x,z,group,clearanceHero,target)){
+   if(motion)motion.move(m,x,z,dt);
+   else{off.x=x;off.z=z;moved=step;m.velocity=step/dt;}
   }else if(waypoint){
    m.heroYield=null;m.velocity=0;
   }else{
-   m.velocity=0;
+   if(motion)motion.move(m,off.x,off.z,dt);
+   else m.velocity=0;
    if(!m.triedSidestep){
     m.triedSidestep=true;
     const side=m.slot%2?1:-1;
     for(const sign of [side,-side]){
      const sx=off.x+.055*ux+.17*uz*sign,sz=off.z+.055*uz-.17*ux*sign;
-     if(canMoveOccupation(s,m,sx,sz,group,clearanceHero,target)&&
-        canMoveOccupation(s,m,(sx+off.x)*.5,(sz+off.z)*.5,group,clearanceHero,target)){
+     const mx=(sx+off.x)*.5,mz=(sz+off.z)*.5;
+     if(motion?motion.canMove(m,sx,sz)&&motion.canMove(m,mx,mz):
+        canMoveOccupation(s,m,sx,sz,group,clearanceHero,target)&&canMoveOccupation(s,m,mx,mz,group,clearanceHero,target)){
       m.detour={x:sx,z:sz};break;
      }
     }
@@ -2164,6 +2172,7 @@ function stepCoordinated(s,m,group,hero,target,dt,marching,waypoint,speedLimit=m
    }
   }
  }
+ if(motion)return;
  m.localMoving=moved>.001&&m.velocity>.11;
  if(moved)m.localPhase=(m.localPhase+moved*17)%(Math.PI*2);
  const aim=target?Math.atan2(target.x-s.x-off.x,target.z-s.z-off.z):

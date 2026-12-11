@@ -1,4 +1,4 @@
-"""Build the offline EN-VIS-01-ANIM-01-C01 Solo laboratory from the shared engine."""
+"""Build the offline EN-VIS-01-ANIM-01-C02 Solo laboratory from the shared engine."""
 import argparse
 from base64 import b64encode
 import hashlib
@@ -12,7 +12,7 @@ from build import ENGINE_ORDER, source_revision  # noqa: E402
 from prepare_enemy_model import prepare_model  # noqa: E402
 
 LAB = ROOT / "src" / "experiments" / "enemy-visual"
-BUILD_ID = "EN-VIS-01-ANIM-01-C01"
+BUILD_ID = "EN-VIS-01-ANIM-01-C02"
 ARTIFACT = f"Veilwards_{BUILD_ID}_Solo.html"
 THREE_HASHES = {
     "three.core.min.js": "61ba0df005b05991361d040d8ff670e1aadfd0ce7aeebd1fdb0725957a8957de",
@@ -81,11 +81,44 @@ def build(three_directory, output):
     )
     engine = one_replace(
         engine, " drawManualTargetOrder();",
-        " enemyLabDrawScaleLabels();\n drawManualTargetOrder();",
+        " enemyLabDrawScaleLabels();\n enemyLabDrawDiagnostics();\n drawManualTargetOrder();",
+    )
+    engine = one_replace(engine, "const RENDER_INTERVAL_MS=1000/60;", "let RENDER_INTERVAL_MS=1000/60;")
+    engine = one_replace(
+        engine, "if(state.phase!=='showcase')presentGameplayAppearance();",
+        "if(enemyLabDiagnostics)enemyLabBeginDraw();\n if(state.phase!=='showcase')presentGameplayAppearance();",
+    )
+    engine = one_replace(
+        engine, "  soldier(x+off.x+dx+vd.x*lunge,stationY",
+        "  if(enemyLabDiagnostics)enemyLabRememberRoot('ally',s,i,gx+vd.x*lunge,gz+vd.z*lunge,individual);\n"
+        "  soldier(x+off.x+dx+vd.x*lunge,stationY",
+    )
+    engine = one_replace(
+        engine, "  soldier(x+off.x+vd.x*shift,y,",
+        "  if(enemyLabDiagnostics)enemyLabRememberRoot('ally',s,'hero',s.x+off.x+vd.x*shift,s.z+off.z+vd.z*shift);\n"
+        "  soldier(x+off.x+vd.x*shift,y,",
+    )
+    engine = one_replace(
+        engine, " soldier(x+dir.x*lunge,y-.85*tileCompressionAt",
+        " if(enemyLabDiagnostics)enemyLabRememberRoot('enemy',e,0,e.x+dir.x*lunge,e.z+dir.z*lunge);\n"
+        " soldier(x+dir.x*lunge,y-.85*tileCompressionAt",
+    )
+    engine = one_replace(
+        engine, " if(state.training&&e.trainingPatrol){trainingStepPatrolEnemy(e,dt);continue;}",
+        " if(state.training&&enemyLabStepParityMarch(e,dt))continue;\n"
+        " if(state.training&&e.trainingPatrol){trainingStepPatrolEnemy(e,dt);continue;}",
+    )
+    engine = one_replace(
+        engine, " if(guarding&&!attacker){e.route=[];",
+        " if(guarding&&!attacker){\n"
+        "  if(enemyLabDiagnostics)enemyLabObserveGuard(e,meleeRange);\n"
+        "  e.route=[];",
     )
     engine = one_replace(
         engine, " const t=near||(state.training?null:{...CRYSTAL_TILE,beacon:true});if(!t){e.route=[];continue;}const d=dist(e,t);",
-        " const t=near||(state.training?null:{...CRYSTAL_TILE,beacon:true});if(!t){e.route=[];continue;}const d=dist(e,t);"
+        " const t=near||(state.training?null:{...CRYSTAL_TILE,beacon:true});\n"
+        " if(!t){if(enemyLabDiagnostics)observeEnemyOccupationTarget(e,null,Infinity,meleeRange,'invalid');e.route=[];continue;}\n"
+        " const d=dist(e,t);"
         "\n if(!t.beacon)observeEnemyOccupationTarget(e,t,d,meleeRange);",
     )
     engine = one_replace(
@@ -107,7 +140,7 @@ def build(three_directory, output):
         )
     experiment = "const enemyVisualExternalAssets=" + json.dumps(models, separators=(",", ":")) + ";\n"
     experiment += "\n".join((LAB / part).read_text(encoding="utf-8") for part in (
-        "enemy_visual.part", "enemy_occupation.part", "enemy_laboratory.part", "enemy_laboratory_checks.part",
+        "enemy_visual.part", "enemy_occupation.part", "enemy_laboratory.part", "enemy_parity.part", "enemy_laboratory_checks.part",
     ))
     engine = one_replace(
         engine, "scheduleFrame();\n})();",

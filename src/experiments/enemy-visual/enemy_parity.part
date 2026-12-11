@@ -1,0 +1,183 @@
+// Optional laboratory exercises and read-only draw diagnostics.
+let enemyLabDiagnostics=false,enemyLabDrawTime=-1,enemyLabDrawDt=0,enemyLabDrawBattle=null;
+let enemyLabDrawRoots=new Map(),enemyLabPreviousRoots=new Map(),enemyLabGuardRejections=new WeakMap();
+const enemyLabRangeCircle=Array.from({length:49},(_,i)=>{
+ const angle=i*Math.PI/24;
+ return {x:Math.cos(angle),z:Math.sin(angle)};
+});
+
+function enemyLabRememberGuardRejection(enemy,ally,distance,range){
+ const previous=enemyLabGuardRejections.get(enemy);
+ if(previous?.time===state.time&&previous.distance<=distance)return;
+ const valid=enemyLabGuardCanTarget(ally)&&state.squads.includes(ally);
+ enemyLabGuardRejections.set(enemy,{ally,distance,time:state.time,reason:valid&&distance>=range?'outside':'invalid'});
+}
+
+function enemyLabObserveGuard(enemy,range){
+ observeEnemyOccupationTarget(enemy,null,Infinity,range,'passive');
+}
+
+function enemyLabResetDrawTrace(){
+ enemyLabDrawTime=-1;enemyLabDrawBattle=null;
+ enemyLabDrawRoots.clear();enemyLabPreviousRoots.clear();
+ enemyLabGuardRejections=new WeakMap();
+}
+
+function enemyLabBeginDraw(){
+ if(enemyLabDrawBattle!==state)enemyLabResetDrawTrace();
+ enemyLabDrawBattle=state;
+ const previous=enemyLabPreviousRoots;
+ enemyLabPreviousRoots=enemyLabDrawRoots;enemyLabDrawRoots=previous;
+ enemyLabDrawRoots.clear();
+ enemyLabDrawDt=enemyLabDrawTime<0?0:state.time-enemyLabDrawTime;
+ enemyLabDrawTime=state.time;
+}
+
+function enemyLabRememberRoot(side,army,slot,x,z,member){
+ const key=side+':'+army.id+':'+slot,previous=enemyLabPreviousRoots.get(key);
+ const displayed=previous?.army===army&&enemyLabDrawDt>0;
+ const vx=displayed?(x-previous.x)/enemyLabDrawDt:0,vz=displayed?(z-previous.z)/enemyLabDrawDt:0;
+ const cx=displayed?vx-(army.x-previous.ax)/enemyLabDrawDt:0;
+ const cz=displayed?vz-(army.z-previous.az)/enemyLabDrawDt:0;
+ const waypoint=member?.trailGoal??member?.detour;
+ enemyLabDrawRoots.set(key,{side,army,slot,x,z,ax:army.x,az:army.z,vx,vz,cx,cz,
+  gx:army.x+(waypoint?.x??member?.goalX??x-army.x),
+  gz:army.z+(waypoint?.z??member?.goalZ??z-army.z),blocked:member?.motionBlocked});
+}
+
+function enemyLabDiagnosticTarget(e,seen){
+ if(seen?.target)return seen.target;
+ let nearest=null,distance=Infinity;
+ for(const s of state.squads){
+  if(!enemyLabGuardCanTarget(s))continue;
+  const d=dist(e,s);
+  if(d<distance){nearest=s;distance=d;}
+ }
+ return nearest;
+}
+
+function enemyLabDiagnosticStatus(e,seen,group,rejection){
+ if(e.hp<=0||seen?.reason==='invalid')return 'Invalid target or defeated enemy';
+ if(seen?.reason==='passive')return rejection?'Passive · no eligible attacker':'Passive and unprovoked';
+ if(seen?.reason==='match')return 'Matched march';
+ if(seen?.target&&!seen.eligible){
+  if(e.navHostileBlocked)return 'Outside authoritative range · route blocked';
+  return e.route?.length?'Pursuing · outside authoritative range':'Outside authoritative range';
+ }
+ if(seen?.eligible){
+  if(group?.members.some(m=>m.visible&&m.preparation>.05))return 'Preparing attack';
+  if(e.attackPulse>0)return 'Engaged · striking';
+  if(group?.members.some(m=>m.visible&&state.time<m.contactAt+enemyVisualProfiles[e.kind].cue.follow+enemyVisualProfiles[e.kind].cue.recover))return 'Recovering · in melee range';
+  return 'Engaged · in melee range';
+ }
+ return 'Recovering or idle';
+}
+
+function enemyLabDrawDiagnostics(){
+ if(!enemyLabDiagnostics)return;
+ const e=enemyLabTarget();
+ if(!e)return;
+ const sample=enemyOccupationTargets.get(e),seen=sample?.time===state.time?sample:null;
+ const rejected=enemyLabGuardRejections.get(e),age=state.time-(rejected?.time??-Infinity);
+ const rejection=seen?.reason==='passive'&&age<=2.2?rejected:null;
+ const ally=rejection?.ally??enemyLabDiagnosticTarget(e,seen),range=seen?.range??1.1,group=enemyVisualGroups.get(e.id);
+ const point=(x,z)=>project(x,terrain(x,z)+.065,z);
+ const mark=(p,color,r)=>{
+  fxCtx.beginPath();fxCtx.arc(p.x,p.y,r,0,Math.PI*2);fxCtx.fillStyle=color;fxCtx.fill();
+ };
+ const line=(a,b,color)=>{
+  fxCtx.strokeStyle=color;fxCtx.beginPath();fxCtx.moveTo(a.x,a.y);fxCtx.lineTo(b.x,b.y);fxCtx.stroke();
+ };
+ const enemyColor='#ffba87',allyColor='#85f4ff',stationColor='#e5e5f4',correctionColor='#f7d776';
+ fxCtx.save();fxCtx.lineWidth=1.4;fxCtx.strokeStyle=enemyColor;
+ fxCtx.setLineDash([4,3]);fxCtx.beginPath();
+ for(let i=0;i<enemyLabRangeCircle.length;i++){
+  const sample=enemyLabRangeCircle[i],p=point(e.x+range*sample.x,e.z+range*sample.z);
+  if(i)fxCtx.lineTo(p.x,p.y);else fxCtx.moveTo(p.x,p.y);
+ }
+ fxCtx.stroke();
+ const center=point(e.x,e.z);
+ if(ally){const a=point(ally.x,ally.z);line(center,a,allyColor);mark(a,allyColor,5);}
+ mark(center,enemyColor,5);
+ fxCtx.setLineDash([]);
+ const roots=[];
+ for(const root of enemyLabDrawRoots.values()){
+  const own=root.side==='enemy'&&root.army===e,other=root.side==='ally'&&root.army===ally;
+  if(!own&&!other)continue;
+  const from=point(root.x,root.z),to=point(root.gx,root.gz),color=own?enemyColor:allyColor;
+  line(from,to,stationColor);mark(to,stationColor,2);
+  line(from,point(root.x+.22*root.cx,root.z+.22*root.cz),correctionColor);
+  line(from,point(root.x+.28*root.vx,root.z+.28*root.vz),color);mark(from,color,3);
+  if(own)roots.push(root);
+ }
+ const realTarget=seen?.reason?null:seen?.target;
+ const targetText=realTarget?'target #'+realTarget.id:ally?'inspected ally #'+ally.id+' · no authority target':'no active ally';
+ const span=ally?' · now '+dist(e,ally).toFixed(2)+' / '+range.toFixed(2):'';
+ const decision=Number.isFinite(seen?.distance)?' · checked '+seen.distance.toFixed(2):'';
+ const lines=[e.kind+' #'+e.id+' · '+enemyLabDiagnosticStatus(e,seen,group,rejection),targetText+span+decision];
+ if(rejection)lines.push('Last retaliation rejection · '+(rejection.reason==='outside'?'outside range at '+rejection.distance.toFixed(2):'invalid target')+' · '+age.toFixed(1)+' s ago');
+ if(group?.target&&group.target!==realTarget)lines.push('Visual occupation · ally #'+group.target.id);
+ if(roots.length)lines.push('Model speed / correction (tiles/s)  '+roots.map(root=>
+  (root.slot+1)+'  '+Math.hypot(root.vx,root.vz).toFixed(2)+' / '+Math.hypot(root.cx,root.cz).toFixed(2)+(root.blocked?' ×':'')).join('    '));
+ fxCtx.font='600 11px system-ui';fxCtx.textBaseline='top';
+ const width=Math.min(playableView.w-12,Math.max(...lines.map(s=>fxCtx.measureText(s).width))+16);
+ const x=clamp(center.x-width/2,6,playableView.w-width-6);
+ const y=clamp(center.y+24,6,Math.max(6,playableView.h-lines.length*16-16));
+ fxCtx.fillStyle='#14232de8';fxCtx.fillRect(x,y,width,lines.length*16+10);
+ for(let i=0;i<lines.length;i++){
+  fxCtx.fillStyle=i===0?enemyColor:i===1?allyColor:'#f0f0f5';
+  fxCtx.fillText(lines[i],x+8,y+5+i*16,width-16);
+ }
+ fxCtx.restore();
+}
+
+const enemyLabParityLegs=[
+ {name:'Matched pace · straight march and stop',x:16,z:9,seconds:6.5,match:true},
+ {name:'Matched pace · diagonal march',x:18,z:7,seconds:4.5,match:true},
+ {name:'Matched pace · change direction',x:15,z:7,seconds:5.5,match:true},
+ {name:'Normal pace · moving-target pursuit',x:14,z:6,seconds:3.7},
+ {name:'Normal pace · approach, melee and occupation',x:17,z:9,seconds:5},
+ {name:'Normal pace · withdraw under pursuit',x:12,z:6,seconds:5},
+ {name:'Settle · stop pursuit and inspect the two formations',seconds:0},
+];
+
+function enemyLabLoadParity(){
+ applyStageMap('nav-perf-open-41x21');
+ if(!startTrainingGround())return;
+ recruit(0,'hero','lancer',{position:{x:12,z:9},select:true});
+ const ally=state.squads.at(-1);
+ const [id]=enemyLabSpawn('swift',1,[{x:12,z:12}]);
+ const enemy=state.enemies.find(e=>e.id===id);
+ enemyLabSetAggression(false);
+ enemyLabSetInvincible(true);
+ enemyLabScript={parity:true,ally,enemy,phase:0,next:state.time+.6,match:true};
+ enemyLabFocus(15,10,12);
+ enemyLabRefresh();syncHUD();focusBattlefieldCanvas();
+}
+
+function enemyLabStepParity(script,time){
+ const leg=enemyLabParityLegs[script.phase++];
+ script.next=leg.seconds?time+leg.seconds:Infinity;
+ script.match=!!leg.match;
+ const label=$('enemyLabParityStage');label.hidden=false;label.textContent=leg.name;
+ if(!leg.match)enemyLabSetAggression(!!leg.seconds);
+ if(!leg.seconds)return;
+ move(script.ally,leg.x,leg.z);
+ if(leg.match){
+  const e=script.enemy,goal={x:leg.x,z:leg.z+3};
+  e.route=findOccupancyRoute(e,goal);
+ }
+}
+
+function enemyLabParityPace(e){
+ const script=enemyLabScript;
+ if(script?.parity&&script.enemy===e&&script.match)return marchMaxSpeed(script.ally);
+}
+
+function enemyLabStepParityMarch(e,dt){
+ const speed=enemyLabParityPace(e);
+ if(speed===undefined)return false;
+ stepMarchRoute(e,dt,marchProfile(enemyLabScript.ally),speed);
+ if(enemyLabDiagnostics)observeEnemyOccupationTarget(e,null,Infinity,1.1,'match');
+ return true;
+}

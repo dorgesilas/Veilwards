@@ -1,11 +1,11 @@
 // EN-VIS-01 presentation. Dependencies are the existing scene, batch helpers,
 // display gait, terrain sampler, clock and projection. Enemy records are read-only.
 const enemyVisualProfiles=Object.freeze({
- swift:{scale:.90,count:3,stride:.42,idle:.015,delay:.034,swing:.25,lunge:.05,collapse:.32,arm:.92,
+ swift:{scale:.90,count:3,stride:.42,idle:.015,delay:.034,swing:.25,collapse:.32,arm:.92,
   cue:{prepare:.18,release:.055,follow:.07,recover:.15,makeup:.06,armLoad:.34,weight:.07}},
- wisp:{scale:1.20,count:2,stride:.47,idle:.037,delay:.057,swing:.36,lunge:.04,collapse:.37,arm:.55,
+ wisp:{scale:1.20,count:2,stride:.47,idle:.037,delay:.057,swing:.36,collapse:.37,arm:.55,
   cue:{prepare:.37,release:.10,follow:.12,recover:.24,makeup:.075,armLoad:.26,weight:.10}},
- brute:{scale:1.50,count:1,stride:.31,idle:.070,delay:0,swing:.42,lunge:.10,collapse:.54,arm:1.52,
+ brute:{scale:1.50,count:1,stride:.31,idle:.070,delay:0,swing:.42,collapse:.54,arm:1.52,
   cue:{prepare:.46,release:.12,follow:.15,recover:.29,makeup:.085,armLoad:.47,weight:.17}}
 });
 // Body height of the ordinary allied soldier, measured at the crown of the head.
@@ -23,7 +23,7 @@ const enemyVisualModels=new Map(),enemyVisualBatches=new Map(),enemyVisualGroups
 const enemyVisualExperimentalScales=Object.freeze({swift:1.10,wisp:1.50,brute:1.80});
 const enemyVisualScales={...enemyVisualExperimentalScales};
 const enemyVisualExternalModels={swift:'meshy',wisp:'meshy',brute:'meshy'};
-const enemyVisualHeavyMotion=Object.freeze({lunge:.065,leadArm:.72,otherArm:.28});
+const enemyVisualHeavyMotion=Object.freeze({leadArm:.72,otherArm:.28});
 let enemyVisualMode='original',enemyVisualBattle=null,enemyVisualTime=-1,enemyVisualFrame=0;
 let enemyVisualLiving=0,enemyVisualFalling=0,enemyVisualParts=0;
 const enemyVisualProjection=new THREE.Vector3();
@@ -358,13 +358,12 @@ function drawEnemyVisual(e,time){
   enemyVisualRoot.setFromEuler(enemyVisualEuler.set(tilt,m.heading,roll));
   const modelScale=scale*(1-.23*fall*fall);
   const gridX=m.visible?e.x+m.off.x:m.fallX,gridZ=m.visible?e.z+m.off.z:m.fallZ;
-  const lunge=full?(heavy?.lunge??profile.lunge)*(strike+.46*follow-.24*load)*ratio:0;
-  const committed=time<m.contactAt+profile.cue.follow+profile.cue.recover;
-  const attackHeading=committed?m.attackHeading:m.heading;
-  const baseX=gridX-MAP_CENTER.x+Math.sin(attackHeading)*lunge,baseZ=gridZ-(H-1)/2+Math.cos(attackHeading)*lunge;
+  // Torso and limbs deliver the strike from the planted ground root.
+  const baseX=gridX-MAP_CENTER.x,baseZ=gridZ-(H-1)/2;
   const compression=tileCompressionAt(Math.round(gridX),Math.round(gridZ),time);
   const lift=external&&m.visible?-enemyVisualBootFloor(sections,gait)*modelScale:(Math.abs(gait)*.037+idle*.06)*ratio;
   const y=m.y-.85*compression+.010*ratio+lift-.118*fall*fall*ratio;
+  if(enemyLabDiagnostics&&m.visible)enemyLabRememberRoot('enemy',e,m.slot,gridX,gridZ,m);
   for(let j=0;j<sections.length;j++){
    const part=sections[j],side=j<3?-1:1;
    if(part.equipment==='sword'){

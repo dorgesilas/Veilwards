@@ -23,6 +23,7 @@ function enemyLabFocus(x,z,span){
 }
 function enemyLabTarget(){return state.enemies.find(e=>String(e.id)===$('enemyLabTarget').value);}
 function enemyLabRefresh(){
+ if(!enemyLabScript?.parity)$('enemyLabParityStage').hidden=true;
  for(const id of Object.values(enemyLabModelFields))$(id).disabled=enemyVisualMode==='original';
  $('enemyLabScaleSliders').inert=enemyVisualMode==='original';
  $('enemyLabInvincible').checked=!!state.enemyLabInvincible;
@@ -102,6 +103,7 @@ function enemyLabRetaliationTarget(enemy,range){
  for(const ally of engagement.attackers){
   const distance=dist(enemy,ally);
   if(distance>=range||!enemyLabGuardCanTarget(ally)||!state.squads.includes(ally)){
+   if(enemyLabDiagnostics)enemyLabRememberGuardRejection(enemy,ally,distance,range);
    engagement.attackers.delete(ally);
    continue;
   }
@@ -297,6 +299,7 @@ function stepEnemyLaboratory(){
  }
  const script=enemyLabScript;
  if(!script||state.paused||t+1e-7<script.next)return;
+ if(script.parity){enemyLabStepParity(script,t);return;}
  const {workload,phase}=script;
  script.phase++;
  script.next=t+(workload==='turns'?1.15:workload==='casualties'?.60:3.5);
@@ -323,7 +326,7 @@ function stepEnemyLaboratory(){
 
 function startEnemyLaboratory(){
  stage.classList.add('enemy-visual-lab');
- document.querySelector('.brand small').textContent='EN-VIS-01 · ANIM-01-C01';
+ document.querySelector('.brand small').textContent='EN-VIS-01 · ANIM-01-C02';
  $('trainingPanel').setAttribute('aria-label','Enemy Visual Laboratory');
  $('trainingPanel').querySelector('.trainingPanelTop strong').textContent='ENEMY VISUAL LAB';
  $('trainingPanel').querySelector('.trainingPanelTop strong').title='Enemy Visual Training Ground';
@@ -366,6 +369,18 @@ function startEnemyLaboratory(){
   focusBattlefieldCanvas();
  };
  $('enemyLabTarget').onchange=enemyLabRefresh;
+ $('enemyLabOverlay').onchange=()=>{
+  enemyLabDiagnostics=$('enemyLabOverlay').checked;
+  enemyLabResetDrawTrace();dirty=true;
+ };
+ $('enemyLabRenderRate').onchange=()=>{
+  if(benchmarkRun){$('enemyLabRenderRate').value=1000/RENDER_INTERVAL_MS;return;}
+  RENDER_INTERVAL_MS=1000/Number($('enemyLabRenderRate').value);
+  renderDeadline=performance.now();dirty=true;
+ };
+ $('enemyLabParity').onclick=()=>{
+  if(!benchmarkRun)runLocalMutation('enemy-lab-parity',enemyLabLoadParity);
+ };
  $('enemyLabHealth').oninput=()=>{
   const e=enemyLabTarget();
   if(e&&!benchmarkRun){enemyLabSetHealth(e,Number($('enemyLabHealth').value)/100);enemyLabRefresh();}
@@ -384,6 +399,7 @@ function startEnemyLaboratory(){
   resetTrainingCombatTest();
   enemyLabGuardEngagements=new WeakMap();
   enemyOccupationTargets=new WeakMap();
+  enemyLabResetDrawTrace();
   for(const e of state.enemies){e.attackPulse=0;resetUnitNavigationState(e);}
   if(enemyLabScript){enemyLabScript.phase=0;enemyLabScript.next=0;}
   enemyLabRefresh();
