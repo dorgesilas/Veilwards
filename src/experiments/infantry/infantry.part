@@ -1,11 +1,19 @@
 // Local to Training Ground and Visual Showcase. No controller or serialized fields.
 const infantryLab=()=>state?.training||state?.phase==='showcase';
-const infantryModel=__SOLDIER_DATA__;
+const infantryModels={c01:__SOLDIER_DATA__,c02:__FIGURINE_DATA__};
+let infantryChoice='c02',figurineScale=1.14;
+function selectInfantryModel(choice){
+ if(!['original','c01','c02'].includes(choice))throw Error('Unknown Infantry model');
+ infantryChoice=choice;
+ infantryEnabled=choice!=='original';
+ if(infantryEnabled)infantryParts=infantryGeometries[choice];
+ dirty=true;
+}
 let infantryEnabled=true,infantryOwners=false,infantryFrame=0,infantryCount=0,infantryCpu=0;
 const infantryStyles=new Map();
 const infantrySlots=[['fixed','main'],['uniform','main'],['uniform','dark'],['uniform','light'],
  ['head','exposed'],['mitts','main'],['mitts','dark']];
-const infantryParts=infantryModel.parts.map(part=>{
+function infantryGeometry(infantryModel){return infantryModel.parts.map(part=>{
  const geometry=new THREE.BufferGeometry(),position=[],normal=[],rgb=[],slots=[];
  for(const row of part.records){
   position.push(...row.slice(0,3));normal.push(...row.slice(3,6));rgb.push(...row.slice(6,9));
@@ -19,7 +27,9 @@ const infantryParts=infantryModel.parts.map(part=>{
  geometry.setAttribute('color',new THREE.Float32BufferAttribute(rgb,3));
  geometry.setAttribute('region',new THREE.Uint8BufferAttribute(slots,1));
  return {geometry,pivot:part.pivot,sole:part.sole,grip:part.grip};
-});
+});}
+const infantryGeometries={c01:infantryGeometry(infantryModels.c01),c02:infantryGeometry(infantryModels.c02)};
+let infantryParts=infantryGeometries.c02;
 // One set of shared geometry. Resolve palettes once per visible style per frame.
 // The vertex shader evaluates the existing four paint bands in world orientation.
 function infantryStyle(matte){
@@ -46,7 +56,7 @@ function infantryStyle(matte){
 }
 function infantryPalette(type,archetype,owner,materials,appearance,flash,robe,trim,mantle,porcelain){
  const matte=!!(appearance?.cloth==='matte'&&!appearance.originalMaterials&&!flash);
- const key=[type,archetype,owner,matte,flash].join('/');
+ const key=[infantryChoice,type,archetype,owner,matte,flash].join('/');
  let style=infantryStyles.get(key);
  if(!style){style=infantryStyle(matte);infantryStyles.set(key,style);}
  if(style.frame!==infantryFrame){
@@ -78,7 +88,7 @@ function endInfantry(){
   if(expired){style.material.dispose();infantryStyles.delete(key);}
  }
 }
-function submitInfantry(style,index,x,y,z,k,angle,pitch,outline){
+function submitInfantry(style,index,x,y,z,k,angle,pitch,outline,roll=0){
  const part=infantryParts[index];
  let batch=style.batches[index];
  if(!batch||batch.count===batch.instanceMatrix.count){
@@ -90,8 +100,8 @@ function submitInfantry(style,index,x,y,z,k,angle,pitch,outline){
   if(old){batch.instanceMatrix.array.set(old.instanceMatrix.array);scene.remove(old);old.dispose();}
   style.batches[index]=batch;scene.add(batch);
  }
- writeFigureInstanceTransform(batch,batch.count++,x,y,z,k,k,k,angle,pitch,0);
- if(outline)addSelectedOutlinePart(part,x,y,z,k,k,k,angle,pitch);
+ writeFigureInstanceTransform(batch,batch.count++,x,y,z,k,k,k,angle,pitch,roll);
+ if(outline)addSelectedOutlinePart(part,x,y,z,k,k,k,angle,pitch,roll);
 }
 function infantryFloor(leg,pitch){
  const c=Math.cos(pitch),s=Math.sin(pitch);
@@ -101,6 +111,7 @@ function infantryFloor(leg,pitch){
 }
 function drawInfantry(style,x,y,z,k,angle,motion,phase,gesture,outline,type,t,hop){
  infantryCount++;
+ if(infantryChoice==='c02')return drawFigurine(style,x,y,z,k,angle,motion,phase,gesture,outline,type,hop);
  const gait=clamp(Number(motion)||0,0,1),wave=gait*Math.sin(phase);
  const swing=gesture?.swing||0,leg=.32*wave,lean=.13*swing+.025*gait;
  const right=-.53-(type==='lancer'?.15:0)-.12*wave-.77*swing;

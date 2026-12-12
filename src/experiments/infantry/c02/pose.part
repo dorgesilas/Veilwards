@@ -1,0 +1,41 @@
+// C02 poses are a pure function of the current ANIM-01 sample.
+// Three uses YXZ here, so roll folds the supplied A-pose in before the arm swings.
+function figurinePose(type,motion,phase,gesture){
+ const gait=clamp(Number(motion)||0,0,1),wave=gait*Math.sin(phase);
+ const swing=gesture?.swing||0,reach=Math.max(0,swing),load=Math.min(0,swing);
+ const lance=type==='lancer';
+ return {
+  leg:.365*wave,lean:.056*gait+.115*swing,
+  freeRoll:-.254+.022*gait,freePitch:-.077+.31*wave+.22*swing,
+  heldRoll:.237-.018*gait-.066*reach,
+  heldPitch:(lance?-.39:-.45)-.087*wave-.96*reach-.61*load,
+  swordRoll:-.99-.66*reach-.25*load,swordYaw:1.20+.32*reach+.34*load,
+  lanceTilt:.055+.026*wave+1.40*reach+.42*load,lanceGrip:.355
+ };
+}
+function drawFigurine(style,x,y,z,base,angle,motion,phase,gesture,outline,type,hop){
+ const pose=figurinePose(type,motion,phase,gesture);
+ const {leg,lean}=pose,k=base*figurineScale;
+ const floor=Math.min(infantryFloor(infantryParts[1],leg),infantryFloor(infantryParts[3],-leg));
+ const root=hop/k-floor,hip=infantryParts[1].pivot[1];
+ const co=Math.cos(angle),si=Math.sin(angle),ct=Math.cos(lean),st=Math.sin(lean);
+ for(let i=0;i<5;i++){
+  const {pivot,grip}=infantryParts[i],upper=i===0||i===2||i===4;
+  const pitch=i===0?lean:i===1?leg:i===3?-leg:i===2?pose.heldPitch:pose.freePitch;
+  const roll=i===2?pose.heldRoll:i===4?pose.freeRoll:0;
+  // Keep the inner wrist clear of the belt without widening either shoulder mesh.
+  const px=pivot[0]+(i===2?-.012:i===4?.012:0);
+  const py=root+(upper?hip+(pivot[1]-hip)*ct-pivot[2]*st:pivot[1]);
+  const pz=upper?pivot[2]*ct+(pivot[1]-hip)*st:pivot[2];
+  submitInfantry(style,i,x+k*(px*co+pz*si),y+k*py,z+k*(pz*co-px*si),k,angle,pitch,outline,roll);
+  if(grip){
+   const cr=Math.cos(roll),sr=Math.sin(roll),ca=Math.cos(pitch),sa=Math.sin(pitch);
+   const gy=grip[0]*sr+grip[1]*cr;
+   // Convert the arm socket back to the original equipment scale.
+   pose.x=figurineScale*(px+grip[0]*cr-grip[1]*sr);
+   pose.y=figurineScale*(py+gy*ca-grip[2]*sa);
+   pose.z=figurineScale*(pz+gy*sa+grip[2]*ca);
+  }
+ }
+ return pose;
+}

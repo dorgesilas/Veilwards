@@ -45,7 +45,7 @@ def recipe(mesh, inv):
                         'right_arm':[-.123,.267,-.017], 'left_arm':[.123,.267,-.017]}, labels=labels)
 
 
-def close(mesh, asset):
+def close(mesh, asset, *, figurine=False):
     p, faces = mesh[:2]
     world = (p-[0,p[:,1].min(),0])/asset['sourceHeight']
     repairs = []
@@ -70,9 +70,14 @@ def close(mesh, asset):
             root = np.array(loop)
             center = root.mean(0)
             arm = center[1] > .6
-            assert len(loop) == (4 if arm else 5)
+            assert len(loop) == (6 if figurine else 4 if arm else 5)
             side = np.sign(center[0])
-            if arm:
+            if figurine:
+                # The replacement has intact, closed leg islands underneath the tunic.
+                assert arm
+                shift = np.array([side*.039, -.012, 0]) if name=='body' else np.array([-side*.035, .026, 0])
+                rgb, role = [.92]*3, 'uniform'
+            elif arm:
                 shift = np.array([side*(.046 if name=='body' else -.046),0,0])
                 rgb, role = [.84]*3, 'uniform'
             else:
@@ -117,7 +122,7 @@ def close(mesh, asset):
             for u,v in ((a,b),(b,c),(c,a)):
                 directed[pts[u],pts[v]] += 1
         assert all(n == 1 and directed[v,u] == 1 for (u,v),n in directed.items()), name
-    assert len(repairs)==8 and asset['triangles']==672
+    assert (len(repairs),asset['triangles']) == ((4,680) if figurine else (8,672))
     return repairs
 
 

@@ -1,4 +1,4 @@
-"""Assemble an isolated offline C01 with the pinned renderer used by the visual labs."""
+"""Assemble an isolated offline C02 with the pinned renderer used by the visual labs."""
 import argparse
 from base64 import b64encode
 import hashlib
@@ -11,7 +11,7 @@ sys.path.insert(0, str(ROOT))
 import build as base  # noqa: E402
 
 LAB = ROOT / "src" / "experiments" / "infantry"
-BUILD_ID = "P-VIS-02-P01-C01"
+BUILD_ID = "P-VIS-02-P01-C02"
 ARTIFACT = f"Veilwards_{BUILD_ID}_Solo.html"
 THREE_HASHES = {
     "three.core.min.js": "61ba0df005b05991361d040d8ff670e1aadfd0ce7aeebd1fdb0725957a8957de",
@@ -44,10 +44,14 @@ URL.revokeObjectURL(threeCore);
 def build(directory):
     base.EXPERIMENTAL_BUILD_ID = BUILD_ID
     html = base.render(ROOT/'src')[ARTIFACT].decode()
-    model = (LAB/'soldier.json').read_bytes()
-    manifest = json.loads((LAB/'manifest.json').read_bytes())
-    if hashlib.sha256(model).hexdigest() != manifest['modelSha256']:
-        raise ValueError('Unexpected model digest')
+    def checked_model(folder):
+        model = (folder/'soldier.json').read_bytes()
+        manifest = json.loads((folder/'manifest.json').read_bytes())
+        if hashlib.sha256(model).hexdigest() != manifest['modelSha256']:
+            raise ValueError(f'Unexpected model digest in {folder}')
+        return model.decode()
+    model = checked_model(LAB)
+    figurine = checked_model(LAB/'c02')
     def change(old,new):
         nonlocal html
         html = one_replace(html,old,new)
@@ -55,7 +59,8 @@ def build(directory):
            offline_three(directory))
     change('INT-ACT-I-01-P02 Combined Foundations (Experimental)', BUILD_ID+' · Infantry Lab')
     # Hooks are restricted to this Solo build. The common engine and campaign stay untouched.
-    change('function figurePaint(color){', (LAB/'infantry.part').read_text().replace('__SOLDIER_DATA__',model.decode())+
+    change('function figurePaint(color){', (LAB/'infantry.part').read_text().replace('__SOLDIER_DATA__',model).replace('__FIGURINE_DATA__',figurine)+
+           (LAB/'c02/pose.part').read_text()+
            '\nfunction figurePaint(color){')
     change('strikeLean=0,gesture=null){','strikeLean=0,gesture=null,ordinary=false){')
     change('s.flash>0,null,0,0,gesture);',
@@ -77,15 +82,15 @@ def build(directory):
  const bodyW=1.06, bodyH=1.00;""")
     change(" const weapon=(m,px,py,pz,sx,sy,sz,c,shade,region)=>part(", " }\n const weapon=(m,px,py,pz,sx,sy,sz,c,shade,region)=>part(")
     change('  const swordPart=swordPose?',"""  const swordPart=socket?(m,px,py,pz,sx,sy,sz,c,group,shade,region)=>{
-   const a=-.43-roll,b=.76+yaw,dy=py-(refined?SWORD_GRIP_ANCHOR:.655);
+   const a=socket.swordRoll??(-.43-roll),b=socket.swordYaw??(.76+yaw),dy=py-(refined?SWORD_GRIP_ANCHOR:.655);
    part(m,socket.x-dy*Math.sin(a)*Math.cos(b),socket.y+dy*Math.cos(a),
     socket.z+dy*Math.sin(a)*Math.sin(b),sx,sy,sz,c,group,shade,region,b,a);
   }:swordPose?""")
     change('  swordPart(ball,wx,.600','  if(!socket)swordPart(ball,wx,.600')
     change('  if(customShaft)part(shaft,wx,.690',"""  if(socket){
-   const tilt=.10+1.22*(gesture?.swing||0);
+   const tilt=socket.lanceTilt??(.10+1.22*(gesture?.swing||0));
    const mounted=(mesh,h,w,l,d,color,shade,region)=>{
-    const dy=h-.485;
+    const dy=h-(socket.lanceGrip??.485);
     part(mesh,socket.x,socket.y+dy*Math.cos(tilt),socket.z+dy*Math.sin(tilt),w,l,d,color,
       mesh===customShaft?null:'weapons',shade,region,0,0,tilt);
    };
@@ -102,6 +107,9 @@ def build(directory):
  const infantryStarted=performance.now();
  prepareIndividualVisuals(state.time);
  infantryCpu=performance.now()-infantryStarted;""")
+    change(' finishBannerFrame();',' drawInfantryStudy();\n finishBannerFrame();')
+    change('CAMERA_RADIUS,CAMERA_HEIGHT,cameraRig.z+', 'CAMERA_RADIUS,studyingInfantry()?6:CAMERA_HEIGHT,cameraRig.z+')
+    change(' camera.lookAt(cameraRig.x,0,cameraRig.z);',' camera.lookAt(cameraRig.x,studyingInfantry()?.36:0,cameraRig.z);')
     change(' const sphereInstances=finishDraw();',' endInfantry();\n const sphereInstances=finishDraw();')
     change('submitBattlefieldScene();renderSelectedOutline();submitCanvasEffects();return;',
            'submitBattlefieldScene();renderSelectedOutline();submitCanvasEffects();infantryStatus();return;')
@@ -120,11 +128,17 @@ def build(directory):
  border-radius:9px;color:#ebf6ed;font-size:13px;margin:4px 0 8px;min-width:0}
 .infantryPanel strong{letter-spacing:.12em;color:#f2d896;font-size:11px}
 .infantryPanel select{width:100%}.infantryPanel .trainingActions{display:flex;gap:4px}
-.infantryPanel button{flex:1;padding:6px 4px;font-size:12px}
+.infantryPanel button{flex:1;padding:6px 3px;font-size:11px}
 .infantryPanel output{color:#a6ded1;font:11px/1.4 monospace}
 .infantryPanel small{color:#c6d6d5;line-height:1.35}
+.infantryPanel .infantryScale{display:flex;align-items:center;gap:6px}
+.infantryPanel .infantryScale select{flex:1;width:0}
+.infantryPanel button:hover{border-color:#f2d896}
+.infantryPanel .infantryInspection{display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px}
+.infantryPanel .infantryInspection button{min-width:0}
 </style></head>""")
-    change('scheduleFrame();\n})();', (LAB/'lab.part').read_text() + """
+    change('function figurePaint(color){',(LAB/'lab.part').read_text()+'\nfunction figurePaint(color){')
+    change('scheduleFrame();\n})();', "bindInfantry($('infantryTrain'));\n" + """
 if(!developmentDiagnostics&&!bootParams.has('menu')&&startTrainingGround())infantryLineup();
 scheduleFrame();
 })();""")
