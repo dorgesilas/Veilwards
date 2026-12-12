@@ -22,7 +22,7 @@ function equippedTorso(type){
 // Arm-local positions sampled inside the original mitt. The shaft sits in the thumb-side crease.
 const equippedGrip={vanguard:[-.136,-.232,.023],lancer:[-.175,-.237,.011]};
 function applyEquipmentCarry(pose,type,motion,phase,gesture){
- if(type==='lancer')return;
+ if(type==='lancer'){pose.lanceGrip=.322;return;}
  const swing=gesture?.swing||0,reach=Math.max(0,swing),load=Math.min(0,swing);
  const wave=clamp(Number(motion)||0,0,1)*Math.sin(phase);
  // Lift the palm to clear the unscaled blade. Blend back to the C02 attack endpoint.

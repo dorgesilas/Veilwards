@@ -44,26 +44,52 @@ def hem(body):
     pts=[row[:3] for row in body['records']]
     ring={i for i,p in enumerate(pts) if p[1]+body['pivot'][1]<.25}
     assert len({tuple(pts[i]) for i in ring})==10
+    original=pts.copy()
     for i in ring:
         x,y,z=pts[i]
-        pts[i]=[round(x*1.025,7),round(y-DROP,7),round(z*1.05,7)]
-    # Preserve the imported smoothing groups. Transform normals by the inverse
-    # transpose of the local stretch between the belt and rim.
-    edits=[]
-    for i,(x,y,z) in enumerate(pts):
-        r=body['records'][i]
-        if i not in ring and not (-.09<y<-.085 and r[9]==1):
+        # Square off the diagonal corners above the boot collar. The lateral
+        # and depth extrema move only 2.5% and 5% respectively.
+        if abs(x)>.16:
+            x*=1.025
+        elif abs(x)>.1:
+            x,z=math.copysign(.156,x),math.copysign(.098,z)
+        else:
+            x,z=math.copysign(.084,x),z*1.05
+        pts[i]=[round(x,7),round(y-DROP,7),round(z,7)]
+    # Rotate the imported smooth normals by the local change in face normals.
+    # Only records sharing an edited triangle receive a new normal.
+    normals={}
+    for j in range(0,len(body['indices']),3):
+        tri=body['indices'][j:j+3]
+        if not ring.intersection(tri):
             continue
-        nx,ny,nz=r[3:6]
-        t=1 if i in ring else 0
-        nx/=1+.025*t
-        nz/=1+.05*t
-        ny=(ny+(.025*r[0]*nx+.05*r[2]*nz)/.171)/(1+DROP/.171)
-        length=math.hypot(nx,ny,nz)
-        values=[x,y,z]+[round(v/length,7) for v in (nx,ny,nz)]
+        before,after=[normal(*(mesh[i] for i in tri)) for mesh in (original,pts)]
+        for i in tri:
+            weights=normals.setdefault(i,[[],[]])
+            weights[0].append(before)
+            weights[1].append(after)
+    edits=[]
+    for i,(old,new) in sorted(normals.items()):
+        a,b=[unit([sum(c) for c in zip(*values)]) for values in (old,new)]
+        axis=cross(a,b)
+        n=body['records'][i][3:6]
+        first=cross(axis,n)
+        second=cross(axis,first)
+        denom=1+sum(x*y for x,y in zip(a,b))
+        rotated=unit([x+y+z/denom for x,y,z in zip(n,first,second)])
+        values=pts[i]+[round(v,7) for v in rotated]
         edits.append([i,*values])
-        r[:6]=values
+        body['records'][i][:6]=values
     return edits
+
+
+def unit(v):
+    length=math.hypot(*v)
+    return [x/length for x in v]
+
+
+def cross(a,b):
+    return [a[i-2]*b[i-1]-a[i-1]*b[i-2] for i in range(3)]
 
 
 def helmet(name,profile):
@@ -114,7 +140,7 @@ def main():
     parts={p['name']:validate(p) for p in source['parts']}
     manifest=dict(baseSha256=BASE,kitSha256=sha256(data).hexdigest(),
                   toolSha256=sha256(Path(__file__).read_bytes()).hexdigest(),
-                  hem=dict(drop=DROP,lateral=1.025,depth=1.05,collar=.1855,original=.2415),
+                  hem=dict(drop=DROP,lateral=1.025,depth=1.05,corner=[.156,.098],frontHalfWidth=.084,collar=.1855,original=.2415),
                   body=parts,profiles=PROFILES,helmets={k:validate(v) for k,v in kit['helmets'].items()})
     out=LAB/'p02'
     (out/'equipment.json').write_bytes(data)

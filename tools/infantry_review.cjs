@@ -56,7 +56,7 @@ function probe(){
    imported:infantryCount,mask:selectedOutlineParts,banners:bannerUploads};
  }
  function sample(active,steps=0,photo=false){
-  selectInfantryModel(active===true?'c02':active===false?'original':active);
+  selectInfantryModel(active===true?'equipped':active===false?'original':active);
   advance(steps);
   shadowCalls=shadowTime=shadowTriangles=0;
   const start=performance.now();
@@ -102,7 +102,9 @@ function probe(){
     if(!t&&kind==='lineup')results.stations=state.squads.flatMap(s=>[...individualVisuals.get(s.id).members.values()].map(v=>
      [s.id,v.slot,s.x+v.off.x+(v.x||0),s.z+v.off.z+(v.z||0)]));
     const pose=figurinePose(m.type,m.gait,1.1+m.localPhase,m.gesture);
-    track.push([t,m.gait||0,m.gesture.swing,m.heading,pose.leg,pose.heldPitch,pose.freePitch]);
+    const previousPitch=pose.heldPitch;
+    applyEquipmentCarry(pose,m.type,m.gait,1.1+m.localPhase,m.gesture);
+    track.push([t,m.gait||0,m.gesture.swing,m.heading,pose.leg,previousPitch,pose.freePitch,pose.heldPitch]);
    }
    results[kind]=track;
   }
@@ -127,7 +129,10 @@ function probe(){
   return {worst,count};
  }
  benchmarkResizeShadowMap(512,512);
- window.lab={study:inspectInfantry,transitions,scale:v=>figurineScale=v,device,triangles,load,sample,colors:styleColors,camera,position,advance,feet,
+ window.lab={study:inspectInfantry,transitions,
+  kit:(hat='class',long=true)=>{infantryHat=hat;extendedHem=long;},
+  helmet:()=>{const field=$('helmet-hex');field.value='3354d9';field.oninput();},
+  studyPose:(motion,phase,swing)=>{window.studyPose={motion,phase,swing};},scale:v=>figurineScale=v,device,triangles,load,sample,colors:styleColors,camera,position,advance,feet,
   selected:id=>setSelected(id),owner:v=>infantryOwners=v,
   move:()=>advanceIndividualDemo(),show:()=>{reset();return startVisualShowcase();},
   act:id=>$(id).click(),shadow:v=>benchmarkSetShadow(v),
@@ -155,10 +160,14 @@ async function run(){
   const page=await browser.newPage({viewport,offline:true});
   page.on('pageerror',e=>{console.error(e);errors.push(e.message);});
   page.on('console',m=>{if(m.type()==='error'){console.error(m.text());errors.push(m.text());}});
-  const file=path.join(__dirname,'../dist/Veilwards_P-VIS-02-P01-C02_Solo.html');
+  const file=path.join(__dirname,'../dist/Veilwards_P-VIS-02-P02-C01_Solo.html');
   const html=fs.readFileSync(file,'utf8');
   let test=html.replace('scheduleFrame();\n})();',()=> '('+probe.toString()+')();\n})();');
   assert.notEqual(test,html);
+  if(['inspect','review'].includes(mode)){
+   test=test.replace('false,type,0,0,false,1,0,false,tint,0,0,','false,type,0,window.studyPose?.motion||0,false,1,0,false,tint,0,window.studyPose?.phase||0,')
+    .replace("null,'regiment',false,null,0,0,null,true);","null,'regiment',false,null,0,0,window.studyPose||null,true);");
+  }
   if(mode==='measure'){
    test=test.replace('window.lab={study:',()=> 'window.lab={measure:('+require('./infantry_projection.cjs').toString()+'),study:')
     .replace('  draw(m,wx,wy,wz,sx*k,sy*height*k,sz*k,painted,',`
@@ -178,7 +187,7 @@ async function run(){
     'turnHop);\n }else{\n const bodyW=',`turnHop);
   const arm=style.batches[2],matrix=new THREE.Matrix4();
   arm.getMatrixAt(arm.count-1,matrix);
-  window.hand=new THREE.Vector3(...infantryParts[2].grip).applyMatrix4(matrix);
+  window.hand=new THREE.Vector3(...(infantryChoice==='equipped'?equippedGrip[type]:infantryParts[2].grip)).applyMatrix4(matrix);
  }else{
  const bodyW=`).replace('  draw(m,wx,wy,wz,sx*k,sy*height*k,sz*k,painted,',`
   if(imported&&window.hand){
@@ -205,25 +214,27 @@ async function run(){
    return result;
   };
   console.log(data.renderer);
-  const variants=['original','c01','c02'];
+  const variants=['original','c01','c02','equipped'];
   if(mode==='measure'){
    await call('load','lineup');
    for(const type of ['vanguard','lancer']){
-    for(const choice of variants)for(const scale of choice==='c02'?[1.06,1.14,1.22]:[1]){
+    for(const choice of variants)for(const scale of ['c02','equipped'].includes(choice)?[1.06,1.14,1.22]:[1]){
      const result=await call('measure',choice,scale,type);
      data.samples[[choice,scale,type].join('-')]=result;
      console.log(choice,scale,type,JSON.stringify(result));
     }
-    for(const swing of [-.42,0,.5,1])for(const phase of [-1.57,1.57]){
-     const row=await call('measure','c02',1.14,type,1,phase,swing);
-     data.samples[[type,swing,phase].join('-')]=row;
+    for(const scale of [1.06,1.14,1.22])for(const swing of [-.42,0,.5,1])for(const phase of [-1.57,1.57]){
+     const row=await call('measure','equipped',scale,type,1,phase,swing);
+     data.samples[[type,scale,swing,phase].join('-')]=row;
     }
    }
   }
   if(mode==='measure'){
+   await call('scale',1.14);
    data.transitions=await call('transitions');
    const {lineup,walk,fight}=data.transitions;
    assert.ok(lineup.every(r=>r[1]===0&&r[4]===0&&r[5]===-.45));
+   assert.ok(lineup.every(r=>r[7]===-1.095)&&walk.at(-1)[7]===-1.095&&Math.abs(fight.at(-1)[7]+1.095)<1e-5);
    assert.ok(walk.some(r=>r[1]===1)&&walk.some(r=>r[1]>0&&r[1]<1)&&walk.at(-1)[1]===0);
    assert.ok(fight.some(r=>r[2]<-.1)&&fight.some(r=>r[2]>.5)&&Math.abs(fight.at(-1)[2])<.001);
    for(const k of ['lineup','walk','fight']){
@@ -234,17 +245,43 @@ async function run(){
   if(mode==='inspect'||mode==='review'){
    for(const [label,yaw] of [['front',0],['side',Math.PI/2],['rear',Math.PI],['oblique',-.53]]){
     await call('study',yaw);
-    for(const choice of label==='front'||label==='oblique'?variants:['c02'])await save(label+'-'+choice,choice);
+    for(const choice of label==='front'||label==='oblique'?variants:['c02','equipped'])await save(label+'-'+choice,choice);
+   }
+   await call('study',0);
+   for(const scale of [1.06,1.22,1.14]){
+    await call('scale',scale);await save('fit-'+scale);
+   }
+   for(const [hat,long] of [['none',false],['none',true],['class',false],['brim',true],['nasal',true]]){
+    await call('kit',hat,long);await save(hat+'-'+(long?'long':'short'));
+   }
+   await call('kit');
+   for(const [name,yaw,gait,phase,swing] of [
+    ['inner',.72,0,0,0],['left',-1.57,0,0,0],['pass',-.72,1,1.57,0],
+    ['stride-side',1.57,1,-1.57,0],['prepare',-.6,0,0,-.254],['reach',-.77,0,0,.816]
+   ]){
+    await call('study',yaw);await call('studyPose',gait,phase,swing);await save(name);
+   }
+   await call('studyPose',0,0,0);
+   for(const [name,x] of [['vanguard',8.65],['lancer',9.35]]){
+    for(const [view,yaw] of [['front',0],['oblique',-.62],['side',Math.PI/2],['back',Math.PI]]){
+     await call('study',yaw);await call('camera',x,7,1,0);
+     await save(name+'-close-'+view);
+    }
    }
    await call('load','lineup');
    for(const choice of variants)await save('field-'+choice,choice);
+   const pair=data.samples;
+   assert.equal(pair['none-short'].triangles,pair['none-long'].triangles);
+   assert.equal(pair['nasal-long'].triangles-pair['none-long'].triangles,448);
+   assert.equal(pair['brim-long'].triangles-pair['none-long'].triangles,400);
+   assert.equal(pair['field-c02'].infantryBatches,pair['field-equipped'].infantryBatches);
   }
   if(mode==='review'){
    await call('load','lineup');
    await call('camera',8,5.66,5.3,.14);
-   await save('lineup-original',false,4);await save('lineup-c01','c01');await save('lineup-c02');
-   await call('camera',6,5.64,1.65,.14);await save('vanguard-original',false);await save('vanguard-c01','c01');await save('vanguard-c02');
-   await call('camera',9,5.6,1.85,.12);await save('lancer-original',false);await save('lancer-c01','c01');await save('lancer-c02');
+   await save('lineup-original',false,4);await save('lineup-c01','c01');await save('lineup-c02','c02');await save('lineup-equipped');
+   await call('camera',6,5.64,1.65,.14);await save('vanguard-original',false);await save('vanguard-c01','c01');await save('vanguard-c02','c02');await save('vanguard-equipped');
+   await call('camera',9,5.6,1.85,.12);await save('lancer-original',false);await save('lancer-c01','c01');await save('lancer-c02','c02');await save('lancer-equipped');
    await call('camera',5.60,6.02,1,.35);await save('detail');
    await call('camera',8,5.66,5.3,.14);await call('owner',true);await save('ownership');data.owners=await call('colors');await call('owner',false);
    await call('selected',0);await call('camera',6,5.7,2.7,.14);
@@ -252,7 +289,7 @@ async function run(){
    await call('act','individualDemoCasualties');const hurt=await save('casualty',true,3);
    await call('act','individualDemoRestore');const restored=await save('restored',true,3);
    assert.ok(hurt.imported<selected.imported&&restored.imported===selected.imported);
-   await call('load','army');await save('tactical-original',false,68);await save('tactical-c01','c01');await save('tactical-c02');
+   await call('load','army');await save('tactical-original',false,68);await save('tactical-c01','c01');await save('tactical-c02','c02');await save('tactical-equipped');
    for(const value of [1.06,1.22,1.14]){
     await call('scale',value);await save('scale-'+value);
    }
@@ -276,20 +313,25 @@ async function run(){
    assert.ok(await call('show'));await call('camera',6.5,7.6,2.7,.14);
    await save('showcase',true,4);data.before=await call('colors');
    await call('palette');await save('recolor');data.after=await call('colors');
+   assert.ok(data.after.some(([,p])=>p[7]==='f9b852'));
+   await call('helmet');await save('helmet-override');data.override=await call('colors');
+   assert.ok(data.override.some(([,p])=>p[7]==='3354d9'&&p[4]==='f9b852'));
    await call('camera',11.5,7.6,2.7,.14);await save('lance-color');data.weapons=await call('hooks');
    await call('matte');await save('matte');assert.notDeepEqual(data.before,data.after);
   }else if(mode==='bench'){
    for(const kind of ['army','battle']){
-    for(const active of (kind==='army'?variants:variants.slice().reverse())){
+    const modes=['original','c02','bare','equipped'];
+    for(const active of (kind==='army'?modes:modes.slice().reverse())){
+     await call('kit',active==='bare'?'none':'class');
      await call('load',kind);
      for(let j=-4;j<24;j++){
-      const row=await save(kind+'-'+active+'-'+j,active,j===-4?24:4,false);
+      const row=await save(kind+'-'+active+'-'+j,active==='bare'?'equipped':active,j===-4?24:4,false);
       if(j%8===0)console.log(kind,j,active,row.synchronized,row.moving,row.swings);
      }
     }
    }
   }else if(mode==='motion'){
-   for(const active of variants){
+   for(const active of ['original','c02','equipped']){
     await call('load','lineup');
     for(let i=0;i<=24;i++){
      await call('study',i*Math.PI/24);

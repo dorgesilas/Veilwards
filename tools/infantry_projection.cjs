@@ -48,7 +48,7 @@ module.exports=function measure(choice,scale,type,motion=0,phase=0,swing=0){
   });
   for(let i=0;i<n;i+=3){
    const first=indices?.[i]??i,r=region?.getX(first);
-   const role=gear?4:group==='uniform'||(r>=1&&r<=3)?2:group==='head'||group==='helmet'||r===4?3:1;
+   const role=gear?4:group==='uniform'||(r>=1&&r<=3)?2:group==='head'||group==='helmet'||r===4||r>=7?3:1;
    const face=[points[first],points[indices?.[i+1]??i+1],points[indices?.[i+2]??i+2],role];
    if(gear)equipment.push(face);else triangle(...face);
   }
