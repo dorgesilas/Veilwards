@@ -1,0 +1,103 @@
+// One transparent draw for all visible roots. Clip each footprint to tile tops
+// so a shadow cannot float beyond a step or bridge the seams in the board.
+let enemyContacts=null;
+const enemyContactRadius={swift:.32,wisp:.31,brute:.37};
+
+function disposeEnemyContacts(){
+ if(!enemyContacts)return;
+ scene.remove(enemyContacts.mesh);
+ enemyContacts.mesh.geometry.dispose();
+ enemyContacts.mesh.material.dispose();
+ enemyContacts=null;
+}
+
+function createEnemyContactGeometry(capacity){
+ const geometry=new THREE.InstancedBufferGeometry();
+ geometry.setAttribute('position',new THREE.Float32BufferAttribute([
+  0,0,0, 1,0,0, 1,0,1, 0,0,1
+ ],3));
+ geometry.setIndex([0,2,1,0,3,2]);
+ const patches=new THREE.InstancedInterleavedBuffer(new Float32Array(capacity*9),9);
+ patches.setUsage(THREE.DynamicDrawUsage);
+ geometry.setAttribute('rootRadius',new THREE.InterleavedBufferAttribute(patches,4,0));
+ geometry.setAttribute('bounds',new THREE.InterleavedBufferAttribute(patches,4,4));
+ geometry.setAttribute('strength',new THREE.InterleavedBufferAttribute(patches,1,8));
+ geometry.instanceCount=0;
+ return geometry;
+}
+
+function createEnemyContacts(){
+ const geometry=createEnemyContactGeometry(64);
+ const material=new THREE.ShaderMaterial({
+  transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1,
+  vertexShader:`
+   attribute vec4 rootRadius;
+   attribute vec4 bounds;
+   attribute float strength;
+   varying vec2 offset;
+   varying float opacity;
+   void main(){
+    vec2 delta=mix(bounds.xy,bounds.zw,position.xz);
+    offset=delta/(rootRadius.w*vec2(1.0,0.85));
+    opacity=strength;
+    vec3 point=rootRadius.xyz+vec3(delta.x,0.0,delta.y);
+    gl_Position=projectionMatrix*modelViewMatrix*vec4(point,1.0);
+   }`,
+  fragmentShader:`
+   varying vec2 offset;
+   varying float opacity;
+   void main(){
+    float falloff=max(0.0,1.0-dot(offset,offset));
+    gl_FragColor=vec4(0.04,0.08,0.11,opacity*falloff*falloff);
+   }`
+ });
+ const mesh=new THREE.Mesh(geometry,material);
+ mesh.name='Enemy contact shadows';
+ mesh.frustumCulled=false;
+ mesh.renderOrder=7;
+ scene.add(mesh);
+ return {mesh,patches:geometry.attributes.rootRadius.data};
+}
+
+function writeEnemyContact(gridX,gridZ,footY,radius,fade){
+ const depth=radius*.85;
+ const firstX=Math.max(0,Math.round(gridX-radius)),lastX=Math.min(W-1,Math.round(gridX+radius));
+ const firstZ=Math.max(0,Math.round(gridZ-depth)),lastZ=Math.min(H-1,Math.round(gridZ+depth));
+ for(let z=firstZ;z<=lastZ;z++)for(let x=firstX;x<=lastX;x++){
+  const left=Math.max(-radius,x-.4925-gridX),right=Math.min(radius,x+.4925-gridX);
+  const back=Math.max(-depth,z-.4925-gridZ),front=Math.min(depth,z+.4925-gridZ);
+  if(left>=right||back>=front)continue;
+  const height=terrain(x,z);
+  const strength=.39*fade*Math.max(0,1-Math.abs(height-footY)/.36);
+  if(strength<=0)continue;
+  if(!enemyContacts)enemyContacts=createEnemyContacts();
+  const {mesh,patches}=enemyContacts;
+  const index=mesh.geometry.instanceCount;
+  if(index===patches.count){
+   const larger=createEnemyContactGeometry(index*2);
+   enemyContacts.patches=larger.attributes.rootRadius.data;
+   enemyContacts.patches.array.set(patches.array);
+   mesh.geometry.dispose();
+   mesh.geometry=larger;
+  }
+  const data=enemyContacts.patches.array,start=index*9;
+  data[start]=gridX-MAP_CENTER.x;
+  data[start+1]=height-(state.terrainImpacts?.length?tileCompressionAt(x,z):0);
+  data[start+2]=gridZ-(H-1)/2;
+  data[start+3]=radius;
+  data[start+4]=left;data[start+5]=back;
+  data[start+6]=right;data[start+7]=front;
+  data[start+8]=strength;
+  mesh.geometry.instanceCount=index+1;
+ }
+}
+
+function finishEnemyContacts(){
+ if(!enemyContacts)return;
+ const {mesh,patches}=enemyContacts;
+ const count=mesh.geometry.instanceCount;
+ if(!count){disposeEnemyContacts();return;}
+ patches.clearUpdateRanges();
+ patches.addUpdateRange(0,count*patches.stride);
+ patches.needsUpdate=true;
+}

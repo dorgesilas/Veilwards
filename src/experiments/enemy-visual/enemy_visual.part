@@ -195,6 +195,7 @@ function buildEnemyVisualModel(kind){
 }
 
 function resetEnemyVisualPresentation(){
+ disposeEnemyContacts();
  enemyVisualGroups.clear();
  enemyVisualTime=enemyOccupationTime=-1;
  for(const batch of enemyVisualBatches.values()){
@@ -228,6 +229,7 @@ function beginEnemyVisualFrame(time){
  enemyVisualTime=time;
  if(enemyOccupationTime<0)updateEnemyOccupation();
  enemyVisualFrame++;
+ if(enemyContacts)enemyContacts.mesh.geometry.instanceCount=0;
  enemyVisualLiving=enemyVisualFalling=enemyVisualParts=0;
  for(const batch of enemyVisualBatches.values())batch.count=0;
 }
@@ -374,6 +376,7 @@ function drawEnemyVisual(e,time){
   const compression=tileCompressionAt(Math.round(gridX),Math.round(gridZ),time);
   const lift=external&&m.visible?-enemyVisualBootFloor(sections,gait)*modelScale:(Math.abs(gait)*.037+idle*.06)*ratio;
   const y=m.y-.85*compression+.010*ratio+lift-.118*fall*fall*ratio;
+  if(enemyContactEnabled)writeEnemyContact(gridX,gridZ,m.y,modelScale*enemyContactRadius[e.kind],freeze);
   if(enemyLabDiagnostics&&m.visible)enemyLabRememberRoot('enemy',e,m.slot,gridX,gridZ,m);
   for(let j=0;j<sections.length;j++){
    const part=sections[j],side=j<3?-1:1;
@@ -404,6 +407,7 @@ function finishEnemyVisualFrame(time,capture){
    enemyVisualGroups.delete(id);
   }
  }
+ finishEnemyContacts();
  let casters=0;
  for(const [geometry,batch] of enemyVisualBatches){
   if(!batch.count){

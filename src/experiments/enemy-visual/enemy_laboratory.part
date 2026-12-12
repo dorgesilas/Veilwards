@@ -5,6 +5,7 @@ const enemyLabCorrectionPresets=[1,.9,.8,.7];
 let enemyLabReachPreset='experimental',enemyLabMeleeReach=enemyLabReachPresets[enemyLabReachPreset];
 let enemyLabCorrectionScale=.8;
 const enemyLabOccupationPresets=['original','conservative','hold'];
+let enemyContactEnabled=true;
 let enemyLabOccupationPreset='conservative';
 
 function enemyLabSetOccupation(preset){
@@ -55,6 +56,7 @@ function enemyLabTarget(){return state.enemies.find(e=>String(e.id)===$('enemyLa
 function enemyLabRefresh(){
  if(!enemyLabScript?.parity)$('enemyLabParityStage').hidden=true;
  for(const id of Object.values(enemyLabModelFields))$(id).disabled=enemyVisualMode==='original';
+ $('enemyLabContact').disabled=enemyVisualMode==='original';
  $('enemyLabScaleSliders').inert=enemyVisualMode==='original';
  $('enemyLabInvincible').checked=!!state.enemyLabInvincible;
  const picker=$('enemyLabTarget'),previous=picker.value;
@@ -356,7 +358,7 @@ function stepEnemyLaboratory(){
 
 function startEnemyLaboratory(){
  stage.classList.add('enemy-visual-lab');
- document.querySelector('.brand small').textContent='EN-VIS-01 · OPT-01';
+ document.querySelector('.brand small').textContent='EN-VIS-01 · OPT-01-C01';
  $('trainingPanel').setAttribute('aria-label','Enemy Visual Laboratory');
  $('trainingPanel').querySelector('.trainingPanelTop strong').textContent='ENEMY VISUAL LAB';
  $('trainingPanel').querySelector('.trainingPanelTop strong').title='Enemy Visual Training Ground';
@@ -376,9 +378,14 @@ function startEnemyLaboratory(){
   if(benchmarkRun)benchmarkFinishRun('mode-changed');
   $('enemyLabMode').value='full';setEnemyVisualMode('full');
   for(const [kind,id] of Object.entries(enemyLabModelFields)){$(id).value='meshy';setEnemyVisualModel(kind,'meshy');}
+  $('enemyLabContact').checked=enemyContactEnabled=true;
   enemyLabSetScalePreset(true);enemyLabSetReach('experimental');enemyLabSetCorrection(.8);enemyLabSetOccupation('conservative');
   $('enemyLabQuantity').value='1';enemyLabLineup();
  });
+ $('enemyLabContact').onchange=()=>{
+  if(benchmarkRun){$('enemyLabContact').checked=enemyContactEnabled;return;}
+  enemyContactEnabled=$('enemyLabContact').checked;
+ };
  $('enemyLabMode').onchange=()=>{
   if(benchmarkRun){$('enemyLabMode').value=enemyVisualMode;return;}
   setEnemyVisualMode($('enemyLabMode').value);enemyLabRefresh();
