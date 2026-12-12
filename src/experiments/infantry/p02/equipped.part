@@ -1,0 +1,33 @@
+// Only the static torso varies. Reuse the original four limb geometries and all instance pools.
+const equippedTorsos=new Map();
+function equippedTorso(type){
+ const hat=infantryHat==='class'?(type==='vanguard'?'nasal':'brim'):infantryHat;
+ if(!extendedHem&&hat==='none')return infantryGeometries.c02[0];
+ const key=hat+'/'+extendedHem;
+ if(!equippedTorsos.has(key)){
+  const source=infantryModels.c02,body=source.parts[0],records=body.records.slice();
+  if(extendedHem)for(const [i,...values] of infantryKit.hem)records[i]=values.concat(records[i].slice(6));
+  let indices=body.indices;
+  if(hat!=='none'){
+   const cap=infantryKit.helmets[hat];
+   indices=indices.concat(cap.indices.map(i=>i+records.length));
+   records.push(...cap.records);
+  }
+  const [part]=infantryGeometry({...source,parts:[{...body,records,indices}]});
+  equippedTorsos.set(key,part);
+ }
+ return equippedTorsos.get(key);
+}
+
+// Arm-local positions sampled inside the original mitt. The shaft sits in the thumb-side crease.
+const equippedGrip={vanguard:[-.136,-.232,.023],lancer:[-.175,-.237,.011]};
+function applyEquipmentCarry(pose,type,motion,phase,gesture){
+ if(type==='lancer')return;
+ const swing=gesture?.swing||0,reach=Math.max(0,swing),load=Math.min(0,swing);
+ const wave=clamp(Number(motion)||0,0,1)*Math.sin(phase);
+ // Lift the palm to clear the unscaled blade. Blend back to the C02 attack endpoint.
+ pose.heldPitch=-1.095-.038*wave-.315*reach-.08*load;
+ pose.swordYaw=.18+1.34*reach+.12*load;
+ const carry=.21+Math.max(0,1.14-figurineScale)*3.0;
+ pose.swordRoll=-carry-(1.65-carry)*reach+.46*load;
+}

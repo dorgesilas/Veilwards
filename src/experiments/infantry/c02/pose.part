@@ -15,12 +15,15 @@ function figurinePose(type,motion,phase,gesture){
 }
 function drawFigurine(style,x,y,z,base,angle,motion,phase,gesture,outline,type,hop){
  const pose=figurinePose(type,motion,phase,gesture);
+ const equipped=infantryChoice==='equipped';
+ if(equipped)applyEquipmentCarry(pose,type,motion,phase,gesture);
  const {leg,lean}=pose,k=base*figurineScale;
  const floor=Math.min(infantryFloor(infantryParts[1],leg),infantryFloor(infantryParts[3],-leg));
  const root=hop/k-floor,hip=infantryParts[1].pivot[1];
  const co=Math.cos(angle),si=Math.sin(angle),ct=Math.cos(lean),st=Math.sin(lean);
  for(let i=0;i<5;i++){
-  const {pivot,grip}=infantryParts[i],upper=i===0||i===2||i===4;
+  const {pivot}=infantryParts[i],grip=equipped&&i===2?equippedGrip[type]:infantryParts[i].grip;
+  const upper=i===0||i===2||i===4;
   const pitch=i===0?lean:i===1?leg:i===3?-leg:i===2?pose.heldPitch:pose.freePitch;
   const roll=i===2?pose.heldRoll:i===4?pose.freeRoll:0;
   // Keep the inner wrist clear of the belt without widening either shoulder mesh.

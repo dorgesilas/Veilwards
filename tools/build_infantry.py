@@ -1,4 +1,4 @@
-"""Assemble an isolated offline C02 with the pinned renderer used by the visual labs."""
+"""Assemble an isolated offline P02 C01 with the pinned renderer used by the visual labs."""
 import argparse
 from base64 import b64encode
 import hashlib
@@ -11,7 +11,7 @@ sys.path.insert(0, str(ROOT))
 import build as base  # noqa: E402
 
 LAB = ROOT / "src" / "experiments" / "infantry"
-BUILD_ID = "P-VIS-02-P01-C02"
+BUILD_ID = "P-VIS-02-P02-C01"
 ARTIFACT = f"Veilwards_{BUILD_ID}_Solo.html"
 THREE_HASHES = {
     "three.core.min.js": "61ba0df005b05991361d040d8ff670e1aadfd0ce7aeebd1fdb0725957a8957de",
@@ -52,6 +52,11 @@ def build(directory):
         return model.decode()
     model = checked_model(LAB)
     figurine = checked_model(LAB/'c02')
+    kit = (LAB/'p02/equipment.json').read_bytes()
+    manifest = json.loads((LAB/'p02/manifest.json').read_bytes())
+    if (hashlib.sha256(kit).hexdigest()!=manifest['kitSha256'] or
+            hashlib.sha256(figurine.encode()).hexdigest()!=manifest['baseSha256']):
+        raise ValueError('Equipment or base model digest mismatch')
     def change(old,new):
         nonlocal html
         html = one_replace(html,old,new)
@@ -59,8 +64,8 @@ def build(directory):
            offline_three(directory))
     change('INT-ACT-I-01-P02 Combined Foundations (Experimental)', BUILD_ID+' · Infantry Lab')
     # Hooks are restricted to this Solo build. The common engine and campaign stay untouched.
-    change('function figurePaint(color){', (LAB/'infantry.part').read_text().replace('__SOLDIER_DATA__',model).replace('__FIGURINE_DATA__',figurine)+
-           (LAB/'c02/pose.part').read_text()+
+    change('function figurePaint(color){', (LAB/'infantry.part').read_text().replace('__SOLDIER_DATA__',model).replace('__FIGURINE_DATA__',figurine).replace('__KIT_DATA__',kit.decode())+
+           (LAB/'c02/pose.part').read_text()+ (LAB/'p02/equipped.part').read_text()+
            '\nfunction figurePaint(color){')
     change('strikeLean=0,gesture=null){','strikeLean=0,gesture=null,ordinary=false){')
     change('s.flash>0,null,0,0,gesture);',
@@ -131,6 +136,9 @@ def build(directory):
 .infantryPanel button{flex:1;padding:6px 3px;font-size:11px}
 .infantryPanel output{color:#a6ded1;font:11px/1.4 monospace}
 .infantryPanel small{color:#c6d6d5;line-height:1.35}
+.infantryKit{display:grid;grid-template-columns:1fr 1fr;gap:5px}
+.infantryKit label{display:grid;gap:3px;font-size:11px;color:#c3d4dc;min-width:0}
+.infantryKit select{padding:5px 3px;font-size:11px}
 .infantryPanel .infantryScale{display:flex;align-items:center;gap:6px}
 .infantryPanel .infantryScale select{flex:1;width:0}
 .infantryPanel button:hover{border-color:#f2d896}

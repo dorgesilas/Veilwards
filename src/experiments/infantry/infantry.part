@@ -1,18 +1,19 @@
 // Local to Training Ground and Visual Showcase. No controller or serialized fields.
 const infantryLab=()=>state?.training||state?.phase==='showcase';
 const infantryModels={c01:__SOLDIER_DATA__,c02:__FIGURINE_DATA__};
-let infantryChoice='c02',figurineScale=1.14;
+const infantryKit=__KIT_DATA__;
+let infantryChoice='equipped',figurineScale=1.14,infantryHat='class',extendedHem=true;
 function selectInfantryModel(choice){
- if(!['original','c01','c02'].includes(choice))throw Error('Unknown Infantry model');
+ if(!['original','c01','c02','equipped'].includes(choice))throw Error('Unknown Infantry model');
  infantryChoice=choice;
  infantryEnabled=choice!=='original';
- if(infantryEnabled)infantryParts=infantryGeometries[choice];
+ if(infantryEnabled)infantryParts=infantryGeometries[choice==='equipped'?'c02':choice];
  dirty=true;
 }
 let infantryEnabled=true,infantryOwners=false,infantryFrame=0,infantryCount=0,infantryCpu=0;
 const infantryStyles=new Map();
 const infantrySlots=[['fixed','main'],['uniform','main'],['uniform','dark'],['uniform','light'],
- ['head','exposed'],['mitts','main'],['mitts','dark']];
+ ['head','exposed'],['mitts','main'],['mitts','dark'],['helmet','main'],['helmet','dark'],['helmet','light']];
 function infantryGeometry(infantryModel){return infantryModel.parts.map(part=>{
  const geometry=new THREE.BufferGeometry(),position=[],normal=[],rgb=[],slots=[];
  for(const row of part.records){
@@ -39,7 +40,7 @@ function infantryStyle(matte){
  material.customProgramCacheKey=()=> 'infantry-c01-'+matte;
  material.onBeforeCompile=shader=>{
   shader.uniforms.infantryPalette={value:palette};
-  shader.vertexShader='attribute float region; uniform vec3 infantryPalette[7]; varying float clothMask;\n'+
+  shader.vertexShader='attribute float region; uniform vec3 infantryPalette[10]; varying float clothMask;\n'+
    shader.vertexShader.replace('#include <color_vertex>',`
    #include <color_vertex>
    vColor.rgb *= infantryPalette[int(region)];
@@ -61,11 +62,13 @@ function infantryPalette(type,archetype,owner,materials,appearance,flash,robe,tr
  if(!style){style=infantryStyle(matte);infantryStyles.set(key,style);}
  if(style.frame!==infantryFrame){
   style.frame=infantryFrame;
-  const colors=['#ffffff',robe,trim,mantle,porcelain,porcelain,porcelain];
+  style.torso=infantryChoice==='equipped'?equippedTorso(type):infantryParts[0];
+  const colors=['#ffffff',robe,trim,mantle,porcelain,porcelain,porcelain,
+   '#91a6b2','#516776','#c3d2d6'];
   for(let i=1;i<colors.length;i++){
    const [group,shade]=infantrySlots[i];
    const base=teamTint(colors[i],owner,i===1);
-   const resolver=materials?.[group]??(group==='mitts'?materials?.head:null);
+   const resolver=materials?.[group]??(group==='mitts'||group==='helmet'?materials?.head:null);
    const resolved=resolver?.resolve(shade,base)??base;
    if(typeof resolved==='string')style.palette[i].set(resolved);
    else style.palette[i].copy(resolved.painted.color);
@@ -89,8 +92,11 @@ function endInfantry(){
  }
 }
 function submitInfantry(style,index,x,y,z,k,angle,pitch,outline,roll=0){
- const part=infantryParts[index];
+ const part=index===0?style.torso:infantryParts[index];
  let batch=style.batches[index];
+ if(batch&&batch.geometry!==part.geometry){
+  batch.geometry=part.geometry;batch.boundingSphere=null;batch.boundingBox=null;
+ }
  if(!batch||batch.count===batch.instanceMatrix.count){
   const old=batch;
   batch=new THREE.InstancedMesh(part.geometry,style.material,old?2*old.count:8);
@@ -111,7 +117,7 @@ function infantryFloor(leg,pitch){
 }
 function drawInfantry(style,x,y,z,k,angle,motion,phase,gesture,outline,type,t,hop){
  infantryCount++;
- if(infantryChoice==='c02')return drawFigurine(style,x,y,z,k,angle,motion,phase,gesture,outline,type,hop);
+ if(infantryChoice==='c02'||infantryChoice==='equipped')return drawFigurine(style,x,y,z,k,angle,motion,phase,gesture,outline,type,hop);
  const gait=clamp(Number(motion)||0,0,1),wave=gait*Math.sin(phase);
  const swing=gesture?.swing||0,leg=.32*wave,lean=.13*swing+.025*gait;
  const right=-.53-(type==='lancer'?.15:0)-.12*wave-.77*swing;
