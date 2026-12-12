@@ -1,4 +1,4 @@
-"""Build the offline ENV-01-P01-C01 Solo laboratory from the shared engine."""
+"""Build the offline ENV-01-P02-C01 Solo laboratory from the shared engine."""
 import argparse
 from base64 import b64encode
 import hashlib
@@ -9,10 +9,11 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from build import source_revision  # noqa: E402
+from pack_nature import pack
 from prepare_enemy_model import prepare_model  # noqa: E402
 
 LAB = ROOT / "src" / "experiments" / "enemy-visual"
-BUILD_ID = "ENV-01-P01-C01"
+BUILD_ID = "ENV-01-P02-C01"
 ARTIFACT = f"Veilwards_{BUILD_ID}_Solo.html"
 THREE_HASHES = {
     "three.core.min.js": "61ba0df005b05991361d040d8ff670e1aadfd0ce7aeebd1fdb0725957a8957de",
@@ -104,7 +105,10 @@ def build(three_directory, output):
     code = ["const BENCHMARK_BUILD=" + json.dumps(revision), offline_three(three_directory),
             foundation(), "const enemyVisualExternalAssets=" + json.dumps(models, separators=(",", ":")),
             (LAB / "enemy_visual.part").read_text(), (LAB / "enemy_occupation.part").read_text()]
-    code.extend((ENV / (p + ".part")).read_text() for p in ("terrain", "battle", "viewer"))
+    nature = LAB.parent / "nature"
+    code.extend([(ENV / "terrain.part").read_text(), (ENV / "battle.part").read_text(),
+                 pack(nature / "library"), (nature / "nature.part").read_text(),
+                 (ENV / "viewer.part").read_text()])
     html = (ENV / "solo.html").read_text()
     html = one_replace(html, "{{ENGINE}}", "\n".join(code))
     html = one_replace(html, "{{LICENSE}}", (three_directory.parent / "LICENSE").read_text())

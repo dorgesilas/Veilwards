@@ -157,11 +157,14 @@ function buildLandscape(){
   }
  }};
 }
-function switchView(next){
+function switchView(next,batch=true){
+ terrainBatchingEnabled=batch;
+ $('pooled').setAttribute('aria-pressed',!next&&!batch);
  painted=next;
  if(land)land.group.visible=next;
- terrainBatches?.update(!next,!next&&shadowsEnabled,null);
- $('original').setAttribute('aria-pressed',!next);
+ terrainBatches?.update(!next&&batch,!next&&shadowsEnabled,null);
+ nature.configure({},true);
+ $('original').setAttribute('aria-pressed',!next&&batch);
  $('painted').setAttribute('aria-pressed',next);
 }
 function showTerrain(){

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-<link rel="icon" href="data:,"><title>Veilwards · Terrain laboratory · ENV-01-P01-C01</title>
+<link rel="icon" href="data:,"><title>Veilwards · Natural environment laboratory · ENV-01-P02-C01</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#273847;font:14px system-ui,sans-serif;color:#f6f3e8;user-select:none;overscroll-behavior:none}
 #scene,#fxLayer,#stage{position:fixed;width:100%;height:100%;inset:0;touch-action:none}#fxLayer{pointer-events:none}
@@ -32,14 +32,33 @@ button:focus-visible,select:focus-visible{outline:2px solid #ffe0ad}button.icon{
  button.icon{width:31px}#panel{top:54px;right:8px;max-height:calc(100% - 110px)}
 }
 @media(max-width:540px){#camera{position:fixed;right:8px;bottom:58px;flex-direction:column}#load{width:100%;justify-content:space-between}#load select{flex-grow:1}}
+[hidden]{display:none!important}
+#nature-panel{position:fixed;top:76px;right:18px;max-height:calc(100dvh - 158px);overflow-y:auto;width:min(310px,calc(100% - 16px));padding:13px 17px 16px;border:1px solid #f1e7c438;border-radius:14px;background:#15242ef7;box-shadow:0 8px 24px #07171d40;font-size:13px;font-variant-numeric:tabular-nums;scrollbar-width:thin;color-scheme:dark}
+#nature-panel h3{font-size:12px;letter-spacing:2px;margin:0}
+#nature-panel .line,#nature-panel label,.types,.levels{display:flex;align-items:center;justify-content:space-between;gap:6px}
+#nature-panel label{min-height:37px}#nature-panel button,#nature-panel select{font-size:12px;height:32px}
+#nature-panel input,#panel input{accent-color:#edcf98;margin:0;cursor:pointer}
+#nature-panel input[type=range]{width:49%;margin-left:auto}
+#nature-panel input[type=checkbox],#panel input{width:16px;height:16px}
+#nature-panel output{width:40px;text-align:right}#nature-panel .levels{background:#0d1c26;border-radius:9px;padding:3px;margin:4px 0}
+.levels button{flex:1}#env-total,#nature-panel output,#env-default,#env-summary{color:#edcf98}
+#nature-panel #env-seed{width:82px;padding:6px;border-radius:6px;border:1px solid #ffffff3b;background:#203540;color:#f0eddf}
+#env-total{margin:-2px 0 13px}#env-note{display:block;color:#c4cfc7;margin-top:10px;font-size:11px}
+#env-button[aria-pressed=true] #env-summary{color:#253b30}
+#env-summary{font-size:11px;font-weight:500}#vary{background:#314851}
+#perf,#env-button{padding:0 9px}#guide{font-size:12px}
+#compare button{min-width:auto}#camera button{font-size:18px}
+@media(min-width:811px) and (max-width:1180px){#env-summary,#perf .wide{display:none}#compare{left:47%}}
+@media(max-width:810px),(max-height:510px){#nature-panel{top:55px;right:8px;max-height:calc(100dvh - 110px)}#env-summary{display:none}#env-button,#perf{padding:0 7px}#compare button{padding:0 5px;font-size:11px}}
+@media(max-width:540px){#nature-panel{left:8px;right:auto;width:min(310px,calc(100% - 64px))}}
 </style>
 </head>
 <body>
 <main id="stage"><canvas id="scene"></canvas><canvas id="fxLayer"></canvas></main>
 <header>
-<div class="brand"><svg viewBox="0 0 40 40"><path d="M20 2 38 20 20 38 2 20Z M8 20l12 12 12-12M10 16l10 10 10-10M14 12l6 6 6-6"/></svg><div><b>VEILWARDS</b><small>TERRAIN LAB · ENV-01</small></div></div>
-<div class="bar" id="compare"><button id="original">Original</button><button id="painted">Experimental</button></div>
-<div class="bar"><button id="perf" title="Performance and quality" aria-label="Performance" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M2 13h5l3-9 4 16 3-10 2 3h3"/></svg><span class="wide">Performance</span></button><button class="icon" id="reset" title="Reset laboratory" aria-label="Reset laboratory"><svg viewBox="0 0 24 24"><path d="M4 4v6h6M4 10a8.5 8.5 0 1 1 .5 6"/></svg></button></div>
+<div class="brand"><svg viewBox="0 0 40 40"><path d="M20 2 38 20 20 38 2 20Z M8 20l12 12 12-12M10 16l10 10 10-10M14 12l6 6 6-6"/></svg><div><b>VEILWARDS</b><small>NATURE LAB · ENV-01</small></div></div>
+<div class="bar" id="compare"><button id="pooled" title="Original, batching disabled">Unbatched</button><button id="original" title="P01 original with batching">Batched</button><button id="painted">Painted</button></div>
+<div class="bar"><button id="env-button" aria-label="Environment" aria-pressed="false" title="Environment (N) · Geometry 1 / 2 / 3"><svg viewBox="0 0 24 24"><path d="M10 21v-7m0 3-3-3m3 0 3-3M5 17a4.5 4.5 0 0 1-1-8A6.5 6.5 0 0 1 17 8a5 5 0 0 1-2 9M4 21h15"/></svg><span class="wide">Environment</span><span id="env-summary"></span></button><button id="perf" title="Performance and quality" aria-label="Performance" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M2 13h5l3-9 4 16 3-10 2 3h3"/></svg><span class="wide">Performance</span></button><button class="icon" id="reset" title="Reset laboratory" aria-label="Reset laboratory"><svg viewBox="0 0 24 24"><path d="M4 4v6h6M4 10a8.5 8.5 0 1 1 .5 6"/></svg></button></div>
 </header>
 <footer>
 <div class="bar" id="load"><select id="count" aria-label="Active models"><option value="0">Empty</option><option value="50">50 models</option><option value="100">100 models</option><option value="200">200 models</option></select>
@@ -53,7 +72,25 @@ button:focus-visible,select:focus-visible{outline:2px solid #ffe0ad}button.icon{
 </footer>
 <aside id="panel" hidden><h3>PERFORMANCE</h3><section id="readout"></section><hr>
 <label>Resolution<select id="quality"><option value="auto">Auto</option><option value="high">High · 1.6×</option><option value="balanced-high">Balanced · 1.4×</option><option value="balanced">Balanced · 1.2×</option><option value="performance">Performance · 1×</option><option value="reduced">Reduced · 75%</option></select></label>
-<label>Shadows<input id="shadows" type="checkbox" checked></label></aside>
+<label>Master shadows<input id="shadows" type="checkbox" checked></label></aside>
+<aside id="nature-panel" hidden>
+<div class="line"><h3>ENVIRONMENT</h3><button class="icon" id="env-close" aria-label="Close environment">×</button></div>
+<div id="env-total"></div>
+<div class="line"><b>Geometry · 1 / 2 / 3</b><button id="env-default">Defaults</button></div>
+<div class="levels"><button data-lod="low">Low</button><button data-lod="medium">Medium</button><button data-lod="high">High</button></div>
+<button data-lod="reference" id="env-source" hidden>Source geometry</button>
+<label>Density <input id="env-density" type="range" min="0" max="100" step="1"><output id="density-value"></output></label>
+<div class="types"><label><input id="env-rock" type="checkbox"> Rocks</label><label><input id="env-tree" type="checkbox"> Trees</label><label><input id="env-bush" type="checkbox"> Bushes</label></div>
+<label>Cast prop shadows<input id="env-cast" type="checkbox"></label>
+<hr>
+<label>Tree crown<select id="env-shape"><option value="tree">Rounded</option><option value="treeBefore">Narrow</option></select></label>
+<label>Width <input id="env-width" type="range" min="70" max="135" step="5"><output id="width-value"></output></label>
+<label>Depth <input id="env-depth" type="range" min="60" max="145" step="5"><output id="depth-value"></output></label>
+<label id="shrub-choice" hidden>Bush<select id="env-shrub"><option value="bush">Constructed</option><option value="bushSource">Reduced source</option></select></label>
+<label>Palette<select id="env-palette"><option value="summer">Grassland</option><option value="spring">Spring</option><option value="autumn">Autumn</option><option value="dusk">Cool shade</option></select></label>
+<div class="line"><label for="env-seed">Seed</label><input id="env-seed" type="number" min="0" max="999999"><button id="vary">Next seed ↻</button></div>
+<small id="env-note"></small>
+</aside>
 <div id="message"></div>
 <script>window.addEventListener('error',e=>document.getElementById('message').textContent=e.message);</script>
 <script type="module">
