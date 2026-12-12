@@ -1,0 +1,248 @@
+// Headless Solo review. Only the in-memory test copy substitutes a fixed clock for the RAF loop.
+const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+const {chromium}=require('playwright-core');
+const mode=process.argv[2]||'review',out=process.argv[3]||'test-results/infantry';
+fs.mkdirSync(out,{recursive:true});
+function probe(){
+ const gl=renderer.getContext(),pixel=new Uint8Array(4);
+ const device=gl.getParameter(gl.getExtension('WEBGL_debug_renderer_info').UNMASKED_RENDERER_WEBGL);
+ const shadow=renderer.shadowMap.render;
+ let shadowCalls=0,shadowTime=0,shadowTriangles=0;
+ renderer.shadowMap.render=function(...args){
+  const info=renderer.info.render,c=info.calls,t=info.triangles,before=performance.now();
+  try{return shadow.apply(this,args);}finally{
+   shadowCalls+=info.calls-c;shadowTriangles+=info.triangles-t;shadowTime+=performance.now()-before;
+  }
+ };
+ function advance(n){
+  for(let i=0;i<n;i++){
+   if(state.phase==='showcase')updateVisualShowcase(1/60);else update(1/60,1/60);
+   if(i<n-1)prepareIndividualVisuals(state.time);
+  }
+ }
+ function load(kind){
+  let seed=438;
+  Math.random=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
+  startTrainingGround();
+  if(['lineup','walk','fight','terrain'].includes(kind))infantryLineup(kind);
+  else if(kind==='army'||kind==='battle'){
+   benchmarkPrepareTraining({armies:9,active:true});
+   if(kind==='army'){
+    $('trainingClearEnemies').onclick();
+    for(const s of state.squads)applyLocalSquadAction(s.id,{type:'move',x:s.x,z:s.z+5});
+   }
+  }else if(!loadIndividualDemo(kind))throw Error('Failed to load '+kind);
+ }
+ function stats(){
+  let instances=0,batches=0,capacity=0,used=0,geometryBytes=0,infantryBytes=0,infantryBatches=0;
+  const seen=new Set();
+  scene.traverseVisible(o=>{
+   if(!o.isMesh)return;
+   if(o.isInstancedMesh&&o.count){
+    batches++;instances+=o.count;
+    if(o.name.startsWith('Infantry '))infantryBatches++;
+    for(const a of [o.instanceMatrix,o.instanceColor])if(a){
+     capacity+=a.array.byteLength;used+=o.count*a.itemSize*a.array.BYTES_PER_ELEMENT;
+    }
+   }
+   for(const a of [o.geometry.index,...Object.values(o.geometry.attributes)])if(a&&!seen.has(a)){
+    seen.add(a);geometryBytes+=a.array.byteLength;
+    if(o.name.startsWith('Infantry '))infantryBytes+=a.array.byteLength;
+   }
+  });
+  const info=renderer.info.render;
+  return {calls:info.calls,triangles:info.triangles,shadowCalls,shadowTriangles,shadowTime,
+   controllerMs:infantryCpu,batches,instances,capacity,used,geometryBytes,infantryBytes,infantryBatches,
+   imported:infantryCount,mask:selectedOutlineParts,banners:bannerUploads};
+ }
+ function sample(active,steps=0,photo=false){
+  infantryEnabled=active;
+  advance(steps);
+  shadowCalls=shadowTime=shadowTriangles=0;
+  const start=performance.now();
+  render();
+  const submit=performance.now()-start;
+  gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixel);
+  const synchronized=performance.now()-start;
+  const members=[...individualVisuals.values()].flatMap(g=>[...g.members.values()]);
+  const result={...stats(),submit,synchronized,seconds:state.time,frameSize:[gl.drawingBufferWidth,gl.drawingBufferHeight],
+   moving:state.squads.filter(s=>s.moveVelocity>.09).length,
+   swings:members.filter(m=>Math.abs(m.gesture?.swing||0)>.05).length,
+   gait:members.filter(m=>m.gait>.1).length};
+  if(photo){
+   const c=document.createElement('canvas');c.width=gl.drawingBufferWidth;c.height=gl.drawingBufferHeight;
+   const ctx=c.getContext('2d');ctx.drawImage(canvas,0,0,c.width,c.height);ctx.drawImage(fxLayer,0,0,c.width,c.height);
+   result.image=c.toDataURL('image/png').split(',')[1];
+  }
+  return result;
+ }
+ function triangles(){
+  const n=shape=>shape.count/3;
+  const body=[ceramicBody,ceramicSkirtBand,ceramicShoulder,cube,ceramicHead,ceramicHat].reduce((sum,m)=>sum+n(m),0)+6*n(ball);
+  return {body,sword:n(getRefinedSword('regiment',false,null)),lance:n(lanceShaft(false))+n(spearTip)+n(ball)};
+ }
+ function colors(){
+  return [...infantryStyles].filter(([,s])=>s.frame===infantryFrame).map(([key,s])=>[key,s.palette.map(c=>c.getHexString())]);
+ }
+ function camera(x,z,span,yaw=0){
+  Object.assign(cameraRig,{x:x-9,z:z-7,span,yaw});resize();
+ }
+ function position(){
+  return state.squads.map(s=>[s.id,s.type,s.formation,s.x,s.z,s.soldiers,s.heading,terrain(s.x,s.z)]);
+ }
+ function feet(){
+  let worst=0,count=0;
+  const matrix=new THREE.Matrix4(),v=new THREE.Vector3();
+  for(const style of infantryStyles.values()){
+   const legs=[1,3];
+   for(let i=0;i<style.batches[0].count;i++){
+    let low=Infinity;
+    for(const index of legs){
+     style.batches[index].getMatrixAt(i,matrix);
+     for(const pt of infantryParts[index].sole)low=Math.min(low,v.fromArray(pt).applyMatrix4(matrix).y);
+    }
+    style.batches[0].getMatrixAt(i,matrix);
+    const expected=terrain(matrix.elements[12]+9,matrix.elements[14]+7);
+    worst=Math.max(worst,Math.abs(low-expected));count++;
+   }
+  }
+  return {worst,count};
+ }
+ benchmarkResizeShadowMap(512,512);
+ window.lab={device,triangles,load,sample,colors,camera,position,advance,feet,
+  selected:id=>setSelected(id),owner:v=>infantryOwners=v,
+  move:()=>advanceIndividualDemo(),show:()=>{reset();return startVisualShowcase();},
+  act:id=>$(id).click(),shadow:v=>benchmarkSetShadow(v),
+  frame:()=>BENCHMARK_BUILD,glError:()=>gl.getError(),
+  palette:()=>{
+   for(const [id,val] of Object.entries({uniform:'9e44e0',head:'f9b852',mitts:'76ffad'})){
+    const field=$(id+'-hex');field.value=val;field.oninput();
+   }
+   $('swordModel').value='refined';applyShowcaseAppearance();
+   editWeaponColor('sword','blade',colorHsl('#ffdb48'));editWeaponColor('lance','handle',colorHsl('#f5a239'));
+   return [swordFacingViews.length,lanceShaftViews.length];
+  },
+  matte:()=>{$('cloth').value='matte';applyShowcaseAppearance();},
+  focus:(i,span)=>infantryCamera(state.squads[i],span),
+  hooks:()=>[swordFacingViews.length,lanceShaftViews.length],
+  center:()=>state.squads.reduce((a,s)=>a+s.z,0)/state.squads.length
+ };
+}
+async function run(){
+ const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium',
+  args:['--no-sandbox','--enable-unsafe-swiftshader','--use-angle=swiftshader']});
+ const errors=[];
+ try{
+  const viewport=mode==='bench'?{width:640,height:360}:mode==='motion'?{width:800,height:450}:{width:1200,height:720};
+  const page=await browser.newPage({viewport,offline:true});
+  page.on('pageerror',e=>{console.error(e);errors.push(e.message);});
+  page.on('console',m=>{if(m.type()==='error'){console.error(m.text());errors.push(m.text());}});
+  const file=path.join(__dirname,'../Veilwards_P-VIS-02-P01-C01_Solo.html');
+  const html=fs.readFileSync(file,'utf8');
+  let test=html.replace('scheduleFrame();\n})();',()=> '('+probe.toString()+')();\n})();');
+  assert.notEqual(test,html);
+  if(mode==='review'){
+   // Cross-check the actual arm instance matrix against the submitted equipment transform.
+   test=test.replace(
+    'turnHop);\n }else{\n const bodyW=',`turnHop);
+  const arm=style.batches[2],matrix=new THREE.Matrix4();
+  arm.getMatrixAt(arm.count-1,matrix);
+  window.hand=new THREE.Vector3(...infantryParts[2].grip).applyMatrix4(matrix);
+ }else{
+ const bodyW=`).replace('  draw(m,wx,wy,wz,sx*k,sy*height*k,sz*k,painted,',`
+  if(imported&&window.hand){
+   const actual=new THREE.Vector3(wx,wy,wz);
+   if(type==='lancer')actual.add(new THREE.Vector3(0,-.205*k,0).applyEuler(new THREE.Euler(pitch+tilt,angle+yaw,roll,'YXZ')));
+   if(type==='lancer'||m.appearanceEquipment){
+    const r=window.sockets??={vanguard:0,lancer:0,worst:0};
+    r[type]++;r.worst=Math.max(r.worst,actual.distanceTo(window.hand));
+   }
+   window.hand=null;
+  }
+  draw(m,wx,wy,wz,sx*k,sy*height*k,sz*k,painted,`);
+  }
+  await page.route('http://localhost:3000/',r=>r.fulfill({body:test,contentType:'text/html'}));
+  await page.goto('http://localhost:3000/',{timeout:60000});
+  await page.waitForFunction(()=>!!window.lab,null,{timeout:10000});
+  const call=(name,...args)=>page.evaluate(([name,args])=>window.lab[name](...args),[name,args]);
+  const data={sha256:require('node:crypto').createHash('sha256').update(html).digest('hex'),build:await call('frame'),renderer:await page.evaluate(()=>lab.device),version:browser.version(),triangles:await call("triangles"),viewport,samples:{}};
+  const save=async(name,active=true,steps=0,photo=true)=>{
+   const result=await call('sample',active,steps,photo);
+   if(photo){fs.writeFileSync(path.join(out,name+'.png'),Buffer.from(result.image,'base64'));delete result.image;}
+   data.samples[name]=result;
+   if(mode==='review')console.log(name,result.imported,result.triangles,result.swings,result.synchronized);
+   return result;
+  };
+  console.log(data.renderer);
+  if(mode==='review'){
+   await call('load','lineup');
+   await call('camera',8,5.66,5.3,.14);
+   await save('lineup-original',false,4);await save('lineup-soldier');
+   await call('camera',6,5.64,1.65,.14);await save('vanguard-original',false);await save('vanguard-soldier');
+   await call('camera',9,5.6,1.85,.12);await save('lancer-original',false);await save('lancer-soldier');
+   await call('camera',5.60,6.02,1,.35);await save('detail');
+   await call('camera',8,5.66,5.3,.14);await call('owner',true);await save('ownership');data.owners=await call('colors');await call('owner',false);
+   await call('selected',0);await call('camera',6,5.7,2.7,.14);
+   const selected=await save('selection');assert.ok(selected.mask>=20);
+   await call('act','individualDemoCasualties');const hurt=await save('casualty',true,3);
+   await call('act','individualDemoRestore');const restored=await save('restored',true,3);
+   assert.ok(hurt.imported<selected.imported&&restored.imported===selected.imported);
+   await call('load','army');await save('tactical-original',false,68);await save('tactical-soldier');
+   await call('load','walk');await call('camera',8,6.8,4.6,.4);
+   await save('march',true,78);data.marchFeet=await call('feet');
+   await call('camera',6,6.96,1.74,.85);await save('stride',true,12);
+   await call('load','terrain');data.terrain=[];
+   for(let j=0;j<7;j++){
+    const s=await save('terrain'+j,true,28,j===4);
+    data.terrain.push({at:s.seconds,units:await call('position'),feet:await call('feet')});
+   }
+   await call('load','fight');await call('camera',8,6.23,4.6,.25);await save('melee',true,20);
+   await call('camera',6.5,6.23,2.3,1.09);await save('swing',true,1);
+   await call('camera',9.5,6.23,2.4,1.09);await save('thrust',true,1);
+   data.sockets=await page.evaluate(()=>window.sockets);
+   await call('load','disengage');await save('engagement',true,50,false);
+   data.beforeMove=await call('position');await call('move');await save('disengage',true,136);data.afterMove=await call('position');
+   await call('load','clearance');await call('act','individualDemoFormation');await call('focus',0,2.3);
+   await save('formation',true,22);data.formation=await call('position');
+   assert.ok(data.sockets.vanguard&&data.sockets.lancer&&data.sockets.worst<1e-5);
+   assert.ok(await call('show'));await call('camera',6.5,7.6,2.7,.14);
+   await save('showcase',true,4);data.before=await call('colors');
+   await call('palette');await save('recolor');data.after=await call('colors');
+   await call('camera',11.5,7.6,2.7,.14);await save('lance-color');data.weapons=await call('hooks');
+   await call('matte');await save('matte');assert.notDeepEqual(data.before,data.after);
+  }else if(mode==='bench'){
+   for(const kind of ['army','battle']){
+    for(const active of (kind==='army'?[false,true]:[true,false])){
+     await call('load',kind);
+     for(let j=-4;j<24;j++){
+      const row=await save(kind+'-'+(active?'soldier':'original')+'-'+j,active,j===-4?24:4,false);
+      if(j%8===0)console.log(kind,j,active,row.synchronized,row.moving,row.swings);
+     }
+    }
+   }
+  }else if(mode==='motion'){
+   for(const kind of ['walk','fight']){
+    await call('load',kind);
+    for(let i=0;i<60;i++){
+     const center=await call('center');
+     await call('camera',i<30?6.5:9.5,kind==='walk'?center-.32:6.22,2.75,kind==='walk'?.6:1.05);
+     await save(kind+String(i).padStart(3,'0'),true,4);
+    }
+   }
+  }
+  if(mode==='review'){
+   assert.ok(data.marchFeet.count===16&&data.marchFeet.worst<1e-5);
+   assert.ok(data.terrain.every(x=>x.feet.count===16&&x.feet.worst<1e-5));
+   assert.ok(data.terrain.some(x=>x.units.some(u=>u[7]>.3)));
+   assert.ok(data.samples.march.gait>0&&data.samples.melee.swings>0);
+   assert.ok(data.weapons.every(x=>x>0)&&data.owners.length===4);
+   assert.ok(data.after.some(([,p])=>p[1]==='9e44e0'&&p[4]==='f9b852'&&p[5]==='76ffad'));
+   assert.ok(data.afterMove.some((u,i)=>u[3]>data.beforeMove[i][3]+1));
+   assert.equal(data.formation[0][2],'shield');
+  }
+  data.glError=await call('glError');data.errors=errors;
+  fs.writeFileSync(path.join(out,mode+'.json'),JSON.stringify(data,null,2));
+  assert.equal(data.glError,0);assert.deepEqual(errors,[]);
+ }finally{await browser.close();}
+}
+run().catch(e=>{console.error(e);process.exitCode=1;});
