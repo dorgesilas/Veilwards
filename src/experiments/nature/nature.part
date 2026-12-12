@@ -35,7 +35,7 @@ const nature=(()=>{
  }
  const rockNames=Object.keys(levels).filter(k=>/^rock\d+$/.test(k));
  const defaults={level:'medium',density:100,tree:true,rock:true,bush:true,cast:true,
-  shape:'tree',width:100,depth:100,palette:'summer',seed:12,shrub:'bush'};
+  rocks:'meshy',trees:'meshy',shape:'tree',width:100,depth:100,palette:'summer',seed:12,shrub:'bush'};
  const opt={...defaults};
  const colors={
   summer:[[1,1,1],[1,1,1],[1,1,1]],
@@ -134,11 +134,14 @@ const nature=(()=>{
  }
  function configure(patch={},force=false){
   const then=performance.now();
-  const layout=force||!ready||Object.keys(patch).some(k=>!['level','cast','shape','shrub'].includes(k)&&opt[k]!==patch[k]);
+  const layout=force||!ready||Object.keys(patch).some(k=>!['level','cast','shape','shrub','rocks','trees'].includes(k)&&opt[k]!==patch[k]);
   Object.assign(opt,patch);
   if(layout)arrange();
   for(const [key,batch] of meshes){
-   const asset=key==='tree'?opt.shape:key==='bush'?opt.shrub:key;
+   let asset=key;
+   if(key==='tree')asset=opt.trees==='local'?'local_'+opt.shape:opt.shape;
+   else if(key==='bush')asset=opt.shrub;
+   else if(opt.rocks==='local')asset='local_'+key;
    batch.geometry=levels[asset][opt.level]??levels[asset].high;
    batch.castShadow=opt.cast;
   }
@@ -161,16 +164,19 @@ const nature=(()=>{
  }
  function syncNaturePanel(){
   for(const key of ['tree','rock','bush','cast'])$('env-'+key).checked=opt[key];
-  for(const key of ['density','width','depth','shape','palette','seed','shrub']){
+  for(const key of ['density','width','depth','rocks','trees','shape','palette','seed','shrub']){
    $('env-'+key).value=opt[key];
    if($(key+'-value'))$(key+'-value').textContent=opt[key]+'%';
   }
   for(const b of document.querySelectorAll('[data-lod]'))b.setAttribute('aria-pressed',b.dataset.lod===opt.level);
   const s=stats();
   $('env-total').textContent=s.instances+' props · '+s.triangles.toLocaleString('en-US')+' triangles';
+  $('env-note').textContent=opt.level==='reference'
+   ?'Source geometry uses full Meshy meshes. Local studies and bushes use High.'
+   :'Bushes use the locally constructed model.';
   $('env-summary').textContent=opt.level[0].toUpperCase()+opt.level.slice(1)+' · '+opt.density+'%';
  }
- for(const key of ['tree','rock','bush','cast','density','width','depth','shape','palette','shrub']){
+ for(const key of ['tree','rock','bush','cast','density','width','depth','rocks','trees','shape','palette','shrub']){
   const el=$('env-'+key);
   el.oninput=()=>configure({[key]:el.type==='checkbox'?el.checked:el.type==='range'?+el.value:el.value});
  }
@@ -179,7 +185,6 @@ const nature=(()=>{
  $('env-default').onclick=()=>configure(defaults);
  $('env-source').hidden=!levels.tree.reference;
  $('shrub-choice').hidden=!levels.bushSource;
- $('env-note').textContent=levels.tree.reference?'Reference preserves source triangles for trees and rocks. Bushes stay optimized.':'Local studies · Meshy originals pending';
  for(const el of document.querySelectorAll('[data-lod]'))el.onclick=()=>configure({level:el.dataset.lod});
  const initMs=performance.now()-start;
  return {configure,stats,overlaps,meshes,levels,group,opt,defaults,initMs,get active(){return active;}};

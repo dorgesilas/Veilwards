@@ -23,7 +23,7 @@ const [url,path,frames='8']=process.argv.slice(2);
   console.log(header);
   const record=r=>fs.appendFileSync(path,JSON.stringify(r)+'\n');
   const variants=[['none'],['rock'],['tree'],['bush'],['all']];
-  const sensitivity=[['all','low'],['all','high'],['all','medium',50],['all','medium',100,false]];
+  const sensitivity=[['all','low'],['all','high'],['all','reference'],['all','medium',50],['all','medium',100,false]];
   for(const [n,mode] of [[0,'idle'],[100,'idle'],[100,'march'],[200,'combat']]){
    let expected=null;
    const scenarios=[...variants,...(n===100?[]:sensitivity)];
@@ -43,6 +43,8 @@ const [url,path,frames='8']=process.argv.slice(2);
      }
      const ms=samples.reduce((a,b)=>a+b)/frames;
      const {instances,triangles:propTriangles,draws:propDraws}=env.stats();
+     if(lab.state.units.some(u=>!u.invulnerable||u.hp!==u.maxHp||u.alive===false||
+       (u.archetype&&u.soldiers!==u.soldiersMax)))throw Error('Invulnerability regression');
      const positions=JSON.stringify(lab.state.units.map(u=>[u.x,u.z,u.route,u.attack,u.hp,u.soldiers,u.heading,u.intent?.id]));
      return {n,mode,mask,level,density,cast,instances,propTriangles,propDraws,ms,fps:1000/ms,...totals,materials:lab.materials(),
        heap:performance.memory?.usedJSHeapSize,near:env.overlaps(),samples,hits:lab.state.hits,positions};
@@ -63,10 +65,11 @@ const [url,path,frames='8']=process.argv.slice(2);
     return {...info.memory,programs:info.programs.length,materials:lab.materials(),nodes,
      heap:performance.memory?.usedJSHeapSize,bytes:env.stats().geometryBytes};
    };
-   const change=i=>env.configure({...env.defaults,level:['low','medium','high'][i%3],
-    shape:i%2?'treeBefore':'tree',cast:i%4<2,density:[100,50,75,100][i%4],
+   const change=i=>env.configure({...env.defaults,level:['low','medium','high','reference'][i%4],
+    rocks:i%3?'meshy':'local',trees:i%3===1?'local':'meshy',
+    shape:i%8<4?'treeBefore':'tree',cast:i%4<2,density:[100,50,75,100][i%4],
     width:75+(i%12)*5,seed:10+i,palette:['spring','summer','autumn','dusk'][i%4]});
-   for(let i=0;i<12;i++){change(i);step();}
+   for(let i=0;i<24;i++){change(i);step();}
    env.configure(env.defaults);step();
    const before=snapshot(),cpu=[],first=[],ref=[...env.meshes.values()];
    const version=()=>ref.map(b=>b.instanceMatrix.version).join();

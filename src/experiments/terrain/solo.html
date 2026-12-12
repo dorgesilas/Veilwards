@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-<link rel="icon" href="data:,"><title>Veilwards · Natural environment laboratory · ENV-01-P02-C01</title>
+<link rel="icon" href="data:,"><title>Veilwards · Natural environment laboratory · ENV-01-P02-C02</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#273847;font:14px system-ui,sans-serif;color:#f6f3e8;user-select:none;overscroll-behavior:none}
 #scene,#fxLayer,#stage{position:fixed;width:100%;height:100%;inset:0;touch-action:none}#fxLayer{pointer-events:none}
@@ -43,6 +43,7 @@ button:focus-visible,select:focus-visible{outline:2px solid #ffe0ad}button.icon{
 #nature-panel output{width:40px;text-align:right}#nature-panel .levels{background:#0d1c26;border-radius:9px;padding:3px;margin:4px 0}
 .levels button{flex:1}#env-total,#nature-panel output,#env-default,#env-summary{color:#edcf98}
 #nature-panel #env-seed{width:82px;padding:6px;border-radius:6px;border:1px solid #ffffff3b;background:#203540;color:#f0eddf}
+#env-source{width:100%;background:#2b3c46}#env-source[aria-pressed=true]{background:#edcf98}#env-source[hidden]{display:none}
 #env-total{margin:-2px 0 13px}#env-note{display:block;color:#c4cfc7;margin-top:10px;font-size:11px}
 #env-button[aria-pressed=true] #env-summary{color:#253b30}
 #env-summary{font-size:11px;font-weight:500}#vary{background:#314851}
@@ -83,7 +84,9 @@ button:focus-visible,select:focus-visible{outline:2px solid #ffe0ad}button.icon{
 <div class="types"><label><input id="env-rock" type="checkbox"> Rocks</label><label><input id="env-tree" type="checkbox"> Trees</label><label><input id="env-bush" type="checkbox"> Bushes</label></div>
 <label>Cast prop shadows<input id="env-cast" type="checkbox"></label>
 <hr>
-<label>Tree crown<select id="env-shape"><option value="tree">Rounded</option><option value="treeBefore">Narrow</option></select></label>
+<label>Rock models<select id="env-rocks"><option value="meshy">Meshy</option><option value="local">Local studies</option></select></label>
+<label>Tree model<select id="env-trees"><option value="meshy">Meshy</option><option value="local">Local study</option></select></label>
+<label>Tree crown<select id="env-shape"><option value="tree">Expanded</option><option value="treeBefore">Narrow</option></select></label>
 <label>Width <input id="env-width" type="range" min="70" max="135" step="5"><output id="width-value"></output></label>
 <label>Depth <input id="env-depth" type="range" min="60" max="145" step="5"><output id="depth-value"></output></label>
 <label id="shrub-choice" hidden>Bush<select id="env-shrub"><option value="bush">Constructed</option><option value="bushSource">Reduced source</option></select></label>

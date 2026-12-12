@@ -5,7 +5,7 @@ import json
 import struct
 
 
-def pack(library):
+def read_library(library):
     manifest=json.loads((library/'manifest.json').read_text())
     buffers={}
     for name,levels in manifest['variants'].items():
@@ -26,4 +26,18 @@ def pack(library):
             colors=bytes(round(min(max(x,0),1)*255) for j in range(0,count,3)
                          for x in struct.unpack_from('<fff',data,start+j*16))
             buffers[name][tier]=[b64encode(data[:count*12]).decode(),b64encode(colors).decode()]
+    return buffers
+
+
+def pack(library, imported=None):
+    buffers = read_library(library)
+    if imported is not None:
+        variants = read_library(imported)
+        if set(variants) != {'tree', 'treeBefore', 'rock0', 'rock1', 'rock2'}:
+            raise ValueError('Incomplete Meshy comparison set')
+        for name, tiers in variants.items():
+            if set(tiers) != {'low', 'medium', 'high', 'reference'}:
+                raise ValueError(f'Incomplete geometry tiers for {name}')
+            buffers['local_' + name] = buffers[name]
+            buffers[name] = tiers
     return 'const natureData='+json.dumps(buffers,separators=(',',':'))+';\n'
