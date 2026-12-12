@@ -23,11 +23,12 @@ function place(ally,i,count,combat){
   const x=start+(ally?-shift:shift);if(x<.5||x>W-1.5)continue;
   const z=preferredZ+(n%2?1:-1)*Math.ceil(n/2)*.5;
   if(z<.42||z>H-1.42||neighbors.some(u=>dist(u,{x,z})<1))continue;
-  if([-.44,.44].every(dx=>[-.44,.44].every(dz=>!blocked(Math.round(x+dx),Math.round(z+dz)))))return {x,z};
+  if(!solids.hit(x,z,Math.round(x),Math.round(z))&&!blocked(Math.round(x),Math.round(z))&&[-.44,.44].every(dx=>[-.44,.44].every(dz=>!blocked(Math.round(x+dx),Math.round(z+dz)))))return {x,z};
  }
  throw Error('No deployment slot '+i);
 }
 function deploy(count,mode){
+ drawnRoots.length=0;$('edit-note').textContent='';
  clearWalkingVisuals();resetEnemyVisualPresentation();invalidateNavigationCache();
  selectedSquadIds.clear();occluderOpacity.clear();occlusionLastScan=-Infinity;
  state={phase:'combat',time:0,mode,squads:[],enemies:[],strikes:[],hits:[0,0,0],count};

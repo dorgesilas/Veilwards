@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-<link rel="icon" href="data:,"><title>Veilwards · Battlefield composition · ENV-01-P05-C01</title>
+<link rel="icon" href="data:,"><title>Veilwards · Battlefield composition · ENV-01-P05-C02</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#273847;font:14px system-ui,sans-serif;color:#f6f3e8;user-select:none;overscroll-behavior:none}
 #scene,#fxLayer,#stage{position:fixed;width:100%;height:100%;inset:0;touch-action:none}#fxLayer{pointer-events:none}
@@ -79,7 +79,7 @@ button:focus-visible,select:focus-visible{outline:2px solid #ffe0ad}button.icon{
 <body>
 <main id="stage"><canvas id="scene"></canvas><canvas id="fxLayer"></canvas></main>
 <header>
-<div class="brand"><svg viewBox="0 0 40 40"><path d="M20 2 38 20 20 38 2 20Z M8 20l12 12 12-12M10 16l10 10 10-10M14 12l6 6 6-6"/></svg><div><b>VEILWARDS</b><small>EXPEDITION · P05</small></div></div>
+<div class="brand"><svg viewBox="0 0 40 40"><path d="M20 2 38 20 20 38 2 20Z M8 20l12 12 12-12M10 16l10 10 10-10M14 12l6 6 6-6"/></svg><div><b>VEILWARDS</b><small>EXPEDITION · C02</small></div></div>
 <div class="bar" id="survey"><select aria-label="Battlefield" id="field"><option value="beach">Beachhead</option><option value="wild">Wilderness</option><option value="front">Eastern Front</option></select><span id="dimensions"></span>
 <button id="landmark" title="Focus the main landmark" aria-label="Landmark"><svg viewBox="0 0 24 24"><path d="M4 21h16M7 21V10L5 8V3h3v3h3V3h2v3h3V3h3v5l-2 2v11M10 21v-6h4v6"/></svg><span>Landmark</span></button>
 <button id="overview" aria-label="Overview" title="Frame the whole battlefield"><svg viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/><path d="m7 12 5-4 5 4-5 4z"/></svg><span>Overview</span></button></div>
@@ -113,9 +113,9 @@ button:focus-visible,select:focus-visible{outline:2px solid #ffe0ad}button.icon{
 <label title="Hide natural props inside the maximum editing area">Clear plants &amp; rocks from sites<input type="checkbox" id="arch-clear"></label>
 <hr>
 <label>Assembly<select id="arch-pick"></select></label>
-<div id="arch-dimensions"></div>
+<small id="edit-note" role="status"></small><div id="arch-dimensions"></div>
 <div class="line"><button id="arch-inspect">Inspect</button><button id="arch-field">Full field</button></div>
-<small>Presentation only. Units can pass through structures. Widths use local tiles before scaling.</small>
+<small>Static footprints stay active when hidden. Gates are open. Bridges are cosmetic. Widths use local tiles before scaling.</small>
 </section>
 <section id="nature-controls" hidden>
 <div id="env-total"></div>

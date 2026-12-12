@@ -84,10 +84,19 @@ const nature=(()=>{
  const matrix=new THREE.Matrix4(),scale=new THREE.Vector3(),point=new THREE.Vector3();
  const axis=new THREE.Vector3(0,1,0),yaw=new THREE.Quaternion(),color=new THREE.Color();
  let active=[],lastChange=0,ready=false;
- function arrange(){
-  const next=random(opt.seed);
-  const shuffled=planting[activeMapId].map(p=>({...p,priority:next(),r:next()*6.283,
+ function surveyPlants(seed=12){
+  const next=random(seed);
+  return planting[activeMapId].map(p=>({...p,priority:next(),r:next()*6.283,
     dx:next()*.16-.08,dz:next()*.16-.08,s:p.size*(.91+.18*next()),tone:.85+.27*next()}));
+ }
+ function arrange(){
+  const shuffled=surveyPlants(opt.seed);
+  // Keep the trunks and solid boulders aligned with the surveyed origins.
+  if(opt.seed!==12)surveyPlants().forEach((p,i)=>{
+   if(p.key==='tree'||(p.key.startsWith('rock')&&p.size>=.67)){
+    Object.assign(shuffled[i],{dx:p.dx,dz:p.dz,s:p.s});
+   }
+  });
   shuffled.sort((a,b)=>a.priority-b.priority);
   active=shuffled.slice(0,Math.round(shuffled.length*opt.density/100)).filter(p=>opt[kind(p.key)]);
   active=active.filter(p=>!architecture.overlaps(p.x+p.dx,p.z+p.dz,p));
@@ -177,5 +186,5 @@ const nature=(()=>{
  $('shrub-choice').hidden=!levels.bushSource;
  for(const el of document.querySelectorAll('[data-lod]'))el.onclick=()=>configure({level:el.dataset.lod});
  const initMs=performance.now()-start;
- return {configure,stats,overlaps,meshes,levels,group,opt,defaults,initMs,get active(){return active;}};
+ return {surveyPlants,configure,stats,overlaps,meshes,levels,group,opt,defaults,initMs,get active(){return active;}};
 })();

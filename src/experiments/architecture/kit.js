@@ -46,8 +46,8 @@ function fieldKit(){
   block(x,y,z,w,h,.042,shade);
   if(level)block(x,y-.032,z,w+.085,.045,.076,oak);
   if(level===2){
-   block(x,y,z,.03,h,.058,beam);
-   block(x,y+h*.54,z,w,.027,.061,beam);
+   block(x,y,z,.03,h-.006,.058,beam);
+   block(x,y+h*.54,z,w-.012,.027,.061,beam);
   }
  }
  function door(x,y,z){
@@ -61,8 +61,15 @@ function fieldKit(){
    for(const h of [.11,.41])block(x-.078,y+h,z+.055,.11,.035,.016,beam);
   }
  }
- function masonry(width,height,depth){
-  block(0,0,0,width,height,depth,stone);
+ // Trim owns its outer surface. Terminate underlying courses at its
+ // underside, including on the narrow ends seen during camera rotation.
+ function masonry(width,height,depth,band=false){
+  const top=level?height-.13:height;
+  if(band&&level){
+   block(0,.16,0,width,.46,depth,stone);
+   block(0,.62,0,width,.08,.76,base);
+   block(0,.70,0,width,top-.70,depth,stone);
+  }else block(0,.16,0,width,top-.16,depth,stone);
   block(0,0,0,width,.16,depth+.075,base);
   if(level)block(0,height-.13,0,width,.13,depth+.068,cap);
   if(level===2)for(const sign of [-1,1])for(const x of [-.27,.16])
@@ -79,7 +86,7 @@ function fieldKit(){
  part('merlons','walls','Seat on a wall crest or gate lintel.',{...run(1),...stack(.33)},()=>{
   block(0,0,0,1,.093,.53,cap);
   for(const x of [-.25,.25]){
-   block(x,.093,0,.265,.237,.45,stone);
+   block(x,.093,0,.265,level ? .183 : .237,.45,stone);
    if(level)block(x,.276,0,.296,.054,.483,cap);
    if(level===2)block(x,.1,0,.276,.034,.467,base);
   }
@@ -98,19 +105,19 @@ function fieldKit(){
   block(0,0,0,1,.28,.51,base);
   prism([[-.5,.28],[-.06,.28],[-.16,.61],[-.5,.92]],0,.42,stone);
   prism([[.03,.28],[.5,.28],[.5,.61],[.24,.54]],0,.42,stone);
-  if(level)block(-.395,.81,0,.21,.11,.45,cap);
+  if(level)block(-.39,.81,0,.21,.11,.45,cap);
   if(level===2)block(.32,.49,.02,.18,.11,.41,cap);
  });
  // Tower bodies stack at fixed intervals. Roof and gallery stay at human scale.
  part('tower-foot','towers','Base for both tower families.',stack(1.05),()=>{
   block(0,0,0,1.27,.32,1.27,base,.86);
-  block(0,.32,0,1.08,.73,1.08,stone);
+  block(0,.32,0,1.08,level ? .60 : .73,1.08,stone);
   door(0,.12,.575);block(0,0,.63,.46,.12,.25,base);
   if(level)block(0,.92,0,1.155,.13,1.155,cap);
   if(level===2)for(const x of [-.44,.44])block(x,.32,.54,.155,.57,.048,cap);
  });
  part('tower-floor','towers','Insert between foot and either crown.',stack(.68),()=>{
-  block(0,0,0,1.08,.68,1.08,stone);
+  block(0,0,0,1.08,.596,1.08,stone);
   block(0,.596,0,1.155,.084,1.155,cap);
   for(const s of [-1,1]){
    block(0,.21,s*.54,.093,.244,.026,shade);
@@ -123,7 +130,7 @@ function fieldKit(){
   block(0,.18,0,1.38,.17,1.38,cap);
   block(0,.35,0,.98,.018,.98,base);
   for(const x of [-.54,0,.54])for(const z of [-.54,0,.54])if(x||z){
-   block(x,.35,z,.282,.27,.282,stone);
+   block(x,.35,z,.282,level ? .207 : .27,.282,stone);
    if(level)block(x,.557,z,.3,.063,.3,cap);
    if(level===2)block(x,.377,z,.291,.036,.291,base);
   }
@@ -134,7 +141,8 @@ function fieldKit(){
   for(const x of [-.56,.56])for(const z of [-.56,.56])block(x,.38,z,.108,.48,.108,beam);
   if(level)block(0,.354,0,1.38,.055,1.38,beam);
   block(0,.83,0,1.53,.08,1.53,beam);
-  block(0,.91,0,1.55,.61,1.55,roof,.145);
+  const rise=level===2 ? .56 : .61;
+  block(0,.91,0,1.55,rise,1.55,roof,1-.855*rise/.61);
   if(level===2)block(0,1.47,0,.28,.05,.28,ridge);
  });
  // Two matched arch spans with invariant spring height. The voussoirs frame
@@ -144,14 +152,18 @@ function fieldKit(){
   part(width===1.1?'arch':'wide-arch','gates','Meet flanking walls at spring piers. Opening '+width,
    {left:[-w,0,0],right:[w,0,0],keystone:[0,1.54,0]},()=>{
     for(const s of [-1,1]){
-     block(s*(r+.11),0,0,.22,.79,.49,stone);
+     block(s*(r+.11),.18,0,.22,level ? .5 : .61,.49,stone);
      block(s*(r+.11),0,0,.22,.18,.59,base);
      if(level)block(s*(r+.11),.68,0,.22,.11,.59,cap);
     }
     const count=[6,10,14][level],p=i=>[r*Math.cos(i*Math.PI/count),.79+.565*Math.sin(i*Math.PI/count)];
     for(let i=0;i<count;i++){
      const a=p(i),b=p(i+1);
-     prism([a,b,[b[0],1.48],[a[0],1.48]],0,.49,stone);
+     // Keep the arch soffit on the facing alone. The backing begins
+     // within the ring and remains below the lintel.
+     const back=([x,y])=>level?[x*1.015+.004,.79+(y-.79)*1.03]:[x,y];
+     const l=back(a),q=back(b);
+     prism([l,q,[q[0],1.48],[l[0],1.48]],0,.49,stone);
      if(level){
       const outer=([x,y])=>[x*(1+.13/r),.79+(y-.79)*1.2];
       prism([a,b,outer(b),outer(a)],0,.545,i%3?cap:stone);
@@ -162,8 +174,7 @@ function fieldKit(){
    },'portal, open below arch');
  }
  part('gate-flank','gates','Offset center 0.075 outward from an arch end socket, crown at y=1.54.',stack(1.54),()=>{
-  masonry(.58,1.54,.7);pane(0,.85,.349,.098,.281);
-  if(level)block(0,.62,0,.58,.08,.76,base);
+  masonry(.58,1.54,.7,true);pane(0,.85,.349,.098,.281);
  });
  part('gate-stump','gates','Mirror around a ruined entry.',{base:[0,0,0]},()=>{
   block(0,0,0,.45,.84,.56,stone);
@@ -176,8 +187,11 @@ function fieldKit(){
  for(const [key,width] of [['small',1.26],['large',1.76]]){
   const z=width/2,h=width*.392;
   part('bay-'+key,'buildings','Foundation and plaster bay. Match roof size.',{...run(.8),eaves:[0,1,0]},()=>{
-   block(0,0,0,.8,.234,width+(level===2?.064:.07),base);
-   block(0,.234,0,.8,.766,width,plaster);
+   if(level===2){
+    block(0,0,0,.8,.088,width+.064,base);
+    block(0,.146,0,.8,.088,width+.064,base);
+   }else block(0,0,0,.8,.234,width+.07,base);
+   block(0,level ? .309 : .234,0,.8,level ? .691 : .766,width,plaster);
    if(level)block(0,.234,0,.8,.075,width+.045,beam);
    if(level===2)block(0,.088,0,.8,.058,width+.07,stone);
   });
@@ -189,9 +203,9 @@ function fieldKit(){
    for(const s of [-1,1]){
     const n=level===2?3:1;
     for(let i=0;i<n;i++)loft(slope(-.4,s,i*1.14/n,(i+1)*1.14/n),slope(.4,s,i*1.14/n,(i+1)*1.14/n),i===2?ridge:roof);
-    if(level)block(0,0,s*(z+.032),.8,.068,.07,beam);
+    if(level)block(0,0,s*(z+.032),.79,.068,.07,beam);
    }
-   block(0,h*1.14+.038,0,.8,.103,.12,ridge);
+   block(0,h*1.14+.038,0,.79,.103,.12,ridge);
   });
  }
  part('post','buildings','Timber corner or seam on the bay grid.',stack(.998),()=>{
@@ -207,12 +221,12 @@ function fieldKit(){
   if(level===2)for(const x of [-.146,.146])block(x,.048,0,.049,.267,.051,oak);
  },'detail');
  part('flue','buildings','Seat in roof near ridge.',stack(.72),()=>{
-  block(0,0,0,.202,.649,.21,stone);block(0,.649,0,.261,.071,.27,cap);
+  block(0,0,0,.202,level ? .59 : .649,.21,stone);block(0,.649,0,.261,level===2 ? .056 : .071,.27,cap);
   if(level)block(0,.59,0,.226,.059,.24,base);
   if(level===2)block(0,.705,0,.146,.015,.15,shade);
  },'detail');
  part('footing','ruins','Repeat on the same 0.8-tile bay grid.',run(.8),()=>{
-  block(0,0,0,.8,.183,.26,base);block(-.13,.183,0,.54,.115,.23,stone);
+  block(0,0,0,.8,.183,.26,base);block(-.13,.183,0,.54,level===2 ? .108 : .115,.23,stone);
   if(level)block(.26,.183,0,.21,.064,.2,stone);
   if(level===2)block(-.217,.298-.022,0,.19,.022,.25,cap);
  });
@@ -238,8 +252,8 @@ function fieldKit(){
    for(const s of [-1,1]){
     if(wood)block(0,.7,s*.54,1,.081,.076,beam);
     else block(0,.48,s*.54,1,.238,.091,cap);
-    if(!wood)for(const j of [-1,1])prism([[j*.5,.12],[j*.5,.343],[j*.21,.343]],s*.43,.17,stone);
-    if(level===2)block(0,.35,s*.533,1,.052,.076,wood?oak:cap);
+    if(!wood)for(const j of [-1,1])prism([[j*.495,.12],[j*.495,.345],[j*.21,.345]],s*.43,.17,stone);
+    if(level===2)block(0,.35,s*.533,.99,.052,.076,wood?oak:cap);
    }
    for(const s of [-1,1])block(s*.455,0,0,.09,.343,1,wood?beam:base);
   },'deck, no traversal');
@@ -253,7 +267,7 @@ function fieldKit(){
   },'support');
   part(wood?'timber-end':'stone-end','bridges','Low end points toward +X. Rotate opposite ramp by pi.',{deck:[-.39,.48,0],ground:[.39,0,0]},()=>{
    prism([[-.39,0],[.39,0],[.39,.044],[-.39,.48]],0,1.14,mat);
-   for(const s of [-1,1])prism([[-.39,.43],[.39,0],[.39,.12],[-.39,.55]],s*.54,.092,wood?beam:cap);
+   for(const s of [-1,1])prism([[-.385,.43],[.385,0],[.385,.12],[-.385,.55]],s*.54,.092,wood?beam:cap);
    if(level)for(const x of [-.23,0,.23])block(x,.24-.56*x,0,.055,.046,1.04,wood?beam:base);
    if(level===2)block(.338,0,0,.071,.084,1.025,mat);
   },'approach');

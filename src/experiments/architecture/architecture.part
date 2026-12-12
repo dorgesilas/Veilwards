@@ -132,7 +132,9 @@ const architecture=(()=>{
   });
  }
  function overlaps(x,z,p){
-  if(!opt.show||!opt.clear)return false;
+  return opt.show&&opt.clear&&reserved(x,z,p);
+ }
+ function reserved(x,z,p){
   const radius=p.s*(p.key==='tree'?.49:p.key==='bush'?.22:.36);
   const X=x-MAP_CENTER.x,Z=z-MAP_CENTER.z;
   return reservations.some(({min,max})=>X>=min.x-radius&&X<=max.x+radius&&Z>=min.z-radius&&Z<=max.z+radius);
@@ -162,9 +164,14 @@ const architecture=(()=>{
  function change(index,key,value){
   const t=performance.now(),s=edits[opt.layout][index];
   const [,lo,hi]=sizes[s.type][key];
+  const prior=s[key];
   s[key]=clamp(Math.round(value),lo,hi);
+  if(key!=='floors'&&key!=='rise'&&!safeEdit(edits[opt.layout],index)){
+   s[key]=prior;sync(false);return false;
+  }
+  freshUploads=true;
   build(index);flush();lastEdit=performance.now()-t;
-  sync(false);
+  sync(false);return true;
  }
  function stats(){
   let modules=0,triangles=0,draws=0;
@@ -213,10 +220,10 @@ const architecture=(()=>{
   el.oninput=()=>configure({[k]:el.type==='checkbox'?el.checked:el.value});
  }
  for(const b of document.querySelectorAll('[data-arch]'))b.onclick=()=>configure({level:b.dataset.arch});
- input('default').onclick=()=>configure({...defaults,layout:activeMapId,palette:field.palette},true);
+ input('default').onclick=()=>safeEdit(layouts[activeMapId])&&configure({...defaults,layout:activeMapId,palette:field.palette},true);
  input('pick').onchange=()=>{selected=+input('pick').value;controls();sync(false);};
  input('inspect').onclick=()=>{inspect();if(innerWidth<760)openPanel(null);};
  input('field').onclick=overview;
  const preparedMs=performance.now()-started;
- return {configure,change,inspect,stats,defaults,opt,plans,edits,batches,variants,group,overlaps,preparedMs};
+ return {configure,change,inspect,stats,defaults,opt,plans,edits,batches,variants,group,overlaps,reserved,preparedMs};
 })();

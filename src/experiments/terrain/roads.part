@@ -32,6 +32,10 @@ function bakeRoads(g,earth,stone){
  const {paths,rgba}=roadBrush;
  const {width,height}=g.canvas;
  const base=g.getImageData(0,0,width,height),data=base.data;
+ // Sample the actual painted sand before any routes touch it. A small
+ // sliding window feathers the transition into the ochre dune margin.
+ // Only the Beachhead bake allocates this temporary CPU coverage map.
+ const shore=activeMapId==='beach'&&earth?sandCoverage(data,width,height):null;
  // Rasterize the two triangles of each strip into the static terrain canvas.
  // Sampling directly avoids antialiased cracks between adjacent warped strips.
  function draw(a,b,c,offset){
@@ -43,7 +47,17 @@ function bakeRoads(g,earth,stone){
    if(v<0||w<0||v+w>1)continue;
    const u=a[2]+v*(b[2]-a[2])+w*(c[2]-a[2]),t=a[3]+v*(b[3]-a[3])+w*(c[3]-a[3]);
    const pixel=4*(x+y*width),src=4*(offset+(u|0)+512*((t|0)&511)),alpha=rgba[src+3]/255;
-   for(let k=0;k<3;k++)data[pixel+k]+=(rgba[src+k]-data[pixel+k])*alpha;
+   const sand=shore&&!offset?shore.weights[pixel/4]:0;
+   if(sand){
+    // Retain the atlas silhouette, including the broken edge. Remap all
+    // pigments (even green shoulder flecks) into low-contrast warm sand.
+    const grain=clamp((rgba[src]-181)*.13,-5,4);
+    const compact=shore.tone[pixel/4]+grain;
+    for(let k=0;k<3;k++){
+     const pigment=compact-(k===0?0:k===1?22:56);
+     data[pixel+k]+=(rgba[src+k]*(1-sand)+pigment*sand-data[pixel+k])*alpha;
+    }
+   }else for(let k=0;k<3;k++)data[pixel+k]+=(rgba[src+k]-data[pixel+k])*alpha;
   }
  }
  for(const [i,path] of paths.entries()){
@@ -59,4 +73,28 @@ function bakeRoads(g,earth,stone){
   }
  }
  g.putImageData(base,0,0);
+}
+
+// Red separates sand (>=200) from the dune fringe (179) and grass (<=160).
+// Two separable passes avoid extra texture uploads and per-frame blending.
+function sandCoverage(data,w,h){
+ const out=new Uint8Array(w*h),tone=new Uint8Array(w*h),weights=new Float32Array(w*h),r=texels;
+ for(let y=0;y<h;y++){
+  const row=y*w;
+  const mask=x=>data[(row+clamp(x,0,w-1))*4]>=193?1:0;
+  let n=0;for(let x=-r;x<=r;x++)n+=mask(x);
+  for(let x=0;x<w;x++){out[row+x]=n;n+=mask(x+r+1)-mask(x-r)}
+ }
+ for(let x=0;x<w;x++){
+  const at=y=>out[clamp(y,0,h-1)*w+x];
+  let n=0;for(let y=-r;y<=r;y++)n+=at(y);
+  for(let y=0;y<h;y++){
+   const i=x+y*w;
+   tone[i]=clamp(data[4*i]-18,182,203);
+   weights[i]=easeTurn(n/((2*r+1)**2)*2.2);
+   if(data[4*i]>=193)weights[i]=1;
+   n+=at(y+r+1)-at(y-r);
+  }
+ }
+ return {weights,tone};
 }

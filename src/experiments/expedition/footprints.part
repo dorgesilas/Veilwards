@@ -1,0 +1,135 @@
+// Detached only. Keep terrain obstacles separate from solid navigation nodes:
+// terrain rendering and cliff fades must never turn a trunk into a raised tile.
+let solids=null,footprintRevision=0;
+const bodyMargin=.13;
+const drawnRoots=[];
+function structureShapes(s,index){
+ const shapes=[],yaw=s.angle*Math.PI/180,c=Math.cos(yaw),d=Math.sin(yaw);
+ function box(p,w,h,shift=0){
+  const t=yaw+p.turn*Math.PI/180;
+  shapes.push({kind:p.id,site:index,x:s.x+s.scale*(c*p.x+d*p.z+shift*Math.cos(t)),
+   z:s.z+s.scale*(-d*p.x+c*p.z-shift*Math.sin(t)),c:Math.cos(t),d:Math.sin(t),
+   a:w*s.scale/2,b:h*s.scale/2});
+ }
+ // Project only foundations. No roofs, battlements, debris or bridge parts.
+ if(s.type==='bridge')return shapes;
+ for(const p of plansForField.compose(s)){
+  switch(p.id){
+   case 'bay-large':box(p,.8,1.83);break;
+   case 'bay-small':box(p,.8,1.33);break;
+   case 'tower-foot':box(p,1.27,1.27);break;
+   case 'curtain':case 'breach':box(p,1,.50);break;
+   case 'terminal':case 'broken-post':box(p,.57,.57);break;
+   case 'elbow':box(p,.68,.68);break;
+   case 'pier':box(p,.62,.62);break;
+   case 'gate-stump':box(p,.56,.64);break;
+   case 'gate-flank':box(p,.58,.775);break;
+   case 'arch':case 'wide-arch':
+    for(const side of [-1,1])box(p,.22,.59,side*(p.id==='arch'?.66:.885));
+    break;
+  }
+ }
+ return shapes;
+}
+function plantShapes(){
+ const shapes=[];
+ for(const p of nature.surveyPlants()){
+  const trunk=p.key==='tree';
+  if(!trunk&&(!p.key.startsWith('rock')||p.size<.67))continue;
+  const x=p.x+p.dx,z=p.z+p.dz;
+  if(cut(Math.round(x),Math.round(z))||architecture.reserved(x,z,p))continue;
+  shapes.push({kind:trunk?'trunk':'boulder',x,z,r:(trunk?.115:.36)*p.s});
+ }
+ return shapes;
+}
+// A segment in local coordinates against a padded circle or box. Segment
+// tests cover between-node obstacles and the whole offset of a drawn member.
+function crosses(o,x,z,dx,dz,pad){
+ const u=x-o.x,v=z-o.z;
+ if(o.r){
+  const t=clamp(-(u*dx+v*dz)/(dx*dx+dz*dz||1),0,1);
+  return (u+dx*t)**2+(v+dz*t)**2<=(o.r+pad)**2;
+ }
+ const a=o.a+pad,b=o.b+pad;
+ const X=o.c*u-o.d*v,Z=o.d*u+o.c*v,U=o.c*dx-o.d*dz,V=o.d*dx+o.c*dz;
+ // Separating axes of a rectangle and segment, including a zero-length segment.
+ return Math.abs(2*X+U)<=2*a+Math.abs(U)&&Math.abs(2*Z+V)<=2*b+Math.abs(V)
+  &&Math.abs(X*V-Z*U)<=a*Math.abs(V)+b*Math.abs(U);
+}
+function indexFootprints(sites,plants){
+ const shapes=plants.concat(...sites),buckets=Array.from({length:W*H},()=>[]);
+ for(const o of shapes){
+  const reach=(o.r||Math.hypot(o.a,o.b))+bodyMargin;
+  for(let z=Math.max(0,Math.ceil(o.z-reach-.5));z<=Math.min(H-1,o.z+reach+.5);z++)
+   for(let x=Math.max(0,Math.ceil(o.x-reach-.5));x<=Math.min(W-1,o.x+reach+.5);x++)
+    buckets[z*W+x].push(o);
+ }
+ function hit(x,z,u=x,v=z){
+  const l=Math.max(0,Math.round(Math.min(x,u))),r=Math.min(W-1,Math.round(Math.max(x,u)));
+  const top=Math.max(0,Math.round(Math.min(z,v))),bottom=Math.min(H-1,Math.round(Math.max(z,v)));
+  for(let j=top;j<=bottom;j++)for(let i=l;i<=r;i++)
+   for(const o of buckets[j*W+i])if(crosses(o,x,z,u-x,v-z,bodyMargin))return o;
+  return null;
+ }
+ const nodes=new ObstacleSet(),edges=new Uint8Array(W*H);
+ for(let z=0;z<H;z++)for(let x=0;x<W;x++){
+  if(hit(x,z)){nodes.add(x+','+z);continue}
+  NAVIGATION_STEPS.forEach(([dx,dz],i)=>{
+   if(hit(x,z,x+dx,z+dz))edges[z*W+x]|=1<<i;
+  });
+ }
+ const free=(x,z)=>x>=0&&x<W&&z>=0&&z<H&&!cut(x,z)&&!nodes.has(x+','+z);
+ const key=(x,z)=>Math.round(z)*W+Math.round(x);
+ // Exclude grid samples marooned between adjacent footprints. Only the
+ // component connected to the shared deployment clearing can take orders.
+ const queue=[MAP_CENTER],seen=new Set([key(MAP_CENTER.x,MAP_CENTER.z)]);
+ for(const {x,z} of queue)NAVIGATION_STEPS.forEach(([dx,dz],i)=>{
+  const X=x+dx,Z=z+dz,id=key(X,Z);
+  if(seen.has(id)||!free(X,Z)||edges[key(x,z)]&(1<<i))return;
+  if(dx&&dz&&(!free(X,z)||!free(x,Z)))return;
+  seen.add(id);queue.push({x:X,z:Z});
+ });
+ const pockets=[];
+ for(let z=0;z<H;z++)for(let x=0;x<W;x++)if(free(x,z)&&!seen.has(key(x,z))){
+  pockets.push([x,z]);nodes.add(x+','+z);
+ }
+ return {shapes,sites,plants,nodes,edges,hit,pockets,connected:seen};
+}
+function refreshFootprints(){
+ const plans=architecture.edits[activeMapId];
+ solids=indexFootprints(plans.map(structureShapes),plantShapes());
+ footprintRevision++;invalidateNavigationCache();
+}
+function safeEdit(plans,index){
+ const sites=solids.sites.slice();
+ if(index===undefined)plans.forEach((s,i)=>sites[i]=structureShapes(s,i));
+ else sites[index]=structureShapes(plans[index],index);
+ const next=indexFootprints(sites,solids.plants);
+ const key=(x,z)=>Math.round(z)*W+Math.round(x);
+ const seen=next.connected;
+ const accessible=p=>seen.has(key(p.x,p.z))&&!next.hit(p.x,p.z,Math.round(p.x),Math.round(p.z));
+ if(state.units.some(u=>!accessible(u)||(u.route.length&&!accessible(u.route.at(-1))))||
+    drawnRoots.some(p=>next.hit(p.x,p.z))){
+  $('edit-note').textContent='Edit blocked. Move troops or change their destination first.';
+  return false;
+ }
+ $('edit-note').textContent='';
+ solids=next;footprintRevision++;invalidateNavigationCache();rebuildNavSpatialGrid();
+ for(const u of state.units){
+  const goal=u.route.at(-1);
+  if(goal)u.route=findOccupancyRoute(u,goal);
+  u.navBlockedTime=u.navRepathStrikes=u.navNextRepathAt=0;u.lastGoal=0;
+ }
+ return true;
+}
+// The path cache is keyed by integer nodes. Only the first leg can start
+// off-center. Rejoin the node before a turn that would cross a static shape.
+function joinSurveyRoute(u,route){
+ const p=route?.[0];
+ if(p&&solids.hit(u.x,u.z,p.x,p.z)){
+  const x=Math.round(u.x),z=Math.round(u.z);
+  if(solids.hit(u.x,u.z,x,z))return [];
+  route.unshift({x,z});
+ }
+ return route;
+}

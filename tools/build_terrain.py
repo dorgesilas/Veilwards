@@ -1,4 +1,4 @@
-"""Build the offline ENV-01-P05-C01 Solo laboratory from the shared engine."""
+"""Build the offline ENV-01-P05-C02 Solo laboratory from the shared engine."""
 import argparse
 from base64 import b64encode
 import hashlib
@@ -13,7 +13,7 @@ from pack_nature import pack
 from prepare_enemy_model import prepare_model  # noqa: E402
 
 LAB = ROOT / "src" / "experiments" / "enemy-visual"
-BUILD_ID = "ENV-01-P05-C01"
+BUILD_ID = "ENV-01-P05-C02"
 ARTIFACT = f"Veilwards_{BUILD_ID}_Solo.html"
 THREE_HASHES = {
     "three.core.min.js": "61ba0df005b05991361d040d8ff670e1aadfd0ce7aeebd1fdb0725957a8957de",
@@ -70,6 +70,26 @@ def foundation():
     scene = part("01", (5,17), (28,140), (172,None))
     units = part("02", (7,12), (21,71), (145,145), (170,170), (289,289))
     nav = part("03", (1,1017), (1138,1145), (2174,2186))
+    # Detached adapter only. Preserve the pinned production A*, shared goal
+    # cache, allied slowdown and hostile occupancy. Include surveyed edges in
+    # both route searches and reject a crossing during physical substeps.
+    units = one_replace(units, "||(!isFlatBattlefield()&&obstacles.has", "||!!solids?.nodes.has(x+','+z)||(!isFlatBattlefield()&&obstacles.has")
+    if nav.count("if(grid[next])continue;") != 2:
+        raise ValueError("Expected both route expansions")
+    nav = nav.replace("if(grid[next])continue;", "if(grid[next]||(solids.edges[id]&(1<<i)))continue;")
+    nav = one_replace(nav, "if(!passable(nx,nz)||", "if((solids.edges[id]&(1<<i))||!passable(nx,nz)||")
+    nav = one_replace(nav, "function findOccupancyRoute(entity,target,allowed=null,diagonal=",
+        "function findOccupancyRoute(entity,target,...args){return joinSurveyRoute(entity,occupancyRoute(entity,target,...args));}\n"
+        "function occupancyRoute(entity,target,allowed=null,diagonal=")
+    nav = one_replace(nav, "s.route=detour.route;", "s.route=joinSurveyRoute(s,detour.route);")
+    nav = one_replace(nav, "if(blocked(tx,tz))return false;",
+        "if(blocked(tx,tz)||solids.hit(fromX,fromZ,toX,toZ))return false;")
+    nav = one_replace(nav, "const hit=navPointHostileBlocker(candX",
+        "if(!navTerrainStepValid(cx,cz,candX,candZ)){wasBlocked=true;break;}\n  const hit=navPointHostileBlocker(candX")
+    nav = one_replace(nav, "if(distance<.025){s.x=next.x;",
+        "if(distance<.025&&navTerrainStepValid(s.x,s.z,next.x,next.z)){s.x=next.x;")
+    nav = one_replace(nav, "if(Math.hypot(after.x-s.x,after.z-s.z)<",
+        "if(!solids.hit(s.x,s.z,after.x,after.z)&&Math.hypot(after.x-s.x,after.z-s.z)<")
     camera = part("04", (1,25), (131,155), (436,443), (451,474))
     camera = camera.replace("stopCameraFollow(false);", "")
     camera = one_replace(camera, "CAMERA_MAX_SPAN=27", "CAMERA_MAX_SPAN=180")
@@ -115,7 +135,7 @@ def build(three_directory, output):
     code.extend([(kit / "assemblies.js").read_text(), (expedition / "fields.js").read_text(),
                  (ENV / "roads.part").read_text(), (expedition / "survey.part").read_text(),
                  (ENV / "outcrop.part").read_text(),
-                 (ENV / "terrain.part").read_text(), (ENV / "battle.part").read_text(),
+                 (expedition / "footprints.part").read_text(), (ENV / "terrain.part").read_text(), (ENV / "battle.part").read_text(),
                  pack(nature / "library", nature / "meshy", nature / "grove"), (nature / "nature.part").read_text(),
                  (kit / "kit.js").read_text(),
                  (kit / "architecture.part").read_text(), (ENV / "viewer.part").read_text()])

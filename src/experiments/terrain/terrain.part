@@ -8,17 +8,21 @@ function surface(x,z){
  const h=bench(i,j),k=bench(i+1,j+1);
  return (1-Math.max(a,b))*h+Math.min(a,b)*k+Math.abs(a-b)*(a>b?bench(i+1,j):bench(i,j+1));
 }
-// A formation can momentarily extend into a wall during a turn. Constrain only
-// its drawn root to the last open point on the ray from the authoritative anchor.
+// Clip the entire formation offset, including its attack lunge. A narrow
+// object between two clear endpoints must not let a soldier straddle a wall.
 function supportedRoot(u,x,z){
- if(!blocked(Math.round(x),Math.round(z)))return {x,z};
- let a=0,b=1;
- for(let i=0;i<9;i++){
-  const m=(a+b)/2;
-  if(blocked(Math.round(u.x+(x-u.x)*m),Math.round(u.z+(z-u.z)*m)))b=m;else a=m;
+ const clear=(X,Z)=>!cut(Math.round(X),Math.round(Z))&&X>=-.49&&X<W-.51&&Z>=-.49&&Z<H-.51&&!solids.hit(u.x,u.z,X,Z);
+ let root={x,z};
+ if(!clear(x,z)){
+  let a=0,b=1;
+  for(let i=0;i<10;i++){
+   const m=(a+b)/2;
+   if(clear(u.x+(x-u.x)*m,u.z+(z-u.z)*m))a=m;else b=m;
+  }
+  root={x:u.x+(x-u.x)*a,z:u.z+(z-u.z)*a};
  }
- a=Math.max(0,a-.09);
- return {x:u.x+(x-u.x)*a,z:u.z+(z-u.z)*a};
+ drawnRoots.push(root);
+ return root;
 }
 function visibleHeight(x,z){
  return painted?surface(x,z):cut(Math.round(x),Math.round(z))?surface(x,z):terrain(x,z);
