@@ -68,7 +68,8 @@ function buildEnemyVisualModel(kind){
   geometry.setAttribute('position',new THREE.Float32BufferAttribute(points,3));
   geometry.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
   geometry.computeBoundingSphere();
-  geometry.userData.enemyShadowCaster=results.length===0;
+  // OPT-01 shadow checkpoint A. Cast torso and planted legs only, in both views.
+  geometry.userData.enemyShadowCaster=results.length===0||results.length%2===1;
   results.push({x,y,z,geometry,equipment,sole});
  }
  function paintSword(box,x,y,z){

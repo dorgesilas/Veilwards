@@ -1,7 +1,7 @@
 const capture={};
 installShadowCapture.call(capture);
 const test=new URLSearchParams(location.search).has('envTest');
-let frameStats={},sample=new BenchmarkEvents(performance.now()),last=0;
+let frameStats={},sample=null,last=0;
 function circle(u,r,color){
  fxCtx.beginPath();
  for(let i=0;i<=48;i++){
@@ -49,6 +49,7 @@ function materials(){
  return seen.size;
 }
 function readout(time){
+ sample??=new BenchmarkEvents(time,256);
  sample.record(time);
  if(time-sample.start<750||!sample.stored)return;
  const stats=sample.report(time),s=frameStats;
@@ -61,7 +62,7 @@ function readout(time){
    ['Framebuffer',canvas.width+' × '+canvas.height]];
   $('readout').innerHTML=rows.map(([key,value])=>'<div>'+key+'<b>'+value+'</b></div>').join('');
  }
- sample=new BenchmarkEvents(time,256);
+ sample=new BenchmarkEvents(time,256);sample.record(time);
 }
 function quality(id,shadows){
  renderResolutionPreference=id==='reduced'?'auto':id;
