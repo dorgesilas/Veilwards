@@ -74,8 +74,19 @@ function quality(id,shadows){
 function center(){
  Object.assign(cameraRig,{x:0,z:0,yaw:-.57,span:CAMERA_DEFAULT_SPAN});resize();
 }
+let paused=false;
+function pause(next){
+ paused=next;
+ $('pause').setAttribute('aria-pressed',paused);
+ $('pause').setAttribute('aria-label',paused?'Resume simulation':'Pause simulation');
+ $('pause').innerHTML='<svg viewBox="0 0 24 24" fill="currentColor" stroke="none" aria-hidden="true">'+
+  (paused?'<path d="M6 4L20 12L6 20Z"/>':'<path d="M6 5h4v14H6zM14 5h4v14h-4z"/>')+'</svg>';
+}
+$('pause').onclick=()=>pause(!paused);
 function reset(){
- center();quality('auto',true);deploy(100,'idle');nature.configure(nature.defaults);switchView(true);
+ pause(false);
+ center();quality('auto',true);deploy(100,'idle');nature.configure(nature.defaults);
+ setTreatment(test?new URLSearchParams(location.search).get('treatment')||'p03':'p03');
 }
 function selectAt(p,secondary,add){
  let best,score=Infinity;
@@ -128,6 +139,8 @@ window.onkeydown=e=>{
  if(k==='escape'){selectedSquadIds.clear();openPanel(null);}
  if(!e.ctrlKey&&!e.metaKey&&!e.altKey&&['1','2','3'].includes(k)&&!e.repeat)
   nature.configure({level:['low','medium','high'][Number(k)-1]});
+ if(k==='v'&&!e.repeat&&!e.ctrlKey&&!e.metaKey)setTreatment(treatment==='p03'?'p02':'p03');
+ if(k===' '&&!e.repeat){e.preventDefault();pause(!paused);}
  if(k==='n'&&!e.repeat)$('env-button').click();
  if(k==='t'&&!e.repeat)switchView(!painted);
  if(k==='a'&&(e.ctrlKey||e.metaKey)){e.preventDefault();$('all').click();return;}
@@ -143,7 +156,8 @@ function moveCamera(dt){
 $('reset').onclick=reset;$('center').onclick=center;
 $('left').onclick=()=>turnCamera(-Math.PI/8);$('right').onclick=()=>turnCamera(Math.PI/8);
 $('in').onclick=$('out').onclick=e=>zoomCameraAt(e.currentTarget.id==='in'?.8:1.25,{x:innerWidth/2,y:innerHeight/2});
-$('painted').onclick=()=>switchView(true);$('original').onclick=()=>switchView(false);
+$('previous').onclick=()=>setTreatment('p02');
+$('painted').onclick=()=>setTreatment('p03');$('original').onclick=()=>switchView(false);
 function openPanel(id){
  for(const [panel,button] of [['panel','perf'],['nature-panel','env-button']]){
   $(panel).hidden=id!==panel;
@@ -163,13 +177,13 @@ $('all').onclick=()=>{
 function frame(time){
  const dt=last?Math.min(.12,(time-last)/1000):0;last=time;
  moveCamera(dt);
- for(let remaining=dt;remaining>1e-8;remaining-=.03)tick(Math.min(remaining,.03));
+ if(!paused)for(let remaining=dt;remaining>1e-8;remaining-=.03)tick(Math.min(remaining,.03));
  renderLab();readout(time);
  $('all').textContent=selectedSquadIds.size&&selectedSquadIds.size===state.squads.length?'Deselect':'Select all';
  requestAnimationFrame(frame);
 }
 reset();renderLab();
-if(test)window.lab={nature,THREE,build:BENCHMARK_BUILD,deploy,order,tick,render:renderLab,switchView,quality,materials,project,pick,visibleHeight,terrain,blocked,
+if(test)window.lab={setTreatment,get treatment(){return treatment;},nature,THREE,build:BENCHMARK_BUILD,deploy,order,tick,render:renderLab,switchView,quality,materials,project,pick,visibleHeight,terrain,blocked,
  cameraRig,supportedRoot,selectedSquadIds,individualVisuals,enemyVisualGroups,renderer,scene,center,resize,getNavTelemetry,
  get state(){return state;},get stats(){return frameStats;},get land(){return land;},get painted(){return painted;},
  get construction(){return construction;},get roster(){return enemyVisualModels;},BenchmarkEvents};

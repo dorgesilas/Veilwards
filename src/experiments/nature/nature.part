@@ -139,7 +139,10 @@ const nature=(()=>{
   if(layout)arrange();
   for(const [key,batch] of meshes){
    let asset=key;
-   if(key==='tree')asset=opt.trees==='local'?'local_'+opt.shape:opt.shape;
+   if(key==='tree'){
+    asset=opt.trees==='local'?'local_'+opt.shape:opt.shape;
+    if(asset==='tree'&&refined('trees')&&opt.level!=='reference')asset='grove';
+   }
    else if(key==='bush')asset=opt.shrub;
    else if(opt.rocks==='local')asset='local_'+key;
    batch.geometry=levels[asset][opt.level]??levels[asset].high;
@@ -171,6 +174,8 @@ const nature=(()=>{
   for(const b of document.querySelectorAll('[data-lod]'))b.setAttribute('aria-pressed',b.dataset.lod===opt.level);
   const s=stats();
   $('env-total').textContent=s.instances+' props · '+s.triangles.toLocaleString('en-US')+' triangles';
+  $('env-shape').options[0].text=opt.trees==='local'?'Rounded':
+   refined('trees')&&opt.level!=='reference'?'Soft crown':'Expanded';
   $('env-note').textContent=opt.level==='reference'
    ?'Source geometry uses full Meshy meshes. Local studies and bushes use High.'
    :'Bushes use the locally constructed model.';

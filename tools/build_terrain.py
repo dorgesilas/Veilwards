@@ -1,4 +1,4 @@
-"""Build the offline ENV-01-P02-C02 Solo laboratory from the shared engine."""
+"""Build the offline ENV-01-P03-C01 Solo laboratory from the shared engine."""
 import argparse
 from base64 import b64encode
 import hashlib
@@ -13,7 +13,7 @@ from pack_nature import pack
 from prepare_enemy_model import prepare_model  # noqa: E402
 
 LAB = ROOT / "src" / "experiments" / "enemy-visual"
-BUILD_ID = "ENV-01-P02-C02"
+BUILD_ID = "ENV-01-P03-C01"
 ARTIFACT = f"Veilwards_{BUILD_ID}_Solo.html"
 THREE_HASHES = {
     "three.core.min.js": "61ba0df005b05991361d040d8ff670e1aadfd0ce7aeebd1fdb0725957a8957de",
@@ -106,8 +106,12 @@ def build(three_directory, output):
             foundation(), "const enemyVisualExternalAssets=" + json.dumps(models, separators=(",", ":")),
             (LAB / "enemy_visual.part").read_text(), (LAB / "enemy_occupation.part").read_text()]
     nature = LAB.parent / "nature"
-    code.extend([(ENV / "terrain.part").read_text(), (ENV / "battle.part").read_text(),
-                 pack(nature / "library", nature / "meshy"), (nature / "nature.part").read_text(),
+    sheet = b64encode((ENV / 'road-atlas.png').read_bytes()).decode('ascii')
+    code.append('const roadImage=new Image();roadImage.src="data:image/png;base64,' +
+                sheet + '";await roadImage.decode();\n')
+    code.extend([(ENV / "roads.part").read_text(), (ENV / "outcrop.part").read_text(),
+                 (ENV / "terrain.part").read_text(), (ENV / "battle.part").read_text(),
+                 pack(nature / "library", nature / "meshy", nature / "grove"), (nature / "nature.part").read_text(),
                  (ENV / "viewer.part").read_text()])
     html = (ENV / "solo.html").read_text()
     html = one_replace(html, "{{ENGINE}}", "\n".join(code))

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-<link rel="icon" href="data:,"><title>Veilwards · Natural environment laboratory · ENV-01-P02-C02</title>
+<link rel="icon" href="data:,"><title>Veilwards · Natural environment laboratory · ENV-01-P03-C01</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#273847;font:14px system-ui,sans-serif;color:#f6f3e8;user-select:none;overscroll-behavior:none}
 #scene,#fxLayer,#stage{position:fixed;width:100%;height:100%;inset:0;touch-action:none}#fxLayer{pointer-events:none}
@@ -52,20 +52,23 @@ button:focus-visible,select:focus-visible{outline:2px solid #ffe0ad}button.icon{
 @media(min-width:811px) and (max-width:1180px){#env-summary,#perf .wide{display:none}#compare{left:47%}}
 @media(max-width:810px),(max-height:510px){#nature-panel{top:55px;right:8px;max-height:calc(100dvh - 110px)}#env-summary{display:none}#env-button,#perf{padding:0 7px}#compare button{padding:0 5px;font-size:11px}}
 @media(max-width:540px){#nature-panel{left:8px;right:auto;width:min(310px,calc(100% - 64px))}}
+#pause{min-width:30px;padding:0 6px}
+@media(max-width:390px){#compare button{padding:0 2px}#compare,#load{gap:1px;padding:3px}#load select,#all{padding:0 4px}#all{font-size:11px}}
+@media(min-width:811px) and (max-width:1200px){#guide{display:none}}
 </style>
 </head>
 <body>
 <main id="stage"><canvas id="scene"></canvas><canvas id="fxLayer"></canvas></main>
 <header>
-<div class="brand"><svg viewBox="0 0 40 40"><path d="M20 2 38 20 20 38 2 20Z M8 20l12 12 12-12M10 16l10 10 10-10M14 12l6 6 6-6"/></svg><div><b>VEILWARDS</b><small>NATURE LAB · ENV-01</small></div></div>
-<div class="bar" id="compare"><button id="pooled" title="Original, batching disabled">Unbatched</button><button id="original" title="P01 original with batching">Batched</button><button id="painted">Painted</button></div>
+<div class="brand"><svg viewBox="0 0 40 40"><path d="M20 2 38 20 20 38 2 20Z M8 20l12 12 12-12M10 16l10 10 10-10M14 12l6 6 6-6"/></svg><div><b>VEILWARDS</b><small>FIELD LAB · P03</small></div></div>
+<div class="bar" id="compare"><button id="pooled" title="Original, batching disabled">Unbatched</button><button id="original" title="P01 original with batching">Batched</button><button id="previous" title="P02 painted field (V)">P02</button><button id="painted" title="P03 painted field (V)">P03</button></div>
 <div class="bar"><button id="env-button" aria-label="Environment" aria-pressed="false" title="Environment (N) · Geometry 1 / 2 / 3"><svg viewBox="0 0 24 24"><path d="M10 21v-7m0 3-3-3m3 0 3-3M5 17a4.5 4.5 0 0 1-1-8A6.5 6.5 0 0 1 17 8a5 5 0 0 1-2 9M4 21h15"/></svg><span class="wide">Environment</span><span id="env-summary"></span></button><button id="perf" title="Performance and quality" aria-label="Performance" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M2 13h5l3-9 4 16 3-10 2 3h3"/></svg><span class="wide">Performance</span></button><button class="icon" id="reset" title="Reset laboratory" aria-label="Reset laboratory"><svg viewBox="0 0 24 24"><path d="M4 4v6h6M4 10a8.5 8.5 0 1 1 .5 6"/></svg></button></div>
 </header>
 <footer>
 <div class="bar" id="load"><select id="count" aria-label="Active models"><option value="0">Empty</option><option value="50">50 models</option><option value="100">100 models</option><option value="200">200 models</option></select>
 <select id="mode" aria-label="Workload"><option value="idle">Stationary</option><option value="march">Moving</option><option value="combat">Combat</option></select>
-<button id="all">Select all</button></div>
-<div id="guide"><strong>Click</strong> to select · <strong>Right-click</strong> to order · Drag to pan · Q / E to turn</div>
+<button id="pause" aria-label="Pause simulation" title="Pause for comparison (Space)" aria-pressed="false"></button><button id="all">Select all</button></div>
+<div id="guide"><strong>Click</strong> to select · <strong>Right-click</strong> to order · V to compare · Space to pause</div>
 <div class="bar" id="camera">
 <button class="icon" id="left" aria-label="Rotate left" title="Rotate left (Q)">↶</button><button class="icon" id="right" aria-label="Rotate right" title="Rotate right (E)">↷</button>
 <button class="icon" id="out" aria-label="Zoom out" title="Zoom out">−</button><button class="icon" id="center" title="Center camera" aria-label="Center camera"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 2v5m0 10v5M2 12h5m10 0h5"/></svg></button><button class="icon" id="in" title="Zoom in" aria-label="Zoom in">+</button>

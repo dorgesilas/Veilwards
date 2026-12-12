@@ -42,8 +42,14 @@ function visibleHeight(x,z){
 }
 const groundAtWorld=(x,z)=>visibleHeight(x+MAP_CENTER.x,z+MAP_CENTER.z);
 
-function paintMap(){
- const c=document.createElement('canvas'),g=c.getContext('2d');
+const visualModes={
+ p02:[],earth:['earth'],stone:['stone'],cliffs:['cliffs'],p03:['earth','stone','cliffs','trees']
+};
+let treatment='p03';
+const refined=key=>visualModes[treatment].includes(key);
+function paintMap(reuse){
+ const c=reuse?.image??document.createElement('canvas');
+ const g=c.getContext('2d',{willReadFrequently:true});
  c.width=W*96;c.height=H*96;g.scale(96,96);g.translate(.5,.5);
  g.fillStyle='#8b9974';g.fillRect(-1,-1,W+2,H+2);
  function fill(color,d){g.fillStyle=color;g.fill(new Path2D(d));}
@@ -55,10 +61,14 @@ function paintMap(){
  fill('#778668','M23 11 Q17 11 15 17 H23Z');
  fill('#81916e','M-1 11 Q3 11 9 17 H-1Z');
  g.lineCap=g.lineJoin='round';
- stroke('#a99070',1.18,'M-2 10 C4 8 5 11 9 10 S14 6 18 7 S21 8 25 7');
- stroke('#a99070',.82,'M9 10 C12 9 11 4 8 5 S3 5 -2 4');
- stroke('#a99070',.73,'M14 8 C15 11 11 13 14 18');
- stroke('#929691',1.32,'M10 -2 L10 2 Q10 3 11 4 L13 6 Q14 7 14 8 L14 10 Q14 11 13 12 L8 17');
+ if(!refined('earth')){
+  stroke('#a99070',1.18,'M-2 10 C4 8 5 11 9 10 S14 6 18 7 S21 8 25 7');
+  stroke('#a99070',.82,'M9 10 C12 9 11 4 8 5 S3 5 -2 4');
+  stroke('#a99070',.73,'M14 8 C15 11 11 13 14 18');
+ }else bakeRoads(g,true,refined('stone'));
+ if(!refined('stone'))stroke('#929691',1.32,'M10 -2 L10 2 Q10 3 11 4 L13 6 Q14 7 14 8 L14 10 Q14 11 13 12 L8 17');
+ else if(!refined('earth'))bakeRoads(g,false,true);
+ if(reuse){reuse.needsUpdate=true;return reuse;}
  const map=new THREE.CanvasTexture(c);map.colorSpace=THREE.SRGBColorSpace;
  map.anisotropy=Math.min(4,renderer.capabilities.getMaxAnisotropy());return map;
 }
@@ -83,7 +93,7 @@ function buildLandscape(){
  receiver.receiveShadow=true;receiver.renderOrder=6;
  group.add(ground,receiver);
  // One mesh per connected rock mass, allowing the viewer's occlusion fade to stay local.
- function mass(cells,edge=false){
+ function buildMass(cells,edge,faceted){
   const vertices=[],paint=[];
   function tri(a,b,c,color,factor=1){
    const rgb=new THREE.Color(color).multiplyScalar(factor);
@@ -112,7 +122,8 @@ function buildLandscape(){
     join(profile(-.5,zs[j]),profile(-.5,zs[j-1]),3);
    }
   }
-  for(const [x,z] of cells){
+  if(faceted)outcrop(cells,tri);
+  else for(const [x,z] of cells){
    const rim=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([dx,dz])=>{
     const u=x+dx*.5,v=z+dz*.5,base=surface(u,v);
     // All incident cells reference an identical rim at this corner.
@@ -135,16 +146,28 @@ function buildLandscape(){
   const geo=new THREE.BufferGeometry();
   geo.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));
   geo.setAttribute('color',new THREE.Float32BufferAttribute(paint,3));geo.computeVertexNormals();
+  return geo;
+ }
+ function mass(cells,edge=false){
+  const faceted=!edge&&refined('cliffs');
+  const geo=buildMass(cells,edge,faceted);
   const mesh=new THREE.Mesh(geo,stone);group.add(mesh);
   if(!edge){
    const overlay=new THREE.Mesh(geo,shadowInk);overlay.receiveShadow=true;overlay.renderOrder=6;
-   mesh.add(overlay);rocks.push({mesh,overlay,cells,fade:null});
+   mesh.add(overlay);rocks.push({mesh,overlay,cells,variants:{[faceted]:geo},fade:null});
   }
  }
  mass([],true);
  crags.forEach(cells=>mass(cells));
  scene.add(group);
- return {group,ground,update(){
+ return {group,ground,repaint(previous){
+  if(['earth','stone'].some(key=>refined(key)!==visualModes[previous].includes(key)))paintMap(ground.material.map);
+  const style=refined('cliffs');
+  for(const {mesh,overlay,cells,variants} of rocks){
+   variants[style]??=buildMass(cells,false,style);
+   mesh.geometry=overlay.geometry=variants[style];
+  }
+ },update(){
   receiver.visible=shadowsEnabled;
   for(const rock of rocks){
    const opacity=Math.min(...rock.cells.map(([x,z])=>terrainViewOpacity(x,z)));
@@ -157,6 +180,13 @@ function buildLandscape(){
   }
  }};
 }
+function setTreatment(next){
+ if(!Object.hasOwn(visualModes,next))throw Error('Unknown field treatment');
+ const previous=treatment;
+ treatment=next;
+ if(previous!==next)land?.repaint(previous);
+ switchView(true);
+}
 function switchView(next,batch=true){
  terrainBatchingEnabled=batch;
  $('pooled').setAttribute('aria-pressed',!next&&!batch);
@@ -165,7 +195,8 @@ function switchView(next,batch=true){
  terrainBatches?.update(!next&&batch,!next&&shadowsEnabled,null);
  nature.configure({},true);
  $('original').setAttribute('aria-pressed',!next&&batch);
- $('painted').setAttribute('aria-pressed',next);
+ $('painted').setAttribute('aria-pressed',next&&treatment!=='p02');
+ $('previous').setAttribute('aria-pressed',next&&treatment==='p02');
 }
 function showTerrain(){
  const started=performance.now(),cold=painted?!land:!terrainBatches;

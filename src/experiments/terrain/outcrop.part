@@ -1,0 +1,78 @@
+// Trace the outside of each occupied polyomino. Shared columns join adjacent
+// faces. Clip convex corners, retain the exact cell centres and the toe line.
+function outcrop(cells,tri){
+ const columns=new Map();
+ const wave=(x,z,s)=>Math.sin(17.31*x+4.71*z+s)*.61+Math.sin(5.7*z-2.33*x+s*3)*.39;
+ const light=new THREE.Vector3(-.46,.76,-.42).normalize();
+ const normal=new THREE.Vector3(),ab=new THREE.Vector3(),ac=new THREE.Vector3(),base=new THREE.Vector3();
+ function face(a,b,c,pigment,weather){
+  base.fromArray(a);
+  normal.crossVectors(ab.fromArray(b).sub(base),ac.fromArray(c).sub(base)).normalize();
+  const exposure=.77+.34*normal.dot(light)+.065*normal.y;
+  tri(a,b,c,pigment,Math.max(.38,exposure*weather));
+ }
+ function column(u,v,nx,nz,top){
+  const key=u+','+v;
+  if(columns.has(key))return columns.get(key);
+  const h=surface(u,v),a=wave(u,v,1),b=wave(u,v,2),c=wave(u,v,6);
+  const rim=top-.102+.192*b;
+  const band=h+(rim-h)*(.39+.185*a);
+  const step=.19+.10*c;
+  const point=(y,inset,offset)=>[u+nx*inset-nz*offset,y,v+nz*inset+nx*offset];
+  // A splayed base, a recessed seam and a fractured shoulder. The displacement
+  // is inward, with small offsets along the strike so ledges break alignment.
+  const col=[
+   point(h-.36,0,0),
+   point(band,.076+.068*b,.079*c),
+   point(band+.08+.045*b,.176+.092*b,.075*c),
+   point(rim-step,.184+.108*c,.092*a),
+   point(rim,.298+.093*a,.062*a)
+  ];
+  columns.set(key,col);return col;
+ }
+ function wall(a,b){
+  const x=a[0][0],z=a[0][2],r=wave(x,z,3);
+  const strata=[r>0?'#777c70':'#717870','#63685e',r<0?'#969687':'#888e82','#a7a893'];
+  for(let j=0;j<4;j++){
+   const shade=1+.11*r;
+   if(wave(x,z,j)>0){
+    face(a[j],a[j+1],b[j],strata[j],shade);
+    face(b[j],a[j+1],b[j+1],strata[j],shade*.97);
+   }else{
+    face(a[j],a[j+1],b[j+1],strata[j],shade);
+    face(a[j],b[j+1],b[j],strata[j],shade*.93);
+   }
+  }
+ }
+ const directions=[[0,-1],[1,0],[0,1],[-1,0]];
+ for(const [x,z] of cells){
+  const ring=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([dx,dz],k)=>{
+   const u=x+dx*.5,v=z+dz*.5;
+   const touching=cells.filter(([i,j])=>Math.abs(i-u)===.5&&Math.abs(j-v)===.5);
+   const top=touching.reduce((sum,[i,j])=>sum+heights[j][i],0)/touching.length;
+   if(touching.length===1){
+    // Two separate end points cut across a former square corner.
+    const trim=(axis)=>{
+     const t=.345+.103*wave(u,v,axis);
+     const du=axis===0?-dx*t:0,dv=axis===1?-dz*t:0;
+     return column(u+du,v+dv,dx*(axis===0?-.32:-.92),dz*(axis===1?-.32:-.92),top);
+    };
+    return [trim((k+1)%2),trim(k%2)];
+   }
+   const nx=touching.reduce((sum,[i])=>sum+i-u,0),nz=touching.reduce((sum,[,j])=>sum+j-v,0);
+   return [column(u,v,nx,nz,top)];
+  });
+  const center=[x,heights[z][x],z];
+  function cap(a,b){
+   const c=wave(a[0][0],a[0][2],4);
+   face(center,b[4],a[4],c>.25?'#aaa995':'#a1a38e',.97+.051*c);
+  }
+  for(const [k,[dx,dz]] of directions.entries()){
+   const corner=ring[k];
+   if(corner.length===2){wall(...corner);cap(...corner);}
+   const a=corner.at(-1),b=ring[(k+1)%4][0];
+   if(!cut(x+dx,z+dz))wall(a,b);
+   cap(a,b);
+  }
+ }
+}

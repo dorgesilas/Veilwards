@@ -29,7 +29,7 @@ def read_library(library):
     return buffers
 
 
-def pack(library, imported=None):
+def pack(library, imported=None, grove=None):
     buffers = read_library(library)
     if imported is not None:
         variants = read_library(imported)
@@ -40,4 +40,11 @@ def pack(library, imported=None):
                 raise ValueError(f'Incomplete geometry tiers for {name}')
             buffers['local_' + name] = buffers[name]
             buffers[name] = tiers
+    if grove is not None:
+        corrected = read_library(grove)
+        if set(corrected) != {'grove'} or set(corrected['grove']) != set(buffers['tree']):
+            raise ValueError('Incomplete P03 tree')
+        # Full-source comparison always uses the C02 reference.
+        del corrected['grove']['reference']
+        buffers.update(corrected)
     return 'const natureData='+json.dumps(buffers,separators=(',',':'))+';\n'
