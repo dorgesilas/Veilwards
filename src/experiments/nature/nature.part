@@ -107,6 +107,7 @@ const nature=(()=>{
     dx:next()*.16-.08,dz:next()*.16-.08,s:p.size*(.91+.18*next()),tone:.85+.27*next()}));
   shuffled.sort((a,b)=>a.priority-b.priority);
   active=shuffled.slice(0,Math.round(shuffled.length*opt.density/100)).filter(p=>opt[kind(p.key)]);
+  active=active.filter(p=>!architecture.overlaps(p.x+p.dx,p.z+p.dz,p));
   for(const batch of meshes.values())batch.count=0;
   for(const p of active){
    const batch=meshes.get(p.key),category=kind(p.key),index=batch.count++;

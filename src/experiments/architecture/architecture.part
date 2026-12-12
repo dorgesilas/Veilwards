@@ -1,0 +1,215 @@
+// Viewer-only extension. Model slots never enter the obstacle set, ray targets,
+// unit roster, simulation tick or terrain receiver meshes.
+const architecture=(()=>{
+ const started=performance.now();
+ const {catalog,palettes,tiers}=fieldKit();
+ const {layouts,sizes,compose}=fieldPlans();
+ const defaults={show:true,layout:'outpost',level:'medium',palette:'vale',cast:false,clear:true};
+ const opt={...defaults};
+ const group=new THREE.Group();group.name='Architecture';scene.add(group);
+ const paint=new THREE.MeshBasicMaterial({vertexColors:true,toneMapped:false});
+ paint.name='ENV-04 · painted stone and timber';
+ paint.onBeforeCompile=shader=>{
+  shader.vertexShader=shader.vertexShader.replace('#include <color_vertex>',`
+   #include <color_vertex>
+   vec3 faceDir=normalize(mat3(instanceMatrix)*normal);
+   float key=dot(faceDir,normalize(vec3(9.,15.,-10.)));
+   vColor.rgb *= .77 + .29 * key + .14 * faceDir.y;
+  `);
+ };
+ const batches=new Map(),variants={},boxes={},limits={};
+ let bytes=0,instancesBytes=0;
+ const edits=Object.fromEntries(Object.entries(layouts).map(([k,v])=>[k,v.map(s=>({...s}))]));
+ // Include the largest preset combination when reserving instance storage.
+ // Editing only changes records owned by that structure, never its neighbours.
+ function combinations(s){
+  let options=[s];
+  for(const [k,[,min,max]] of Object.entries(sizes[s.type]))
+   options=options.flatMap(a=>Array.from({length:max-min+1},(_,i)=>({...a,[k]:min+i})));
+  return options;
+ }
+ for(const sites of Object.values(layouts)){
+  const counts={};
+  for(const site of sites){
+   const peak={};
+   for(const s of combinations(site)){
+    const tally={};
+    for(const {id} of compose(s))tally[id]=(tally[id]||0)+1;
+    for(const [id,c] of Object.entries(tally))peak[id]=Math.max(peak[id]||0,c);
+   }
+   for(const [id,c] of Object.entries(peak))counts[id]=(counts[id]||0)+c;
+  }
+  for(const [id,c] of Object.entries(counts))limits[id]=Math.max(limits[id]||0,c);
+ }
+ for(const [id,def] of Object.entries(catalog)){
+  variants[id]={};
+  for(const tier of tiers){
+   const {v,ink}=def.tiers[tier];
+   const geo=new THREE.BufferGeometry();
+   geo.name=id+' / '+tier;
+   geo.setAttribute('position',new THREE.BufferAttribute(v,3));
+   geo.setAttribute('color',new THREE.BufferAttribute(new Uint8Array(v.length),3,true));
+   geo.computeVertexNormals();geo.computeBoundingBox();geo.computeBoundingSphere();
+   bytes+=v.byteLength*2+v.length;
+   variants[id][tier]=geo;
+   boxes[id]=geo.boundingBox;
+  }
+  if(!limits[id])throw Error('Missing module placement '+id);
+  const mesh=new THREE.InstancedMesh(variants[id][opt.level],paint,limits[id]);
+  mesh.name='Kit · '+id;mesh.frustumCulled=false;
+  mesh.setColorAt(0,new THREE.Color());mesh.count=0;mesh.visible=false;
+  instancesBytes+=mesh.instanceMatrix.array.byteLength+mesh.instanceColor.array.byteLength;
+  group.add(mesh);batches.set(id,{mesh,records:[]});
+ }
+ function pigment(){
+  const swatches=palettes[opt.palette].map(hex=>new THREE.Color('#'+hex).toArray().map(x=>Math.round(x*255)));
+  for(const [id,levels] of Object.entries(variants))for(const [level,geo] of Object.entries(levels)){
+   const attr=geo.attributes.color,ink=catalog[id].tiers[level].ink;
+   for(let i=0;i<ink.length;i++){
+    const color=swatches[ink[i]];
+    for(let k=0;k<3;k++)attr.array.set(color,i*9+3*k);
+   }
+   attr.needsUpdate=true;
+  }
+ }
+ const rad=Math.PI/180;
+ const plans=new Map(),color=new THREE.Color(),dirty=new Set();
+ let selected=0,lastMs=0,lastEdit=0,reservations=[],initialized=false;
+ function write(batch,r,i){
+  batch.records[i]=r;r.slot=i;
+  batch.mesh.setMatrixAt(i,r.matrix);
+  batch.mesh.setColorAt(i,color.setScalar(r.tone));
+  dirty.add(batch);
+ }
+ function clearPlan(index){
+  const parts=plans.get(index);
+  if(!parts)return;
+  for(const r of parts){
+   const batch=batches.get(r.id),last=batch.records.pop();
+   if(last!==r)write(batch,last,r.slot);
+   dirty.add(batch);
+  }
+  plans.delete(index);
+ }
+ function frame(s){
+  return new THREE.Matrix4().makeRotationY(s.angle*rad).scale(new THREE.Vector3().setScalar(s.scale))
+   .setPosition(s.x-MAP_CENTER.x,surface(s.x,s.z)-.025,s.z-MAP_CENTER.z);
+ }
+ function matrix(anchor,r){
+  return new THREE.Matrix4().makeRotationY(r.turn*rad).setPosition(r.x,r.y,r.z).premultiply(anchor);
+ }
+ function build(index){
+  clearPlan(index);
+  const s=edits[opt.layout][index],parts=compose(s),anchor=frame(s);
+  for(const r of parts){
+   const batch=batches.get(r.id);
+   if(batch.records.length>=limits[r.id])throw Error('Exceeded instance capacity');
+   r.matrix=matrix(anchor,r);
+   write(batch,r,batch.records.length);
+  }
+  plans.set(index,parts);
+ }
+ function flush(){
+  for(const {mesh,records} of dirty){
+   mesh.count=records.length;mesh.visible=!!mesh.count;
+   mesh.instanceMatrix.needsUpdate=true;mesh.instanceColor.needsUpdate=true;
+  }
+  dirty.clear();
+ }
+ // Reserve the maximum editing envelope once per layout, so a length edit
+ // does not reshuffle vegetation. Hiding architecture restores every plant.
+ function reserve(){
+  reservations=layouts[opt.layout].map(s=>{
+   const box=new THREE.Box3(),anchor=frame(s);
+   for(const t of combinations(s))for(const r of compose(t))box.union(boxes[r.id].clone().applyMatrix4(matrix(anchor,r)));
+   return box;
+  });
+ }
+ function overlaps(x,z,p){
+  if(!opt.show||!opt.clear)return false;
+  const radius=p.s*(p.key==='tree'?.49:p.key==='bush'?.22:.36);
+  const X=x-MAP_CENTER.x,Z=z-MAP_CENTER.z;
+  return reservations.some(({min,max})=>X>=min.x-radius&&X<=max.x+radius&&Z>=min.z-radius&&Z<=max.z+radius);
+ }
+ function configure(patch={},reset=false){
+  const t=performance.now();
+  const changed=k=>!initialized||reset||Object.hasOwn(patch,k)&&patch[k]!==opt[k];
+  const layout=changed('layout'),repaint=changed('palette'),sites=layout||changed('show')||changed('clear');
+  Object.assign(opt,patch);
+  if(reset)for(const k in layouts)edits[k]=layouts[k].map(s=>({...s}));
+  if(repaint)pigment();
+  if(layout){
+   selected=0;
+   for(const index of [...plans.keys()])clearPlan(index);
+   edits[opt.layout].forEach((s,i)=>build(i));
+   flush();reserve();
+  }
+  group.visible=opt.show;
+  for(const [id,{mesh}] of batches){
+   mesh.geometry=variants[id][opt.level];mesh.castShadow=opt.cast;
+  }
+  if(sites)nature.configure({},true);
+  initialized=true;
+  lastMs=performance.now()-t;sync(layout);
+ }
+ function change(index,key,value){
+  const t=performance.now(),s=edits[opt.layout][index];
+  const [,lo,hi]=sizes[s.type][key];
+  s[key]=clamp(Math.round(value),lo,hi);
+  build(index);flush();lastEdit=performance.now()-t;
+  sync(false);
+ }
+ function stats(){
+  let modules=0,triangles=0,draws=0;
+  if(group.visible)for(const {mesh} of batches.values())if(mesh.count){
+   modules+=mesh.count;draws++;triangles+=mesh.geometry.attributes.position.count/3*mesh.count;
+  }
+  return {modules,draws,triangles,geometryBytes:bytes,instancesBytes,materials:1,variants:batches.size*tiers.length,lastMs,lastEdit};
+ }
+ function inspect(){
+  const s=edits[opt.layout][selected],box=new THREE.Box3();
+  for(const r of plans.get(selected))box.union(boxes[r.id].clone().applyMatrix4(r.matrix));
+  const target=box.getCenter(new THREE.Vector3());
+  Object.assign(cameraRig,{x:target.x,z:target.z,span:CAMERA_MIN_SPAN,yaw:(s.type==='gate'?s.angle+24:s.angle-32)*rad});
+  resize();
+ }
+ const input=k=>$('arch-'+k);
+ function controls(){
+  const s=edits[opt.layout][selected],panel=input('dimensions');panel.replaceChildren();
+  for(const [key,[name,min,max]] of Object.entries(sizes[s.type])){
+   const label=document.createElement('label'),slider=document.createElement('input'),value=document.createElement('output');
+   slider.type='range';slider.id='size-'+key;slider.min=min;slider.max=max;slider.value=s[key];
+   slider.oninput=()=>change(selected,key,+slider.value);
+   label.append(name,slider,value);panel.append(label);
+  }
+  if(!panel.children.length)panel.textContent='Fixed ruin cluster';
+ }
+ function sync(replace){
+  for(const k of ['show','cast','clear'])input(k).checked=opt[k];
+  for(const k of ['layout','palette'])input(k).value=opt[k];
+  for(const b of document.querySelectorAll('[data-arch]'))b.setAttribute('aria-pressed',b.dataset.arch===opt.level);
+  if(replace){
+   input('pick').replaceChildren(...edits[opt.layout].map((s,i)=>new Option(s.label,i)));
+   input('pick').value=selected;controls();
+  }
+  const s=edits[opt.layout][selected];
+  for(const key in sizes[s.type]){
+   const slider=$('size-'+key);
+   slider.value=s[key];
+   slider.nextElementSibling.textContent=key==='wide'?(s.type==='gate'?(s.wide?'1.55':'1.10'):(s.wide?'1.76':'1.26')):s[key];
+  }
+  const a=stats();
+  input('total').textContent=a.modules+' parts · '+a.draws+' draws · '+a.triangles.toLocaleString('en-US')+' tris';
+ }
+ for(const k of ['show','cast','clear','layout','palette']){
+  const el=input(k);
+  el.oninput=()=>configure({[k]:el.type==='checkbox'?el.checked:el.value});
+ }
+ for(const b of document.querySelectorAll('[data-arch]'))b.onclick=()=>configure({level:b.dataset.arch});
+ input('default').onclick=()=>configure(defaults,true);
+ input('pick').onchange=()=>{selected=+input('pick').value;controls();sync(false);};
+ input('inspect').onclick=()=>{inspect();if(innerWidth<760)openPanel(null);};
+ input('field').onclick=center;
+ const preparedMs=performance.now()-started;
+ return {configure,change,inspect,stats,defaults,opt,plans,edits,batches,variants,group,overlaps,preparedMs};
+})();
