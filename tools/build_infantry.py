@@ -1,0 +1,144 @@
+"""Assemble an isolated offline C01 with the pinned renderer used by the visual labs."""
+import argparse
+from base64 import b64encode
+import hashlib
+import json
+from pathlib import Path
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+import build as base  # noqa: E402
+
+LAB = ROOT / "src" / "experiments" / "infantry"
+BUILD_ID = "P-VIS-02-P01-C01"
+ARTIFACT = f"Veilwards_{BUILD_ID}_Solo.html"
+THREE_HASHES = {
+    "three.core.min.js": "61ba0df005b05991361d040d8ff670e1aadfd0ce7aeebd1fdb0725957a8957de",
+    "three.module.min.js": "e2b5ee6bccd38fd6d8a2428546b83c5f2426d84b152ef82be8055556e3b40eb6",
+}
+
+
+def one_replace(source, match, replacement):
+    if source.count(match) != 1:
+        raise ValueError(f"Expected exactly one insertion point for {match!r}")
+    return source.replace(match, replacement, 1)
+
+
+def offline_three(directory):
+    code = {}
+    for name, expected in THREE_HASHES.items():
+        payload = (directory / name).read_bytes()
+        if hashlib.sha256(payload).hexdigest() != expected:
+            raise ValueError(f"{name} differs from the pinned Three.js 0.180.0 npm package")
+        code[name] = b64encode(payload).decode("ascii")
+    return """
+const threeScript = text => URL.createObjectURL(new Blob([text], {type:'text/javascript'}));
+const threeCore = threeScript(atob('%s'));
+const threeModule = threeScript(atob('%s').replaceAll('./three.core.min.js', threeCore));
+const THREE = await import(threeModule);
+URL.revokeObjectURL(threeModule);
+URL.revokeObjectURL(threeCore);
+""" % (code["three.core.min.js"], code["three.module.min.js"])
+
+def build(directory):
+    base.EXPERIMENTAL_BUILD_ID = BUILD_ID
+    html = base.render(ROOT/'src')[ARTIFACT].decode()
+    model = (LAB/'soldier.json').read_bytes()
+    manifest = json.loads((LAB/'manifest.json').read_bytes())
+    if hashlib.sha256(model).hexdigest() != manifest['modelSha256']:
+        raise ValueError('Unexpected model digest')
+    def change(old,new):
+        nonlocal html
+        html = one_replace(html,old,new)
+    change("import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js';",
+           offline_three(directory))
+    change('INT-ACT-I-01-P02 Combined Foundations (Experimental)', BUILD_ID+' · Infantry Lab')
+    # Hooks are restricted to this Solo build. The common engine and campaign stay untouched.
+    change('function figurePaint(color){', (LAB/'infantry.part').read_text().replace('__SOLDIER_DATA__',model.decode())+
+           '\nfunction figurePaint(color){')
+    change('strikeLean=0,gesture=null){','strikeLean=0,gesture=null,ordinary=false){')
+    change('s.flash>0,null,0,0,gesture);',
+           "s.flash>0,null,0,0,gesture,!(s.archetype==='regiment'&&i===0));")
+    # The first edit has no existing slot. applyShowcaseAppearance creates it
+    # and refreshes geometry, including lance views, in setRenderWeaponPalette.
+    change(""" if(hsl)paintColorSlot(weaponSlots[family][key],hsl,0);
+ if(family==='lance')for(const view of lanceShaftViews)paintLanceGeometry(view);""", "")
+    change(' const k=(hero?1.00:.515)*scale,showcase=',""" const imported=ordinary&&infantryEnabled&&infantryLab()&&!hero&&!enemy&&
+  (type==='vanguard'||type==='lancer');
+ const k=(hero?1.00:.515)*scale,showcase=""")
+    change('const pitch=pose?.pitch||strikeLean', 'const pitch=imported?0:pose?.pitch||strikeLean')
+    change('wy=y+localY*k+bob+turnHop','wy=y+localY*k+(imported?0:bob+turnHop)')
+    change(' const bodyW=1.06, bodyH=1.00;',""" let socket;
+ if(imported){
+  const style=infantryPalette(type,archetype,allyTint,materials,appearance,flash,robe,trim,mantle,porcelain);
+  socket=drawInfantry(style,x,y,z,k,angle,motion,walkPhase,gesture,outlineBoost>0,type,t,turnHop);
+ }else{
+ const bodyW=1.06, bodyH=1.00;""")
+    change(" const weapon=(m,px,py,pz,sx,sy,sz,c,shade,region)=>part(", " }\n const weapon=(m,px,py,pz,sx,sy,sz,c,shade,region)=>part(")
+    change('  const swordPart=swordPose?',"""  const swordPart=socket?(m,px,py,pz,sx,sy,sz,c,group,shade,region)=>{
+   const a=-.43-roll,b=.76+yaw,dy=py-(refined?SWORD_GRIP_ANCHOR:.655);
+   part(m,socket.x-dy*Math.sin(a)*Math.cos(b),socket.y+dy*Math.cos(a),
+    socket.z+dy*Math.sin(a)*Math.sin(b),sx,sy,sz,c,group,shade,region,b,a);
+  }:swordPose?""")
+    change('  swordPart(ball,wx,.600','  if(!socket)swordPart(ball,wx,.600')
+    change('  if(customShaft)part(shaft,wx,.690',"""  if(socket){
+   const tilt=.10+1.22*(gesture?.swing||0);
+   const mounted=(mesh,h,w,l,d,color,shade,region)=>{
+    const dy=h-.485;
+    part(mesh,socket.x,socket.y+dy*Math.cos(tilt),socket.z+dy*Math.sin(tilt),w,l,d,color,
+      mesh===customShaft?null:'weapons',shade,region,0,0,tilt);
+   };
+   mounted(shaft,.690,.038,1.46,.038,customShaft?'#ffffff':'#e0d3c0');
+   mounted(spearTip,1.455,1,1,1,'#f6efe2','light','tip');
+   mounted(ball,1.416,.061,.044,.061,trim,'dark','tip');
+  }else{
+  if(customShaft)part(shaft,wx,.690""")
+    change("  weapon(ball,wx,hero?1.535:1.416,wz,.061,.044,.061,trim,'dark','tip');",
+           "  weapon(ball,wx,hero?1.535:1.416,wz,.061,.044,.061,trim,'dark','tip');\n  }")
+    change('allyTint=otherAllyColor(s.owner);',
+           'allyTint=otherAllyColor(infantryLab()&&infantryOwners?s.id%4:s.owner);')
+    change(' prepareIndividualVisuals(state.time);',""" beginInfantry();
+ const infantryStarted=performance.now();
+ prepareIndividualVisuals(state.time);
+ infantryCpu=performance.now()-infantryStarted;""")
+    change(' const sphereInstances=finishDraw();',' endInfantry();\n const sphereInstances=finishDraw();')
+    change('submitBattlefieldScene();renderSelectedOutline();submitCanvasEffects();return;',
+           'submitBattlefieldScene();renderSelectedOutline();submitCanvasEffects();infantryStatus();return;')
+    change('const active=state.phase!==\'menu\'&&!state.training?gameplayAppearance:null;',
+           "const active=state.phase!=='menu'?gameplayAppearance:null;")
+    change('cameraRig.span=clamp(cameraRig.span,CAMERA_MIN_SPAN,CAMERA_MAX_SPAN);',
+           "cameraRig.span=clamp(cameraRig.span,(state?.training||state?.phase==='showcase')?1:CAMERA_MIN_SPAN,CAMERA_MAX_SPAN);")
+    change('clamp(old*factor,CAMERA_MIN_SPAN,CAMERA_MAX_SPAN)',
+           "clamp(old*factor,infantryLab()?1:CAMERA_MIN_SPAN,CAMERA_MAX_SPAN)")
+    change('<div id="trainingControls" class="trainingControls">',
+           '<div id="trainingControls" class="trainingControls"><section id="infantryTrain" class="infantryPanel"></section>')
+    change('<fieldset id="showcaseControls">','<fieldset id="showcaseControls"><section id="infantryShow" class="infantryPanel"></section>')
+    change(' bindShowcaseControls();'," bindShowcaseControls();bindInfantry($('infantryShow'));")
+    change('</style></head>',"""
+.infantryPanel{display:grid;gap:6px;padding:10px;background:#192f38;border:1px solid #56727a;
+ border-radius:9px;color:#ebf6ed;font-size:13px;margin:4px 0 8px;min-width:0}
+.infantryPanel strong{letter-spacing:.12em;color:#f2d896;font-size:11px}
+.infantryPanel select{width:100%}.infantryPanel .trainingActions{display:flex;gap:4px}
+.infantryPanel button{flex:1;padding:6px 4px;font-size:12px}
+.infantryPanel output{color:#a6ded1;font:11px/1.4 monospace}
+.infantryPanel small{color:#c6d6d5;line-height:1.35}
+</style></head>""")
+    change('scheduleFrame();\n})();', (LAB/'lab.part').read_text() + """
+if(!developmentDiagnostics&&!bootParams.has('menu')&&startTrainingGround())infantryLineup();
+scheduleFrame();
+})();""")
+    license_text=(directory.parent/'LICENSE').read_text()
+    change('</head>', '<!--\n'+license_text+'\n-->\n</head>')
+    return html.encode()
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser()
+    parser.add_argument('three', type=Path)
+    args = parser.parse_args()
+    output = ROOT/'dist'/ARTIFACT
+    output.parent.mkdir(exist_ok=True)
+    data = build(args.three)
+    output.write_bytes(data)
+    print(output, len(data), hashlib.sha256(data).hexdigest())

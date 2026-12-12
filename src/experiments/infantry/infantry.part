@@ -1,0 +1,123 @@
+// Local to Training Ground and Visual Showcase. No controller or serialized fields.
+const infantryLab=()=>state?.training||state?.phase==='showcase';
+const infantryModel=__SOLDIER_DATA__;
+let infantryEnabled=true,infantryOwners=false,infantryFrame=0,infantryCount=0,infantryCpu=0;
+const infantryStyles=new Map();
+const infantrySlots=[['fixed','main'],['uniform','main'],['uniform','dark'],['uniform','light'],
+ ['head','exposed'],['mitts','main'],['mitts','dark']];
+const infantryParts=infantryModel.parts.map(part=>{
+ const geometry=new THREE.BufferGeometry(),position=[],normal=[],rgb=[],slots=[];
+ for(const row of part.records){
+  position.push(...row.slice(0,3));normal.push(...row.slice(3,6));rgb.push(...row.slice(6,9));
+  const index=infantrySlots.findIndex(([r,s])=>r===infantryModel.roles[row[9]]&&s===infantryModel.shades[row[10]]);
+  if(index<0)throw Error('Unknown Infantry region');
+  slots.push(index);
+ }
+ geometry.setIndex(part.indices);
+ geometry.setAttribute('position',new THREE.Float32BufferAttribute(position,3));
+ geometry.setAttribute('normal',new THREE.Float32BufferAttribute(normal,3));
+ geometry.setAttribute('color',new THREE.Float32BufferAttribute(rgb,3));
+ geometry.setAttribute('region',new THREE.Uint8BufferAttribute(slots,1));
+ return {geometry,pivot:part.pivot,sole:part.sole,grip:part.grip};
+});
+// One set of shared geometry. Resolve palettes once per visible style per frame.
+// The vertex shader evaluates the existing four paint bands in world orientation.
+function infantryStyle(matte){
+ const palette=infantrySlots.map(()=>new THREE.Color());
+ const Material=matte?THREE.MeshLambertMaterial:THREE.MeshBasicMaterial;
+ const material=new Material({side:THREE.DoubleSide,vertexColors:true,toneMapped:false});
+ material.customProgramCacheKey=()=> 'infantry-c01-'+matte;
+ material.onBeforeCompile=shader=>{
+  shader.uniforms.infantryPalette={value:palette};
+  shader.vertexShader='attribute float region; uniform vec3 infantryPalette[7]; varying float clothMask;\n'+
+   shader.vertexShader.replace('#include <color_vertex>',`
+   #include <color_vertex>
+   vColor.rgb *= infantryPalette[int(region)];
+   clothMask = region >= 1. && region <= 3. ? 1. : 0.;
+   vec3 n = normalize(mat3(instanceMatrix) * normal);
+   float lit = dot(n,normalize(vec3(9.,15.,-10.)));
+   float paint = lit>.50 ? 1. : lit>.10 ? .92 : lit>-.36 ? .83 : .75;
+   vColor.rgb *= ${matte?'mix(paint,1.,clothMask)':'paint'};
+  `);
+  if(matte)shader.fragmentShader='varying float clothMask;\n'+shader.fragmentShader.replace(
+   '#include <opaque_fragment>','outgoingLight=mix(diffuseColor.rgb,outgoingLight,clothMask);\n#include <opaque_fragment>');
+ };
+ return {material,palette,batches:[],frame:-1};
+}
+function infantryPalette(type,archetype,owner,materials,appearance,flash,robe,trim,mantle,porcelain){
+ const matte=!!(appearance?.cloth==='matte'&&!appearance.originalMaterials&&!flash);
+ const key=[type,archetype,owner,matte,flash].join('/');
+ let style=infantryStyles.get(key);
+ if(!style){style=infantryStyle(matte);infantryStyles.set(key,style);}
+ if(style.frame!==infantryFrame){
+  style.frame=infantryFrame;
+  const colors=['#ffffff',robe,trim,mantle,porcelain,porcelain,porcelain];
+  for(let i=1;i<colors.length;i++){
+   const [group,shade]=infantrySlots[i];
+   const base=teamTint(colors[i],owner,i===1);
+   const resolver=materials?.[group]??(group==='mitts'?materials?.head:null);
+   const resolved=resolver?.resolve(shade,base)??base;
+   if(typeof resolved==='string')style.palette[i].set(resolved);
+   else style.palette[i].copy(resolved.painted.color);
+  }
+ }
+ return style;
+}
+function beginInfantry(){
+ infantryFrame++;infantryCount=0;
+ for(const style of infantryStyles.values())for(const b of style.batches)b.count=0;
+}
+function endInfantry(){
+ for(const [key,style] of infantryStyles){
+  const expired=!infantryLab()||style.frame<infantryFrame-60;
+  for(const b of style.batches){
+   if(expired){scene.remove(b);b.dispose();continue;}
+   b.visible=b.count>0;b.castShadow=b.visible&&shadowsEnabled&&b.userData.caster;
+   if(b.visible)uploadFigureSphereAttribute(b.instanceMatrix,b.count);
+  }
+  if(expired){style.material.dispose();infantryStyles.delete(key);}
+ }
+}
+function submitInfantry(style,index,x,y,z,k,angle,pitch,outline){
+ const part=infantryParts[index];
+ let batch=style.batches[index];
+ if(!batch||batch.count===batch.instanceMatrix.count){
+  const old=batch;
+  batch=new THREE.InstancedMesh(part.geometry,style.material,old?2*old.count:8);
+  batch.name='Infantry '+index;batch.frustumCulled=false;batch.count=old?.count??0;
+  batch.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  batch.userData.caster=index===0||index===1||index===3;
+  if(old){batch.instanceMatrix.array.set(old.instanceMatrix.array);scene.remove(old);old.dispose();}
+  style.batches[index]=batch;scene.add(batch);
+ }
+ writeFigureInstanceTransform(batch,batch.count++,x,y,z,k,k,k,angle,pitch,0);
+ if(outline)addSelectedOutlinePart(part,x,y,z,k,k,k,angle,pitch);
+}
+function infantryFloor(leg,pitch){
+ const c=Math.cos(pitch),s=Math.sin(pitch);
+ let low=Infinity;
+ for(const v of leg.sole)low=Math.min(low,leg.pivot[1]+v[1]*c-v[2]*s);
+ return low;
+}
+function drawInfantry(style,x,y,z,k,angle,motion,phase,gesture,outline,type,t,hop){
+ infantryCount++;
+ const gait=clamp(Number(motion)||0,0,1),wave=gait*Math.sin(phase);
+ const swing=gesture?.swing||0,leg=.32*wave,lean=.13*swing+.025*gait;
+ const right=-.53-(type==='lancer'?.15:0)-.12*wave-.77*swing;
+ const left=.28*wave+.28*swing-.055;
+ const floor=Math.min(infantryFloor(infantryParts[1],leg),infantryFloor(infantryParts[3],-leg));
+ const root=hop/k-floor,breath=(1-gait)*.002*Math.sin(2*t+phase);
+ const co=Math.cos(angle),si=Math.sin(angle),ct=Math.cos(lean),st=Math.sin(lean);
+ const hip=infantryParts[1].pivot[1];
+ let grip;
+ for(let i=0;i<5;i++){
+  const {pivot,grip:socket}=infantryParts[i],upper=i===0||i===2||i===4;
+  const a=i===0?lean:i===1?leg:i===3?-leg:i===2?right:left;
+  const px=pivot[0],py=root+(upper?hip+(pivot[1]-hip)*ct-pivot[2]*st+breath:pivot[1]);
+  const pz=upper?pivot[2]*ct+(pivot[1]-hip)*st:pivot[2];
+  submitInfantry(style,i,x+k*(px*co+pz*si),y+k*py,z+k*(pz*co-px*si),k,angle,a,outline);
+  if(socket)grip={x:px+socket[0],y:py+socket[1]*Math.cos(a)-socket[2]*Math.sin(a),
+   z:pz+socket[1]*Math.sin(a)+socket[2]*Math.cos(a)};
+ }
+ return grip;
+}

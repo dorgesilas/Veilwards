@@ -1,0 +1,65 @@
+function infantryCamera(unit,span=2.5){
+ if(!unit)return;
+ cancelCameraCenter();stopCameraFollow(false);
+ const [x,,z]=world(unit.x,0,unit.z);
+ Object.assign(cameraRig,{x,z:z-.38,yaw:(unit.bodyHeading??unit.heading??0)+.28,span});
+ resize();dirty=true;
+}
+function infantryLineup(mode='idle'){
+ if(!state.training)return;
+ stopViewerFocus(false,false,'infantry-lineup');
+ cleanupMovementLab();syncMovementLabControls();
+ $('trainingClearAll').onclick();$('trainingFaction').value='ally';trainingPlacementArmed=true;
+ try{
+  for(const [type,x] of [['vanguard',6],['lancer',9]]){
+   $('trainingUnit').value='regiment:'+type;trainingSpawnAt(x,6);
+  }
+  if(mode==='fight'){
+   $('trainingFaction').value='enemy';$('trainingEnemyType').value='wisp';
+   for(const x of [6,7,9,10])trainingSpawnAt(x,7);
+  }
+ }finally{trainingPlacementArmed=false;$('trainingFaction').value='ally';updateTrainingControls();}
+ resetTrainingCombatTest();resetCameraView();
+ const moving=mode==='walk'||mode==='terrain';
+ if(mode==='terrain'){state.trainingCustomObstacles=true;invalidateNavigationCache();}
+ if(moving)for(const s of state.squads)applyLocalSquadAction(s.id,{type:'move',x:s.x,z:12});
+ replaceViewerSelection([],null);refreshSelectionUI();
+ Object.assign(cameraRig,{x:-1,z:moving?1.62:mode==='fight'?-.84:-1.36,yaw:.12,span:Math.max(moving?8.7:5.05,6.6*canvas.clientHeight/canvas.clientWidth)});resize();dirty=true;
+ notify('Infantry · Vanguard and Lancer',1.3);
+}
+function bindInfantry(panel){
+ panel.innerHTML=`<strong>INFANTRY · C01</strong>
+ <select aria-label="Soldier model"><option value="new">Redesigned Soldier</option><option value="old">Original Soldier</option></select>
+ <div class="trainingActions"><button type="button">Close-up</button><button type="button">Tactical</button>
+ ${panel.id==='infantryTrain'?'<button type="button">Lineup</button>':''}</div>
+ <div class="trainingActions"><button type="button">Vanguard</button><button type="button">Lancer</button></div>
+ ${panel.id==='infantryTrain'?'<small>Replace the field with a drill</small><div class="trainingActions"><button type="button">March</button><button type="button">Melee</button><button type="button">Terrain</button></div>':''}
+ <label><input type="checkbox"> Preview allied colors</label>
+ <small>Select a unit to inspect. The regiment leader keeps the original model.</small><output></output>`;
+ const picker=panel.querySelector('select'),owners=panel.querySelector('input');
+ picker.value=infantryEnabled?'new':'old';owners.checked=infantryOwners;
+ picker.onchange=()=>{infantryEnabled=picker.value==='new';dirty=true;};
+ owners.onchange=()=>{infantryOwners=owners.checked;dirty=true;};
+ const [close,home,lineup]=panel.querySelectorAll('button');
+ const classes=panel.querySelectorAll('.trainingActions')[1].querySelectorAll('button');
+ ['vanguard','lancer'].forEach((type,i)=>classes[i].onclick=()=>{
+  const unit=state.squads.find(s=>s.type===type&&s.archetype==='regiment'&&s.alive&&!s.retired)??
+   state.squads.find(s=>s.type===type&&s.archetype==='hero'&&s.alive&&!s.retired);
+  if(unit)infantryCamera(unit,1.85);else notify('Place a '+type+' unit to inspect.',2);
+ });
+ close.onclick=()=>infantryCamera(state.squads.find(s=>s.id===selected)??state.squads[0]);
+ home.onclick=()=>{resetCameraView();dirty=true;};
+ if(panel.id==='infantryTrain'){
+  lineup.onclick=()=>infantryLineup();
+  const drills=panel.querySelectorAll('.trainingActions')[2].querySelectorAll('button');
+  ['walk','fight','terrain'].forEach((mode,i)=>drills[i].onclick=()=>infantryLineup(mode));
+ }
+}
+function infantryStatus(){
+ const node=$(state.phase==='showcase'?'infantryShow':'infantryTrain')?.querySelector('output');
+ if(node&&infantryLab()&&infantryFrame%15===0){
+  const stats=renderer.info.render;
+  node.textContent=stats.calls+' calls · '+stats.triangles.toLocaleString()+' triangles · '+infantryCount+' imported';
+ }
+}
+bindInfantry($('infantryTrain'));
