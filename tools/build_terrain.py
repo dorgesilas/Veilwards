@@ -1,4 +1,4 @@
-"""Build the offline ENV-01-P04-C01 Solo laboratory from the shared engine."""
+"""Build the offline ENV-01-P05-C01 Solo laboratory from the shared engine."""
 import argparse
 from base64 import b64encode
 import hashlib
@@ -13,7 +13,7 @@ from pack_nature import pack
 from prepare_enemy_model import prepare_model  # noqa: E402
 
 LAB = ROOT / "src" / "experiments" / "enemy-visual"
-BUILD_ID = "ENV-01-P04-C01"
+BUILD_ID = "ENV-01-P05-C01"
 ARTIFACT = f"Veilwards_{BUILD_ID}_Solo.html"
 THREE_HASHES = {
     "three.core.min.js": "61ba0df005b05991361d040d8ff670e1aadfd0ce7aeebd1fdb0725957a8957de",
@@ -72,6 +72,7 @@ def foundation():
     nav = part("03", (1,1017), (1138,1145), (2174,2186))
     camera = part("04", (1,25), (131,155), (436,443), (451,474))
     camera = camera.replace("stopCameraFollow(false);", "")
+    camera = one_replace(camera, "CAMERA_MAX_SPAN=27", "CAMERA_MAX_SPAN=180")
     terrain = part("04", (589,768)) + "}\n"
     terrain = terrain.replace("const h=terrain(s.x,s.z)", "const h=visibleHeight(s.x,s.z)")
     terrain = terrain.replace("gesture?terrain(gx,gz)", "gesture?visibleHeight(gx,gz)")
@@ -110,10 +111,13 @@ def build(three_directory, output):
     code.append('const roadImage=new Image();roadImage.src="data:image/png;base64,' +
                 sheet + '";await roadImage.decode();\n')
     kit = LAB.parent / "architecture"
-    code.extend([(ENV / "roads.part").read_text(), (ENV / "outcrop.part").read_text(),
+    expedition = LAB.parent / "expedition"
+    code.extend([(kit / "assemblies.js").read_text(), (expedition / "fields.js").read_text(),
+                 (ENV / "roads.part").read_text(), (expedition / "survey.part").read_text(),
+                 (ENV / "outcrop.part").read_text(),
                  (ENV / "terrain.part").read_text(), (ENV / "battle.part").read_text(),
                  pack(nature / "library", nature / "meshy", nature / "grove"), (nature / "nature.part").read_text(),
-                 (kit / "kit.js").read_text(), (kit / "assemblies.js").read_text(),
+                 (kit / "kit.js").read_text(),
                  (kit / "architecture.part").read_text(), (ENV / "viewer.part").read_text()])
     html = (ENV / "solo.html").read_text()
     html = one_replace(html, "{{ENGINE}}", "\n".join(code))

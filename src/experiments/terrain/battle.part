@@ -16,8 +16,8 @@ const profiles={swift:[45,1.80,.95],wisp:[55,1.2,1.2],brute:[120,.82,1.30]};
 function place(ally,i,count,combat){
  const rows=Math.min(ally?8:8,count);
  const row=i%rows,col=Math.floor(i/rows);
- const preferredZ=8+(row-(rows-1)/2)*(rows<=6?1.45:1.26);
- const start=11+(ally?-1:1)*((combat?.65:1.95)+col*(ally?1.52:1.24));
+ const preferredZ=MAP_CENTER.z+(row-(rows-1)/2)*(rows<=6?1.45:1.26);
+ const start=MAP_CENTER.x+(ally?-1:1)*((combat?.65:1.95)+col*(ally?1.52:1.24));
  const neighbors=ally?state.squads:state.enemies;
  for(const shift of [0,1.32,2.64,3.96,5.28])for(let n=0;n<35;n++){
   const x=start+(ally?-shift:shift);if(x<.5||x>W-1.5)continue;
@@ -85,10 +85,10 @@ function patrol(u){
  u.away=!u.away;
  // Keep each faction on its own half, with eastern patrols traversing the high road.
  const goal={x:clamp(Math.round(u.home.x)+(u.away?dir*3:0),1,W-2),
-  z:clamp(Math.round(u.home.z)+(u.away?(u.home.z<8?3:-3):0),1,H-2)};
+  z:clamp(Math.round(u.home.z)+(u.away?(u.home.z<MAP_CENTER.z?3:-3):0),1,H-2)};
  for(let k=0;k<8;k++){
   if(!blocked(goal.x,goal.z)&&dist(u,goal)>.65){u.route=findOccupancyRoute(u,goal);if(u.route.length)return;}
-  goal.z+=goal.z<8?1:-1;
+  goal.z+=goal.z<MAP_CENTER.z?1:-1;
  }
 }
 function tick(dt){

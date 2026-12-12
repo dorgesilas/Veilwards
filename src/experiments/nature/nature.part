@@ -43,52 +43,35 @@ const nature=(()=>{
   dusk:[[.70,.87,1.08],[.88,.96,1.12],[.81,.87,1.14]],
   autumn:[[1.95,.72,.37],[1.06,.97,.91],[1.48,.85,.5]]
  };
- const spots=[];
- function put(key,x,z,size){spots.push({key,x,z,size});}
- // Authored corners, a pair of isolated trees, and the north-east woodland.
- for(const [x,z,s] of [
-  [.64,.62,1.09],[1.9,1.05,.82],[.54,2.12,.72],[3.4,.48,.81],[5.2,2,.73],
-  [6.4,.18,.68],[.88,6.72,.93],[2.15,7.48,.68],[.68,12.55,.78],[1.33,13.8,1.02],
-  [2.34,15.45,.74],[4.18,14,.62],[6.5,15.3,.64],
-  [13.2,.55,.88],[15.32,.85,.65],[17.28,1.28,.8],[18.85,.52,1.03],[20.55,.7,.79],
-  [21.6,1.76,.98],[20.43,2.23,.76],[17.15,3.08,.67],[20.92,3.74,.72],[21.45,5.34,.58],
-  [20.75,9.5,.9],[21.65,10.5,.6],[21.28,14.95,.85],[20.1,15.62,.58],[17.9,13.1,.61]
- ])put('tree',x,z,s);
- // The three different silhouettes recur as isolated rocks and composed outcrops.
- let rockIndex=0;
- function cluster(x,z,s,n){
-  for(let i=0;i<n;i++){
-   const a=i*2.4+x;
-   const d=i?s*(.43+.11*i):0;
-   put(rockNames[rockIndex++%rockNames.length],x+d*Math.cos(a),z+d*Math.sin(a),s*[1,.57,.45,.34][i]);
+ // Fixed local planting templates. Counts and anchors are authored per field.
+ function placements(plan){
+  const spots=[];
+  function put(key,x,z,size){
+   if(x>=0&&z>=0&&x<=plan.w-1&&z<=plan.h-1)spots.push({key,x,z,size});
   }
+  const grove=[[0,0,1],[1.19,.39,.74],[-1.02,.92,.86],[-.88,-.83,.7],[.43,-1.27,.94],[.41,1.68,.63]];
+  for(const [x,z,s,n] of plan.trees){
+   const flip=x%3<1?-1:1;
+   for(const [dx,dz,size] of grove.slice(0,n))put('tree',x+flip*dx*s,z+dz*s,s*size);
+   put('bush',x-.48*s,z+.46*s,.72*s);
+   if(n>=3)put('bush',x+1.23*s,z-.51*s,.94*s);
+  }
+  let i=0;
+  for(const [x,z,s] of plan.stones){
+   for(const [dx,dz,size] of [[0,0,1],[.54,.22,.58],[-.39,.36,.42]]){
+    put(rockNames[i++%rockNames.length],x+dx*s,z+dz*s,s*size);
+   }
+  }
+  for(const [x,z] of plan.scrub){
+   put('bush',x,z,.8);put('bush',x+.41,z+.19,.56);
+  }
+  return spots;
  }
- for(const [x,z,s,n] of [
-  [1.35,3.3,.73,3],[3.2,2.66,.88,3],[6.6,3.07,.9,3],[4.83,4.06,.66,2],
-  [5.16,6.74,.78,3],[6.85,7,.47,1],[2.1,8.4,.65,1],[.71,11.03,.68,3],
-  [3.21,13.5,.94,3],[5.08,14.1,.54,1],[7.56,.58,.64,2],
-  [14.24,2.52,.68,2],[15.85,3.16,1.16,4],[17.02,3.07,.52,1],
-  [21.06,4.49,.64,3],[19.52,5.19,.73,1],[21.29,8.6,.5,2],
-  [17.11,12.05,.75,3],[18.87,12.96,.91,3],[17.55,14.09,.43,1],
-  [16.42,13.04,.62,3],[21.26,13.21,.79,3],[4.12,13.1,.52,2]
- ])cluster(x,z,s,n);
- for(const [x,z,s] of [
-  [2.96,1.03,.85],[.46,3.43,.83],[2.53,3.25,.57],[.86,5.17,.64],[2.14,5.8,.8],
-  [3.77,6.41,.77],[1.35,8.25,.7],[3.03,8.83,.52],[2.09,10.88,.61],[3.65,11.46,.78],
-  [.54,14.8,.87],[3.6,15.45,.61],[6,14.78,.82],[6.78,13.29,.53],
-  [5.32,.82,.78],[8.56,1.54,.59],[11.23,.8,.54],[12.26,2.46,.5],[16.44,.52,.77],
-  [18.06,1.98,.58],[20.3,1.5,.8],[21.77,3.06,.75],[17.88,4.35,.67],
-  [20.11,5.24,.77],[21.31,6.1,.68],[19.72,6.26,.54],[19.78,8.9,.61],[21.1,10.88,.85],
-  [20.17,11.97,.71],[21.68,13.97,.89],[19.65,15.14,.66],[16.9,15.52,.7],
-  [13.7,15.85,.48],[11.6,15.31,.59],[8.67,14.06,.49],[7.32,11.5,.45],[2.21,12.56,.77]
- ]){
-  put('bush',x,z,s);
-  put('bush',x+.48*s*(x>21?-1:1),z+.28*s,s*.65);
- }
+ const planting=Object.fromEntries(Object.entries(fields).map(([id,p])=>[id,placements(p)]));
  const types=['tree','rock','bush'];
  const kind=key=>key.startsWith('rock')?'rock':key;
- for(const key of new Set(spots.map(p=>p.key))){
-  const total=spots.filter(p=>p.key===key).length;
+ for(const key of new Set(Object.values(planting).flat().map(p=>p.key))){
+  const total=Math.max(...Object.values(planting).map(list=>list.filter(p=>p.key===key).length));
   const batch=new THREE.InstancedMesh(levels[key].medium,paint,total);
   batch.name='ENV · '+key;batch.frustumCulled=false;
   batch.setColorAt(0,new THREE.Color(1,1,1));batch.count=0;
@@ -103,7 +86,7 @@ const nature=(()=>{
  let active=[],lastChange=0,ready=false;
  function arrange(){
   const next=random(opt.seed);
-  const shuffled=spots.map(p=>({...p,priority:next(),r:next()*6.283,
+  const shuffled=planting[activeMapId].map(p=>({...p,priority:next(),r:next()*6.283,
     dx:next()*.16-.08,dz:next()*.16-.08,s:p.size*(.91+.18*next()),tone:.85+.27*next()}));
   shuffled.sort((a,b)=>a.priority-b.priority);
   active=shuffled.slice(0,Math.round(shuffled.length*opt.density/100)).filter(p=>opt[kind(p.key)]);
@@ -134,6 +117,7 @@ const nature=(()=>{
   return {instances:active.length,triangles,draws,geometryBytes,changeMs:lastChange};
  }
  function configure(patch={},force=false){
+  freshUploads=true;
   const then=performance.now();
   const layout=force||!ready||Object.keys(patch).some(k=>!['level','cast','shape','shrub','rocks','trees'].includes(k)&&opt[k]!==patch[k]);
   Object.assign(opt,patch);
@@ -188,7 +172,7 @@ const nature=(()=>{
  }
  $('env-seed').onchange=()=>configure({seed:clamp(Math.floor(+$('env-seed').value),0,999999)});
  $('vary').onclick=()=>configure({seed:(opt.seed+1)%1000000});
- $('env-default').onclick=()=>configure(defaults);
+ $('env-default').onclick=()=>configure({...defaults,palette:field.season});
  $('env-source').hidden=!levels.tree.reference;
  $('shrub-choice').hidden=!levels.bushSource;
  for(const el of document.querySelectorAll('[data-lod]'))el.onclick=()=>configure({level:el.dataset.lod});

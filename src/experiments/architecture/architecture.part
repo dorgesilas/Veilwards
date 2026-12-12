@@ -3,13 +3,19 @@
 const architecture=(()=>{
  const started=performance.now();
  const {catalog,palettes,tiers}=fieldKit();
- const {layouts,sizes,compose}=fieldPlans();
- const defaults={show:true,layout:'outpost',level:'medium',palette:'vale',cast:false,clear:true};
+ const {sizes,compose}=plansForField;
+ const layouts=Object.fromEntries(Object.entries(fields).map(([id,f])=>[id,f.sites]));
+ const defaults={show:true,layout:activeMapId,level:'medium',palette:'vale',cast:false,clear:true};
  const opt={...defaults};
  const group=new THREE.Group();group.name='Architecture';scene.add(group);
- const paint=new THREE.MeshBasicMaterial({vertexColors:true,toneMapped:false});
+ const paint=new THREE.MeshLambertMaterial({vertexColors:true,toneMapped:false});
  paint.name='ENV-04 · painted stone and timber';
  paint.onBeforeCompile=shader=>{
+  // Retain painted face colors. Sample the existing shadow mask once with
+  // restrained attenuation on buildings. No additional light or depth pass.
+  shader.fragmentShader=shader.fragmentShader
+   .replace('#include <shadowmap_pars_fragment>','#include <shadowmap_pars_fragment>\n#include <shadowmask_pars_fragment>')
+   .replace('#include <opaque_fragment>', 'outgoingLight=diffuseColor.rgb*mix(.76,1.,getShadowMask());\n#include <opaque_fragment>');
   shader.vertexShader=shader.vertexShader.replace('#include <color_vertex>',`
    #include <color_vertex>
    vec3 faceDir=normalize(mat3(instanceMatrix)*normal);
@@ -28,7 +34,7 @@ const architecture=(()=>{
    options=options.flatMap(a=>Array.from({length:max-min+1},(_,i)=>({...a,[k]:min+i})));
   return options;
  }
- for(const sites of Object.values(layouts)){
+ for(const sites of [...Object.values(layouts),plansForField.layouts.gallery]){
   const counts={};
   for(const site of sites){
    const peak={};
@@ -132,6 +138,7 @@ const architecture=(()=>{
   return reservations.some(({min,max})=>X>=min.x-radius&&X<=max.x+radius&&Z>=min.z-radius&&Z<=max.z+radius);
  }
  function configure(patch={},reset=false){
+  freshUploads=true;
   const t=performance.now();
   const changed=k=>!initialized||reset||Object.hasOwn(patch,k)&&patch[k]!==opt[k];
   const layout=changed('layout'),repaint=changed('palette'),sites=layout||changed('show')||changed('clear');
@@ -146,7 +153,7 @@ const architecture=(()=>{
   }
   group.visible=opt.show;
   for(const [id,{mesh}] of batches){
-   mesh.geometry=variants[id][opt.level];mesh.castShadow=opt.cast;
+   mesh.geometry=variants[id][opt.level];mesh.castShadow=mesh.receiveShadow=opt.cast;
   }
   if(sites)nature.configure({},true);
   initialized=true;
@@ -186,7 +193,7 @@ const architecture=(()=>{
  }
  function sync(replace){
   for(const k of ['show','cast','clear'])input(k).checked=opt[k];
-  for(const k of ['layout','palette'])input(k).value=opt[k];
+  input('palette').value=opt.palette;
   for(const b of document.querySelectorAll('[data-arch]'))b.setAttribute('aria-pressed',b.dataset.arch===opt.level);
   if(replace){
    input('pick').replaceChildren(...edits[opt.layout].map((s,i)=>new Option(s.label,i)));
@@ -201,15 +208,15 @@ const architecture=(()=>{
   const a=stats();
   input('total').textContent=a.modules+' parts · '+a.draws+' draws · '+a.triangles.toLocaleString('en-US')+' tris';
  }
- for(const k of ['show','cast','clear','layout','palette']){
+ for(const k of ['show','cast','clear','palette']){
   const el=input(k);
   el.oninput=()=>configure({[k]:el.type==='checkbox'?el.checked:el.value});
  }
  for(const b of document.querySelectorAll('[data-arch]'))b.onclick=()=>configure({level:b.dataset.arch});
- input('default').onclick=()=>configure(defaults,true);
+ input('default').onclick=()=>configure({...defaults,layout:activeMapId,palette:field.palette},true);
  input('pick').onchange=()=>{selected=+input('pick').value;controls();sync(false);};
  input('inspect').onclick=()=>{inspect();if(innerWidth<760)openPanel(null);};
- input('field').onclick=center;
+ input('field').onclick=overview;
  const preparedMs=performance.now()-started;
  return {configure,change,inspect,stats,defaults,opt,plans,edits,batches,variants,group,overlaps,preparedMs};
 })();

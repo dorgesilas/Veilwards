@@ -26,7 +26,12 @@ function overlay(){
  }
  drawOccupationArrows(Math.min(1.4,16/cameraRig.span));
 }
+// r180 stamps shadow uploads after advancing its public frame counter. A
+// caster removed from that pass can otherwise skip the next color upload.
+// Invalidate the stamp once at an edit boundary, never in steady play.
+let freshUploads=false;
 function renderLab(){
+ if(freshUploads){renderer.info.render.frame++;freshUploads=false;}
  renderer.info.autoReset=false;renderer.info.reset();
  resize();walkVisualFrame++;beginBannerFrame();prepareIndividualVisuals(state.time);
  updateTerrainOcclusion();resetSelectedOutline();startDraw(true,true);
@@ -57,7 +62,7 @@ function readout(time){
  if(!$('panel').hidden){
   const env=nature.stats(),near=nature.overlaps();
   const a=architecture.stats();
-  const rows=[['Modules / draws',a.modules+' / '+a.draws],['Built triangles',a.triangles.toLocaleString('en-US')],
+  const rows=[['Survey',W+' × '+H],['Ground texture',W*texels+' × '+H*texels],['Field CPU',lastSurveyMs.toFixed(1)+' ms'],['Modules / draws',a.modules+' / '+a.draws],['Built triangles',a.triangles.toLocaleString('en-US')],
    ['Kit prep CPU',architecture.preparedMs.toFixed(2)+' ms'],['Size change CPU',a.lastEdit.toFixed(2)+' ms'],['Props / draws',env.instances+' / '+env.draws],['Prop triangles',env.triangles.toLocaleString('en-US')],['Near units · rock / tree / bush',[near.rock,near.tree,near.bush].join(' / ')],['Prop init CPU',nature.initMs.toFixed(2)+' ms'],['Last change CPU',env.changeMs.toFixed(3)+' ms'],['FPS',(1000/mean).toFixed(1)],['Mean / p95 ms',mean.toFixed(1)+' / '+stats.intervalMs.p95.toFixed(1)],
    ['Draw calls',s.calls],['Triangles',s.triangles.toLocaleString('en-US')],['Terrain batches',s.batches],
    ['Terrain instances',s.instances],['Terrain build',s.build.toFixed(2)+' ms'],['Geometries / textures',s.geo+' / '+s.textures],
@@ -70,12 +75,48 @@ function readout(time){
 function quality(id,shadows){
  renderResolutionPreference=id==='reduced'?'auto':id;
  benchmarkRun=id==='reduced'?{renderVariant:'framebuffer-75'}:null;
+ if(shadowsEnabled!==shadows)freshUploads=true;
  renderer.shadowMap.enabled=shadowsEnabled=shadows;
  $('quality').value=id;$('shadows').checked=shadows;
 }
 function center(){
- Object.assign(cameraRig,{x:0,z:0,yaw:-.57,span:CAMERA_DEFAULT_SPAN});resize();
+ Object.assign(cameraRig,{x:activeMapId==='beach'?-4:0,z:0,yaw:-.39,span:Math.max(activeMapId==='beach'?24:21,Math.min(33,23*innerHeight/innerWidth))});resize();
 }
+function overview(){
+ const sea=activeMapId==='beach'?3.5:0,angle=.16;
+ const w=W+sea,h=H,aspect=canvas.clientWidth/canvas.clientHeight;
+ const span=1.14*Math.max((w*Math.cos(angle)+h*Math.sin(angle))/aspect,
+   (.56*(h*Math.cos(angle)+w*Math.sin(angle))+5)*1.1);
+ Object.assign(cameraRig,{x:-sea/2,z:-1.35,span,yaw:-angle});resize();
+}
+let lastSurveyMs=0;
+function chooseField(id,initial=false){
+ if(!Object.hasOwn(fields,id))throw Error('Unknown survey');
+ const t=performance.now();
+ if(!initial){
+  land?.dispose();land=null;construction={};
+  terrainBatches?.dispose();terrainBatches=terrainBatchLayout=null;
+  survey(id);
+ }
+ $('field').value=id;
+ $('dimensions').textContent=W+' × '+H;
+ nature.configure({palette:field.season},true);
+ architecture.configure({layout:id,palette:field.palette});
+ center();deploy(state?.count??100,state?.mode??'idle');
+ // Prepare even in tile comparison mode for immediate surface picking.
+ land=buildLandscape();land.group.visible=painted;
+ construction.painted=performance.now()-t;
+ lastSurveyMs=construction.painted;
+ freshUploads=true;sample=null;
+}
+$('field').onchange=e=>{chooseField(e.target.value);e.target.blur()};
+$('overview').onclick=overview;
+$('landmark').onclick=()=>{
+ const el=$('arch-pick');el.value=0;el.onchange();
+ const [x,z,span,yaw]=field.focus;
+ Object.assign(cameraRig,{x:x-MAP_CENTER.x,z:z-MAP_CENTER.z,span,yaw});resize();
+ if(innerWidth<760)openPanel(null);
+};
 let paused=false;
 function pause(next){
  paused=next;
@@ -87,7 +128,8 @@ function pause(next){
 $('pause').onclick=()=>pause(!paused);
 function reset(){
  pause(false);
- center();quality('auto',true);deploy(100,'idle');nature.configure(nature.defaults);architecture.configure(architecture.defaults,true);
+ center();quality('auto',true);deploy(100,'idle');nature.configure({...nature.defaults,palette:field.season});
+ architecture.configure({...architecture.defaults,layout:activeMapId,palette:field.palette},true);
  setTreatment(test?new URLSearchParams(location.search).get('treatment')||'p03':'p03');
 }
 function selectAt(p,secondary,add){
@@ -199,8 +241,9 @@ function frame(time){
  $('all').textContent=selectedSquadIds.size&&selectedSquadIds.size===state.squads.length?'Deselect':'Select all';
  requestAnimationFrame(frame);
 }
-reset();renderLab();
-if(test)window.lab={architecture,setTreatment,get treatment(){return treatment;},nature,THREE,build:BENCHMARK_BUILD,deploy,order,tick,render:renderLab,switchView,quality,materials,project,pick,visibleHeight,terrain,blocked,
+chooseField('beach',true);reset();renderLab();
+if(test)window.lab={chooseField,overview,fields,get id(){return activeMapId},get surveyMs(){return lastSurveyMs},
+ get grid(){return {W,H,texels,heights,crags}},surface,architecture,setTreatment,get treatment(){return treatment;},nature,THREE,build:BENCHMARK_BUILD,deploy,order,tick,render:renderLab,switchView,quality,materials,project,pick,visibleHeight,terrain,blocked,
  cameraRig,supportedRoot,selectedSquadIds,individualVisuals,enemyVisualGroups,renderer,scene,center,resize,getNavTelemetry,
  get state(){return state;},get stats(){return frameStats;},get land(){return land;},get painted(){return painted;},
  get construction(){return construction;},get roster(){return enemyVisualModels;},BenchmarkEvents};

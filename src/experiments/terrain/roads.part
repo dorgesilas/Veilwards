@@ -1,10 +1,4 @@
-// Arc-length sampling of the same four P02 centrelines, in field units.
-const roadRoutes=[
- [1.18,[-2,10],[4,8,5,11,9,10],[13,9,14,6,18,7],[22,8,21,8,25,7]],
- [.82,[9,10],[12,9,11,4,8,5],[5,6,3,5,-2,4]],
- [.73,[14,8],[15,11,11,13,14,18]],
- [1.32,[10,-2],[10,2],[10,3,11,4],[13,6],[14,7,14,8],[14,10],[14,11,13,12],[8,17]]
-];
+// Sample the authored routes in tile units at the current texture resolution.
 function roadSamples([width,start,...parts]){
  const path=[{x:start[0],z:start[1],s:0}];
  for(const points of parts){
@@ -22,7 +16,7 @@ function roadSamples([width,start,...parts]){
   while(path[i].s<s)i++;
   const a=path[i-1],b=path[i],t=(s-a.s)/(b.s-a.s),dx=(b.x-a.x)/(b.s-a.s),dz=(b.z-a.z)/(b.s-a.s);
   const w=width*.74*(1+.065*Math.sin(2.34*s)+.044*Math.sin(4.1*s+width));
-  rows.push([(a.x+t*(b.x-a.x)+.5)*96,(a.z+t*(b.z-a.z)+.5)*96,-dz*w*96,dx*w*96,s]);
+  rows.push([(a.x+t*(b.x-a.x)+.5)*texels,(a.z+t*(b.z-a.z)+.5)*texels,-dz*w*texels,dx*w*texels,s]);
  }
  return rows;
 }
@@ -33,7 +27,7 @@ function bakeRoads(g,earth,stone){
   sheet.width=sheet.height=512;
   const ctx=sheet.getContext('2d',{willReadFrequently:true});
   ctx.drawImage(roadImage,0,0);
-  roadBrush={rgba:ctx.getImageData(0,0,512,512).data,paths:roadRoutes.map(roadSamples)};
+  roadBrush={rgba:ctx.getImageData(0,0,512,512).data,paths:roadRoutes.map(([, ...path])=>roadSamples(path))};
  }
  const {paths,rgba}=roadBrush;
  const {width,height}=g.canvas;
@@ -53,8 +47,9 @@ function bakeRoads(g,earth,stone){
   }
  }
  for(const [i,path] of paths.entries()){
-  if(!(i===3?stone:earth))continue;
-  const offset=i===3?256:0;
+  const paved=roadRoutes[i][0]==='stone';
+  if(!(paved?stone:earth))continue;
+  const offset=paved?256:0;
   let a,b;
   for(const [x,y,dx,dy,s] of path){
    const v=i*113+s*(offset?91:104);

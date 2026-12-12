@@ -149,5 +149,5 @@ function fieldPlans(){
   }
   return parts;
  }
- return {layouts,sizes,compose};
+ return {layouts,sizes,compose,wall,tower,gate,home,bridge,ruin};
 }

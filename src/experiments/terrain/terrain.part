@@ -1,20 +1,3 @@
-// The two views share this single surveyed field. No render setting participates in navigation.
-const W=23,H=17,MAP_CENTER={x:11,z:8},activeMapId='env01',obstacles=new ObstacleSet();
-const crags=[
- [[3,2],[4,2],[5,2],[6,2],[3,3],[4,3],[5,3],[6,3],[7,3],[5,4],[6,4]],
- [[5,6],[6,6],[5,7],[6,7],[7,7]],
- [[14,2],[15,2],[16,2],[14,3],[15,3],[16,3],[17,3],[15,4],[16,4]],
- [[17,12],[18,12],[19,12],[16,13],[17,13],[18,13],[19,13],[17,14],[18,14]],
- [[3,13],[4,13],[2,14],[3,14],[4,14],[5,14]]
-];
-const bench=(x,z)=>.84*easeTurn((x-12)/4)+.78*easeTurn((6-z)/4)*easeTurn((12-x)/4);
-const heights=Array.from({length:H},(_,z)=>Array.from({length:W},(_,x)=>bench(x,z)));
-crags.forEach((cells,i)=>{
- for(const [x,z] of cells){
-  obstacles.add(x+','+z);
-  heights[z][x]=[2.45,1.62,2.64,2.34,1.86][i]+.13*((x*3+z*7)%4);
- }
-});
 let painted=true,land=null,construction={},terrainStats={};
 const cut=(x,z)=>obstacles.has(x+','+z);
 // Exact barycentric evaluation of the same NW-SE split used for the surface.
@@ -50,24 +33,18 @@ const refined=key=>visualModes[treatment].includes(key);
 function paintMap(reuse){
  const c=reuse?.image??document.createElement('canvas');
  const g=c.getContext('2d',{willReadFrequently:true});
- c.width=W*96;c.height=H*96;g.scale(96,96);g.translate(.5,.5);
- g.fillStyle='#8b9974';g.fillRect(-1,-1,W+2,H+2);
- function fill(color,d){g.fillStyle=color;g.fill(new Path2D(d));}
- function stroke(color,width,d){g.strokeStyle=color;g.lineWidth=width;g.stroke(new Path2D(d));}
- // Broad fields of flat pigment along the shoulders of the two rises.
- fill('#81916e','M-1 -1H12 Q10 3 7 4 T-1 6Z');
- fill('#778668','M-1 -1H8 Q4 4 0 3Z');
- fill('#81916d','M23 1 Q18 4 16 10 T12 17 H23Z');
- fill('#778668','M23 11 Q17 11 15 17 H23Z');
- fill('#81916e','M-1 11 Q3 11 9 17 H-1Z');
+ c.width=W*texels;c.height=H*texels;g.scale(texels,texels);g.translate(.5,.5);
+ g.fillStyle=field.ground;g.fillRect(-1,-1,W+2,H+2);
+ for(const [color,path] of field.patches){g.fillStyle=color;g.fill(new Path2D(path));}
  g.lineCap=g.lineJoin='round';
- if(!refined('earth')){
-  stroke('#a99070',1.18,'M-2 10 C4 8 5 11 9 10 S14 6 18 7 S21 8 25 7');
-  stroke('#a99070',.82,'M9 10 C12 9 11 4 8 5 S3 5 -2 4');
-  stroke('#a99070',.73,'M14 8 C15 11 11 13 14 18');
- }else bakeRoads(g,true,refined('stone'));
- if(!refined('stone'))stroke('#929691',1.32,'M10 -2 L10 2 Q10 3 11 4 L13 6 Q14 7 14 8 L14 10 Q14 11 13 12 L8 17');
- else if(!refined('earth'))bakeRoads(g,false,true);
+ for(const [brush,width,start,...parts] of roadRoutes){
+  if(refined(brush==='dirt'?'earth':'stone'))continue;
+  g.lineWidth=width;g.strokeStyle=brush==='stone'?'#929691':'#a99070';
+  g.beginPath();g.moveTo(...start);
+  for(const p of parts)g[p.length===2?'lineTo':p.length===4?'quadraticCurveTo':'bezierCurveTo'](...p);
+  g.stroke();
+ }
+ if(refined('earth')||refined('stone'))bakeRoads(g,refined('earth'),refined('stone'));
  if(reuse){reuse.needsUpdate=true;return reuse;}
  const map=new THREE.CanvasTexture(c);map.colorSpace=THREE.SRGBColorSpace;
  map.anisotropy=Math.min(4,renderer.capabilities.getMaxAnisotropy());return map;
@@ -159,8 +136,19 @@ function buildLandscape(){
  }
  mass([],true);
  crags.forEach(cells=>mass(cells));
+ if(activeMapId==='beach')group.add(shore());
  scene.add(group);
- return {group,ground,repaint(previous){
+ return {group,ground,rocks,dispose(){
+  scene.remove(group);
+  const shapes=new Set(),paints=new Set([stone]);
+  for(const r of rocks){
+   Object.values(r.variants).forEach(g=>shapes.add(g));
+   if(r.fade)paints.add(r.fade);
+  }
+  group.traverse(o=>{if(o.geometry)shapes.add(o.geometry);if(o.material&&o.material!==shadowInk)paints.add(o.material)});
+  shapes.forEach(g=>g.dispose());paints.forEach(m=>m.dispose());
+  ground.material.map.dispose();
+ },repaint(previous){
   if(['earth','stone'].some(key=>refined(key)!==visualModes[previous].includes(key)))paintMap(ground.material.map);
   const style=refined('cliffs');
   for(const {mesh,overlay,cells,variants} of rocks){
@@ -221,7 +209,7 @@ function pick(p){
  const groundHit=ray.intersectObject(land.ground,false)[0],hit=groundHit?.point;
  if(!hit)return null;
  const tile={x:Math.round(hit.x+MAP_CENTER.x),z:Math.round(hit.z+MAP_CENTER.z)};
- for(const o of land.group.children.slice(3)){
+ for(const {mesh:o} of land.rocks){
   if(!o.material.transparent&&ray.intersectObject(o,false)[0]?.distance<groundHit.distance)return null;
  }
  return tile;
