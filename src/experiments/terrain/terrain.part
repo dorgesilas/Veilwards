@@ -1,0 +1,180 @@
+// The two views share this single surveyed field. No render setting participates in navigation.
+const W=23,H=17,MAP_CENTER={x:11,z:8},activeMapId='env01',obstacles=new ObstacleSet();
+const crags=[
+ [[3,2],[4,2],[5,2],[6,2],[3,3],[4,3],[5,3],[6,3],[7,3],[5,4],[6,4]],
+ [[5,6],[6,6],[5,7],[6,7],[7,7]],
+ [[14,2],[15,2],[16,2],[14,3],[15,3],[16,3],[17,3],[15,4],[16,4]],
+ [[17,12],[18,12],[19,12],[16,13],[17,13],[18,13],[19,13],[17,14],[18,14]],
+ [[3,13],[4,13],[2,14],[3,14],[4,14],[5,14]]
+];
+const bench=(x,z)=>.84*easeTurn((x-12)/4)+.78*easeTurn((6-z)/4)*easeTurn((12-x)/4);
+const heights=Array.from({length:H},(_,z)=>Array.from({length:W},(_,x)=>bench(x,z)));
+crags.forEach((cells,i)=>{
+ for(const [x,z] of cells){
+  obstacles.add(x+','+z);
+  heights[z][x]=[2.45,1.62,2.64,2.34,1.86][i]+.13*((x*3+z*7)%4);
+ }
+});
+let painted=true,land=null,construction={},terrainStats={};
+const cut=(x,z)=>obstacles.has(x+','+z);
+// Exact barycentric evaluation of the same NW-SE split used for the surface.
+// The substrate continues below the rocks to support viewer-local occlusion fades.
+function surface(x,z){
+ x=clamp(x,0,W-1);z=clamp(z,0,H-1);
+ const i=Math.floor(x),j=Math.floor(z),a=x-i,b=z-j;
+ const h=bench(i,j),k=bench(i+1,j+1);
+ return (1-Math.max(a,b))*h+Math.min(a,b)*k+Math.abs(a-b)*(a>b?bench(i+1,j):bench(i,j+1));
+}
+// A formation can momentarily extend into a wall during a turn. Constrain only
+// its drawn root to the last open point on the ray from the authoritative anchor.
+function supportedRoot(u,x,z){
+ if(!blocked(Math.round(x),Math.round(z)))return {x,z};
+ let a=0,b=1;
+ for(let i=0;i<9;i++){
+  const m=(a+b)/2;
+  if(blocked(Math.round(u.x+(x-u.x)*m),Math.round(u.z+(z-u.z)*m)))b=m;else a=m;
+ }
+ a=Math.max(0,a-.09);
+ return {x:u.x+(x-u.x)*a,z:u.z+(z-u.z)*a};
+}
+function visibleHeight(x,z){
+ return painted?surface(x,z):cut(Math.round(x),Math.round(z))?surface(x,z):terrain(x,z);
+}
+const groundAtWorld=(x,z)=>visibleHeight(x+MAP_CENTER.x,z+MAP_CENTER.z);
+
+function paintMap(){
+ const c=document.createElement('canvas'),g=c.getContext('2d');
+ c.width=W*96;c.height=H*96;g.scale(96,96);g.translate(.5,.5);
+ g.fillStyle='#8b9974';g.fillRect(-1,-1,W+2,H+2);
+ function fill(color,d){g.fillStyle=color;g.fill(new Path2D(d));}
+ function stroke(color,width,d){g.strokeStyle=color;g.lineWidth=width;g.stroke(new Path2D(d));}
+ // Broad fields of flat pigment along the shoulders of the two rises.
+ fill('#81916e','M-1 -1H12 Q10 3 7 4 T-1 6Z');
+ fill('#778668','M-1 -1H8 Q4 4 0 3Z');
+ fill('#81916d','M23 1 Q18 4 16 10 T12 17 H23Z');
+ fill('#778668','M23 11 Q17 11 15 17 H23Z');
+ fill('#81916e','M-1 11 Q3 11 9 17 H-1Z');
+ g.lineCap=g.lineJoin='round';
+ stroke('#a99070',1.18,'M-2 10 C4 8 5 11 9 10 S14 6 18 7 S21 8 25 7');
+ stroke('#a99070',.82,'M9 10 C12 9 11 4 8 5 S3 5 -2 4');
+ stroke('#a99070',.73,'M14 8 C15 11 11 13 14 18');
+ stroke('#929691',1.32,'M10 -2 L10 2 Q10 3 11 4 L13 6 Q14 7 14 8 L14 10 Q14 11 13 12 L8 17');
+ const map=new THREE.CanvasTexture(c);map.colorSpace=THREE.SRGBColorSpace;
+ map.anisotropy=Math.min(4,renderer.capabilities.getMaxAnisotropy());return map;
+}
+function buildLandscape(){
+ const group=new THREE.Group(),rocks=[],geometry=new THREE.BufferGeometry();
+ const positions=[],uv=[],indices=[],colors=[];
+ const xs=[-.5,...Array.from({length:W},(_,i)=>i),W-.5],zs=[-.5,...Array.from({length:H},(_,i)=>i),H-.5];
+ for(const [j,z] of zs.entries())for(const [i,x] of xs.entries()){
+  const h=surface(x,z),idx=positions.length/3;
+  positions.push(...world(x,h,z));uv.push((x+.5)/W,1-(z+.5)/H);
+  const light=1+.10*h-.68*(surface(x+.5,z)-surface(x-.5,z))+.64*(surface(x,z+.5)-surface(x,z-.5));
+  colors.push(light,light,light);
+  if(i&&j){const a=idx-xs.length-1;indices.push(a,idx-1,idx,a,idx,idx-xs.length);}
+ }
+ geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+ geometry.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+ geometry.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+ geometry.setIndex(indices);geometry.computeVertexNormals();
+ const ground=new THREE.Mesh(geometry,new THREE.MeshBasicMaterial({map:paintMap(),vertexColors:true}));
+ const stone=new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide});
+ const receiver=new THREE.Mesh(geometry,shadowInk);
+ receiver.receiveShadow=true;receiver.renderOrder=6;
+ group.add(ground,receiver);
+ // One mesh per connected rock mass, allowing the viewer's occlusion fade to stay local.
+ function mass(cells,edge=false){
+  const vertices=[],paint=[];
+  function tri(a,b,c,color,factor=1){
+   const rgb=new THREE.Color(color).multiplyScalar(factor);
+   for(const v of [a,b,c]){vertices.push(...world(...v));paint.push(rgb.r,rgb.g,rgb.b);}
+  }
+  for(const [x,z] of cells){
+   const rim=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([dx,dz])=>{
+    const u=x+dx*.5,v=z+dz*.5,base=surface(u,v);
+    if(edge)return [[u,-1.2,v],[u,-.23+base,v],[u,base-.08,v],[u,base,v]];
+    // All incident cells reference an identical rim at this corner.
+    const touching=cells.filter(([cx,cz])=>Math.abs(u-cx)===.5&&Math.abs(v-cz)===.5);
+    const corner=touching.length!==4;
+    const inset=corner?.18+.10*Math.sin(u*31+v*7):0;
+    const ix=inset*touching.reduce((sum,[cx])=>sum+u-cx,0);
+    const iz=inset*touching.reduce((sum,[,cz])=>sum+v-cz,0);
+    const top=touching.reduce((sum,[cx,cz])=>sum+heights[cz][cx],0)/touching.length;
+    return [[u,base-.45,v],[u-ix*.45,top*.49+.19*Math.sin(11*u+v),v-iz*.45],
+     [u-ix,top-.12,v-iz],[u-ix*1.48,top,v-iz*1.48]];
+   });
+   for(let k=0;k<4;k++){
+    const [dx,dz]=[[0,-1],[1,0],[0,1],[-1,0]][k],a=rim[k],b=rim[(k+1)%4];
+    const level=edge?0:heights[z][x];
+    if(!edge)tri([x,level,z],b[3],a[3],'#a9af9f',.97+.15*(level-(a[3][1]+b[3][1])/2));
+    if(edge&&!blockedEdge(x+dx,z+dz))continue;
+    if(!edge&&cut(x+dx,z+dz))continue;
+    const facing=[1.13,.96,.74,.58][k];
+    for(let j=0;j<3;j++){
+     const color=edge?['#60675b','#737c65','#82916d'][j]:['#747a71','#858980','#a0a694'][j];
+     tri(a[j],a[j+1],b[j],color,facing);
+     tri(b[j],a[j+1],b[j+1],color,facing*(edge?1:.91+.035*((x+z)%4)));
+    }
+   }
+  }
+  const geo=new THREE.BufferGeometry();
+  geo.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));
+  geo.setAttribute('color',new THREE.Float32BufferAttribute(paint,3));geo.computeVertexNormals();
+  const mesh=new THREE.Mesh(geo,stone);group.add(mesh);
+  if(!edge){
+   const overlay=new THREE.Mesh(geo,shadowInk);overlay.receiveShadow=true;overlay.renderOrder=6;
+   mesh.add(overlay);rocks.push({mesh,overlay,cells,fade:null});
+  }
+ }
+ function blockedEdge(x,z){return x<0||x>=W||z<0||z>=H;}
+ mass(terrainRenderLayout(false).tiles.filter(t=>!t.x||!t.z||t.x===W-1||t.z===H-1).map(t=>[t.x,t.z]),true);
+ crags.forEach(cells=>mass(cells));
+ scene.add(group);
+ return {group,ground,update(){
+  receiver.visible=shadowsEnabled;
+  for(const rock of rocks){
+   const opacity=Math.min(...rock.cells.map(([x,z])=>terrainViewOpacity(x,z)));
+   const {mesh,overlay}=rock;
+   mesh.castShadow=shadowsEnabled;overlay.visible=shadowsEnabled&&opacity>=.995;
+   if(opacity<.995){
+    if(!rock.fade)rock.fade=Object.assign(stone.clone(),{transparent:true,depthWrite:false,forceSinglePass:true});
+    rock.fade.opacity=opacity;mesh.material=rock.fade;
+   }else mesh.material=stone;
+  }
+ }};
+}
+function switchView(next){
+ painted=next;
+ if(land)land.group.visible=next;
+ terrainBatches?.update(!next,!next&&shadowsEnabled,null);
+ $('original').setAttribute('aria-pressed',!next);
+ $('painted').setAttribute('aria-pressed',next);
+}
+function showTerrain(){
+ const started=performance.now(),cold=painted?!land:!terrainBatches;
+ if(painted){
+  land??=buildLandscape();land.update();
+ }else drawTerrain(null);
+ // Count active terrain submissions before figures are added. Exclude shadow depth passes.
+ if(cold)construction[painted?'painted':'original']=performance.now()-started;
+ let batches=0;
+ if(painted)land.group.traverseVisible(o=>{if(o.isMesh)batches++;});
+ else{
+  batches=scene.children.filter(o=>o.visible&&o.name.startsWith('Ordinary terrain')).length;
+  for(const [key,n] of usedPools)for(let i=0;i<n;i++)batches+=1+Number(!!dynamicPools.get(key)[i].userData.shadowReceiver?.visible);
+ }
+ terrainStats={batches,instances:painted?0:ordinaryTerrainFrame.instances,build:construction[painted?'painted':'original']};
+}
+// Surface picking is independent of the opacity of a foreground cliff.
+const ray=new THREE.Raycaster();
+function pick(p){
+ if(!painted)return pickTile(p);
+ ray.setFromCamera({x:p.x/playableView.w*2-1,y:1-p.y/playableView.h*2},camera);
+ const groundHit=ray.intersectObject(land.ground,false)[0],hit=groundHit?.point;
+ if(!hit)return null;
+ const tile={x:Math.round(hit.x+MAP_CENTER.x),z:Math.round(hit.z+MAP_CENTER.z)};
+ for(const o of land.group.children.slice(3)){
+  if(!o.material.transparent&&ray.intersectObject(o,false)[0]?.distance<groundHit.distance)return null;
+ }
+ return tile;
+}

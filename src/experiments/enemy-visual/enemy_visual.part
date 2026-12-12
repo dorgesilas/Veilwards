@@ -1,0 +1,286 @@
+// EN-VIS-01 presentation. Dependencies are the existing scene, batch helpers,
+// display gait, terrain sampler, clock and projection. Enemy records are read-only.
+const enemyVisualProfiles=Object.freeze({
+ swift:{scale:.90,count:3,stride:.42,idle:.015,delay:.034,swing:.25,collapse:.32,arm:.92,
+  cue:{prepare:.18,release:.055,follow:.07,recover:.15,makeup:.06,armLoad:.34,weight:.07}},
+ wisp:{scale:1.20,count:2,stride:.47,idle:.037,delay:.057,swing:.36,collapse:.37,arm:.55,
+  cue:{prepare:.37,release:.10,follow:.12,recover:.24,makeup:.075,armLoad:.26,weight:.10}},
+ brute:{scale:1.50,count:1,stride:.31,idle:.070,delay:0,swing:.42,collapse:.54,arm:1.52,
+  cue:{prepare:.46,release:.12,follow:.15,recover:.29,makeup:.085,armLoad:.47,weight:.17}}
+});
+// Body height of the ordinary allied soldier, measured at the crown of the head.
+const enemyVisualReferenceHeight=.515*.97;
+const enemyVisualPalette=Object.freeze({
+ body:'#292929',armor:'#494949',edge:'#767676',eye:'#ff363e'
+});
+// Reuse one low-poly circle when baking each head into its existing mesh.
+const enemyVisualWhite=new THREE.Color(0xffffff);
+const enemyVisualModels=new Map(),enemyVisualBatches=new Map(),enemyVisualGroups=new Map();
+const enemyVisualExperimentalScales=Object.freeze({swift:1.10,wisp:1.50,brute:1.80});
+const enemyVisualScales={...enemyVisualExperimentalScales};
+const enemyVisualExternalModels={swift:'meshy',wisp:'meshy',brute:'meshy'};
+const enemyVisualHeavyMotion=Object.freeze({leadArm:.72,otherArm:.28});
+let enemyVisualMode='full',enemyVisualBattle=null,enemyVisualTime=-1,enemyVisualFrame=0;
+let enemyVisualLiving=0,enemyVisualFalling=0,enemyVisualParts=0;
+const enemyVisualProjection=new THREE.Vector3();
+const enemyVisualRoot=new THREE.Quaternion(),enemyVisualLimb=new THREE.Quaternion();
+const enemyVisualEuler=new THREE.Euler(0,0,0,'YXZ');
+const enemyVisualPosition=new THREE.Vector3(),enemyVisualScale=new THREE.Vector3();
+const enemyVisualMatrix=new THREE.Matrix4();
+
+function enemyVisualExpectedModels(e,profile=enemyVisualProfiles[e.kind]){
+ return profile.count;
+}
+
+function enemyVisualHasRemodel(e){
+ return enemyVisualMode!=='original'&&Object.hasOwn(enemyVisualProfiles,e.kind);
+}
+
+// Five rigid sections per model. Body, armor and eyes are vertex-painted
+// in one geometry per section. All units of an archetype share those sections.
+function buildEnemyVisualModel(kind){
+ const shell=enemyVisualPalette;
+ const results=[];
+ function section(x,y,z,build,equipment=null,sole=null){
+  const points=[],colors=[];
+  const a=new THREE.Vector3(),b=new THREE.Vector3(),normal=new THREE.Vector3();
+  function face(vertices,color,unshaded=false){
+   a.fromArray(vertices[1]).sub(b.fromArray(vertices[0]));
+   b.fromArray(vertices[2]).sub(normal.fromArray(vertices[0]));
+   normal.crossVectors(a,b).normalize();
+   const tone=unshaded?1:clamp(.83+normal.dot(paintedUnitSun)*.23,.56,1.07);
+   const paint=new THREE.Color(color).multiplyScalar(tone);
+   for(let i=1;i<vertices.length-1;i++){
+    for(const j of [0,i,i+1]){
+     points.push(...vertices[j]);
+     colors.push(paint.r,paint.g,paint.b);
+    }
+   }
+  }
+  function box(cx,cy,cz,w,h,d,color){
+   const l=cx-w/2,r=cx+w/2,b=cy-h/2,t=cy+h/2,n=cz-d/2,f=cz+d/2;
+   const vertices=[[l,b,f],[r,b,f],[r,t,f],[l,t,f],[l,b,n],[r,b,n],[r,t,n],[l,t,n]];
+   [[0,1,2,3],[5,4,7,6],[4,0,3,7],[1,5,6,2],[3,2,6,7],[4,5,1,0]].forEach(indices=>
+    face(indices.map(i=>vertices[i]),color));
+  }
+  build({box,points,colors});
+  const geometry=new THREE.BufferGeometry();
+  geometry.setAttribute('position',new THREE.Float32BufferAttribute(points,3));
+  geometry.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+  geometry.computeBoundingSphere();
+  geometry.userData.enemyShadowCaster=results.length===0;
+  results.push({x,y,z,geometry,equipment,sole});
+ }
+ function paintSword(box,x,y,z){
+  box(x,y,z+.054,.043,.045,.152,shell.armor);
+  box(x,y,z+.124,.127,.047,.040,shell.armor);
+  box(x,y,z+.303,.075,.032,.325,shell.edge);
+ }
+ const external=enemyVisualExternalAssets[kind];
+ if(external){
+  const floats=encoded=>new Float32Array(Uint8Array.from(atob(encoded),c=>c.charCodeAt(0)).buffer);
+  for(const part of external.parts){
+   const [x,y,z]=part.pivot;
+   section(x,y,z,({box,points,colors})=>{
+    const vertices=floats(part.positions),colorsIn=floats(part.colors),normals=floats(part.normals);
+    for(let i=0;i<vertices.length;i+=3){
+     points.push(vertices[i],vertices[i+1],vertices[i+2]);
+     const r=colorsIn[i],g=colorsIn[i+1],b=colorsIn[i+2];
+     const sun=normals[i]*paintedUnitSun.x+normals[i+1]*paintedUnitSun.y+normals[i+2]*paintedUnitSun.z;
+     const tone=r>.9&&g<.08&&b<.08?1:clamp(.83+sun*.23,.56,1.07);
+     colors.push(r*tone,g*tone,b*tone);
+    }
+    if(part.grip)paintSword(box,...part.grip);
+   },part.grip?'sword':null,part.sole);
+   results.at(-1).geometry.userData.meshySection=part.name;
+   results.at(-1).geometry.userData.meshyModel=kind;
+  }
+  return results;
+ }
+ throw Error('Missing enemy asset '+kind);
+}
+
+function resetEnemyVisualPresentation(){
+ enemyVisualGroups.clear();
+ enemyVisualTime=enemyOccupationTime=-1;
+ for(const batch of enemyVisualBatches.values()){
+  scene.remove(batch);
+  batch.dispose();
+ }
+ enemyVisualBatches.clear();
+}
+
+function syncEnemyVisualBattle(time){
+ if(enemyVisualBattle!==state||time<enemyVisualTime||time<enemyOccupationTime)resetEnemyVisualPresentation();
+ enemyVisualBattle=state;
+}
+
+function beginEnemyVisualFrame(time){
+ syncEnemyVisualBattle(time);
+ enemyVisualTime=time;
+ if(enemyOccupationTime<0)updateEnemyOccupation();
+ enemyVisualFrame++;
+ enemyVisualLiving=enemyVisualFalling=enemyVisualParts=0;
+ for(const batch of enemyVisualBatches.values())batch.count=0;
+}
+
+function enemyVisualStation(index,count,external,ratio,kind){
+ if(count<2)return [0,0];
+ const side=index===0?-1:1;
+ if(count===2){
+  const stagger=external&&kind==='wisp'?.068:0;
+  const halfWidth=external?.225+Math.max(0,ratio-1)*.065:.194;
+  // The inside sword moves forward of the other Wisp's body.
+  return [side*halfWidth,side*stagger];
+ }
+ if(index===2)return [0,external?-.30:-.24];
+ return [side*.204,.105];
+}
+function writeEnemyVisualPart(part,scale,x,y,z,pitch,scatter,yaw=0,roll=0){
+ let batch=enemyVisualBatches.get(part.geometry);
+ if(!batch||batch.count===batch.instanceMatrix.count){
+  batch=growPaintedFigureBatch(part.geometry,batch,'EN-VIS enemy section');
+  enemyVisualBatches.set(part.geometry,batch);
+ }
+ enemyVisualPosition.set(part.x*(1+scatter),part.y,part.z+scatter*.12).multiplyScalar(scale);
+ enemyVisualPosition.applyQuaternion(enemyVisualRoot);
+ enemyVisualPosition.x+=x;enemyVisualPosition.y+=y;enemyVisualPosition.z+=z;
+ enemyVisualLimb.setFromEuler(enemyVisualEuler.set(pitch,yaw,roll));
+ enemyVisualLimb.premultiply(enemyVisualRoot);
+ enemyVisualMatrix.compose(enemyVisualPosition,enemyVisualLimb,enemyVisualScale.setScalar(scale));
+ batch.setMatrixAt(batch.count,enemyVisualMatrix);
+ batch.setColorAt(batch.count++,enemyVisualWhite);
+ enemyVisualParts++;
+}
+
+function enemyVisualSwordSweep(progress){
+ const ease=value=>{const t=clamp(value,0,1);return t*t*(3-2*t);};
+ const wind=ease(progress/.24);
+ const cut=ease((progress-.24)/.38);
+ const recover=ease((progress-.62)/.38);
+ return {
+  pitch:-.14-.66*wind-.18*cut+.84*recover,
+  yaw:.30+1.02*wind-2.24*cut+1.22*recover,
+  roll:.10-.29*wind-.46*cut+.75*recover
+ };
+}
+
+const enemyVisualSwordGuard=Object.freeze(enemyVisualSwordSweep(0));
+const enemyVisualCuePose={load:0,drive:0,follow:0};
+
+function enemyVisualCueEase(progress){return easeTurn(clamp(progress,0,1));}
+
+function enemyVisualWindup(pose,cue,preparation){
+ const apex=1-cue.release/cue.prepare;
+ const drive=enemyVisualCueEase((preparation-apex)/(1-apex));
+ pose.load=enemyVisualCueEase(preparation/apex)*(1-drive);
+ // Full contact is reached only after the real combat event.
+ pose.drive=.88*drive;pose.follow=0;
+}
+
+function sampleEnemyVisualCue(m,time,profile,pose){
+ const cue=profile.cue;
+ if(time<m.contactAt){
+  enemyVisualWindup(pose,cue,m.contactPreparation);
+  if(time>m.attackAt){
+   const release=enemyVisualCueEase((time-m.attackAt)/(m.contactAt-m.attackAt));
+   pose.load*=1-release;pose.drive+=(1-pose.drive)*release;
+  }
+ }else if(time<m.contactAt+cue.follow+cue.recover){
+  const age=time-m.contactAt,passed=enemyVisualCueEase(age/cue.follow);
+  pose.load=0;pose.drive=1-passed;
+  pose.follow=passed*(1-enemyVisualCueEase((age-cue.follow)/cue.recover));
+ }else enemyVisualWindup(pose,cue,m.preparation);
+ return pose;
+}
+
+const enemyVisualSoleMatrix=new THREE.Matrix4();
+function enemyVisualBootFloor(sections,gait){
+ const m=enemyVisualSoleMatrix.makeRotationFromQuaternion(enemyVisualRoot).elements;
+ let lowest=Infinity;
+ for(let index=1;index<sections.length;index+=2){
+  const leg=sections[index],pitch=index===1?-gait:gait;
+  const sn=Math.sin(pitch),cs=Math.cos(pitch);
+  const pivot=m[1]*leg.x+m[5]*leg.y+m[9]*leg.z;
+  const y=m[5]*cs+m[9]*sn,z=m[9]*cs-m[5]*sn;
+  for(const point of leg.sole)lowest=Math.min(lowest,pivot+m[1]*point[0]+y*point[1]+z*point[2]);
+ }
+ return lowest;
+}
+
+function drawEnemyVisual(e,time){
+ const profile=enemyVisualProfiles[e.kind];
+ const external=enemyVisualExternalModels[e.kind]==='meshy';
+ const heavy=external&&e.kind==='brute'?enemyVisualHeavyMotion:null;
+ const model=external?'meshy-'+e.kind:e.kind;
+ const scale=enemyVisualScales[e.kind]*enemyVisualReferenceHeight;
+ const ratio=enemyVisualScales[e.kind]/profile.scale;
+ const full=enemyVisualMode==='full';
+ const group=prepareEnemyOccupation(e,time,0);
+ if(!group)return;
+ group.frame=enemyVisualFrame;
+ const ground=visibleHeight(e.x,e.z);
+ const view=enemyVisualProjection.set(e.x-MAP_CENTER.x,ground+.25,e.z-(H-1)/2).project(camera);
+ const margin=4/cameraRig.span;
+ if(Math.abs(view.x)>=1+margin||Math.abs(view.y)>=1+margin)return;
+ let sections=enemyVisualModels.get(model);
+ if(!sections){sections=buildEnemyVisualModel(model);enemyVisualModels.set(model,sections);}
+ for(const [index,m] of group.members.entries()){
+  enemyVisualLiving++;
+  const fall=0,freeze=1;
+  const strikeAge=time-group.attackAt;
+  const swingProgress=!full&&m.visible&&strikeAge>=0&&strikeAge<profile.swing?strikeAge/profile.swing:0;
+  const cue=full&&m.visible?sampleEnemyVisualCue(m,time,profile,enemyVisualCuePose):null;
+  const load=cue?.load??0,follow=cue?.follow??0;
+  const strike=cue?.drive??Math.sin(Math.PI*swingProgress)**2;
+  const gait=Math.sin(m.localPhase)*m.gait*profile.stride*freeze*(external?.62:1);
+  const idle=full?Math.sin(time*(e.kind==='brute'?2.3:3.2)+e.id*.61+index*2.37)*profile.idle*(1-m.gait)*freeze:0;
+  const tilt=.015+m.gait*.052+strike*(full?.16:.14)+follow*.085-load*profile.cue.weight*.78+fall*fall*1.18;
+  const roll=idle*.45+m.bank*.105*freeze+profile.cue.weight*(load-.52*follow)+fall*.42*(index%2?1:-1);
+  enemyVisualRoot.setFromEuler(enemyVisualEuler.set(tilt,m.heading,roll));
+  const modelScale=scale*(1-.23*fall*fall);
+  const {x:gridX,z:gridZ}=supportedRoot(e,e.x+m.off.x,e.z+m.off.z);
+  // Torso and limbs deliver the strike from the planted ground root.
+  const baseX=gridX-MAP_CENTER.x,baseZ=gridZ-(H-1)/2;
+  const compression=tileCompressionAt(Math.round(gridX),Math.round(gridZ),time);
+  const lift=external&&m.visible?-enemyVisualBootFloor(sections,gait)*modelScale:(Math.abs(gait)*.037+idle*.06)*ratio;
+  const y=visibleHeight(gridX,gridZ)+.010*ratio+lift;
+  for(let j=0;j<sections.length;j++){
+   const part=sections[j],side=j<3?-1:1;
+   if(part.equipment==='sword'){
+    const sweep=cue&&(load||strike||follow)?{
+     pitch:-.14-.64*load-.70*strike-.50*follow,
+     yaw:.30+1.07*load-.70*strike-1.25*follow,
+     roll:.10-.29*load-.57*strike-.75*follow
+    }:swingProgress?enemyVisualSwordSweep(swingProgress):enemyVisualSwordGuard;
+    if(external)writeEnemyVisualPart(part,modelScale,baseX,y,baseZ,sweep.pitch*.72+gait*.55+idle,fall,-sweep.yaw*.64,-sweep.roll*.35);
+    else writeEnemyVisualPart(part,modelScale,baseX,y,baseZ,sweep.pitch-gait*.55+idle,fall,sweep.yaw,sweep.roll);
+   }else{
+    const armPitch=heavy?(j===2?heavy.leadArm:heavy.otherArm):
+     profile.arm*(external?(j===2?1:.53)*.64:(j===4?1:.53));
+    const lead=j===(external?2:4)?1:.48;
+    const pitch=j===0?0:j%2?gait*side:
+     -gait*side*(1-.38*load-.4*strike)+profile.cue.armLoad*lead*load-armPitch*(strike+.56*follow)+idle;
+    writeEnemyVisualPart(part,modelScale,baseX,y,baseZ,pitch,fall);
+   }
+  }
+ }
+}
+
+function finishEnemyVisualFrame(time,capture){
+ let casters=0;
+ for(const [geometry,batch] of enemyVisualBatches){
+  batch.visible=batch.count>0;
+  if(!batch.visible)continue;
+  batch.castShadow=shadowsEnabled&&geometry.userData.enemyShadowCaster;
+  if(batch.castShadow)casters+=batch.count;
+  uploadFigureSphereAttribute(batch.instanceMatrix,batch.count);
+  uploadFigureSphereAttribute(batch.instanceColor,batch.count);
+ }
+ if(capture){
+  capture.stat('enemyVisualLiving',enemyVisualLiving);
+  capture.stat('enemyVisualFalling',enemyVisualFalling);
+  capture.stat('enemyVisualInstances',enemyVisualParts);
+ }
+ return casters;
+}

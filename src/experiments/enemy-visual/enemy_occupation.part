@@ -1,0 +1,574 @@
+// Enemy motion proposals from C04. Player controllers remain pinned to INT-NAV.
+const coordinatedAcceleration=8;
+function enemy_beginLooseMarch(s,m,t,steadyRegiment=false,limit=looseMarchLimits[s.archetype]){
+ const {off,gesture}=m,regiment=s.archetype==='regiment';
+ const max=limit-.20,scale=Math.min(regiment?(steadyRegiment?1:1.14):1.04,
+  max/Math.max(.001,Math.hypot(off.x,off.z)));
+ m.marchX=off.x*scale;m.marchZ=off.z*scale;
+ const activity=Math.max(Math.abs(gesture.swing),gesture.draw,gesture.cast);
+ m.departAt=t+(activity>.10?Math.min(.41,.13+activity*.31):0);
+ m.detour=null;m.velocity=0;
+}
+function enemy_stepLooseMarch(s,m,heading,dx,dz,t,dt,consolidated,waypoint,spread,steadyRegiment=false,motion){
+ const {off}=m,limit=motion?.limit??looseMarchLimits[s.archetype];
+ const oldX=motion?off.x:off.x-dx,oldZ=motion?off.z:off.z-dz;
+ const lag=oldX*oldX+oldZ*oldZ;
+ if(t<m.departAt&&lag<(limit-.10)**2){
+  if(motion){motion.move(m,oldX,oldZ,dt);return;}
+  off.x=oldX;off.z=oldZ;m.localMoving=false;
+  return;
+ }
+ m.departAt=t;
+ const mix=Math.min(1,dt*(steadyRegiment?3.9:3.3+(m.slot%3)*.60));
+ let goalX=waypoint?.x??m.marchX,goalZ=waypoint?.z??m.marchZ;
+ if(spread){
+  const lateral=spread.layout.soldiers[m.stationSlot??m.slot][0];
+  goalX+=lateral*spread.formationSpreadX;goalZ+=lateral*spread.formationSpreadZ;
+ }
+ const correction=mix*(motion?.stationScale??1);
+ let x=oldX+(goalX-oldX)*correction+dx*(1-mix)*.88;
+ let z=oldZ+(goalZ-oldZ)*correction+dz*(1-mix)*.88;
+ // An adapter may commit the shared march proposal with its own displacement budget.
+ if(motion){motion.move(m,x,z,dt);return;}
+ if(x*x+z*z>limit*limit){const scale=limit/Math.hypot(x,z);x*=scale;z*=scale;}
+ if(!occupationOpen(s,x,z,oldX,oldZ,null,m.profile)){
+  if(lag<=limit*limit){x=oldX;z=oldZ;}
+  else{
+   x*=.75;z*=.75;
+   if(blocked(Math.round(s.x+x),Math.round(s.z+z))){x=0;z=0;}
+  }
+ }
+ const mx=x-oldX,mz=z-oldZ,distance=mx*mx+mz*mz;
+ if(distance>1e-6){
+  if(!consolidated){
+   const motionHeading=Math.atan2(mx,mz);
+   heading+=clamp(angleDelta(heading,motionHeading),-.35,.35);
+  }
+ }
+ const gaitThreshold=consolidated?Math.max(.002,dt*.14)**2:1e-6;
+ if(distance>gaitThreshold)m.localPhase=(m.localPhase+Math.sqrt(distance)*17)%(Math.PI*2);
+ off.x=x;off.z=z;m.goalX=m.marchX;m.goalZ=m.marchZ;m.localMoving=distance>gaitThreshold;
+ m.heading=stepAngle(m.heading,heading,12*dt);
+}
+function enemy_advanceFormationOffset(s,off,gx,gz,dt,speed,minSpeed=.55,response=1){
+ const dx=gx-off.x,dz=gz-off.z,distance2=dx*dx+dz*dz;
+ if(distance2<=1e-10||dt<=0)return 0;
+ const distance=Math.sqrt(distance2),step=Math.min(distance,dt*Math.min(speed,response*(minSpeed+6*distance)));
+ const x=off.x+dx*step/distance,z=off.z+dz*step/distance;
+ if(!occupationGroundOpen(s,x,z,off.x,off.z))return 0;
+ off.x=x;off.z=z;
+ return step;
+}
+function enemy_stepCoordinated(s,m,group,hero,target,dt,marching,waypoint,speedLimit=m.isBanner?1.5:m.profile.step,motion){
+ const off=m.off;
+ let gx=waypoint?.x??m.detour?.x??m.goalX,gz=waypoint?.z??m.detour?.z??m.goalZ;
+ if(group.formationSpread&&!m.isBanner&&!m.detour){
+  const lateral=group.layout.soldiers[m.stationSlot??m.slot][0];
+  const x=gx+lateral*group.formationSpreadX,z=gz+lateral*group.formationSpreadZ;
+  // Leave an already accepted destination alone if expansion cannot fit.
+  if(x*x+z*z<=looseMarchLimits.hero**2){gx=x;gz=z;}
+ }
+ const dx=gx-off.x,dz=gz-off.z;
+ const distance2=dx*dx+dz*dz;
+ let moved=0;
+ if(distance2<=.018**2){
+  m.detour=null;
+  if(motion)motion.move(m,off.x,off.z,dt);
+  else m.velocity=0;
+ }else if(dt>0){
+  const distance=Math.sqrt(distance2);
+  const speed=Math.min(speedLimit,(motion?.stationScale??1)*(.38+6*distance),
+   (m.velocity||0)+(motion?.acceleration??coordinatedAcceleration)*dt);
+  const step=Math.min(distance,speed*dt),ux=dx/distance,uz=dz/distance;
+  const x=off.x+ux*step,z=off.z+uz*step;
+  const clearanceHero=m.isBanner&&group.members.size===1?null:hero;
+  if(motion?motion.canMove(m,x,z):canMoveOccupation(s,m,x,z,group,clearanceHero,target)){
+   if(motion)motion.move(m,x,z,dt);
+   else{off.x=x;off.z=z;moved=step;m.velocity=step/dt;}
+  }else if(waypoint){
+   m.heroYield=null;m.velocity=0;
+  }else{
+   if(motion)motion.move(m,off.x,off.z,dt);
+   else m.velocity=0;
+   if(!m.triedSidestep){
+    m.triedSidestep=true;
+    const side=m.slot%2?1:-1;
+    for(const sign of [side,-side]){
+     const sx=off.x+.055*ux+.17*uz*sign,sz=off.z+.055*uz-.17*ux*sign;
+     const mx=(sx+off.x)*.5,mz=(sz+off.z)*.5;
+     if(motion?motion.canMove(m,sx,sz)&&motion.canMove(m,mx,mz):
+        canMoveOccupation(s,m,sx,sz,group,clearanceHero,target)&&canMoveOccupation(s,m,mx,mz,group,clearanceHero,target)){
+      m.detour={x:sx,z:sz};break;
+     }
+    }
+   }else m.detour=null;
+   if(!m.detour){
+    m.goalX=off.x;m.goalZ=off.z;
+    group.stalled=true;
+   }
+  }
+ }
+ if(motion)return;
+ m.localMoving=moved>.001&&m.velocity>.11;
+ if(moved)m.localPhase=(m.localPhase+moved*17)%(Math.PI*2);
+ const aim=target?Math.atan2(target.x-s.x-off.x,target.z-s.z-off.z):
+  m.localMoving&&!marching?Math.atan2(dx,dz):group.heading;
+ m.heading=stepAngle(m.heading,aim,(target?17:12)*dt);
+}
+// Run the C09 march, occupation and recovery solvers at the lab's simulation cadence.
+// Enemy figures have their own stations and a world-space velocity at the draw root.
+const enemyOccupationProfiles=Object.freeze({
+ swift:{turn:11.5,cycle:10,reach:.65,spread:.35,bodyDepth:.12},
+ wisp:{turn:9,cycle:8.8,reach:.77,spread:.28,bodyDepth:.17},
+ brute:{turn:6,cycle:7.6,reach:.84,spread:0,bodyDepth:.25}
+});
+let enemyOccupationTargets=new WeakMap(),enemyOccupationTime=-1,enemyOccupationNeighbors=null;
+const enemyOccupationCandidate={x:0,z:0};
+const enemyOccupationAnchor={x:0,z:0};
+const enemyOccupationAlternates=[[0,0],[-.15,0],[.15,0],[0,-.18],[-.15,-.18],[.15,-.18]];
+const enemyOccupationCrowdAlternates=[...enemyOccupationAlternates,[-.30,0],[.30,0],[0,-.34],[-.30,-.23],[.30,-.23]];
+
+function observeEnemyOccupationTarget(enemy,target,distance,range,reason){
+ if(!enemyVisualProfiles[enemy.kind]||enemyVisualMode!=='full'&&!enemyLabDiagnostics)return;
+ let seen=enemyOccupationTargets.get(enemy);
+ if(!seen){seen={};enemyOccupationTargets.set(enemy,seen);}
+ seen.target=target;seen.distance=distance;seen.range=range;seen.time=state.time;
+ seen.eligible=!!target&&distance<range&&!reason;
+ seen.reason=reason;
+}
+
+function recordEnemyOccupationStrike(enemy,target){
+ const seen=enemyOccupationTargets.get(enemy);
+ if(seen?.time!==state.time||seen.target!==target)return;
+ seen.strikeAt=state.time;seen.strikeTarget=target;
+ seen.strikeX=target.x;seen.strikeZ=target.z;
+}
+
+function enemyOccupationDirection(e){
+ return (e.turnProgress??1)<1&&e.route?.length?(e.turnTo??e.heading??0):e.heading||0;
+}
+
+function enemyOccupationGroup(e,profile){
+ let group=enemyVisualGroups.get(e.id);
+ if(group?.entity===e)return group;
+ const heading=enemyOccupationDirection(e);
+ group={entity:e,x:e.x,z:e.z,heading,frame:0,lastAttack:e.attack,attackAt:-Infinity,
+  members:[],layout:{soldiers:[]},target:null,nextPlan:-Infinity,nextRematch:-Infinity,
+  plans:0,travelling:false,trail:[{x:e.x,z:e.z}]};
+ group.motion={
+  canMove:(m,x,z)=>{
+   const front=group.frontage;
+   return (!front||enemyForwardProjection(front,x,z)<=
+    Math.max(front.limit,enemyForwardProjection(front,m.off.x,m.off.z))+1e-8)&&
+    canAdvanceEnemyOccupation(e,m,group,x,z);
+  },
+  move:(m,x,z,dt)=>commitEnemyOccupationStep(m,group,x,z,dt)
+ };
+ for(let slot=0;slot<profile.count;slot++)group.members.push({
+  slot,stationSlot:slot,off:{x:0,z:0},goalX:0,goalZ:0,y:terrain(e.x,e.z),heading,
+  localPhase:(e.id*.61+slot*2.37)%(2*Math.PI),gait:0,localMoving:false,bank:0,
+  visible:false,initialized:false,fall:-Infinity,attackAt:-Infinity,contactAt:-Infinity,
+  preparation:0,preparationTarget:null,velocity:0,vx:0,vz:0,correctionX:0,correctionZ:0,
+  gesture:{swing:0,draw:0,cast:0}
+ });
+ enemyVisualGroups.set(e.id,group);
+ return group;
+}
+
+function syncEnemyOccupationMembers(group,count){
+ if(group.count===count)return false;
+ group.count=count;
+ for(const m of group.members)m.visible=true;
+ return true;
+}
+
+function commitEnemyOccupationStrike(group,seen,profile){
+ group.attackAt=seen.strikeAt;
+ const order=group.members.filter(m=>m.visible);
+ const distance=m=>(group.x+m.off.x-seen.strikeX)**2+(group.z+m.off.z-seen.strikeZ)**2;
+ order.sort((a,b)=>distance(a)-distance(b)||a.slot-b.slot);
+ for(let i=0;i<order.length;i++){
+  const m=order[i];
+  const prepared=m.preparationTarget===seen.strikeTarget?m.preparation:0;
+  m.attackAt=seen.strikeAt+i*profile.delay;
+  // A strike with little warning gets a short visual lead-in. Damage has
+  // already occurred, and the preparation never fabricates an impact.
+  m.contactAt=m.attackAt+(prepared>=.86?0:profile.cue.makeup*(1-.72*prepared));
+  m.contactPreparation=prepared;
+  m.attackHeading=Math.atan2(seen.strikeX-group.x-m.off.x,seen.strikeZ-group.z-m.off.z);
+  m.attackTarget=seen.strikeTarget;
+  m.preparation=0;m.preparationTarget=null;
+ }
+}
+
+function enemyOccupationTimeToStrike(e,group,target,range,span,dt){
+ let approach=Infinity;
+ if(target){
+  if(span<range)approach=0;
+  else if(dt&&target===group.approachTarget){
+   const closure=(group.approachDistance-span)/dt;
+   if(closure>.10)approach=(span-range)/closure;
+  }
+ }
+ group.approachTarget=target;group.approachDistance=span;
+ return Math.max(approach,e.attack,0);
+}
+
+function enemyForwardProjection(front,x,z){
+ return x*front.x+z*front.z;
+}
+
+function enemyCombatFrontage(e,count,heading,span,external,ratio){
+ if(enemyLabOccupationPreset==='original')return null;
+ let marchFront=0;
+ for(let slot=0;slot<count;slot++){
+  const [,depth]=enemyVisualStation(slot,count,external,ratio,e.kind);
+  marchFront=Math.max(marchFront,depth*ratio);
+ }
+ const bodyDepth=enemyOccupationProfiles[e.kind].bodyDepth*ratio;
+ const allowance=enemyLabOccupationPreset==='conservative'?.25*bodyDepth:0;
+ // Reserve room for the figure's body between its root and the front edge.
+ const limit=Math.min(marchFront+bodyDepth,span*.5)+allowance-bodyDepth;
+ return {x:Math.sin(heading),z:Math.cos(heading),limit,span};
+}
+
+function enemyCombatStation(index,count,span,ratio,profile,front){
+ const width=clamp(profile.spread*ratio,0,.54);
+ const reach=clamp(profile.reach+(ratio-1)*.14,.50,1.0);
+ const lane=count===1?0:count===3?index-1:index*2-1;
+ const x=lane*width;
+ // A shallow arc keeps the three Swift figures in reach. Depth is a
+ // result of target distance and lateral spacing, not a permanent rear rank.
+ const z=span-Math.sqrt(Math.max(.30**2,reach**2-x*x));
+ const limit=Math.min(.82,.58*ratio+.08);
+ const scale=Math.min(1,limit/Math.max(.001,Math.hypot(x,z)));
+ if(!front)return [x*scale,z*scale];
+ // Flanks sit just behind the center of Swift's shallow fighting arc.
+ const arcInset=count===3&&lane!==0?.06*ratio:0;
+ return [x,Math.min(z,front.limit-arcInset)];
+}
+
+function chooseEnemyCombatGoal(e,m,home,claim,neighbors,alternates,tx,tz,heading,front){
+ const {off}=m,clearance=e.kind==='brute'?.52:.38;
+ let best=Infinity;
+ m.goalX=off.x;m.goalZ=off.z;
+ for(const [side,back] of alternates){
+  const shift=localOff(side,back,heading);
+  const x=home.x+shift.x,z=home.z+shift.z;
+  if(front&&enemyForwardProjection(front,x,z)>front.limit+1e-8||
+     x*x+z*z>.93**2||(x-tx)**2+(z-tz)**2<clearance**2||
+     !occupationGroundOpen(e,x,z,off.x,off.z)||
+     !occupationGroundOpen(e,(x+off.x)*.5,(z+off.z)*.5,off.x,off.z)||
+     claim.some(other=>(x-other.goalX)**2+(z-other.goalZ)**2<.24**2))continue;
+  // Prefer clear neighboring stations. Crowded groups still receive a
+  // reachable goal instead of permanently yielding their entire front.
+  let score=side*side+back*back*(front?1.35:1);
+  for(const near of neighbors){
+   const overlap=near.clearance**2-(x-near.x)**2-(z-near.z)**2;
+   if(overlap>0)score+=(near.reserved?6:1.6)*overlap;
+  }
+  if(score<best){m.goalX=x;m.goalZ=z;best=score;}
+  if(best===0)break;
+ }
+ return Number.isFinite(best);
+}
+
+function enemyOccupationLocalNeighbors(e,target,ratio){
+ // Consider reservations only from earlier enemy groups on this tick. Allied
+ // visual caches advance in rendering and must not feed this controller.
+ const cells=enemyOccupationNeighbors??=occupationNeighborGrid(),points=[];
+ const row=Math.floor(e.z/2),column=Math.floor(e.x/2);
+ let budget=20;
+ for(let z=row-1;z<=row+1;z++)for(let x=column-1;x<=column+1;x++){
+  for(const other of cells.get(x+z*32)??[]){
+   if(!budget--||points.length>=8)return points;
+   const dx=other.x-e.x,dz=other.z-e.z;
+   const distance2=dx*dx+dz*dz;
+   if(other===e||other===target||distance2>=1.65**2)continue;
+   const peer=other.kind&&other.id<e.id&&distance2<1.10**2?enemyVisualGroups.get(other.id):null;
+   if(peer?.entity===other&&peer.target){
+    const clearance=clamp(.115*(peer.ratio+ratio),.24,.40);
+    for(const m of peer.members)if(m.visible&&points.length<8)
+     points.push({x:dx+m.goalX,z:dz+m.goalZ,clearance,reserved:true});
+   }else points.push({x:dx,z:dz,clearance:other.kind==='brute'?.40:.30,reserved:false});
+  }
+ }
+ return points;
+}
+
+function planEnemyOccupation(e,group,count,heading,target,external,ratio,rematch,time,tx,tz,span){
+ const stations=group.layout.soldiers;
+ const members=group.members.filter(m=>m.visible);
+ const front=group.frontage=target?enemyCombatFrontage(e,count,heading,span,external,ratio):null;
+ group.forwardPreset=enemyLabOccupationPreset;
+ stations.length=count;
+ for(let index=0;index<count;index++){
+  if(target)stations[index]=enemyCombatStation(index,count,span,ratio,enemyOccupationProfiles[e.kind],front);
+  else{
+   const [x,z]=enemyVisualStation(index,count,external,ratio,e.kind);
+   stations[index]=[x*ratio,z*ratio];
+  }
+ }
+ if(rematch){
+  for(const m of members)if(!m.initialized){
+   // New figures start in marching formation and step into contact.
+   const [x,z]=enemyVisualStation(m.slot,count,external,ratio,e.kind);
+   const off=localOff(x*ratio,z*ratio,heading);
+   m.off=enemyOccupationTerrainOpen(e,off.x,off.z,enemyOccupationAnchor)?off:{x:0,z:0};
+   m.y=terrain(e.x+m.off.x,e.z+m.off.z);m.heading=heading;
+   m.initialized=true;m.vx=m.vz=m.velocity=0;m.gait=0;m.localMoving=m.terrainHeld=false;
+  }
+  if(count>1)assignCoordinatedStations({members,layout:group.layout},Math.cos(heading),Math.sin(heading));
+  else members[0].stationSlot=0;
+  group.heading=heading;
+  group.nextRematch=time+.32;
+ }
+ group.blocked=group.stalled=false;
+ group.planHeading=heading;
+ if(target){
+  const neighbors=enemyOccupationLocalNeighbors(e,target,ratio);
+  const alternates=front||neighbors.some(p=>p.reserved)?enemyOccupationCrowdAlternates:enemyOccupationAlternates;
+  const claimed=[];
+  for(const m of members){
+   const home=localOff(...stations[m.stationSlot],heading);
+   m.detour=null;m.triedSidestep=false;
+   if(!chooseEnemyCombatGoal(e,m,home,claimed,neighbors,alternates,tx,tz,heading,front))group.blocked=true;
+   claimed.push(m);
+  }
+ }else for(const m of members){
+  const home=localOff(...stations[m.stationSlot],heading);
+  m.detour=null;m.triedSidestep=false;
+  m.goalX=m.marchX=home.x;m.goalZ=m.marchZ=home.z;
+ }
+ group.target=target;group.planX=target?.x;group.planZ=target?.z;
+ group.planAnchorX=e.x;group.planAnchorZ=e.z;group.nextPlan=time+.32;group.plans++;
+}
+
+// For short steps, at most one cell edge on each axis can be crossed. Check the
+// intervening cell as well, which a midpoint can miss on a close diagonal.
+function enemyOccupationTerrainOpen(e,x,z,from){
+ if(!occupationGroundOpen(e,x,z,from.x,from.z))return false;
+ const ax=e.x+from.x,az=e.z+from.z,bx=e.x+x,bz=e.z+z;
+ const col=Math.round(ax),row=Math.round(az),nextCol=Math.round(bx),nextRow=Math.round(bz);
+ if(col===nextCol||row===nextRow)return true;
+ const crossX=(col+Math.sign(bx-ax)*.5-ax)/(bx-ax);
+ const crossZ=(row+Math.sign(bz-az)*.5-az)/(bz-az);
+ return (crossX>crossZ+1e-8||!blocked(nextCol,row))&&
+  (crossZ>crossX+1e-8||!blocked(col,nextRow));
+}
+
+function canAdvanceEnemyOccupation(e,m,group,x,z){
+ const {off}=m,clearance=.20*group.ratio;
+ if(!enemyOccupationTerrainOpen(e,x,z,off))return false;
+ for(const other of group.members){
+  if(other===m||!other.visible)continue;
+  const p=other.off;
+  const previous=(m.off.x-p.x)**2+(m.off.z-p.z)**2;
+  if((x-p.x)**2+(z-p.z)**2+1e-8<Math.min(clearance**2,previous))return false;
+ }
+ const target=group.target;
+ if(target){
+  const tx=target.x-e.x,tz=target.z-e.z;
+  const previous=(m.off.x-tx)**2+(m.off.z-tz)**2;
+  const separation=e.kind==='brute'?.52:.38;
+  if((x-tx)**2+(z-tz)**2+1e-8<Math.min(separation**2,previous))return false;
+ }
+ return true;
+}
+
+function commitEnemyOccupationStep(m,group,x,z,dt){
+ const {off}=m,{entity, motion:{limit}}=group;
+ // The leash constrains the destination. It never projects a displayed figure.
+ const stationDistance=Math.hypot(x,z);
+ if(stationDistance>limit&&!m.terrainHeld&&off.x*off.x+off.z*off.z<=limit*limit){
+  x*=limit/stationDistance;z*=limit/stationDistance;
+ }
+ let vx=(x-off.x)/dt,vz=(z-off.z)/dt;
+ const requested=Math.hypot(vx,vz),cap=group.motion.speedLimit;
+ if(requested>cap){vx*=cap/requested;vz*=cap/requested;}
+ const velocityBudget=group.motion.acceleration*dt;
+ const front=group.frontage;
+ if(front&&!m.trailGoal){
+  const gap=Math.max(0,front.limit-enemyForwardProjection(front,off.x,off.z));
+  // Plan ahead for braking. Existing velocity still eases down if the
+  // boundary moves inward during combat or when the owner changes presets.
+  const speed=Math.sqrt(velocityBudget**2+2*group.motion.acceleration*gap)-velocityBudget;
+  const excess=enemyForwardProjection(front,vx,vz)-speed;
+  if(excess>0){vx-=front.x*excess;vz-=front.z*excess;}
+ }
+ const dx=vx-m.vx,dz=vz-m.vz,change=Math.hypot(dx,dz);
+ if(change>velocityBudget){
+  const scale=velocityBudget/change;
+  vx=m.vx+dx*scale;vz=m.vz+dz*scale;
+ }
+ let stepX=vx*dt,stepZ=vz*dt;
+ m.motionBlocked=(vx!==0||vz!==0)&&!canAdvanceEnemyOccupation(entity,m,group,off.x+stepX,off.z+stepZ);
+ if(m.motionBlocked){
+  let clear=0;
+  if(!enemyOccupationTerrainOpen(entity,off.x+stepX,off.z+stepZ,off))m.terrainHeld=true;
+  else if(m.terrainHeld){
+   // Figures sharing a recovery trail can obstruct each other at a corner.
+   // Slide along the sibling's clearance only while recovering from terrain.
+   const clearance=(.20*group.ratio)**2;
+   for(const other of group.members){
+    if(other===m||!other.visible)continue;
+    const rx=off.x-other.off.x,rz=off.z-other.off.z,prior=rx*rx+rz*rz;
+    if(!prior||(rx+stepX)**2+(rz+stepZ)**2+1e-8>=Math.min(clearance,prior))continue;
+    const inward=(rx*stepX+rz*stepZ)/prior;
+    if(inward<0){stepX-=rx*inward;stepZ-=rz*inward;}
+   }
+   vx=stepX/dt;vz=stepZ/dt;
+   if(canAdvanceEnemyOccupation(entity,m,group,off.x+stepX,off.z+stepZ))clear=1;
+  }
+  // Keep the safe portion of a clipped step. Discarding the full step made
+  // close siblings stop abruptly even when almost all the movement was clear.
+  let blocked=1;
+  for(let i=0;i<5&&clear<1;i++){
+   const fraction=(clear+blocked)*.5;
+   if(canAdvanceEnemyOccupation(entity,m,group,off.x+stepX*fraction,off.z+stepZ*fraction))clear=fraction;
+   else blocked=fraction;
+  }
+  vx*=clear;vz*=clear;
+ }
+ off.x+=vx*dt;off.z+=vz*dt;
+ m.vx=vx;m.vz=vz;m.velocity=Math.hypot(vx,vz);
+}
+
+function rememberEnemyOccupationTrail(e,group){
+ const {trail}=group,last=trail.at(-1);
+ if((e.x-last.x)**2+(e.z-last.z)**2<.18**2)return;
+ trail.push({x:e.x,z:e.z});
+ if(trail.length>24)trail.shift();
+}
+
+function enemyOccupationTrailGoal(e,m,group){
+ const {off,goalX,goalZ}=m,reach2=.85**2;
+ if((goalX-off.x)**2+(goalZ-off.z)**2<=reach2&&enemyOccupationTerrainOpen(e,goalX,goalZ,off)){
+  m.terrainHeld=false;
+  return null;
+ }
+ // A figure held at a corner can follow recent anchor positions. This is
+ // a local presentation goal selected from the army's actual path.
+ const {trail}=group;
+ for(let i=trail.length-1;i>=0;i--){
+  const x=trail[i].x-e.x,z=trail[i].z-e.z,d2=(x-off.x)**2+(z-off.z)**2;
+  if(d2>.018**2&&d2<=reach2&&enemyOccupationTerrainOpen(e,x,z,off))return {x,z};
+ }
+ return null;
+}
+
+function stepEnemyOccupationMember(e,m,group,dx,dz,dt,time,profile,aim,timeToHit){
+ const {off}=m,{travelling,motion,pace}=group;
+ const trailGoal=m.trailGoal=m.terrainHeld?enemyOccupationTrailGoal(e,m,group):null;
+ // Terrain escape keeps its C02 budget so a corner cannot strand a slowed figure.
+ const stationScale=motion.stationScale=trailGoal?1:enemyLabCorrectionScale;
+ const speedLimit=motion.speedLimit=travelling?pace+.45*stationScale:Math.min(pace+.45,1.35)*stationScale;
+ motion.acceleration=coordinatedAcceleration*(1+stationScale)*.5;
+ if(travelling){
+  // Drop the anchor feed-forward while recovering around a corner.
+  enemy_stepLooseMarch(e,m,group.heading,trailGoal?0:dx,trailGoal?0:dz,time,dt,true,trailGoal,null,false,motion);
+ }else if(group.target&&!trailGoal){
+  enemy_stepCoordinated(e,m,group,null,group.target,dt,false,null,speedLimit,motion);
+ }else{
+  const candidate=enemyOccupationCandidate;
+  candidate.x=off.x;candidate.z=off.z;
+  const gx=trailGoal?.x??m.goalX,gz=trailGoal?.z??m.goalZ;
+  if(!enemy_advanceFormationOffset(e,candidate,gx,gz,dt,speedLimit,.38,stationScale)&&
+     (gx-off.x)**2+(gz-off.z)**2>.02**2)m.terrainHeld=true;
+  motion.move(m,candidate.x,candidate.z,dt);
+ }
+ m.correctionX=m.vx-dx/dt;m.correctionZ=m.vz-dz/dt;
+ m.localMoving=m.velocity>(m.localMoving?.075:.145);
+ m.localPhase=(m.localPhase+m.velocity*dt*profile.cycle)%(Math.PI*2);
+ stepOccupationGait(m,dt);
+ const cue=enemyVisualProfiles[e.kind].cue;
+ const following=time<m.contactAt+cue.follow;
+ const recovering=time<m.contactAt+cue.follow+cue.recover;
+ const prep=aim&&!recovering?clamp(1-timeToHit/cue.prepare,0,1):0;
+ m.preparationTarget=aim;
+ m.preparation+=clamp(prep-m.preparation,-dt/cue.release,dt/(cue.prepare*.82));
+ let heading=travelling?(e.heading??group.heading):group.heading;
+ if(following)heading=m.attackHeading;
+ else if(group.target)heading=Math.atan2(group.target.x-e.x-off.x,group.target.z-e.z-off.z);
+ else if(m.localMoving)heading+=clamp(angleDelta(heading,Math.atan2(m.vx,m.vz)),-.35,.35);
+ const turn=angleDelta(m.heading,stepAngle(m.heading,heading,profile.turn*dt));
+ m.heading=angleDelta(0,m.heading+turn);
+ m.bank+=(clamp(turn/(profile.turn*dt),-1,1)-m.bank)*Math.min(1,dt*10);
+ const height=terrain(e.x+off.x,e.z+off.z);
+ m.y+=clamp(height-m.y,-4.2*dt,5.2*dt);
+}
+
+function prepareEnemyOccupation(e,time,dt){
+ const visual=enemyVisualProfiles[e.kind],count=enemyVisualExpectedModels(e,visual);
+ let group=enemyVisualGroups.get(e.id);
+ if(!count&&!group)return null;
+ group=enemyOccupationGroup(e,visual);
+ const roster=syncEnemyOccupationMembers(group,count,time);
+ if(!count)return group;
+ const external=enemyVisualExternalModels[e.kind]==='meshy',ratio=enemyVisualScales[e.kind]/visual.scale;
+ if(!dt&&!roster&&group.external===external&&group.ratio===ratio)return group;
+ const dx=e.x-group.x,dz=e.z-group.z,jump=dx*dx+dz*dz>1.15**2;
+ if(jump){
+  group.trail=[{x:e.x,z:e.z}];
+  for(const m of group.members)m.initialized=false;
+ }
+ const seen=enemyOccupationTargets.get(e);
+ const seenTarget=seen?.time===time&&!seen.reason&&seen.target;
+ const aim=seenTarget?.hp>0&&seenTarget.alive!==false&&!seenTarget.retired?seenTarget:null;
+ const turning=(e.turnProgress??1)<1,marching=(e.moveVelocity||0)>.09;
+ const travelling=!!e.route?.length&&!(e.navHostileBlocked&&!marching&&!turning);
+ const eligible=(!travelling&&seen?.eligible&&aim)||null;
+ if(eligible!==group.eligible){group.eligible=eligible;group.eligibleAt=time;}
+ const freshStrike=seen?.strikeAt>group.attackAt&&time-seen.strikeAt<=dt+1e-6;
+ const struckAim=freshStrike&&seen.strikeTarget===aim;
+ // Give a real strike precedence over a still-legal held target.
+ const held=group.target;
+ const holding=eligible&&held?.hp>0&&held.alive!==false&&!held.retired&&
+  dist(e,held)<seen.range&&(held===aim||state.trainingEnemyAttacks&&!struckAim);
+ const target=holding?held:eligible&&(struckAim||time-group.eligibleAt>=.10)?aim:null;
+ const tx=target?target.x-e.x:0,tz=target?target.z-e.z:0,span=target?Math.hypot(tx,tz):0;
+ const routeHeading=enemyOccupationDirection(e),heading=target?Math.atan2(tx,tz):routeHeading;
+ const changed=group.target!==target;
+ const configuration=roster||jump||group.external!==external||group.ratio!==ratio||
+  !!target&&group.forwardPreset!==enemyLabOccupationPreset;
+ const rematch=configuration||changed||time>=group.nextRematch&&Math.abs(angleDelta(group.heading,heading))>.55;
+ const justDeparted=travelling&&!group.travelling,arrived=!travelling&&group.travelling;
+ const moved=target&&((target.x-group.planX)**2+(target.z-group.planZ)**2>.35**2||
+  (e.x-group.planAnchorX)**2+(e.z-group.planAnchorZ)**2>.35**2||
+  group.frontage&&span<group.frontage.span-.12);
+ group.ratio=ratio;group.motion.limit=.98+Math.max(0,ratio-1)*.35;
+ // Restore world position across anchor movement, including the last route snap.
+ if(!jump)for(const m of group.members)if(m.visible&&m.initialized){m.off.x-=dx;m.off.z-=dz;}
+ if(justDeparted)for(const m of group.members)if(m.visible){
+  const cue=sampleEnemyVisualCue(m,time,visual,enemyVisualCuePose);
+  m.gesture.swing=cue.follow;
+  enemy_beginLooseMarch(e,m,time,false,group.motion.limit);
+  m.velocity=Math.hypot(m.vx,m.vz);
+ }
+ if(rematch||arrived||(moved||group.blocked||group.stalled)&&target&&time>=group.nextPlan){
+  planEnemyOccupation(e,group,count,heading,target,external,ratio,rematch,time,tx,tz,span);
+ }
+ group.x=e.x;group.z=e.z;group.travelling=travelling;group.external=external;
+ if(freshStrike)commitEnemyOccupationStrike(group,seen,visual);
+ if(dt&&!jump){
+  if(dx||dz)rememberEnemyOccupationTrail(e,group);
+  // C09's local recovery budget is separate from the archetype's march pace.
+  group.pace=enemyMarchMaxSpeed(e);
+  const timeToHit=enemyOccupationTimeToStrike(e,group,aim,seen?.range,aim?dist(e,aim):0,dt);
+  const motion=enemyOccupationProfiles[e.kind];
+  for(const m of group.members)if(m.visible)stepEnemyOccupationMember(e,m,group,dx,dz,dt,time,motion,aim,timeToHit);
+ }
+ return group;
+}
+
+function updateEnemyOccupation(){
+ if(enemyVisualMode!=='full')return;
+ const time=state.time;
+ syncEnemyVisualBattle(time);
+ if(time===enemyOccupationTime)return;
+ const dt=enemyOccupationTime<0?0:Math.min(.18,time-enemyOccupationTime);
+ enemyOccupationTime=time;
+ enemyOccupationNeighbors=null;
+ for(const e of state.enemies)if(enemyVisualHasRemodel(e))prepareEnemyOccupation(e,time,dt);
+ enemyOccupationNeighbors=null;
+}

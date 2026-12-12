@@ -1,0 +1,162 @@
+const capture={};
+installShadowCapture.call(capture);
+const test=new URLSearchParams(location.search).has('envTest');
+let frameStats={},sample=new BenchmarkEvents(performance.now()),last=0;
+function circle(u,r,color){
+ fxCtx.beginPath();
+ for(let i=0;i<=48;i++){
+  const a=i*Math.PI/24,x=u.x+Math.cos(a)*r,z=u.z+Math.sin(a)*r;
+  const p=project(x,visibleHeight(x,z)+.045,z);
+  fxCtx.lineTo(p.x,p.y);
+ }
+ fxCtx.strokeStyle=color;fxCtx.lineWidth=2;fxCtx.stroke();
+}
+function overlay(){
+ fxCtx.clearRect(0,0,playableView.w,playableView.h);
+ for(const s of state.squads)if(selectedSquadIds.has(s.id)){
+  circle(s,s.archetype==='lone'?.4:.78,'#fff1b8');
+  if(s.intent&&s.intent!=='move')circle(s.intent,.55,'#ff9b86');
+  if(s.route.length){
+   fxCtx.beginPath();fxCtx.setLineDash([5,5]);fxCtx.strokeStyle='#ffefbd';fxCtx.lineWidth=1.6;
+   for(const pt of [s,...s.route]){
+    const q=project(pt.x,visibleHeight(pt.x,pt.z)+.03,pt.z);fxCtx.lineTo(q.x,q.y);
+   }
+   fxCtx.stroke();fxCtx.setLineDash([]);circle(s.route.at(-1),.22,'#fff1b8');
+  }
+ }
+ drawOccupationArrows(Math.min(1.4,16/cameraRig.span));
+}
+function renderLab(){
+ renderer.info.autoReset=false;renderer.info.reset();
+ resize();walkVisualFrame++;beginBannerFrame();prepareIndividualVisuals(state.time);
+ updateTerrainOcclusion();resetSelectedOutline();startDraw(true,true);
+ instanceSelectedOutline=true;selectedOutlineColor='#ffe8a0';showTerrain();
+ beginEnemyVisualFrame(state.time);
+ for(const u of state.squads)drawSquad(u,state.time);
+ for(const e of state.enemies)drawEnemyVisual(e,state.time);
+ finishEnemyVisualFrame(state.time);finishBannerFrame();
+ for(const f of state.strikes)drawStrike(f);
+ finishDraw();
+ capture.shadowDraws=capture.shadowTimings=0;
+ renderer.render(scene,camera);renderSelectedOutline();overlay();
+ const {render,memory}=renderer.info;
+ frameStats={...terrainStats,calls:render.calls,triangles:render.triangles,geo:memory.geometries,
+  textures:memory.textures,shadow:capture.shadowDraws,shadowMs:capture.shadowTimings};
+}
+function materials(){
+ const seen=new Set();
+ scene.traverseVisible(o=>{if(o.material)for(const m of [].concat(o.material))seen.add(m);});
+ return seen.size;
+}
+function readout(time){
+ sample.record(time);
+ if(time-sample.start<750||!sample.stored)return;
+ const stats=sample.report(time),s=frameStats;
+ const mean=(time-sample.start)/sample.stored;
+ if(!$('panel').hidden){
+  const rows=[['FPS',(1000/mean).toFixed(1)],['Mean / p95 ms',mean.toFixed(1)+' / '+stats.intervalMs.p95.toFixed(1)],
+   ['Draw calls',s.calls],['Triangles',s.triangles.toLocaleString('en-US')],['Terrain batches',s.batches],
+   ['Terrain instances',s.instances],['Terrain build',s.build.toFixed(2)+' ms'],['Geometries / textures',s.geo+' / '+s.textures],
+   ['Visible materials',materials()],['Shadow draws',s.shadow],['Shadow CPU',s.shadowMs.toFixed(2)+' ms'],
+   ['Framebuffer',canvas.width+' × '+canvas.height]];
+  $('readout').innerHTML=rows.map(([key,value])=>'<div>'+key+'<b>'+value+'</b></div>').join('');
+ }
+ sample=new BenchmarkEvents(time,256);
+}
+function quality(id,shadows){
+ renderResolutionPreference=id==='reduced'?'auto':id;
+ benchmarkRun=id==='reduced'?{renderVariant:'framebuffer-75'}:null;
+ renderer.shadowMap.enabled=shadowsEnabled=shadows;
+ $('quality').value=id;$('shadows').checked=shadows;
+}
+function center(){
+ Object.assign(cameraRig,{x:0,z:0,yaw:-.57,span:CAMERA_DEFAULT_SPAN});resize();
+}
+function reset(){
+ center();quality('auto',true);deploy(100,'idle');switchView(true);
+}
+function selectAt(p,secondary,add){
+ let best,score=Infinity;
+ for(const u of state.units){
+  const pt=project(u.x,visibleHeight(u.x,u.z)+.34,u.z);
+  const d=Math.hypot(pt.x-p.x,pt.y-p.y);
+  if(d<score&&d<Math.max(16,playableView.h*(u.archetype?.82:.64)/cameraRig.span)){best=u;score=d;}
+ }
+ if(best?.archetype&&!secondary){
+  if(!add)selectedSquadIds.clear();
+  if(add&&selectedSquadIds.has(best.id))selectedSquadIds.delete(best.id);
+  else selectedSquadIds.add(best.id);
+ }else if(best?.kind)order(null,best);
+ else order(pick(p));
+}
+const pointers=new Map(),keys=new Set();
+const mid=(a,b)=>({x:(a.x+b.x)/2,y:(a.y+b.y)/2});
+function handleDown(e){
+ canvas.setPointerCapture(e.pointerId);
+ pointers.set(e.pointerId,{x:e.clientX,y:e.clientY,startX:e.clientX,startY:e.clientY,button:e.button});
+ if(pointers.size>1)for(const p of pointers.values())p.drag=true;
+}
+canvas.oncontextmenu=e=>e.preventDefault();
+canvas.onpointerdown=handleDown;
+canvas.onpointermove=e=>{
+ const p=pointers.get(e.pointerId);if(!p)return;
+ const next={x:e.clientX,y:e.clientY};
+ if(Math.hypot(p.startX-next.x,p.startY-next.y)>5)p.drag=true;
+ if(!p.drag)return;
+ const other=[...pointers.values()].find(q=>q!==p);
+ if(other){
+  panCameraPixels(mid(p,other),mid(next,other));
+  zoomCameraAt(clamp(dist2(p,other)/Math.max(1,dist2(next,other)),.75,1.33),mid(next,other));
+  const delta=angleDelta(Math.atan2(p.y-other.y,p.x-other.x),Math.atan2(next.y-other.y,next.x-other.x));
+  if(Math.abs(delta)<.32)turnCamera(delta);
+ }else if(p.button===2||e.altKey)turnCamera((p.x-next.x)*.007);
+ else panCameraPixels(p,next);
+ Object.assign(p,next);
+};
+function dist2(a,b){return Math.hypot(a.x-b.x,a.y-b.y);}
+canvas.onpointerup=e=>{
+ const p=pointers.get(e.pointerId);pointers.delete(e.pointerId);
+ if(p&&!p.drag)selectAt(p,p.button===2,e.shiftKey||e.ctrlKey);
+};
+canvas.onpointercancel=canvas.onlostpointercapture=e=>pointers.delete(e.pointerId);
+canvas.onwheel=e=>{e.preventDefault();zoomCameraAt(Math.exp(clamp(e.deltaY,-160,160)*.0014),{x:e.clientX,y:e.clientY});};
+window.onkeydown=e=>{
+ if(e.target.tagName==='SELECT')return;
+ const k=e.key.toLowerCase();
+ if(k==='escape')selectedSquadIds.clear();
+ if(k==='t'&&!e.repeat)switchView(!painted);
+ if(k==='a'&&(e.ctrlKey||e.metaKey)){e.preventDefault();$('all').click();return;}
+ keys.add(k);
+};
+window.onkeyup=e=>keys.delete(e.key.toLowerCase());window.onblur=()=>{keys.clear();pointers.clear();};
+function moveCamera(dt){
+ const down=(...ks)=>Number(ks.some(k=>keys.has(k)));
+ const x=down('d','arrowright')-down('a','arrowleft'),z=down('s','arrowdown')-down('w','arrowup');
+ if(x||z)panCameraPixels({x:0,y:0},{x:-x*dt*420,y:-z*dt*420});
+ if(down('q','e'))turnCamera((down('e')-down('q'))*dt*1.6);
+}
+$('reset').onclick=reset;$('center').onclick=center;
+$('left').onclick=()=>turnCamera(-Math.PI/8);$('right').onclick=()=>turnCamera(Math.PI/8);
+$('in').onclick=$('out').onclick=e=>zoomCameraAt(e.currentTarget.id==='in'?.8:1.25,{x:innerWidth/2,y:innerHeight/2});
+$('painted').onclick=()=>switchView(true);$('original').onclick=()=>switchView(false);
+$('perf').onclick=()=>{$('panel').hidden=!$('panel').hidden;$('perf').setAttribute('aria-pressed',!$('panel').hidden);};
+$('mode').onchange=$('count').onchange=()=>deploy(+$('count').value,$('mode').value);
+$('quality').onchange=$('shadows').onchange=()=>quality($('quality').value,$('shadows').checked);
+$('all').onclick=()=>{
+ if(selectedSquadIds.size===state.squads.length)selectedSquadIds.clear();
+ else for(const u of state.squads)selectedSquadIds.add(u.id);
+};
+function frame(time){
+ const dt=last?Math.min(.12,(time-last)/1000):0;last=time;
+ moveCamera(dt);
+ for(let remaining=dt;remaining>1e-8;remaining-=.03)tick(Math.min(remaining,.03));
+ renderLab();readout(time);
+ $('all').textContent=selectedSquadIds.size&&selectedSquadIds.size===state.squads.length?'Deselect':'Select all';
+ requestAnimationFrame(frame);
+}
+reset();renderLab();
+if(test)window.lab={build:BENCHMARK_BUILD,deploy,order,tick,render:renderLab,switchView,quality,materials,project,pick,visibleHeight,terrain,blocked,
+ cameraRig,supportedRoot,selectedSquadIds,individualVisuals,enemyVisualGroups,renderer,scene,center,resize,getNavTelemetry,
+ get state(){return state;},get stats(){return frameStats;},get land(){return land;},get painted(){return painted;},
+ get construction(){return construction;},get roster(){return enemyVisualModels;},BenchmarkEvents};
+else requestAnimationFrame(frame);

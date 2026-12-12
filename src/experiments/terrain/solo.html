@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<link rel="icon" href="data:,"><title>Veilwards · Terrain laboratory · ENV-01-P01-C01</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#273847;font:14px system-ui,sans-serif;color:#f6f3e8;user-select:none;overscroll-behavior:none}
+#scene,#fxLayer,#stage{position:fixed;width:100%;height:100%;inset:0;touch-action:none}#fxLayer{pointer-events:none}
+header,footer{position:fixed;left:18px;right:18px;display:flex;justify-content:space-between;align-items:center;gap:10px;pointer-events:none}
+header{top:max(16px,env(safe-area-inset-top))}footer{bottom:max(16px,env(safe-area-inset-bottom))}
+.bar,#panel{pointer-events:auto;display:flex;align-items:center;gap:4px;background:#15242ef2;border:1px solid #f1e7c42e;box-shadow:0 4px 14px #07171d30;border-radius:12px;padding:5px}
+.brand{display:flex;align-items:center;gap:11px;filter:drop-shadow(0 1px 4px #13212e);padding:0 4px}
+.brand b{font:600 18px Georgia,serif;letter-spacing:3px}.brand small{display:block;font-size:10px;letter-spacing:1.6px;color:#f1d6a1;margin-top:3px}
+svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.7}
+.brand svg{width:39px;height:39px;color:#ebcb90;stroke-width:1.35}
+button,select{font:600 13px system-ui;color:#f2f2e9;cursor:pointer;background:transparent;border-radius:7px;border:none;height:36px;padding:0 12px;display:inline-flex;gap:7px;align-items:center;justify-content:center}
+select{background:#2b3c46;padding:0 7px;color-scheme:dark}
+button:hover{background:#344950}button[aria-pressed=true]{background:#edcf98;color:#1b2b34}
+button:focus-visible,select:focus-visible{outline:2px solid #ffe0ad}button.icon{width:36px;padding:0}
+#compare{position:absolute;left:50%;transform:translateX(-50%)}#compare button{min-width:115px}
+#panel{position:fixed;top:78px;right:18px;width:266px;padding:16px;display:block;font-variant-numeric:tabular-nums;font-size:13px;max-height:calc(100% - 158px);overflow:auto}
+#panel[hidden]{display:none}#panel div,#panel label{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}#panel label{margin:8px 0 0}
+#panel b{color:#edcf98;font-weight:600}#panel h3{margin:0 0 14px;font-size:11px;letter-spacing:2px}
+#panel select{height:31px;font-size:12px}hr{border:0;border-top:1px solid #ffffff25;margin:13px 0}
+#guide{font-size:12px;color:#eeeadd;text-shadow:0 1px 3px #0e1e29,0 1px 8px #0e1e29;background:#15242ec9;padding:9px 15px;border-radius:10px}
+#guide strong{color:#edcf98}#message{position:fixed;top:50%;width:100%;text-align:center;background:#1b2b34}
+@media(max-width:1090px){#guide{display:none}}
+@media(max-width:810px),(max-height:510px){
+ .brand,.wide{display:none}header,footer{left:8px;right:8px;gap:3px}header{top:8px}footer{bottom:8px}
+ #compare{position:static;transform:none}#compare button{min-width:auto}
+ button,select{font-size:12px;height:34px;padding:0 7px}.bar{padding:3px;gap:2px}
+ button.icon{width:31px}#panel{top:54px;right:8px;max-height:calc(100% - 110px)}
+}
+@media(max-width:540px){#camera{position:fixed;right:8px;bottom:58px;flex-direction:column}#load{width:100%;justify-content:space-between}#load select{flex-grow:1}}
+</style>
+</head>
+<body>
+<main id="stage"><canvas id="scene"></canvas><canvas id="fxLayer"></canvas></main>
+<header>
+<div class="brand"><svg viewBox="0 0 40 40"><path d="M20 2 38 20 20 38 2 20Z M8 20l12 12 12-12M10 16l10 10 10-10M14 12l6 6 6-6"/></svg><div><b>VEILWARDS</b><small>TERRAIN LAB · ENV-01</small></div></div>
+<div class="bar" id="compare"><button id="original">Original</button><button id="painted">Experimental</button></div>
+<div class="bar"><button id="perf" title="Performance and quality" aria-label="Performance" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M2 13h5l3-9 4 16 3-10 2 3h3"/></svg><span class="wide">Performance</span></button><button class="icon" id="reset" title="Reset laboratory" aria-label="Reset laboratory"><svg viewBox="0 0 24 24"><path d="M4 4v6h6M4 10a8.5 8.5 0 1 1 .5 6"/></svg></button></div>
+</header>
+<footer>
+<div class="bar" id="load"><select id="count" aria-label="Active models"><option value="0">Empty</option><option value="50">50 models</option><option value="100">100 models</option><option value="200">200 models</option></select>
+<select id="mode" aria-label="Workload"><option value="idle">Stationary</option><option value="march">Moving</option><option value="combat">Combat</option></select>
+<button id="all">Select all</button></div>
+<div id="guide"><strong>Click</strong> to select · <strong>Right-click</strong> to order · Drag to pan · Q / E to turn</div>
+<div class="bar" id="camera">
+<button class="icon" id="left" aria-label="Rotate left" title="Rotate left (Q)">↶</button><button class="icon" id="right" aria-label="Rotate right" title="Rotate right (E)">↷</button>
+<button class="icon" id="out" aria-label="Zoom out" title="Zoom out">−</button><button class="icon" id="center" title="Center camera" aria-label="Center camera"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 2v5m0 10v5M2 12h5m10 0h5"/></svg></button><button class="icon" id="in" title="Zoom in" aria-label="Zoom in">+</button>
+</div>
+</footer>
+<aside id="panel" hidden><h3>PERFORMANCE</h3><section id="readout"></section><hr>
+<label>Resolution<select id="quality"><option value="auto">Auto</option><option value="high">High · 1.6×</option><option value="balanced-high">Balanced · 1.4×</option><option value="balanced">Balanced · 1.2×</option><option value="performance">Performance · 1×</option><option value="reduced">Reduced · 75%</option></select></label>
+<label>Shadows<input id="shadows" type="checkbox" checked></label></aside>
+<div id="message"></div>
+<script>window.addEventListener('error',e=>document.getElementById('message').textContent=e.message);</script>
+<script type="module">
+{{ENGINE}}
+</script>
+<!-- {{LICENSE}} -->
+</body></html>

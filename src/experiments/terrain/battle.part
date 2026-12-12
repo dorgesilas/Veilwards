@@ -1,0 +1,127 @@
+// Solo-only bindings for the frozen presentation and movement helpers.
+const armyLifecycle=()=>'active';
+const net={mode:'solo',slot:0},renderAppearance=null,focusAttackTrace=false;
+const phase2RegimentHasBackup=()=>false,upgradeLevel=()=>0,focusSessionFor=()=>null;
+const tileCompressionAt=()=>0,squadTacticalMode=()=>'neutral',notify=()=>{};
+const enemyLabDiagnostics=false,enemyLabOccupationPreset='conservative',enemyLabCorrectionScale=.8;
+let benchmarkRun=null,renderResolutionPreference='auto',rendererLoss=false;
+let outlineRestorePending=null,outlineRestoreError=null,framePhase='',dirty=true;
+let state,groupId=0;
+const selectedSquadIds=new Set();
+const roster=[
+ ['hero','vanguard'],['regiment','lancer'],['regiment','lancer'],
+ ['hero','archer'],['hero','vanguard'],['lone','vanguard']
+];
+const profiles={swift:[45,1.80,.95],wisp:[55,1.2,1.2],brute:[120,.82,1.30]};
+function place(ally,i,count,combat){
+ const rows=Math.min(ally?8:8,count);
+ const row=i%rows,col=Math.floor(i/rows);
+ const preferredZ=8+(row-(rows-1)/2)*(rows<=6?1.45:1.26);
+ const start=11+(ally?-1:1)*((combat?.65:1.95)+col*(ally?1.52:1.24));
+ const neighbors=ally?state.squads:state.enemies;
+ for(const shift of [0,1.32,2.64,3.96,5.28])for(let n=0;n<35;n++){
+  const x=start+(ally?-shift:shift);if(x<.5||x>W-1.5)continue;
+  const z=preferredZ+(n%2?1:-1)*Math.ceil(n/2)*.5;
+  if(z<.42||z>H-1.42||neighbors.some(u=>dist(u,{x,z})<1))continue;
+  if([-.44,.44].every(dx=>[-.44,.44].every(dz=>!blocked(Math.round(x+dx),Math.round(z+dz)))))return {x,z};
+ }
+ throw Error('No deployment slot '+i);
+}
+function deploy(count,mode){
+ clearWalkingVisuals();resetEnemyVisualPresentation();invalidateNavigationCache();
+ selectedSquadIds.clear();occluderOpacity.clear();occlusionLastScan=-Infinity;
+ state={phase:'combat',time:0,mode,squads:[],enemies:[],strikes:[],hits:[0,0,0],count};
+ for(const ally of [true,false]){
+  const total=count/50*(ally?6:12);
+  for(let i=0;i<total;i++){
+   const pos=place(ally,i,total,mode==='combat'),heading=ally?Math.PI/2:-Math.PI/2;
+   const common={id:i,...pos,invulnerable:true,route:[],heading,bodyHeading:heading,turnFrom:heading,turnTo:heading,
+    turnProgress:1,moveVelocity:0,attack:.12+(i*.313)%1,attackPulse:0,flash:0,strikeDir:{x:0,z:0},
+    lastGoal:0,home:pos,patrol:mode==='march',intent:null};
+   let unit;
+   if(ally){
+    const [archetype,type]=roster[i%6],base=specs.find(s=>s.type===type);
+    const army=archetype==='regiment',lone=archetype==='lone';
+    const hp=lone?335:army?145:base.hp,soldiers=lone?0:army?5:4;
+    unit={...base,...common,owner:0,archetype,formation:'balanced',stanceProgress:1,alive:true,
+     hp,maxHp:hp,soldiers,soldiersMax:soldiers,speed:lone?2.7:base.speed,regimentHalf:army?i%6-1:null,
+     range:army?1.9:base.range,ordinaryScheduledInterval:2,combatFaceTime:0,aimHeading:heading};
+    state.squads.push(unit);
+   }else{
+    const kind=['swift','wisp','brute'][i%3],[hp,speed,rate]=profiles[kind];
+    unit={...common,id:100+i,kind,hp,maxHp:hp,speed,rate,range:1.42};
+    state.enemies.push(unit);
+   }
+   // The only changes to population occur on an explicit preset/reset.
+   for(const key of ['hp','maxHp',...(ally?['alive','soldiers']:[])])
+    Object.defineProperty(unit,key,{writable:false,configurable:false});
+  }
+ }
+ state.units=[...state.squads,...state.enemies];
+ rebuildNavSpatialGrid();updateEnemyOccupation();
+ $('count').value=count;$('mode').value=mode;
+}
+function order(tile,target){
+ const group=state.squads.filter(s=>selectedSquadIds.has(s.id));
+ if(!group.length||!target&&(!tile||blocked(tile.x,tile.z)))return;
+ const destinations=!target&&group.length>1?spacedSquadDestinations(group,tile):null;
+ ++groupId;
+ for(const s of group){
+  clearSquadMarchGroup(s);s.patrol=false;s.intent=target||'move';s.route=[];s.lastGoal=0;
+  if(!target){
+   const end=destinations?destinations.get(s.id):tile;
+   if(end&&move(s,end.x,end.z)&&destinations)assignSquadMarchGroup(s,0,groupId,'move',end.x,end.z);
+  }
+ }
+}
+function nearest(u,opponents){
+ let best=null,range=Infinity;
+ for(const o of opponents){const d=dist(u,o);if(d<range){best=o;range=d;}}
+ return best;
+}
+function patrol(u){
+ if(u.route.length)return;
+ const dir=u.archetype?-1:1;
+ u.away=!u.away;
+ // Keep each faction on its own half, with eastern patrols traversing the high road.
+ const goal={x:clamp(Math.round(u.home.x)+(u.away?dir*3:0),1,W-2),
+  z:clamp(Math.round(u.home.z)+(u.away?(u.home.z<8?3:-3):0),1,H-2)};
+ for(let k=0;k<8;k++){
+  if(!blocked(goal.x,goal.z)&&dist(u,goal)>.65){u.route=findOccupancyRoute(u,goal);if(u.route.length)return;}
+  goal.z+=goal.z<8?1:-1;
+ }
+}
+function tick(dt){
+ state.time+=dt;
+ state.strikes=state.strikes.filter(f=>(f.life-=dt)>0);
+ beginNavSpatialTick();
+ for(const u of state.units){
+  const ally=!!u.archetype;
+  u.attack=Math.max(0,u.attack-dt);u.attackPulse=Math.max(0,u.attackPulse-dt);
+  if(u.patrol)patrol(u);
+  const target=u.intent==='move'?null:u.intent||(state.mode==='combat'?nearest(u,ally?state.enemies:state.squads):null);
+  const d=target?dist(u,target):Infinity,inReach=target&&d<u.range;
+  if(!ally)observeEnemyOccupationTarget(u,target,d,u.range);
+  if(inReach){
+   u.route.length=0;
+   if(!ally)u.heading=stepAngle(u.heading,Math.atan2(target.x-u.x,target.z-u.z),dt*8);
+   if(!u.attack){
+    const kind=ally?(u.type==='archer'?'bow':u.type==='lancer'?'stab':'slash'):'slash';
+    strike(u,target,kind,ally?target:null);
+    if(!ally)recordEnemyOccupationStrike(u,target);
+    u.attack=u.rate;state.hits[ally?(kind==='bow'?1:0):2]++;
+   }
+  }
+  if(ally){
+   if(target&&!inReach&&(!u.route.length||state.time>=u.lastGoal)){
+    u.route=findOccupancyRoute(u,{x:Math.round(target.x),z:Math.round(target.z)});
+    u.lastGoal=state.time+.72;
+   }
+   stepSquadMovement(u,dt);faceSquadDuringCombat(u,dt,inReach?target:null);
+   if(u.intent==='move'&&!u.route.length)u.intent=null;
+  }else if(target&&!inReach)travel(u,target,dt);
+  else stepMarchRoute(u,dt,enemyMarchProfile(u),enemyMarchMaxSpeed(u));
+  navSpatialUpdateEntity(u);
+ }
+ endNavSpatialTick();updateEnemyOccupation();
+}
