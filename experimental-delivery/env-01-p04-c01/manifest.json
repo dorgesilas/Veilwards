@@ -1,0 +1,3157 @@
+{
+  "units": "tiles",
+  "axes": "right-handed +Y up, +Z front, +X repeat, positive yaw around Y in degrees",
+  "origin": [
+    0,
+    0,
+    0
+  ],
+  "material": "env04-painted",
+  "palettes": {
+    "vale": [
+      "898a80",
+      "aaa99a",
+      "72756d",
+      "c6b798",
+      "725747",
+      "926f50",
+      "9a5e48",
+      "b07957",
+      "494841",
+      "a58b59",
+      "737f80"
+    ],
+    "slate": [
+      "808781",
+      "aaaa9e",
+      "686f6c",
+      "bfbba7",
+      "604f43",
+      "876c52",
+      "586e78",
+      "73868a",
+      "40494a",
+      "ad945c",
+      "8b7160"
+    ],
+    "heath": [
+      "9f907a",
+      "b9a88c",
+      "807463",
+      "cbb78d",
+      "69513e",
+      "967651",
+      "717a61",
+      "89906d",
+      "4c493e",
+      "b28b52",
+      "8d6650"
+    ]
+  },
+  "defaultPalette": "vale",
+  "tiers": [
+    "low",
+    "medium",
+    "high"
+  ],
+  "rectangles": "local [xmin,zmin,xmax,zmax], planning only, never used in navigation",
+  "modules": {
+    "curtain": {
+      "family": "walls",
+      "dimensions": [
+        1,
+        0.96,
+        0.495
+      ],
+      "ports": {
+        "left": [
+          -0.5,
+          0,
+          0
+        ],
+        "right": [
+          0.5,
+          0,
+          0
+        ],
+        "crest": [
+          0,
+          0.96,
+          0
+        ]
+      },
+      "rule": "Repeat between piers. Crown at y=0.96.",
+      "visual": [
+        -0.5,
+        -0.2475,
+        0.5,
+        0.2475
+      ],
+      "footprint": "solid",
+      "future": [
+        [
+          -0.5,
+          -0.2475,
+          0.5,
+          0.2475
+        ]
+      ],
+      "variants": [
+        {
+          "geometry": "curtain-low",
+          "file": "curtain-low.glb",
+          "triangles": 24,
+          "bytes": 2940,
+          "sha256": "e5003f207fb0f1085f5824a1e14f66a1935503fe7267cd6002744922212cb744",
+          "bounds": [
+            [
+              -0.5,
+              0,
+              -0.2475000023841858
+            ],
+            [
+              0.5,
+              0.9599999785423279,
+              0.2475000023841858
+            ]
+          ]
+        },
+        {
+          "geometry": "curtain-medium",
+          "file": "curtain-medium.glb",
+          "triangles": 36,
+          "bytes": 3960,
+          "sha256": "24c4e49b5977bca4218749a88e8836f79f1d0f29082904c1c23d30344edabc09",
+          "bounds": [
+            [
+              -0.5,
+              0,
+              -0.2475000023841858
+            ],
+            [
+              0.5,
+              0.9599999785423279,
+              0.2475000023841858
+            ]
+          ]
+        },
+        {
+          "geometry": "curtain-high",
+          "file": "curtain-high.glb",
+          "triangles": 84,
+          "bytes": 7988,
+          "sha256": "81ec09e66e33aa0c25c2a653a60df97a81e66e592fa61f36ee0b5fc87146e294",
+          "bounds": [
+            [
+              -0.5,
+              0,
+              -0.2475000023841858
+            ],
+            [
+              0.5,
+              0.9599999785423279,
+              0.2475000023841858
+            ]
+          ]
+        }
+      ]
+    },
+    "course": {
+      "family": "walls",
+      "dimensions": [
+        1,
+        0.32,
+        0.49
+      ],
+      "ports": {
+        "left": [
+          -0.5,
+          0,
+          0
+        ],
+        "right": [
+          0.5,
+          0,
+          0
+        ],
+        "bottom": [
+          0,
+          0,
+          0
+        ],
+        "top": [
+          0,
+          0.32,
+          0
+        ]
+      },
+      "rule": "Optional riser under each curtain section.",
+      "visual": [
+        -0.5,
+        -0.245,
+        0.5,
+        0.245
+      ],
+      "footprint": "solid",
+      "future": [
+        [
+          -0.5,
+          -0.245,
+          0.5,
+          0.245
+        ]
+      ],
+      "variants": [
+        {
+          "geometry": "course-low",
+          "file": "course-low.glb",
+          "triangles": 12,
+          "bytes": 1932,
+          "sha256": "6f804bcefc3d0ffb1734c7d8457f4d8d12fb6d49c04852d21bcacc94a8dca8e8",
+          "bounds": [
+            [
+              -0.5,
+              0,
+              -0.24500000476837158
+            ],
+            [
+              0.5,
+              0.3199999928474426,
+              0.24500000476837158
+            ]
+          ]
+        },
+        {
+          "geometry": "course-medium",
+          "file": "course-medium.glb",
+          "triangles": 24,
+          "bytes": 2944,
+          "sha256": "194b22778d51290d7ca0f57fa63e8961fcfcae9d4ca7c7ba5cfa0f499ebf26e0",
+          "bounds": [
+            [
+              -0.5,
+              0,
+              -0.24500000476837158
+            ],
+            [
+              0.5,
+              0.3199999928474426,
+              0.24500000476837158
+            ]
+          ]
+        },
+        {
+          "geometry": "course-high",
+          "file": "course-high.glb",
+          "triangles": 36,
+          "bytes": 3956,
+          "sha256": "3896b3830dcf792774a70defe6d4862a647d916da605e91259c7b6fdf2c3668f",
+          "bounds": [
+            [
+              -0.5,
+              0,
+              -0.24500000476837158
+            ],
+            [
+              0.5,
+              0.3199999928474426,
+              0.24500000476837158
+            ]
+          ]
+        }
+      ]
+    },
+    "plinth": {
+      "family": "walls",
+      "dimensions": [
+        0.6,
+        0.32,
+        0.6
+      ],
+      "ports": {
+        "bottom": [
+          0,
+          0,
+          0
+        ],
+        "top": [
+          0,
+          0.32,
+          0
+        ]
+      },
+      "rule": "Under each raised joint. Match course count.",
+      "visual": [
+        -0.3,
+        -0.3,
+        0.3,
+        0.3
+      ],
+      "footprint": "solid",
+      "future": [
+        [
+          -0.3,
+          -0.3,
+          0.3,
+          0.3
+        ]
+      ],
+      "variants": [
+        {
+          "geometry": "plinth-low",
+          "file": "plinth-low.glb",
+          "triangles": 12,
+          "bytes": 1964,
+          "sha256": "95b9b23fdf4b176db26d64bd6384c85e214d76be40595808b296a54a5b7a0d03",
+          "bounds": [
+            [
+              -0.30000001192092896,
+              0,
+              -0.30000001192092896
+            ],
+            [
+              0.30000001192092896,
+              0.3199999928474426,
+              0.30000001192092896
+            ]
+          ]
+        },
+        {
+          "geometry": "plinth-medium",
+          "file": "plinth-medium.glb",
+          "triangles": 12,
+          "bytes": 1968,
+          "sha256": "5e055874cdf95d382230def55e15a1121324ec99c22c61b2e678bb6fce0ea26e",
+          "bounds": [
+            [
+              -0.30000001192092896,
+              0,
+              -0.30000001192092896
+            ],
+            [
+              0.30000001192092896,
+              0.3199999928474426,
+              0.30000001192092896
+            ]
+          ]
+        },
+        {
+          "geometry": "plinth-high",
+          "file": "plinth-high.glb",
+          "triangles": 12,
+          "bytes": 1964,
+          "sha256": "f7e7bbf120f6e4f1f9e8943b3693171a11422323a5526f5724274284707e52a1",
+          "bounds": [
+            [
+              -0.30000001192092896,
+              0,
+              -0.30000001192092896
+            ],
+            [
+              0.30000001192092896,
+              0.3199999928474426,
+              0.30000001192092896
+            ]
+          ]
+        }
+      ]
+    },
+    "merlons": {
+      "family": "walls",
+      "dimensions": [
+        1,
+        0.33,
+        0.53
+      ],
+      "ports": {
+        "left": [
+          -0.5,
+          0,
+          0
+        ],
+        "right": [
+          0.5,
+          0,
+          0
+        ],
+        "bottom": [
+          0,
+          0,
+          0
+        ],
+        "top": [
+          0,
+          0.33,
+          0
+        ]
+      },
+      "rule": "Seat on a wall crest or gate lintel.",
+      "visual": [
+        -0.5,
+        -0.265,
+        0.5,
+        0.265
+      ],
+      "footprint": "solid",
+      "future": [],
+      "variants": [
+        {
+          "geometry": "merlons-low",
+          "file": "merlons-low.glb",
+          "triangles": 36,
+          "bytes": 3960,
+          "sha256": "81c58695ee03f25fcf6ceda02f957115f666fb14b1589314f8a431d8e79dcb35",
+          "bounds": [
+            [
+              -0.5,
+              0,
+              -0.26499998569488525
+            ],
+            [
+              0.5,
+              0.33000001311302185,
+              0.26499998569488525
+            ]
+          ]
+        },
+        {
+          "geometry": "merlons-medium",
+          "file": "merlons-medium.glb",
+          "triangles": 60,
+          "bytes": 5976,
+          "sha256": "03957771dcf28ee59d0e72716d88bc77b4f13d95e432f59d10167371d798fdb7",
+          "bounds": [
+            [
+              -0.5,
+              0,
+              -0.26499998569488525
+            ],
+            [
+              0.5,
+              0.33000001311302185,
+              0.26499998569488525
+            ]
+          ]
+        },
+        {
+          "geometry": "merlons-high",
+          "file": "merlons-high.glb",
+          "triangles": 84,
+          "bytes": 7992,
+          "sha256": "eed327f8ba4814c39b1537104a6e2ed90f5d08909493b268bd1fbc31d8088edb",
+          "bounds": [
+            [
+              -0.5,
+              0,
+              -0.26499998569488525
+            ],
+            [
+              0.5,
+              0.33000001311302185,
+              0.26499998569488525
+            ]
+          ]
+        }
+      ]
+    },
+    "terminal": {
+      "family": "walls",
+      "dimensions": [
+        0.57,
+        1.36,
+        0.57
+      ],
+      "ports": {
+        "in": [
+          0,
+          0,
+          0
+        ]
+      },
+      "rule": "Center over the terminal or intersecting run sockets.",
+      "visual": [
+        -0.285,
+        -0.285,
+        0.285,
+        0.285
+      ],
+      "footprint": "solid",
+      "future": [
+        [
+          -0.285,
+          -0.285,
+          0.285,
+          0.285
+        ]
+      ],
+      "variants": [
+        {
+          "geometry": "terminal-low",
+          "file": "terminal-low.glb",
+          "triangles": 36,
+          "bytes": 3988,
+          "sha256": "7cd98c39f8acd87a7798ad272a29dbd5fb51d4d05fa319f91207a7d6f33c3b94",
+          "bounds": [
+            [
+              -0.2849999964237213,
+              0,
+              -0.2849999964237213
+            ],
+            [
+              0.2849999964237213,
+              1.3600000143051147,
+              0.2849999964237213
+            ]
+          ]
+        },
+        {
+          "geometry": "terminal-medium",
+          "file": "terminal-medium.glb",
+          "triangles": 48,
+          "bytes": 5000,
+          "sha256": "44fe841ad7db710cf1e38965f95af94ae8697eb385ffa505263c73c512d12032",
+          "bounds": [
+            [
+              -0.2849999964237213,
+              0,
+              -0.2849999964237213
+            ],
+            [
+              0.2849999964237213,
+              1.3600000143051147,
+              0.2849999964237213
+            ]
+          ]
+        },
+        {
+          "geometry": "terminal-high",
+          "file": "terminal-high.glb",
+          "triangles": 60,
+          "bytes": 6004,
+          "sha256": "c0cee9203b6ead29be8f719944bb9b5dcb61cfdba7298282f6aa35921cd0a29d",
+          "bounds": [
+            [
+              -0.2849999964237213,
+              0,
+              -0.2849999964237213
+            ],
+            [
+              0.2849999964237213,
+              1.3600000143051147,
+              0.2849999964237213
+            ]
+          ]
+        }
+      ]
+    },
+    "elbow": {
+      "family": "walls",
+      "dimensions": [
+        0.68,
+        1.43,
+        0.68
+      ],
+      "ports": {
+        "west": [
+          0,
+          0,
+          0
+        ],
+        "south": [
+          0,
+          0,
+          0
+        ]
+      },
+      "rule": "Center over the terminal or intersecting run sockets.",
+      "visual": [
+        -0.34,
+        -0.34,
+        0.34,
+        0.34
+      ],
+      "footprint": "solid",
+      "future": [
+        [
+          -0.34,
+          -0.34,
+          0.34,
+          0.34
+        ]
+      ],
+      "variants": [
+        {
+          "geometry": "elbow-low",
+          "file": "elbow-low.glb",
+          "triangles": 36,
+          "bytes": 3980,
+          "sha256": "406671b27d52d78ff994305ba3ada465a61a4b5ebeca3382a4cb473ad0d51894",
+          "bounds": [
+            [
+              -0.3400000035762787,
+              0,
+              -0.3400000035762787
+            ],
+            [
+              0.3400000035762787,
+              1.4299999475479126,
+              0.3400000035762787
+            ]
+          ]
+        },
+        {
+          "geometry": "elbow-medium",
+          "file": "elbow-medium.glb",
+          "triangles": 48,
+          "bytes": 4992,
+          "sha256": "b27d2db04921faccd863ff066aa62cc82e1a9e13f9279a365a20ee888ff9f4f4",
+          "bounds": [
+            [
+              -0.3400000035762787,
+              0,
+              -0.3400000035762787
+            ],
+            [
+              0.3400000035762787,
+              1.4299999475479126,
+              0.3400000035762787
+            ]
+          ]
+        },
+        {
+          "geometry": "elbow-high",
+          "file": "elbow-high.glb",
+          "triangles": 60,
+          "bytes": 6000,
+          "sha256": "230880e8bfed9723963b50dd87399663414580ef2c7598eacdf4f5e9e734d5c7",
+          "bounds": [
+            [
+              -0.3400000035762787,
+              0,
+              -0.3400000035762787
+            ],
+            [
+              0.3400000035762787,
+              1.4299999475479126,
+              0.3400000035762787
+            ]
+          ]
+        }
+      ]
+    },
+    "pier": {
+      "family": "walls",
+      "dimensions": [
+        0.62,
+        1.39,
+        0.62
+      ],
+      "ports": {
+        "west": [
+          0,
+          0,
+          0
+        ],
+        "east": [
+          0,
+          0,
+          0
+        ],
+        "branch": [
+          0,
+          0,
+          0
+        ]
+      },
+      "rule": "Center over the terminal or intersecting run sockets.",
+      "visual": [
+        -0.31,
+        -0.31,
+        0.31,
+        0.31
+      ],
+      "footprint": "solid",
+      "future": [
+        [
+          -0.31,
+          -0.31,
+          0.31,
+          0.31
+        ]
+      ],
+      "variants": [
+        {
+          "geometry": "pier-low",
+          "file": "pier-low.glb",
+          "triangles": 36,
+          "bytes": 3980,
+          "sha256": "7562f1af262a2d1bf9e56f8bb911c5d96530b7af65dfd859cd3055fae1108713",
+          "bounds": [
+            [
+              -0.3100000023841858,
+              0,
+              -0.3100000023841858
+            ],
+            [
+              0.3100000023841858,
+              1.3899999856948853,
+              0.3100000023841858
+            ]
+          ]
+        },
+        {
+          "geometry": "pier-medium",
+          "file": "pier-medium.glb",
+          "triangles": 48,
+          "bytes": 4992,
+          "sha256": "e846d39777627e5c846025435f00f401e7dcb8c7f8da628f70fc874c0d1ba647",
+          "bounds": [
+            [
+              -0.3100000023841858,
+              0,
+              -0.3100000023841858
+            ],
+            [
+              0.3100000023841858,
+              1.3899999856948853,
+              0.3100000023841858
+            ]
+          ]
+        },
+        {
+          "geometry": "pier-high",
+          "file": "pier-high.glb",
+          "triangles": 60,
+          "bytes": 5996,
+          "sha256": "f90f93eedfdb23988498a3838d58c08a3c0519a4eeb33def37776824d48dd2a9",
+          "bounds": [
+            [
+              -0.3100000023841858,
+              0,
+              -0.3100000023841858
+            ],
+            [
+              0.3100000023841858,
+              1.3899999856948853,
+              0.3100000023841858
+            ]
+          ]
+        }
+      ]
+    },
+    "breach": {
+      "family": "walls",
+      "dimensions": [
+        1,
+        0.92,
+        0.51
+      ],
+      "ports": {
+        "left": [
+          -0.5,
+          0,
+          0
+        ],
+        "right": [
+          0.5,
+          0,
+          0
+        ]
+      },
+      "rule": "Substitute for one curtain without a crest.",
+      "visual": [
+        -0.5,
+        -0.255,
+        0.5,
+        0.255
+      ],
+      "footprint": "solid",
+      "future": [
+        [
+          -0.5,
+          -0.255,
+          0.5,
+          0.255
+        ]
+      ],
+      "variants": [
+        {
+          "geometry": "breach-low",
+          "file": "breach-low.glb",
+          "triangles": 36,
+          "bytes": 3952,
+          "sha256": "a781ec31a7b13405737e99440679ae5f6fc199c4400dd48d7499d22ba0ef6287",
+          "bounds": [
+            [
+              -0.5,
+              0,
+              -0.2549999952316284
+            ],
+            [
+              0.5,
+              0.9200000166893005,
+              0.2549999952316284
+            ]
+          ]
+        },
+        {
+          "geometry": "breach-medium",
+          "file": "breach-medium.glb",
+          "triangles": 48,
+          "bytes": 4964,
+          "sha256": "92586da55a70cd08327e327e0b7b1d95962aa589f30cb5d9801ca9d322bf137e",
+          "bounds": [
+            [
+              -0.5,
+              0,
+              -0.2549999952316284
+            ],
+            [
+              0.5,
+              0.9200000166893005,
+              0.2549999952316284
+            ]
+          ]
+        },
+        {
+          "geometry": "breach-high",
+          "file": "breach-high.glb",
+          "triangles": 60,
+          "bytes": 5972,
+          "sha256": "b2be8f22cb991aa4cf03a95b65ca174053d6ed42e314bc3ad59a726d87c796f7",
+          "bounds": [
+            [
+              -0.5,
+              0,
+              -0.2549999952316284
+            ],
+            [
+              0.5,
+              0.9200000166893005,
+              0.2549999952316284
+            ]
+          ]
+        }
+      ]
+    },
+    "tower-foot": {
+      "family": "towers",
+      "dimensions": [
+        1.27,
+        1.05,
+        1.39
+      ],
+      "ports": {
+        "bottom": [
+          0,
+          0,
+          0
+        ],
+        "top": [
+          0,
+          1.05,
+          0
+        ]
+      },
+      "rule": "Base for both tower families.",
+      "visual": [
+        -0.635,
+        -0.635,
+        0.635,
+        0.755
+      ],
+      "footprint": "solid",
+      "future": [
+        [
+          -0.635,
+          -0.635,
+          0.635,
+          0.755
+        ]
+      ],
+      "variants": [
+        {
+          "geometry": "tower-foot-low",
+          "file": "tower-foot-low.glb",
+          "triangles": 48,
+          "bytes": 5000,
+          "sha256": "ee67e9be9aa0424c2b4b86310f047efc0e71d8723b5f50cf52b4446a0f4cf9c2",
+          "bounds": [
+            [
+              -0.6349999904632568,
+              0,
+              -0.6349999904632568
+            ],
+            [
+              0.6349999904632568,
+              1.0499999523162842,
+              0.7549999952316284
+            ]
+          ]
+        },
+        {
+          "geometry": "tower-foot-medium",
+          "file": "tower-foot-medium.glb",
+          "triangles": 84,
+          "bytes": 8028,
+          "sha256": "c4d458d3bb879ed194c6b6bd6cbf6a311bdd33b94a4c00038043aaa4d5c3cd8b",
+          "bounds": [
+            [
+              -0.6349999904632568,
+              0,
+              -0.6349999904632568
+            ],
+            [
+              0.6349999904632568,
+              1.0499999523162842,
+              0.7549999952316284
+            ]
+          ]
+        },
+        {
+          "geometry": "tower-foot-high",
+          "file": "tower-foot-high.glb",
+          "triangles": 144,
+          "bytes": 13068,
+          "sha256": "1d9a13542241b80797cea4f6a9cd6cc93e85ffd679ad9cd27eed82a79a8c8f14",
+          "bounds": [
+            [
+              -0.6349999904632568,
+              0,
+              -0.6349999904632568
+            ],
+            [
+              0.6349999904632568,
+              1.0499999523162842,
+              0.7549999952316284
+            ]
+          ]
+        }
+      ]
+    },
+    "tower-floor": {
+      "family": "towers",
+      "dimensions": [
+        1.155,
+        0.68,
+        1.155
+      ],
+      "ports": {
+        "bottom": [
+          0,
+          0,
+          0
+        ],
+        "top": [
+          0,
+          0.68,
+          0
+        ]
+      },
+      "rule": "Insert between foot and either crown.",
+      "visual": [
+        -0.5775,
+        -0.5775,
+        0.5775,
+        0.5775
+      ],
+      "footprint": "solid",
+      "future": [],
+      "variants": [
+        {
+          "geometry": "tower-floor-low",
+          "file": "tower-floor-low.glb",
+          "triangles": 48,
+          "bytes": 5000,
+          "sha256": "2a517b040e233e2e871a0b9fbd9a910cf8bd8f4f762ba24fc8baf265edabb2d4",
+          "bounds": [
+            [
+              -0.5774999856948853,
+              0,
+              -0.5774999856948853
+            ],
+            [
+              0.5774999856948853,
+              0.6800000071525574,
+              0.5774999856948853
+            ]
+          ]
+        },
+        {
+          "geometry": "tower-floor-medium",
+          "file": "tower-floor-medium.glb",
+          "triangles": 72,
+          "bytes": 7020,
+          "sha256": "6d81032759e345a06ca288eaf39279589ec3ed4d18c171881bd5a358d8db65ed",
+          "bounds": [
+            [
+              -0.5774999856948853,
+              0,
+              -0.5774999856948853
+            ],
+            [
+              0.5774999856948853,
+              0.6800000071525574,
+              0.5774999856948853
+            ]
+          ]
+        },
+        {
+          "geometry": "tower-floor-high",
+          "file": "tower-floor-high.glb",
+          "triangles": 96,
+          "bytes": 9036,
+          "sha256": "dee7d85ca30edc7b5e925d64e211182e98c5fc7e4600c4a6a0a4682fc9f819d6",
+          "bounds": [
+            [
+              -0.5774999856948853,
+              0,
+              -0.5774999856948853
+            ],
+            [
+              0.5774999856948853,
+              0.6800000071525574,
+              0.5774999856948853
+            ]
+          ]
+        }
+      ]
+    },
+    "stone-crown": {
+      "family": "towers",
+      "dimensions": [
+        1.38,
+        0.62,
+        1.38
+      ],
+      "ports": {
+        "bottom": [
+          0,
+          0,
+          0
+        ],
+        "top": [
+          0,
+          0.62,
+          0
+        ]
+      },
+      "rule": "Finish a tower with a castellated parapet.",
+      "visual": [
+        -0.69,
+        -0.69,
+        0.69,
+        0.69
+      ],
+      "footprint": "solid",
+      "future": [],
+      "variants": [
+        {
+          "geometry": "stone-crown-low",
+          "file": "stone-crown-low.glb",
+          "triangles": 132,
+          "bytes": 12060,
+          "sha256": "6338c84ae83a0f63fc93375f5679b644ddd47c31bb41b9a9b2d158ac8449f2b7",
+          "bounds": [
+            [
+              -0.6899999976158142,
+              0,
+              -0.6899999976158142
+            ],
+            [
+              0.6899999976158142,
+              0.6200000047683716,
+              0.6899999976158142
+            ]
+          ]
+        },
+        {
+          "geometry": "stone-crown-medium",
+          "file": "stone-crown-medium.glb",
+          "triangles": 228,
+          "bytes": 20128,
+          "sha256": "c5291cafe822a4500ba9e75c8b728eeec5089b771de7b2592aff45ddc098e7d2",
+          "bounds": [
+            [
+              -0.6899999976158142,
+              0,
+              -0.6899999976158142
+            ],
+            [
+              0.6899999976158142,
+              0.6200000047683716,
+              0.6899999976158142
+            ]
+          ]
+        },
+        {
+          "geometry": "stone-crown-high",
+          "file": "stone-crown-high.glb",
+          "triangles": 324,
+          "bytes": 28192,
+          "sha256": "af1632e5bdf2097f05b365c20b2ab1bcccf5f71eb157664843f4672b812b1e76",
+          "bounds": [
+            [
+              -0.6899999976158142,
+              0,
+              -0.6899999976158142
+            ],
+            [
+              0.6899999976158142,
+              0.6200000047683716,
+              0.6899999976158142
+            ]
+          ]
+        }
+      ]
+    },
+    "lookout": {
+      "family": "towers",
+      "dimensions": [
+        1.55,
+        1.52,
+        1.55
+      ],
+      "ports": {
+        "bottom": [
+          0,
+          0,
+          0
+        ],
+        "top": [
+          0,
+          1.52,
+          0
+        ]
+      },
+      "rule": "Open timber gallery and hipped roof.",
+      "visual": [
+        -0.775,
+        -0.775,
+        0.775,
+        0.775
+      ],
+      "footprint": "solid",
+      "future": [],
+      "variants": [
+        {
+          "geometry": "lookout-low",
+          "file": "lookout-low.glb",
+          "triangles": 96,
+          "bytes": 9028,
+          "sha256": "04eaf9b98ef3855650cc873c1a45bc55f23cc112295305d48725c6ef8b8a7515",
+          "bounds": [
+            [
+              -0.7749999761581421,
+              0,
+              -0.7749999761581421
+            ],
+            [
+              0.7749999761581421,
+              1.5199999809265137,
+              0.7749999761581421
+            ]
+          ]
+        },
+        {
+          "geometry": "lookout-medium",
+          "file": "lookout-medium.glb",
+          "triangles": 108,
+          "bytes": 10036,
+          "sha256": "7161a5de776282ae30b68814f38041c9d8c32e5851b79b834472b9c41249879b",
+          "bounds": [
+            [
+              -0.7749999761581421,
+              0,
+              -0.7749999761581421
+            ],
+            [
+              0.7749999761581421,
+              1.5199999809265137,
+              0.7749999761581421
+            ]
+          ]
+        },
+        {
+          "geometry": "lookout-high",
+          "file": "lookout-high.glb",
+          "triangles": 120,
+          "bytes": 11044,
+          "sha256": "f5977b3554cd978ca8272c1fea68e947c623722ec3cbadf0a7588697d460770d",
+          "bounds": [
+            [
+              -0.7749999761581421,
+              0,
+              -0.7749999761581421
+            ],
+            [
+              0.7749999761581421,
+              1.5199999809265137,
+              0.7749999761581421
+            ]
+          ]
+        }
+      ]
+    },
+    "arch": {
+      "family": "gates",
+      "dimensions": [
+        1.54,
+        1.54,
+        0.59
+      ],
+      "ports": {
+        "left": [
+          -0.77,
+          0,
+          0
+        ],
+        "right": [
+          0.77,
+          0,
+          0
+        ],
+        "keystone": [
+          0,
+          1.54,
+          0
+        ]
+      },
+      "rule": "Meet flanking walls at spring piers. Opening 1.1",
+      "visual": [
+        -0.77,
+        -0.295,
+        0.77,
+        0.295
+      ],
+      "footprint": "portal, open below arch",
+      "future": [
+        [
+          -0.77,
+          -0.295,
+          -0.55,
+          0.295
+        ],
+        [
+          0.55,
+          -0.295,
+          0.77,
+          0.295
+        ]
+      ],
+      "variants": [
+        {
+          "geometry": "arch-low",
+          "file": "arch-low.glb",
+          "triangles": 156,
+          "bytes": 14064,
+          "sha256": "52def22378287d3ca5e4e6ee05cd3bb33623f32524b72aabb9161292927dfac0",
+          "bounds": [
+            [
+              -0.7699999809265137,
+              0,
+              -0.29499998688697815
+            ],
+            [
+              0.7699999809265137,
+              1.5399999618530273,
+              0.29499998688697815
+            ]
+          ]
+        },
+        {
+          "geometry": "arch-medium",
+          "file": "arch-medium.glb",
+          "triangles": 348,
+          "bytes": 30200,
+          "sha256": "d757038f5f367f0435fefc6094430295b8279a30c72bef8ceb144788d722694b",
+          "bounds": [
+            [
+              -0.7699999809265137,
+              0,
+              -0.29499998688697815
+            ],
+            [
+              0.7699999809265137,
+              1.5399999618530273,
+              0.29499998688697815
+            ]
+          ]
+        },
+        {
+          "geometry": "arch-high",
+          "file": "arch-high.glb",
+          "triangles": 444,
+          "bytes": 38264,
+          "sha256": "8be59994e073e79b59c78c78c036d9072864dd233092603871e231f242a56c0d",
+          "bounds": [
+            [
+              -0.7699999809265137,
+              0,
+              -0.29499998688697815
+            ],
+            [
+              0.7699999809265137,
+              1.5399999618530273,
+              0.29499998688697815
+            ]
+          ]
+        }
+      ]
+    },
+    "wide-arch": {
+      "family": "gates",
+      "dimensions": [
+        1.99,
+        1.54,
+        0.59
+      ],
+      "ports": {
+        "left": [
+          -0.995,
+          0,
+          0
+        ],
+        "right": [
+          0.995,
+          0,
+          0
+        ],
+        "keystone": [
+          0,
+          1.54,
+          0
+        ]
+      },
+      "rule": "Meet flanking walls at spring piers. Opening 1.55",
+      "visual": [
+        -0.995,
+        -0.295,
+        0.995,
+        0.295
+      ],
+      "footprint": "portal, open below arch",
+      "future": [
+        [
+          -0.995,
+          -0.295,
+          -0.775,
+          0.295
+        ],
+        [
+          0.775,
+          -0.295,
+          0.995,
+          0.295
+        ]
+      ],
+      "variants": [
+        {
+          "geometry": "wide-arch-low",
+          "file": "wide-arch-low.glb",
+          "triangles": 156,
+          "bytes": 14076,
+          "sha256": "ed33a148a4fb7902d4f97060e62bef2eca1083a29e03086082708055a971acea",
+          "bounds": [
+            [
+              -0.9950000047683716,
+              0,
+              -0.29499998688697815
+            ],
+            [
+              0.9950000047683716,
+              1.5399999618530273,
+              0.29499998688697815
+            ]
+          ]
+        },
+        {
+          "geometry": "wide-arch-medium",
+          "file": "wide-arch-medium.glb",
+          "triangles": 348,
+          "bytes": 30212,
+          "sha256": "0ea6e955740030411db935eea708b9e40afa4e8d539c04202a65604c3477f6fb",
+          "bounds": [
+            [
+              -0.9950000047683716,
+              0,
+              -0.29499998688697815
+            ],
+            [
+              0.9950000047683716,
+              1.5399999618530273,
+              0.29499998688697815
+            ]
+          ]
+        },
+        {
+          "geometry": "wide-arch-high",
+          "file": "wide-arch-high.glb",
+          "triangles": 444,
+          "bytes": 38272,
+          "sha256": "f3b812a84ad5a6be89815337d475fcc0c00bae3286b96218fcb74ef942ab8776",
+          "bounds": [
+            [
+              -0.9950000047683716,
+              0,
+              -0.29499998688697815
+            ],
+            [
+              0.9950000047683716,
+              1.5399999618530273,
+              0.29499998688697815
+            ]
+          ]
+        }
+      ]
+    },
+    "gate-flank": {
+      "family": "gates",
+      "dimensions": [
+        0.58,
+        1.54,
+        0.775
+      ],
+      "ports": {
+        "bottom": [
+          0,
+          0,
+          0
+        ],
+        "top": [
+          0,
+          1.54,
+          0
+        ]
+      },
+      "rule": "Offset center 0.075 outward from an arch end socket, crown at y=1.54.",
+      "visual": [
+        -0.29,
+        -0.3875,
+        0.29,
+        0.3875
+      ],
+      "footprint": "solid",
+      "future": [
+        [
+          -0.29,
+          -0.3875,
+          0.29,
+          0.3875
+        ]
+      ],
+      "variants": [
+        {
+          "geometry": "gate-flank-low",
+          "file": "gate-flank-low.glb",
+          "triangles": 36,
+          "bytes": 3996,
+          "sha256": "c843845535cc1d436111571c7123828c84b2d0e0529560cac0e186aceb9ca1b3",
+          "bounds": [
+            [
+              -0.28999999165534973,
+              0,
+              -0.38749998807907104
+            ],
+            [
+              0.28999999165534973,
+              1.5399999618530273,
+              0.38749998807907104
+            ]
+          ]
+        },
+        {
+          "geometry": "gate-flank-medium",
+          "file": "gate-flank-medium.glb",
+          "triangles": 72,
+          "bytes": 7024,
+          "sha256": "93d0d6543b041604b8e0a79e1623768348b239052374211d719d72121323799a",
+          "bounds": [
+            [
+              -0.28999999165534973,
+              0,
+              -0.38749998807907104
+            ],
+            [
+              0.28999999165534973,
+              1.5399999618530273,
+              0.38749998807907104
+            ]
+          ]
+        },
+        {
+          "geometry": "gate-flank-high",
+          "file": "gate-flank-high.glb",
+          "triangles": 144,
+          "bytes": 13072,
+          "sha256": "942de38a0e6c42effc49049bba0c400860db4d90814de6d1b237c6739d975cda",
+          "bounds": [
+            [
+              -0.28999999165534973,
+              0,
+              -0.38749998807907104
+            ],
+            [
+              0.28999999165534973,
+              1.5399999618530273,
+              0.38749998807907104
+            ]
+          ]
+        }
+      ]
+    },
+    "gate-stump": {
+      "family": "gates",
+      "dimensions": [
+        0.63,
+        1.21,
+        0.64
+      ],
+      "ports": {
+        "base": [
+          0,
+          0,
+          0
+        ]
+      },
+      "rule": "Mirror around a ruined entry.",
+      "visual": [
+        -0.28,
+        -0.32,
+        0.35,
+        0.32
+      ],
+      "footprint": "solid",
+      "future": [
+        [
+          -0.28,
+          -0.32,
+          0.35,
+          0.32
+        ]
+      ],
+      "variants": [
+        {
+          "geometry": "gate-stump-low",
+          "file": "gate-stump-low.glb",
+          "triangles": 36,
+          "bytes": 3992,
+          "sha256": "6d6f669ccea68a3e0373ecd961d415116bada63fb267663153ffa2922e8c4b02",
+          "bounds": [
+            [
+              -0.2800000011920929,
+              0,
+              -0.3199999928474426
+            ],
+            [
+              0.3499999940395355,
+              1.2100000381469727,
+              0.3199999928474426
+            ]
+          ]
+        },
+        {
+          "geometry": "gate-stump-medium",
+          "file": "gate-stump-medium.glb",
+          "triangles": 48,
+          "bytes": 5004,
+          "sha256": "86a954be01901fc47dc27fc4eb7492bbbe4153717e26f85f411b94b5e2d9f6c9",
+          "bounds": [
+            [
+              -0.2800000011920929,
+              0,
+              -0.3199999928474426
+            ],
+            [
+              0.3499999940395355,
+              1.2100000381469727,
+              0.3199999928474426
+            ]
+          ]
+        },
+        {
+          "geometry": "gate-stump-high",
+          "file": "gate-stump-high.glb",
+          "triangles": 60,
+          "bytes": 6008,
+          "sha256": "bc579dff9ae053ec13b40f3647c30d6b8d572b84a7b9bdc8bdfc224debb0253e",
+          "bounds": [
+            [
+              -0.2800000011920929,
+              0,
+              -0.3199999928474426
+            ],
+            [
+              0.3499999940395355,
+              1.2100000381469727,
+              0.3199999928474426
+            ]
+          ]
+        }
+      ]
+    },
+    "bay-small": {
+      "family": "buildings",
+      "dimensions": [
+        0.8,
+        1,
+        1.33
+      ],
+      "ports": {
+        "left": [
+          -0.4,
+          0,
+          0
+        ],
+        "right": [
+          0.4,
+          0,
+          0
+        ],
+        "eaves": [
+          0,
+          1,
+          0
+        ]
+      },
+      "rule": "Foundation and plaster bay. Match roof size.",
+      "visual": [
+        -0.4,
+        -0.665,
+        0.4,
+        0.665
+      ],
+      "footprint": "solid",
+      "future": [
+        [
+          -0.4,
+          -0.665,
+          0.4,
+          0.665
+        ]
+      ],
+      "variants": [
+        {
+          "geometry": "bay-small-low",
+          "file": "bay-small-low.glb",
+          "triangles": 24,
+          "bytes": 2960,
+          "sha256": "9caf10f54a25fd0a0c05d87d26ee930152ff7a2f496dc5205b3859590c0f9877",
+          "bounds": [
+            [
+              -0.4000000059604645,
+              0,
+              -0.6650000214576721
+            ],
+            [
+              0.4000000059604645,
+              1,
+              0.6650000214576721
+            ]
+          ]
+        },
+        {
+          "geometry": "bay-small-medium",
+          "file": "bay-small-medium.glb",
+          "triangles": 36,
+          "bytes": 3976,
+          "sha256": "8629ed6d0164c3955c4f4c52619e0610e0c7f06749320866ae3ace806b382d58",
+          "bounds": [
+            [
+              -0.4000000059604645,
+              0,
+              -0.6650000214576721
+            ],
+            [
+              0.4000000059604645,
+              1,
+              0.6650000214576721
+            ]
+          ]
+        },
+        {
+          "geometry": "bay-small-high",
+          "file": "bay-small-high.glb",
+          "triangles": 48,
+          "bytes": 4980,
+          "sha256": "8034665a6896ffaa7da354204ce27024589f9f82cc3653618980cdaacdd9f9b9",
+          "bounds": [
+            [
+              -0.4000000059604645,
+              0,
+              -0.6650000214576721
+            ],
+            [
+              0.4000000059604645,
+              1,
+              0.6650000214576721
+            ]
+          ]
+        }
+      ]
+    },
+    "roof-small": {
+      "family": "buildings",
+      "dimensions": [
+        0.8,
+        0.704069,
+        1.4364
+      ],
+      "ports": {
+        "left": [
+          -0.4,
+          0,
+          0
+        ],
+        "right": [
+          0.4,
+          0,
+          0
+        ]
+      },
+      "rule": "Gabled roof on matching bay. Ridge along X.",
+      "visual": [
+        -0.4,
+        -0.7182,
+        0.4,
+        0.7182
+      ],
+      "footprint": "solid",
+      "future": [],
+      "variants": [
+        {
+          "geometry": "roof-small-low",
+          "file": "roof-small-low.glb",
+          "triangles": 44,
+          "bytes": 4664,
+          "sha256": "d7aabe096d63ad01a3aed30a4e4cb252775c87c1fe7817695485c1ff36ddfaef",
+          "bounds": [
+            [
+              -0.4000000059604645,
+              0,
+              -0.7182000279426575
+            ],
+            [
+              0.4000000059604645,
+              0.7040687799453735,
+              0.7182000279426575
+            ]
+          ]
+        },
+        {
+          "geometry": "roof-small-medium",
+          "file": "roof-small-medium.glb",
+          "triangles": 68,
+          "bytes": 6684,
+          "sha256": "4c662158fe988455ff0d8ed01b60e3032c39329e129d93223d9b5f94ad7b2c26",
+          "bounds": [
+            [
+              -0.4000000059604645,
+              0,
+              -0.7182000279426575
+            ],
+            [
+              0.4000000059604645,
+              0.7040687799453735,
+              0.7182000279426575
+            ]
+          ]
+        },
+        {
+          "geometry": "roof-small-high",
+          "file": "roof-small-high.glb",
+          "triangles": 116,
+          "bytes": 10712,
+          "sha256": "f243491ea772cf9951a4871b978a11ecb7e4204f064238d1756c4e9c102291d0",
+          "bounds": [
+            [
+              -0.4000000059604645,
+              0,
+              -0.7182000279426575
+            ],
+            [
+              0.4000000059604645,
+              0.7040687799453735,
+              0.7182000279426575
+            ]
+          ]
+        }
+      ]
+    },
+    "bay-large": {
+      "family": "buildings",
+      "dimensions": [
+        0.8,
+        1,
+        1.83
+      ],
+      "ports": {
+        "left": [
+          -0.4,
+          0,
+          0
+        ],
+        "right": [
+          0.4,
+          0,
+          0
+        ],
+        "eaves": [
+          0,
+          1,
+          0
+        ]
+      },
+      "rule": "Foundation and plaster bay. Match roof size.",
+      "visual": [
+        -0.4,
+        -0.915,
+        0.4,
+        0.915
+      ],
+      "footprint": "solid",
+      "future": [
+        [
+          -0.4,
+          -0.915,
+          0.4,
+          0.915
+        ]
+      ],
+      "variants": [
+        {
+          "geometry": "bay-large-low",
+          "file": "bay-large-low.glb",
+          "triangles": 24,
+          "bytes": 2960,
+          "sha256": "115d64e8d0efab3e5d343a5ea55957b77435b82e9e360c324985a134e9db1413",
+          "bounds": [
+            [
+              -0.4000000059604645,
+              0,
+              -0.9150000214576721
+            ],
+            [
+              0.4000000059604645,
+              1,
+              0.9150000214576721
+            ]
+          ]
+        },
+        {
+          "geometry": "bay-large-medium",
+          "file": "bay-large-medium.glb",
+          "triangles": 36,
+          "bytes": 3976,
+          "sha256": "b1e8c5dd04fb4ea717990bb8b39a99302295d5169db165e410da2f76ff23ae04",
+          "bounds": [
+            [
+              -0.4000000059604645,
+              0,
+              -0.9150000214576721
+            ],
+            [
+              0.4000000059604645,
+              1,
+              0.9150000214576721
+            ]
+          ]
+        },
+        {
+          "geometry": "bay-large-high",
+          "file": "bay-large-high.glb",
+          "triangles": 48,
+          "bytes": 4980,
+          "sha256": "eb242d3bfc06c5e82f697faa879dbbd7123ef67eb159db7e74ea13df1e31be44",
+          "bounds": [
+            [
+              -0.4000000059604645,
+              0,
+              -0.9150000214576721
+            ],
+            [
+              0.4000000059604645,
+              1,
+              0.9150000214576721
+            ]
+          ]
+        }
+      ]
+    },
+    "roof-large": {
+      "family": "buildings",
+      "dimensions": [
+        0.8,
+        0.927509,
+        2.0064
+      ],
+      "ports": {
+        "left": [
+          -0.4,
+          0,
+          0
+        ],
+        "right": [
+          0.4,
+          0,
+          0
+        ]
+      },
+      "rule": "Gabled roof on matching bay. Ridge along X.",
+      "visual": [
+        -0.4,
+        -1.0032,
+        0.4,
+        1.0032
+      ],
+      "footprint": "solid",
+      "future": [],
+      "variants": [
+        {
+          "geometry": "roof-large-low",
+          "file": "roof-large-low.glb",
+          "triangles": 44,
+          "bytes": 4664,
+          "sha256": "925db14313095c264a4a011044a547d1e264fab8f0f05506fe38cab78e582987",
+          "bounds": [
+            [
+              -0.4000000059604645,
+              0,
+              -1.0032000541687012
+            ],
+            [
+              0.4000000059604645,
+              0.9275087714195251,
+              1.0032000541687012
+            ]
+          ]
+        },
+        {
+          "geometry": "roof-large-medium",
+          "file": "roof-large-medium.glb",
+          "triangles": 68,
+          "bytes": 6684,
+          "sha256": "9803396824bd24366482827fc0b6a21affb3ea314e687c811b8dd4fe5f71e403",
+          "bounds": [
+            [
+              -0.4000000059604645,
+              0,
+              -1.0032000541687012
+            ],
+            [
+              0.4000000059604645,
+              0.9275087714195251,
+              1.0032000541687012
+            ]
+          ]
+        },
+        {
+          "geometry": "roof-large-high",
+          "file": "roof-large-high.glb",
+          "triangles": 116,
+          "bytes": 10712,
+          "sha256": "7cd376885bc65291368936b6310a59bdcb13e4effab573681f87875c90635ef9",
+          "bounds": [
+            [
+              -0.4000000059604645,
+              0,
+              -1.0032000541687012
+            ],
+            [
+              0.4000000059604645,
+              0.9275087714195251,
+              1.0032000541687012
+            ]
+          ]
+        }
+      ]
+    },
+    "post": {
+      "family": "buildings",
+      "dimensions": [
+        0.124,
+        0.998,
+        0.124
+      ],
+      "ports": {
+        "bottom": [
+          0,
+          0,
+          0
+        ],
+        "top": [
+          0,
+          0.998,
+          0
+        ]
+      },
+      "rule": "Timber corner or seam on the bay grid.",
+      "visual": [
+        -0.062,
+        -0.062,
+        0.062,
+        0.062
+      ],
+      "footprint": "detail",
+      "future": [],
+      "variants": [
+        {
+          "geometry": "post-low",
+          "file": "post-low.glb",
+          "triangles": 24,
+          "bytes": 2968,
+          "sha256": "09710e64173280c45b4c6f17937745f9e48936eade0f3ffe2529fc863e889de1",
+          "bounds": [
+            [
+              -0.06199999898672104,
+              0,
+              -0.06199999898672104
+            ],
+            [
+              0.06199999898672104,
+              0.9980000257492065,
+              0.06199999898672104
+            ]
+          ]
+        },
+        {
+          "geometry": "post-medium",
+          "file": "post-medium.glb",
+          "triangles": 24,
+          "bytes": 2972,
+          "sha256": "c8179060562736fc9d26c566670e794c1c34374e9c223af65fe8626e7bae1784",
+          "bounds": [
+            [
+              -0.06199999898672104,
+              0,
+              -0.06199999898672104
+            ],
+            [
+              0.06199999898672104,
+              0.9980000257492065,
+              0.06199999898672104
+            ]
+          ]
+        },
+        {
+          "geometry": "post-high",
+          "file": "post-high.glb",
+          "triangles": 36,
+          "bytes": 3984,
+          "sha256": "4222160fff10b5dbf8a44b4ab9fa31d8f79c9d4559a65e82a2b5014b82db34ad",
+          "bounds": [
+            [
+              -0.06199999898672104,
+              0,
+              -0.06199999898672104
+            ],
+            [
+              0.06199999898672104,
+              0.9980000257492065,
+              0.06199999898672104
+            ]
+          ]
+        }
+      ]
+    },
+    "door": {
+      "family": "buildings",
+      "dimensions": [
+        0.45,
+        0.757,
+        0.225
+      ],
+      "ports": {
+        "sill": [
+          0,
+          0,
+          0
+        ]
+      },
+      "rule": "Center on a bay, outward +Z.",
+      "visual": [
+        -0.225,
+        -0.04,
+        0.225,
+        0.185
+      ],
+      "footprint": "detail",
+      "future": [],
+      "variants": [
+        {
+          "geometry": "door-low",
+          "file": "door-low.glb",
+          "triangles": 24,
+          "bytes": 2968,
+          "sha256": "8ce72bbb4f94f529340ca92078d0f569d111c6581d1c270974fa63b958512fd1",
+          "bounds": [
+            [
+              -0.22499999403953552,
+              0,
+              -0.03999999910593033
+            ],
+            [
+              0.22499999403953552,
+              0.7570000290870667,
+              0.1850000023841858
+            ]
+          ]
+        },
+        {
+          "geometry": "door-medium",
+          "file": "door-medium.glb",
+          "triangles": 48,
+          "bytes": 4992,
+          "sha256": "487c3409a0bb60b835d872097e7fcde193040a165e82b60bfddc3eb79edd2e3c",
+          "bounds": [
+            [
+              -0.22499999403953552,
+              0,
+              -0.03999999910593033
+            ],
+            [
+              0.22499999403953552,
+              0.7570000290870667,
+              0.1850000023841858
+            ]
+          ]
+        },
+        {
+          "geometry": "door-high",
+          "file": "door-high.glb",
+          "triangles": 84,
+          "bytes": 8016,
+          "sha256": "80f3b761b540b33688a3fa35e04accabcbec83f746d9c0d1be6d921174ccea8f",
+          "bounds": [
+            [
+              -0.22499999403953552,
+              0,
+              -0.03999999910593033
+            ],
+            [
+              0.22499999403953552,
+              0.7570000290870667,
+              0.1850000023841858
+            ]
+          ]
+        }
+      ]
+    },
+    "window": {
+      "family": "buildings",
+      "dimensions": [
+        0.341,
+        0.329,
+        0.085
+      ],
+      "ports": {
+        "sill": [
+          0,
+          0,
+          0
+        ]
+      },
+      "rule": "Seat on facade at sill height.",
+      "visual": [
+        -0.1705,
+        -0.0425,
+        0.1705,
+        0.0425
+      ],
+      "footprint": "detail",
+      "future": [],
+      "variants": [
+        {
+          "geometry": "window-low",
+          "file": "window-low.glb",
+          "triangles": 24,
+          "bytes": 2976,
+          "sha256": "ee5ee7c0bdd38a7a10c397c4d9301457273424743335b751699ed719b17673e3",
+          "bounds": [
+            [
+              -0.1704999953508377,
+              0,
+              -0.042500000447034836
+            ],
+            [
+              0.1704999953508377,
+              0.32899999618530273,
+              0.042500000447034836
+            ]
+          ]
+        },
+        {
+          "geometry": "window-medium",
+          "file": "window-medium.glb",
+          "triangles": 36,
+          "bytes": 3992,
+          "sha256": "6e089e82a934eacec327c22b74758e7c339e18785494f4b6f182e9c07df5a55b",
+          "bounds": [
+            [
+              -0.1704999953508377,
+              0,
+              -0.042500000447034836
+            ],
+            [
+              0.1704999953508377,
+              0.32899999618530273,
+              0.042500000447034836
+            ]
+          ]
+        },
+        {
+          "geometry": "window-high",
+          "file": "window-high.glb",
+          "triangles": 84,
+          "bytes": 8024,
+          "sha256": "ecf608bc09755cbc7d6eab37317b1c9b19ab6d545052593710f8c6392c656f75",
+          "bounds": [
+            [
+              -0.1704999953508377,
+              0,
+              -0.042500000447034836
+            ],
+            [
+              0.1704999953508377,
+              0.32899999618530273,
+              0.042500000447034836
+            ]
+          ]
+        }
+      ]
+    },
+    "flue": {
+      "family": "buildings",
+      "dimensions": [
+        0.261,
+        0.72,
+        0.27
+      ],
+      "ports": {
+        "bottom": [
+          0,
+          0,
+          0
+        ],
+        "top": [
+          0,
+          0.72,
+          0
+        ]
+      },
+      "rule": "Seat in roof near ridge.",
+      "visual": [
+        -0.1305,
+        -0.135,
+        0.1305,
+        0.135
+      ],
+      "footprint": "detail",
+      "future": [],
+      "variants": [
+        {
+          "geometry": "flue-low",
+          "file": "flue-low.glb",
+          "triangles": 24,
+          "bytes": 2968,
+          "sha256": "01a7372a869df1344bf5d03ffde0acd75a8ceeb1317c4eec16b37764b8e7a9bf",
+          "bounds": [
+            [
+              -0.13050000369548798,
+              0,
+              -0.13500000536441803
+            ],
+            [
+              0.13050000369548798,
+              0.7200000286102295,
+              0.13500000536441803
+            ]
+          ]
+        },
+        {
+          "geometry": "flue-medium",
+          "file": "flue-medium.glb",
+          "triangles": 36,
+          "bytes": 3988,
+          "sha256": "c7c3a8df15dda64fa61eb48717eb0b30d82587d9d3ebbc9582673f9db7eacb22",
+          "bounds": [
+            [
+              -0.13050000369548798,
+              0,
+              -0.13500000536441803
+            ],
+            [
+              0.13050000369548798,
+              0.7200000286102295,
+              0.13500000536441803
+            ]
+          ]
+        },
+        {
+          "geometry": "flue-high",
+          "file": "flue-high.glb",
+          "triangles": 48,
+          "bytes": 4992,
+          "sha256": "110245a25710966f46a992d6eae3f6ee099e81ac1a6219c580d064802643eaf9",
+          "bounds": [
+            [
+              -0.13050000369548798,
+              0,
+              -0.13500000536441803
+            ],
+            [
+              0.13050000369548798,
+              0.7200000286102295,
+              0.13500000536441803
+            ]
+          ]
+        }
+      ]
+    },
+    "footing": {
+      "family": "ruins",
+      "dimensions": [
+        0.8,
+        0.298,
+        0.26
+      ],
+      "ports": {
+        "left": [
+          -0.4,
+          0,
+          0
+        ],
+        "right": [
+          0.4,
+          0,
+          0
+        ]
+      },
+      "rule": "Repeat on the same 0.8-tile bay grid.",
+      "visual": [
+        -0.4,
+        -0.13,
+        0.4,
+        0.13
+      ],
+      "footprint": "solid",
+      "future": [
+        [
+          -0.4,
+          -0.13,
+          0.4,
+          0.13
+        ]
+      ],
+      "variants": [
+        {
+          "geometry": "footing-low",
+          "file": "footing-low.glb",
+          "triangles": 24,
+          "bytes": 2972,
+          "sha256": "a8e74b1dcadd38dbed0d262ce1f658f55583d6501e1365cd1fa1aa394e2426a5",
+          "bounds": [
+            [
+              -0.4000000059604645,
+              0,
+              -0.12999999523162842
+            ],
+            [
+              0.4000000059604645,
+              0.2980000078678131,
+              0.12999999523162842
+            ]
+          ]
+        },
+        {
+          "geometry": "footing-medium",
+          "file": "footing-medium.glb",
+          "triangles": 36,
+          "bytes": 3992,
+          "sha256": "b326f13b280fad484aef97252b416762f24295bcca7305fe7de7e8fa8a59806f",
+          "bounds": [
+            [
+              -0.4000000059604645,
+              0,
+              -0.12999999523162842
+            ],
+            [
+              0.4000000059604645,
+              0.2980000078678131,
+              0.12999999523162842
+            ]
+          ]
+        },
+        {
+          "geometry": "footing-high",
+          "file": "footing-high.glb",
+          "triangles": 48,
+          "bytes": 4996,
+          "sha256": "c582f1a12ff166b39dc0d912a0c67d7106a57592ad41b9ec0300e0f917059926",
+          "bounds": [
+            [
+              -0.4000000059604645,
+              0,
+              -0.12999999523162842
+            ],
+            [
+              0.4000000059604645,
+              0.2980000078678131,
+              0.12999999523162842
+            ]
+          ]
+        }
+      ]
+    },
+    "broken-post": {
+      "family": "ruins",
+      "dimensions": [
+        0.57,
+        1.05,
+        0.57
+      ],
+      "ports": {
+        "base": [
+          0,
+          0,
+          0
+        ]
+      },
+      "rule": "Set on a foundation corner or isolated.",
+      "visual": [
+        -0.285,
+        -0.285,
+        0.285,
+        0.285
+      ],
+      "footprint": "solid",
+      "future": [
+        [
+          -0.285,
+          -0.285,
+          0.285,
+          0.285
+        ]
+      ],
+      "variants": [
+        {
+          "geometry": "broken-post-low",
+          "file": "broken-post-low.glb",
+          "triangles": 24,
+          "bytes": 2980,
+          "sha256": "8def84afcf98bbff476530451fb5dcb78293aff8ad7c150a4851174c32e8f15e",
+          "bounds": [
+            [
+              -0.2849999964237213,
+              0,
+              -0.2849999964237213
+            ],
+            [
+              0.2849999964237213,
+              1.0499999523162842,
+              0.2849999964237213
+            ]
+          ]
+        },
+        {
+          "geometry": "broken-post-medium",
+          "file": "broken-post-medium.glb",
+          "triangles": 36,
+          "bytes": 3996,
+          "sha256": "156a820dfe90bc16d904743c05809fc6ac4240a2d0261695677e793749d7252d",
+          "bounds": [
+            [
+              -0.2849999964237213,
+              0,
+              -0.2849999964237213
+            ],
+            [
+              0.2849999964237213,
+              1.0499999523162842,
+              0.2849999964237213
+            ]
+          ]
+        },
+        {
+          "geometry": "broken-post-high",
+          "file": "broken-post-high.glb",
+          "triangles": 48,
+          "bytes": 5004,
+          "sha256": "cb299b99d2d27595fe5c52deb565764145b5248ae83425aa926fdc5ce258dd76",
+          "bounds": [
+            [
+              -0.2849999964237213,
+              0,
+              -0.2849999964237213
+            ],
+            [
+              0.2849999964237213,
+              1.0499999523162842,
+              0.2849999964237213
+            ]
+          ]
+        }
+      ]
+    },
+    "fall": {
+      "family": "ruins",
+      "dimensions": [
+        0.81,
+        0.305,
+        0.636
+      ],
+      "ports": {
+        "base": [
+          0,
+          0,
+          0
+        ]
+      },
+      "rule": "Rotate and cluster below exposed ends.",
+      "visual": [
+        -0.42,
+        -0.305,
+        0.39,
+        0.331
+      ],
+      "footprint": "debris",
+      "future": [
+        [
+          -0.42,
+          -0.305,
+          0.39,
+          0.331
+        ]
+      ],
+      "variants": [
+        {
+          "geometry": "fall-low",
+          "file": "fall-low.glb",
+          "triangles": 36,
+          "bytes": 3980,
+          "sha256": "5958c11304db2a48fcdc07bb514fcb235668baadc2f3d08a2329d9a239156be3",
+          "bounds": [
+            [
+              -0.41999998688697815,
+              0,
+              -0.3050000071525574
+            ],
+            [
+              0.38999998569488525,
+              0.3050000071525574,
+              0.3310000002384186
+            ]
+          ]
+        },
+        {
+          "geometry": "fall-medium",
+          "file": "fall-medium.glb",
+          "triangles": 48,
+          "bytes": 4992,
+          "sha256": "0b53ad0fb4ccf06a4a74d18f83978d83be22b22c26298c7f7d517afb58d145a2",
+          "bounds": [
+            [
+              -0.41999998688697815,
+              0,
+              -0.3050000071525574
+            ],
+            [
+              0.38999998569488525,
+              0.3050000071525574,
+              0.3310000002384186
+            ]
+          ]
+        },
+        {
+          "geometry": "fall-high",
+          "file": "fall-high.glb",
+          "triangles": 60,
+          "bytes": 6000,
+          "sha256": "695b516e8f199cd58209eefd3d11b979fc97d524ec223223901b435c2f8e065f",
+          "bounds": [
+            [
+              -0.41999998688697815,
+              0,
+              -0.3050000071525574
+            ],
+            [
+              0.38999998569488525,
+              0.3050000071525574,
+              0.3310000002384186
+            ]
+          ]
+        }
+      ]
+    },
+    "plank": {
+      "family": "bridges",
+      "dimensions": [
+        1,
+        0.781,
+        1.156
+      ],
+      "ports": {
+        "left": [
+          -0.5,
+          0.48,
+          0
+        ],
+        "right": [
+          0.5,
+          0.48,
+          0
+        ]
+      },
+      "rule": "Repeat one tile. Install supports at seams.",
+      "visual": [
+        -0.5,
+        -0.578,
+        0.5,
+        0.578
+      ],
+      "footprint": "deck, no traversal",
+      "future": [
+        [
+          -0.5,
+          -0.578,
+          0.5,
+          0.578
+        ]
+      ],
+      "variants": [
+        {
+          "geometry": "plank-low",
+          "file": "plank-low.glb",
+          "triangles": 96,
+          "bytes": 8988,
+          "sha256": "cfa1f7301569181a96563882ff32cd2145ff94fd949224f8003c23947e346889",
+          "bounds": [
+            [
+              -0.5,
+              0,
+              -0.578000009059906
+            ],
+            [
+              0.5,
+              0.781000018119812,
+              0.578000009059906
+            ]
+          ]
+        },
+        {
+          "geometry": "plank-medium",
+          "file": "plank-medium.glb",
+          "triangles": 120,
+          "bytes": 11008,
+          "sha256": "4f4555a5fa2ea5b67641bcdbfb78d4988de7930bde4761bd1854e71bfd8bb409",
+          "bounds": [
+            [
+              -0.5,
+              0,
+              -0.578000009059906
+            ],
+            [
+              0.5,
+              0.781000018119812,
+              0.578000009059906
+            ]
+          ]
+        },
+        {
+          "geometry": "plank-high",
+          "file": "plank-high.glb",
+          "triangles": 168,
+          "bytes": 15040,
+          "sha256": "07c8eef0e1ebc6bc287beac516bb7396a8ccc42b5ee220b8207f17408c250420",
+          "bounds": [
+            [
+              -0.5,
+              0,
+              -0.578000009059906
+            ],
+            [
+              0.5,
+              0.781000018119812,
+              0.578000009059906
+            ]
+          ]
+        }
+      ]
+    },
+    "timber-bent": {
+      "family": "bridges",
+      "dimensions": [
+        0.18,
+        0.84,
+        1.23
+      ],
+      "ports": {
+        "bottom": [
+          0,
+          0,
+          0
+        ],
+        "top": [
+          0,
+          0.84,
+          0
+        ]
+      },
+      "rule": "At each deck boundary including both ends.",
+      "visual": [
+        -0.09,
+        -0.615,
+        0.09,
+        0.615
+      ],
+      "footprint": "support",
+      "future": [
+        [
+          -0.09,
+          -0.615,
+          0.09,
+          0.615
+        ]
+      ],
+      "variants": [
+        {
+          "geometry": "timber-bent-low",
+          "file": "timber-bent-low.glb",
+          "triangles": 36,
+          "bytes": 3996,
+          "sha256": "ab21c7b89c6993c748c74053d2d3dd70eba4251be1011e939b73d089a2a23b52",
+          "bounds": [
+            [
+              -0.09000000357627869,
+              0,
+              -0.6150000095367432
+            ],
+            [
+              0.09000000357627869,
+              0.8399999737739563,
+              0.6150000095367432
+            ]
+          ]
+        },
+        {
+          "geometry": "timber-bent-medium",
+          "file": "timber-bent-medium.glb",
+          "triangles": 60,
+          "bytes": 6016,
+          "sha256": "69f1f61d4fa595b43af404a0f61aa4210261b42e3b2079e248a62acf6772f23a",
+          "bounds": [
+            [
+              -0.09000000357627869,
+              0,
+              -0.6150000095367432
+            ],
+            [
+              0.09000000357627869,
+              0.8399999737739563,
+              0.6150000095367432
+            ]
+          ]
+        },
+        {
+          "geometry": "timber-bent-high",
+          "file": "timber-bent-high.glb",
+          "triangles": 72,
+          "bytes": 7020,
+          "sha256": "8a9a56581ccf540de905ce30630ad452b5768adb83b7bff897bb19d6e2369894",
+          "bounds": [
+            [
+              -0.09000000357627869,
+              0,
+              -0.6150000095367432
+            ],
+            [
+              0.09000000357627869,
+              0.8399999737739563,
+              0.6150000095367432
+            ]
+          ]
+        }
+      ]
+    },
+    "timber-end": {
+      "family": "bridges",
+      "dimensions": [
+        0.78,
+        0.55,
+        1.172
+      ],
+      "ports": {
+        "deck": [
+          -0.39,
+          0.48,
+          0
+        ],
+        "ground": [
+          0.39,
+          0,
+          0
+        ]
+      },
+      "rule": "Low end points toward +X. Rotate opposite ramp by pi.",
+      "visual": [
+        -0.39,
+        -0.586,
+        0.39,
+        0.586
+      ],
+      "footprint": "approach",
+      "future": [
+        [
+          -0.39,
+          -0.586,
+          0.39,
+          0.586
+        ]
+      ],
+      "variants": [
+        {
+          "geometry": "timber-end-low",
+          "file": "timber-end-low.glb",
+          "triangles": 36,
+          "bytes": 3992,
+          "sha256": "dbe85e08ac37c0f2e12103caa19440098e84e42c8010b4db3415647fb4301f02",
+          "bounds": [
+            [
+              -0.38999998569488525,
+              0,
+              -0.5860000252723694
+            ],
+            [
+              0.38999998569488525,
+              0.550000011920929,
+              0.5860000252723694
+            ]
+          ]
+        },
+        {
+          "geometry": "timber-end-medium",
+          "file": "timber-end-medium.glb",
+          "triangles": 72,
+          "bytes": 7020,
+          "sha256": "01a2492ec24f210f383abbbf6a0b70c0168667aa99172f4d6a7b511153355fbc",
+          "bounds": [
+            [
+              -0.38999998569488525,
+              0,
+              -0.5860000252723694
+            ],
+            [
+              0.38999998569488525,
+              0.550000011920929,
+              0.5860000252723694
+            ]
+          ]
+        },
+        {
+          "geometry": "timber-end-high",
+          "file": "timber-end-high.glb",
+          "triangles": 84,
+          "bytes": 8028,
+          "sha256": "0aece0e38458d8001aa3452022f871f488efd82d60de2a6f9912bbadca49d431",
+          "bounds": [
+            [
+              -0.38999998569488525,
+              0,
+              -0.5860000252723694
+            ],
+            [
+              0.38999998569488525,
+              0.550000011920929,
+              0.5860000252723694
+            ]
+          ]
+        }
+      ]
+    },
+    "span": {
+      "family": "bridges",
+      "dimensions": [
+        1,
+        0.718,
+        1.171
+      ],
+      "ports": {
+        "left": [
+          -0.5,
+          0.48,
+          0
+        ],
+        "right": [
+          0.5,
+          0.48,
+          0
+        ]
+      },
+      "rule": "Repeat one tile. Install supports at seams.",
+      "visual": [
+        -0.5,
+        -0.5855,
+        0.5,
+        0.5855
+      ],
+      "footprint": "deck, no traversal",
+      "future": [
+        [
+          -0.5,
+          -0.5855,
+          0.5,
+          0.5855
+        ]
+      ],
+      "variants": [
+        {
+          "geometry": "span-low",
+          "file": "span-low.glb",
+          "triangles": 104,
+          "bytes": 9664,
+          "sha256": "d9668e452cdc45c309818e3c24bb62f7b7684d89756fd38b7bc8059ddaeed709",
+          "bounds": [
+            [
+              -0.5,
+              0,
+              -0.5855000019073486
+            ],
+            [
+              0.5,
+              0.7179999947547913,
+              0.5855000019073486
+            ]
+          ]
+        },
+        {
+          "geometry": "span-medium",
+          "file": "span-medium.glb",
+          "triangles": 116,
+          "bytes": 10672,
+          "sha256": "5a272f894b80733d384926b148c631c616f661813609de90f94421810f63be8f",
+          "bounds": [
+            [
+              -0.5,
+              0,
+              -0.5855000019073486
+            ],
+            [
+              0.5,
+              0.7179999947547913,
+              0.5855000019073486
+            ]
+          ]
+        },
+        {
+          "geometry": "span-high",
+          "file": "span-high.glb",
+          "triangles": 152,
+          "bytes": 13696,
+          "sha256": "0648229107036f94eaed8d561a26d4b935631ce2eedd418bb1887738d9cb3338",
+          "bounds": [
+            [
+              -0.5,
+              0,
+              -0.5855000019073486
+            ],
+            [
+              0.5,
+              0.7179999947547913,
+              0.5855000019073486
+            ]
+          ]
+        }
+      ]
+    },
+    "abutment": {
+      "family": "bridges",
+      "dimensions": [
+        0.18,
+        0.84,
+        1.23
+      ],
+      "ports": {
+        "bottom": [
+          0,
+          0,
+          0
+        ],
+        "top": [
+          0,
+          0.84,
+          0
+        ]
+      },
+      "rule": "At each deck boundary including both ends.",
+      "visual": [
+        -0.09,
+        -0.615,
+        0.09,
+        0.615
+      ],
+      "footprint": "support",
+      "future": [
+        [
+          -0.09,
+          -0.615,
+          0.09,
+          0.615
+        ]
+      ],
+      "variants": [
+        {
+          "geometry": "abutment-low",
+          "file": "abutment-low.glb",
+          "triangles": 36,
+          "bytes": 3988,
+          "sha256": "df7adc653caee1de45438d4712ef19c98d4e120dcdf32497113d36ad592d9367",
+          "bounds": [
+            [
+              -0.09000000357627869,
+              0,
+              -0.6150000095367432
+            ],
+            [
+              0.09000000357627869,
+              0.8399999737739563,
+              0.6150000095367432
+            ]
+          ]
+        },
+        {
+          "geometry": "abutment-medium",
+          "file": "abutment-medium.glb",
+          "triangles": 60,
+          "bytes": 6008,
+          "sha256": "b4412ffb40000f8117620ad6f4ec42af389b9d605415dea9685df8acbfb94ec7",
+          "bounds": [
+            [
+              -0.09000000357627869,
+              0,
+              -0.6150000095367432
+            ],
+            [
+              0.09000000357627869,
+              0.8399999737739563,
+              0.6150000095367432
+            ]
+          ]
+        },
+        {
+          "geometry": "abutment-high",
+          "file": "abutment-high.glb",
+          "triangles": 72,
+          "bytes": 7016,
+          "sha256": "e73fa4a688133f9720f2246409b5517e470a95842c1a449ac2b3ce5327af00d2",
+          "bounds": [
+            [
+              -0.09000000357627869,
+              0,
+              -0.6150000095367432
+            ],
+            [
+              0.09000000357627869,
+              0.8399999737739563,
+              0.6150000095367432
+            ]
+          ]
+        }
+      ]
+    },
+    "stone-end": {
+      "family": "bridges",
+      "dimensions": [
+        0.78,
+        0.55,
+        1.172
+      ],
+      "ports": {
+        "deck": [
+          -0.39,
+          0.48,
+          0
+        ],
+        "ground": [
+          0.39,
+          0,
+          0
+        ]
+      },
+      "rule": "Low end points toward +X. Rotate opposite ramp by pi.",
+      "visual": [
+        -0.39,
+        -0.586,
+        0.39,
+        0.586
+      ],
+      "footprint": "approach",
+      "future": [
+        [
+          -0.39,
+          -0.586,
+          0.39,
+          0.586
+        ]
+      ],
+      "variants": [
+        {
+          "geometry": "stone-end-low",
+          "file": "stone-end-low.glb",
+          "triangles": 36,
+          "bytes": 3992,
+          "sha256": "07429af7580b287a2e979b7dec5eac808ce7720027992f659d0b7342300d5f0b",
+          "bounds": [
+            [
+              -0.38999998569488525,
+              0,
+              -0.5860000252723694
+            ],
+            [
+              0.38999998569488525,
+              0.550000011920929,
+              0.5860000252723694
+            ]
+          ]
+        },
+        {
+          "geometry": "stone-end-medium",
+          "file": "stone-end-medium.glb",
+          "triangles": 72,
+          "bytes": 7016,
+          "sha256": "5b9b707fe3bbf8bd54751452258f0df03cae5a94c16dd4bd045e8d01e1663484",
+          "bounds": [
+            [
+              -0.38999998569488525,
+              0,
+              -0.5860000252723694
+            ],
+            [
+              0.38999998569488525,
+              0.550000011920929,
+              0.5860000252723694
+            ]
+          ]
+        },
+        {
+          "geometry": "stone-end-high",
+          "file": "stone-end-high.glb",
+          "triangles": 84,
+          "bytes": 8024,
+          "sha256": "356d5b826c9574f2d5413cdc8d54ba5d9a22313a5dc6b6955b4a81ca3e91f11c",
+          "bounds": [
+            [
+              -0.38999998569488525,
+              0,
+              -0.5860000252723694
+            ],
+            [
+              0.38999998569488525,
+              0.550000011920929,
+              0.5860000252723694
+            ]
+          ]
+        }
+      ]
+    }
+  }
+}
