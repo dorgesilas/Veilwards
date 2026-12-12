@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Veilwards · P03 · Road readability</title>
+<style>
+*{box-sizing:border-box}html{color-scheme:dark;background:#101b23;color:#eef1e6;font:16px/1.62 system-ui}
+body{margin:0}main{width:min(1160px,94%);margin:auto;overflow-wrap:anywhere}header,nav,.bar,.actions{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+header{justify-content:space-between;padding:24px 0;border-bottom:1px solid #384850}header b{letter-spacing:4px;font:600 19px Georgia;letter-spacing:3px}nav{gap:22px}nav a{font-size:14px;color:#e0eadf}
+a{color:#ecc786;text-underline-offset:4px}a:hover{color:white}h1,h2{font:normal clamp(36px,5.6vw,70px)/1.1 Georgia,serif;margin:8px 0 20px}h2{font-size:clamp(32px,4vw,46px)}h3{font-size:21px;font-weight:550;margin:25px 0 10px;color:#e8cf9e}
+section{padding:34px 0;border-bottom:1px solid #364952}small{color:#d2bc8c;letter-spacing:2.5px;font-size:12px;text-transform:uppercase;font-weight:600}
+p{max-width:890px;color:#ccd6d7;margin:12px 0 20px}strong{color:#f4efde}
+button,.actions a{cursor:pointer;font:600 14px system-ui;padding:12px 16px;text-decoration:none;border:1px solid #3e545e;border-radius:7px;color:#ecf0e5;background:#20313c}
+.actions a:first-child,button[aria-pressed=true]{color:#182832;background:#e9ca91}button:hover,.actions a:hover{border-color:#d9b67d}
+.bar{gap:6px;margin:15px 0}.bar button{font-size:13px;padding:8px 12px}
+figure{margin:14px 0 0}#pair{--x:42%;position:relative;isolation:isolate;overflow:hidden;border:1px solid #47575f;border-radius:12px;aspect-ratio:1.6}
+img{max-width:100%;display:block}#pair img{position:absolute;inset:0;width:100%;height:100%}#old{clip-path:inset(0 calc(100% - var(--x)) 0 0)}
+#pair:after{position:absolute;content:"";top:0;bottom:0;left:var(--x);width:2px;background:#ffe8ba;pointer-events:none}
+#pair input{position:absolute;inset:0;margin:0;width:100%;height:100%;appearance:none;background:transparent;cursor:ew-resize}
+#pair input::-webkit-slider-thumb{appearance:none;width:32px;height:32px;border-radius:50%;background:#f2d497;border:7px solid #20313c;box-shadow:0 0 0 1px #f2d497}
+#pair input::-moz-range-thumb{background:#f2d497;border:7px solid #20313c;border-radius:50%;width:18px;height:18px}
+figcaption{display:grid;grid-template-columns:auto 1fr auto;gap:15px;align-items:baseline;font-size:14px;color:#bdcdce;margin:10px 0}figcaption span{text-align:center}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:24px}article{border-top:2px solid #879573}article p{font-size:15px}
+.scroll{overflow:auto}table{font-variant-numeric:tabular-nums;white-space:nowrap;width:100%;font-size:14px;border-collapse:collapse}td,th{padding:10px 13px;border-bottom:1px solid #33464e;text-align:right}th{background:#20323d;color:#d1dcdb}td:first-child,th:first-child{text-align:left}tbody tr:last-child{color:#f2d49e}tr:hover{background:#23343c}
+code,pre{font:14px/1.7 monospace;color:#e5ca99}pre{padding:14px;background:#15242d;overflow:auto}details{margin:20px 0;background:#192a34;border-radius:9px;padding:14px 20px}summary{cursor:pointer}
+@media(max-width:760px){.grid{grid-template-columns:1fr;gap:8px}.bar button{font-size:12px;padding:7px}.actions a{padding:10px}main{width:92%}figcaption{grid-template-columns:1fr auto}figcaption span{text-align:left;grid-area:2/1/3/3}section{padding:26px 0}nav{gap:16px}small{letter-spacing:1px}#pair input::-webkit-slider-thumb{width:22px;height:22px;border-width:5px}}
+</style></head>
+<body><main>
+<header><b>◇ VEILWARDS</b><nav><a href="https://github.com/dorgesilas/Veilwards/tree/experiment/env-01-road-cliff-p03-c02">Experimental branch</a><a href="README.md">Build notes</a></nav></header>
+<section style="padding:22px 0"><small>ENV-01-P03-C02　 /　 Visual comparison</small><h1 style="font-size:clamp(34px,5vw,54px)">Road readability</h1>
+<div class="actions"><a href="Veilwards_ENV-01-P03-C02_Solo.html">Play C02</a><a href="Veilwards_ENV-01-P03-C02_Solo.html" download>Save standalone</a><a href="road-atlas.png">Road atlas</a></div>
+<p>Drag the divider to compare C01 on the left with C02 on the right. Each pair uses the same camera, army state and environmental placements.</p>
+<div class="bar" id="tabs"></div><figure><div id="pair"><img id="new" src="views/c02-field.png" alt="C02, reduced detail"><img id="old" src="views/c01-field.png" alt="P03 C01 baseline"><input id="split" aria-label="C01 share of view" type="range" min="0" max="100" value="48"></div>
+<figcaption><a id="left">C01</a><span id="cap"></span><a id="right">C02</a></figcaption></figure></section>
+<section><small>01　 /　 Surface treatment</small><h2>Less contrast beneath the armies</h2>
+<p>The dirt road retains faint wheel wear and the original grass and chips along its shoulders. Eight courses of broad stone slabs replace twelve tighter courses. Each repeat now has 16 pavers, down from 27. Lighter mortar and closer stone colors keep the joints visible without a dark outline.</p>
+<p>The outer 34 pixels on each side of both strips are identical to C01. The nontransparent silhouette also matches across the entire atlas. In the center half of each strip, the standard deviation of brightness fell from 9.34 to 4.13 on dirt and from 22.32 to 9.83 on stone, on a 0–255 scale.</p>
+<h3>Matched checks</h3><p>All seven pairs have identical draw counts, triangle counts, texture and geometry counts, camera and simulation digests. The decorated field retains 155 props and five instanced draws per pass. The road atlas remains 512 × 512. Controls, placement, shading code, geometry, navigation and combat are unchanged.</p>
+<p>In a 12-frame camera pan at tactical zoom, the median brightness range at 840 sampled points per surface fell from 3.83 to 0.59 on paving and from 1.47 to 0.75 on dirt. These are software-rendered comparisons. Physical hardware was not tested.</p>
+<p><a href="comparisons.json">Matched results</a> · <a href="surface.json">Pan samples</a> · <a href="live.json">Live controls</a> · <a href="navigation.txt">18 regression checks</a> · <a href="SHA256SUMS">Checksums</a></p>
+<h3>Build identity</h3><p>Implementation <a href="https://github.com/dorgesilas/Veilwards/commit/fe2b34f8f82cf2c287b50b837c7271687cc75eb3"><code>fe2b34f8f82cf2c287b50b837c7271687cc75eb3</code></a><br>Solo SHA-256 <code>7c710c8629f866411a68f6f58f80c7b7da3a887d8ce5e5fe3a160cb10e50f4ee</code></p></section></main>
+<script>
+const el=id=>document.getElementById(id);
+const shots=[
+ ['Tactical view','field','Full density, no armies.'],['Dirt fork','fork','Lower contrast through the bend.'],['Paving','junction','Larger, quieter slabs across the crossing.'],
+ ['75% scale','reduced','The same tactical view at reduced resolution.'],['100 stationary','deployment','Armies at deployment.'],['200 moving','march','Six seconds of patrol, shadows off.'],['200 in combat','battle','Six seconds of combat with shadows.']
+];
+function show(i){
+ const [label,view,text,base='c01']=shots[i];
+ el('left').textContent='C01';
+ el('left').href=el('old').src='views/'+base+'-'+view+'.png';
+ el('right').href=el('new').src='views/c02-'+view+'.png';
+ el('cap').textContent=text;
+ Array.from(el('tabs').children).forEach((b,j)=>b.setAttribute('aria-pressed',i===j));
+}
+shots.forEach(([name],i)=>{const b=document.createElement('button');b.textContent=name;b.onclick=()=>show(i);el('tabs').append(b)});
+el('split').oninput=()=>el('pair').style.setProperty('--x',el('split').value+'%');
+show(0);
+</script></body></html>

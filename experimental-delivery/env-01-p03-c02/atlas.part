@@ -1,0 +1,82 @@
+// Source artwork for both routes. 256 x 512 per repeat, running down the sheet.
+// Only the existing field map goes to WebGL. Baking keeps the original UVs and
+// lets a single trilinear mip chain filter the shoulders together with the grass.
+function roadAtlas(){
+ const sheet=document.createElement('canvas');
+ sheet.width=sheet.height=512;
+ const g=sheet.getContext('2d'),tau=Math.PI*2;
+ // C01 stream positions keep the banks and grass independent of interior detail.
+ const banks=[39452,3046978055],shoulders=[3862965127,4093138575];
+ let seed;
+ function next(){seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;}
+ function polygon(points,color){
+  g.fillStyle=color;g.beginPath();
+  for(const [x,y] of points)g.lineTo(x,y);
+  g.closePath();g.fill();
+ }
+ function fleck(x,y,w,h,color){
+  const pts=[[-.9,-.3],[.24,-1],[1,.1],[.52,.86],[-.42,.64]].map(([a,b])=>[x+a*w,y+b*h]);
+  polygon(pts,color);
+  if(y-h<0||y+h>512)polygon(pts.map(([a,b])=>[a,b+(y<256?512:-512)]),color);
+ }
+ function bank(side,y){
+  const a=y*tau/512;
+  return 128+side*(84+5*Math.sin(3*a)+4*Math.sin(7*a+side)+2.5*Math.sin(17*a+2*side))+5*Math.cos(4*a);
+ }
+ for(const paved of [false,true]){
+  seed=banks[Number(paved)];
+  g.save();g.translate(paved?256:0,0);
+  g.beginPath();g.rect(0,0,256,512);g.clip();
+  for(const [extra,color] of [[21,'#aa945435'],[13,'#ad916a73'],[5,'#ad8a66aa'],[-2,paved?'#837a67':'#b59670']]){
+   const ring=[];
+   for(const side of [-1,1])for(let i=0;i<=128;i++){
+    const y=side<0?4*i:512-4*i;
+    ring.push([bank(side,y)+side*(extra+next()*8-4),y]);
+   }
+   polygon(ring,color);
+  }
+  // Broad, faint wheel wear and a quiet central strip.
+  if(!paved){
+   for(const x of [80,127,174]){
+    const path=new Path2D();
+    for(let i=0;i<=64;i++)path.lineTo(x+4*Math.sin(i*tau/32)+3*Math.cos(i*tau/16+x),8*i);
+    g.strokeStyle=x===127?'#87694215':'#f6ce9119';g.lineWidth=25;g.stroke(path);
+   }
+   for(let i=0;i<30;i++)fleck(75+next()*106,next()*512,10+next()*14,7+next()*11,next()<.45?'#875e3c12':'#f5d09716');
+  }
+  // Chips and faded patches on the shoulders. Alpha allows the surveyed grass
+  // colours to show through. Stagger both edges to avoid an outlined path.
+  seed=shoulders[Number(paved)];
+  for(let i=0;i<330;i++){
+   const y=next()*512,side=next()<.5?1:-1;
+   const x=bank(side,y)+(next()-.44)*side*52;
+   const h=1+next()**2*7;
+   fleck(x,y,h*1.23,h,['#c7ac7ca8','#866d4c97','#8d975edb','#718250c2','#9eaa72b8'][i%5]);
+  }
+  if(!paved)for(let i=0;i<12;i++)fleck(60+next()*136,next()*512,2+next()*3,2+next()*2,i%3?'#815e4226':'#ecc4923a');
+  if(paved){
+   // Each course shares its bed line with its neighbour, including the wrap.
+   // Keep the original dirt bed at the verge. Only lighten the recessed joints.
+   g.fillStyle='#8d8b80';g.fillRect(47,0,162,512);
+   const joints=[0,64,121,190,251,321,380,446,512];
+   const bed=(i,x)=>joints[i]+(i===0||i===joints.length-1?0:4*Math.sin(i*7.2+x*.034)+2*Math.sin(x*.08+i));
+   for(let i=0;i<joints.length-1;i++){
+    const x0=39+next()*9,x1=211+next()*8;
+    const cuts=[x0,(i%2?143:112)+next()*12-6,x1];
+    for(let j=1;j<cuts.length;j++){
+     const l=cuts[j-1]+1.95,r=cuts[j]-1.95;
+     const a=bed(i,l)+1.9,b=bed(i,r)+1.9,c=bed(i+1,r)-1.9,d=bed(i+1,l)-1.9;
+     const k=i===5&&j===1?20:4+next()**2*7;
+     const pts=[[l+k,a],[r-6,b],[r,b+6],[r-1,c-5],[r-7,c],[l+6,d],[l,d-7],[l+1,a+k]];
+     polygon(pts.map(([x,y])=>[x+.5,y+1]),'#828277');
+     polygon(pts,['#a7a89e','#a5a599','#ababa0','#a0a49a','#a5a69c','#a9a99f'][Math.floor(next()*6)]);
+     polygon([pts[7],pts[0],pts[1],[r-9,b+3],[l+k+2,a+4]],'#eee7c837');
+     polygon([pts[3],pts[4],pts[5],[r-10,c-4]],'#515b5928');
+     if(next()<.22)fleck(l+15,a+14,8,5,'#7c807c26');
+    }
+   }
+  }
+  g.restore();
+ }
+ return sheet;
+}
