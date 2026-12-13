@@ -104,12 +104,15 @@ function probe(){
      [s.id,v.slot,s.x+v.off.x+(v.x||0),s.z+v.off.z+(v.z||0)]));
     const pose=figurinePose(m.type,m.gait,1.1+m.localPhase,m.gesture);
     const previousPitch=pose.heldPitch;
-    vanguardFrontRest=false;
+    vanguardCarry='prior';
     applyEquipmentCarry(pose,m.type,m.gait,1.1+m.localPhase,m.gesture);
-    vanguardFrontRest=true;
+    vanguardCarry='front';
     const front=figurinePose(m.type,m.gait,1.1+m.localPhase,m.gesture);
     applyEquipmentCarry(front,m.type,m.gait,1.1+m.localPhase,m.gesture);
-    track.push([t,m.gait||0,m.gesture.swing,m.heading,pose.leg,previousPitch,pose.freePitch,pose.heldPitch,front.heldPitch,front.swordRoll]);
+    vanguardCarry='stable';
+    const stable=figurinePose(m.type,m.gait,1.1+m.localPhase,m.gesture);
+    applyEquipmentCarry(stable,m.type,m.gait,1.1+m.localPhase,m.gesture);
+    track.push([t,m.gait||0,m.gesture.swing,m.heading,pose.leg,previousPitch,pose.freePitch,pose.heldPitch,front.heldPitch,front.swordRoll,stable.heldPitch,stable.swordRoll,stable.heldRoll]);
    }
    results[kind]=track;
   }
@@ -134,7 +137,7 @@ function probe(){
   return {worst,count};
  }
  benchmarkResizeShadowMap(512,512);
- window.lab={study:inspectInfantry,transitions,carry:value=>{vanguardFrontRest=value;},
+ window.lab={study:inspectInfantry,transitions,carry:value=>{vanguardCarry=value?'stable':'front';},
   snapshot:()=>JSON.stringify(packState()),
   pools:()=>[...infantryStyles.values()].flatMap(s=>s.batches.map(b=>[b.id,b.geometry.id,b.material.id])),
   kit:(hat='class',long=true)=>{infantryHat=hat;extendedHem=long;},
@@ -167,7 +170,7 @@ async function run(){
   const page=await browser.newPage({viewport,offline:true});
   page.on('pageerror',e=>{console.error(e);errors.push(e.message);});
   page.on('console',m=>{if(m.type()==='error'){console.error(m.text());errors.push(m.text());}});
-  const file=path.join(__dirname,'../dist/Veilwards_P-VIS-02-P02-C02_Solo.html');
+  const file=path.join(__dirname,'../dist/Veilwards_P-VIS-02-P02-C03_Solo.html');
   const html=fs.readFileSync(file,'utf8');
   let test=html.replace('scheduleFrame();\n})();',()=> '('+probe.toString()+')();\n})();');
   assert.notEqual(test,html);
@@ -307,6 +310,9 @@ async function run(){
    assert.ok(lineup.every(r=>r[8]<r[7]));
    assert.ok(walk.filter(r=>r[1]===1).every(r=>r[8]===r[7]));
    for(const rows of [walk,fight])assert.ok(Math.abs(rows.at(-1)[8]-lineup[0][8])<1e-5);
+   assert.ok([...walk,...lineup].every(r=>Math.abs(r[11]-lineup[0][11])<1e-5&&Math.abs(r[12]-lineup[0][12])<1e-5));
+   assert.ok(fight.some(r=>r[2]>.7&&r[10]===r[8]&&r[11]===r[9]));
+   for(const rows of [walk,fight])assert.ok(Math.abs(rows.at(-1)[10]-lineup[0][10])<1e-5);
    assert.ok(walk.some(r=>r[1]===1)&&walk.some(r=>r[1]>0&&r[1]<1)&&walk.at(-1)[1]===0);
    assert.ok(fight.some(r=>r[2]<-.1)&&fight.some(r=>r[2]>.5)&&Math.abs(fight.at(-1)[2])<.001);
    for(const k of ['lineup','walk','fight']){

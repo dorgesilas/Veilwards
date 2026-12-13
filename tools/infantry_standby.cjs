@@ -12,7 +12,7 @@ const common=read('infantry.part'),art=fs.readFileSync('src/engine/04a_appearanc
 vm.runInContext(common.slice(common.indexOf('function infantryFloor'),common.indexOf('function drawInfantry'))+
  read('c02/pose.part')+read('p02/equipped.part')+
  art.slice(art.indexOf('const SWORD_GRIP_ANCHOR'),art.indexOf('let refinedSwordParts='))+
- '\nthis.setCarry=on=>{vanguardFrontRest=on};this.sword=buildSwordParts();this.palm=equippedGrip.vanguard;',env);
+ '\nthis.setCarry=on=>{vanguardCarry=on===true?"front":on===false?"prior":on};this.sword=buildSwordParts();this.palm=equippedGrip.vanguard;',env);
 const points=env.sword.flatMap(piece=>piece.triangles.flatMap(t=>t.map(([p])=>new T.Vector3(...p))));
 assert.equal(points.length,92*3);
 const localTip=points.reduce((lowest,v)=>v.y<lowest.y?v:lowest);
