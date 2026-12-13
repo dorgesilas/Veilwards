@@ -5,6 +5,18 @@ const read=f=>fs.readFileSync('src/experiments/infantry/'+f,'utf8');
 const model=JSON.parse(read('c02/soldier.json')),parts=model.parts,body=parts[0];
 const kit=JSON.parse(read('p02/equipment.json'));
 for(const [i,...v] of kit.hem)body.records[i].splice(0,6,...v);
+// Retain the full previous fit sweep by default; repeat it with the P03 patch.
+if(process.argv.includes('--round')){
+ const edits=JSON.parse(read('p03/round.json'));
+ for(const [i,...v] of edits.head){
+  assert.equal(body.records[i][9],2);
+  body.records[i].splice(0,6,...v);
+ }
+ for(const [hat,cap] of Object.entries(kit.helmets)){
+  assert.equal(edits[hat].length,cap.records.length);
+  edits[hat].forEach((v,i)=>cap.records[i].splice(0,6,...v));
+ }
+}
 const matrices=[];
 const env={infantryParts:parts,infantryChoice:'equipped',clamp:(v,a,b)=>Math.max(a,Math.min(v,b)),
  submitInfantry(style,i,x,y,z,k,angle,pitch,outline,roll){

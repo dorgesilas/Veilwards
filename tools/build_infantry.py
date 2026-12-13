@@ -1,4 +1,4 @@
-"""Assemble an isolated offline P02 C03 with the pinned renderer used by the visual labs."""
+"""Assemble an isolated offline P03 with the pinned renderer used by the visual labs."""
 import argparse
 from base64 import b64encode
 import hashlib
@@ -11,7 +11,7 @@ sys.path.insert(0, str(ROOT))
 import build as base  # noqa: E402
 
 LAB = ROOT / "src" / "experiments" / "infantry"
-BUILD_ID = "P-VIS-02-P02-C03"
+BUILD_ID = "P-VIS-02-P03"
 ARTIFACT = f"Veilwards_{BUILD_ID}_Solo.html"
 THREE_HASHES = {
     "three.core.min.js": "61ba0df005b05991361d040d8ff670e1aadfd0ce7aeebd1fdb0725957a8957de",
@@ -57,6 +57,11 @@ def build(directory):
     if (hashlib.sha256(kit).hexdigest()!=manifest['kitSha256'] or
             hashlib.sha256(figurine.encode()).hexdigest()!=manifest['baseSha256']):
         raise ValueError('Equipment or base model digest mismatch')
+    edits = (LAB/'p03/round.json').read_bytes()
+    proof = json.loads((LAB/'p03/manifest.json').read_text())
+    if (hashlib.sha256(edits).hexdigest()!=proof['sha256'] or
+            proof['base']!=manifest['baseSha256'] or proof['kit']!=manifest['kitSha256']):
+        raise ValueError('Roundness patch or input digest mismatch')
     def change(old,new):
         nonlocal html
         html = one_replace(html,old,new)
@@ -65,8 +70,30 @@ def build(directory):
     change('INT-ACT-I-01-P02 Combined Foundations (Experimental)', BUILD_ID+' · Infantry Lab')
     # Hooks are restricted to this Solo build. The common engine and campaign stay untouched.
     change('function figurePaint(color){', (LAB/'infantry.part').read_text().replace('__SOLDIER_DATA__',model).replace('__FIGURINE_DATA__',figurine).replace('__KIT_DATA__',kit.decode())+
+           (LAB/'p03/presentation.part').read_text().replace('__ROUND_DATA__',edits.decode())+
            (LAB/'c02/pose.part').read_text()+ (LAB/'p02/equipped.part').read_text()+
            '\nfunction figurePaint(color){')
+    # Keep the controller and its assigned stations byte-identical. Translate
+    # only the final local draw offset and corresponding terrain/occlusion sample.
+    change(' const continuousMarch=usesContinuousAnimation()&&occupation?.travelling;',"""
+ const centerMember=infantryAnchor(s,occupation);
+ const continuousMarch=usesContinuousAnimation()&&occupation?.travelling;""")
+    change('  const dx=individual?.x||0,dz=individual?.z||0,gesture=individual?.gesture;',"""
+  const gesture=individual?.gesture;
+  let dx=individual?.x||0,dz=individual?.z||0;
+  if(centerMember&&i!==0&&!isArcher){
+   const ax=centerMember.off.x+(centerMember.x||0),az=centerMember.off.z+(centerMember.z||0);
+   const inset=infantryInset(off.x+dx,off.z+dz,ax,az);
+   dx+=(ax-off.x-dx)*inset;dz+=(az-off.z-dz)*inset;
+  }""")
+    change('   const gx=s.x+off.x+(pose?.x||0),gz=s.z+off.z+(pose?.z||0);',"""
+   let gx=s.x+off.x+(pose?.x||0),gz=s.z+off.z+(pose?.z||0);
+   const anchor=infantryAnchor(s,occupation);
+   if(anchor&&i!==0&&!pose?.isBackup){
+    const ax=anchor.off.x+(anchor.x||0),az=anchor.off.z+(anchor.z||0);
+    const inset=infantryInset(gx-s.x,gz-s.z,ax,az);
+    gx+=(s.x+ax-gx)*inset;gz+=(s.z+az-gz)*inset;
+   }""")
     change('strikeLean=0,gesture=null){','strikeLean=0,gesture=null,ordinary=false){')
     change('s.flash>0,null,0,0,gesture);',
            "s.flash>0,null,0,0,gesture,!(s.archetype==='regiment'&&i===0));")

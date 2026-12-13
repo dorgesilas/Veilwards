@@ -2,16 +2,18 @@
 const equippedTorsos=new Map();
 function equippedTorso(type){
  const hat=infantryHat==='class'?(type==='vanguard'?'nasal':'brim'):infantryHat;
- if(!extendedHem&&hat==='none')return infantryGeometries.c02[0];
- const key=hat+'/'+extendedHem;
+ if(!roundedInfantry&&!extendedHem&&hat==='none')return infantryGeometries.c02[0];
+ const key=hat+'/'+extendedHem+'/'+roundedInfantry;
  if(!equippedTorsos.has(key)){
   const source=infantryModels.c02,body=source.parts[0],records=body.records.slice();
   if(extendedHem)for(const [i,...values] of infantryKit.hem)records[i]=values.concat(records[i].slice(6));
+  if(roundedInfantry)for(const [i,...v] of roundEdits.head)records[i]=v.concat(records[i].slice(6));
   let indices=body.indices;
   if(hat!=='none'){
    const cap=infantryKit.helmets[hat];
    indices=indices.concat(cap.indices.map(i=>i+records.length));
-   records.push(...cap.records);
+   if(roundedInfantry)roundEdits[hat].forEach((v,i)=>records.push(v.concat(cap.records[i].slice(6))));
+   else records.push(...cap.records);
   }
   const [part]=infantryGeometry({...source,parts:[{...body,records,indices}]});
   equippedTorsos.set(key,part);
