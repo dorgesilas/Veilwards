@@ -1,0 +1,24 @@
+// P04 only. Work in hip-local coordinates and preserve each lower contact
+// vertex's height and depth, which determine support for the full pitch cycle.
+function refineLowerLeg(part){
+ function point(v){
+  const [x,y,z]=v,h=y+part.pivot[1];
+  // Existing rings: sole below .03, upper shoe .05–.08, shaft .10–.19.
+  // The original hip ring is above .30 and stays exactly as authored.
+  if(h>=.20)return v;
+  const shoe=h<.09,base=h<.03;
+  const width=shoe ? .88 : .91,depth=base ? 1 : shoe ? .92 : .94;
+  const p=[x*width,y-(shoe&&!base ? .005 : 0),z*depth];
+  if(v.length===3)return p;
+  const nx=v[3]/width,ny=v[4],nz=v[5]/depth,n=Math.hypot(nx,ny,nz);
+  return [...p,nx/n,ny/n,nz/n,...v.slice(6)];
+ }
+ return {...part,records:part.records.map(point),sole:part.sole.map(point)};
+}
+
+// Direction B retains the selected main metal and a small amount of each
+// resolved shade. Blend in linear color after owner and override resolution.
+function unifyHelmetMetal(palette){
+ palette[8].lerp(palette[7],.84);
+ palette[9].lerp(palette[7],.84);
+}

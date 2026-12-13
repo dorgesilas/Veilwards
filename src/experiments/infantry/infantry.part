@@ -2,12 +2,13 @@
 const infantryLab=()=>state?.training||state?.phase==='showcase';
 const infantryModels={c01:__SOLDIER_DATA__,c02:__FIGURINE_DATA__};
 const infantryKit=__KIT_DATA__;
+let refinedInfantry=true;
 let infantryChoice='equipped',figurineScale=1.14,infantryHat='class',extendedHem=true;
 function selectInfantryModel(choice){
  if(!['original','c01','c02','equipped'].includes(choice))throw Error('Unknown Infantry model');
  infantryChoice=choice;
  infantryEnabled=choice!=='original';
- if(infantryEnabled)infantryParts=infantryGeometries[choice==='equipped'?'c02':choice];
+ if(infantryEnabled)infantryParts=choice==='equipped'?(refinedInfantry?refinedParts:infantryGeometries.c02):infantryGeometries[choice];
  dirty=true;
 }
 let infantryEnabled=true,infantryOwners=false,infantryFrame=0,infantryCount=0,infantryCpu=0;
@@ -30,7 +31,11 @@ function infantryGeometry(infantryModel){return infantryModel.parts.map(part=>{
  return {geometry,pivot:part.pivot,sole:part.sole,grip:part.grip};
 });}
 const infantryGeometries={c01:infantryGeometry(infantryModels.c01),c02:infantryGeometry(infantryModels.c02)};
-let infantryParts=infantryGeometries.c02;
+// Build only the two replacement limbs once. The torso and arms remain shared.
+const refinedParts=infantryGeometries.c02.slice();
+[refinedParts[1],refinedParts[3]]=infantryGeometry({...infantryModels.c02,
+ parts:[1,3].map(i=>refineLowerLeg(infantryModels.c02.parts[i]))});
+let infantryParts=refinedParts;
 // One set of shared geometry. Resolve palettes once per visible style per frame.
 // The vertex shader evaluates the existing four paint bands in world orientation.
 function infantryStyle(matte){
@@ -73,6 +78,7 @@ function infantryPalette(type,archetype,owner,materials,appearance,flash,robe,tr
    if(typeof resolved==='string')style.palette[i].set(resolved);
    else style.palette[i].copy(resolved.painted.color);
   }
+  if(infantryChoice==='equipped'&&refinedInfantry)unifyHelmetMetal(style.palette);
  }
  return style;
 }

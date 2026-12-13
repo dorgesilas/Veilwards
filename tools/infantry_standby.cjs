@@ -3,6 +3,10 @@ const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/st
 const read=f=>fs.readFileSync('src/experiments/infantry/'+f,'utf8');
 const model=JSON.parse(read('c02/soldier.json')),parts=model.parts,matrices=[];
 for(const [i,...v] of JSON.parse(read('p02/equipment.json')).hem)parts[0].records[i].splice(0,6,...v);
+if(process.argv.includes('--refined')){
+ const refine=vm.runInNewContext(read('p04/refinement.part')+'\nrefineLowerLeg');
+ for(const i of [1,3])parts[i]=refine(parts[i]);
+}
 const env=vm.createContext({infantryParts:parts,infantryChoice:'equipped',clamp:(v,a,b)=>Math.max(a,Math.min(v,b)),
  submitInfantry(style,i,x,y,z,k,angle,pitch,outline,roll){
   matrices[i]=new T.Matrix4().compose(new T.Vector3(x,y,z),
