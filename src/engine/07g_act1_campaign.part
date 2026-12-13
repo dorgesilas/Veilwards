@@ -7,6 +7,7 @@
 // ============================================================================
 
 const CAMPAIGN_ROUTE_VERSION=1;
+const CAMPAIGN_PROG_VERSION=1;
 
 const ACT1_CAMPAIGN_CONFIG=Object.freeze({
  actId:'act-1',
@@ -19,6 +20,8 @@ const ACT1_CAMPAIGN_CONFIG=Object.freeze({
  routeCountdownSeconds:30,
  routeTieRevealSeconds:2.0,
  campInteractRadius:3.8,
+ physicalInteractRadius:2.4,
+ interactChannelSeconds:2.0,
  medicalHealRadius:3.8,
  medicalHealPerSecond:18,
  medicalOutOfCombatSeconds:1.25,
@@ -27,6 +30,22 @@ const ACT1_CAMPAIGN_CONFIG=Object.freeze({
  reinforcementRecoveryCost:15,
  reinforcementTimedSeconds:20,
  startingGold:14,
+ normalStartingGold:5,
+ shopRerollBaseCost:2,
+ shopRetireCost:2,
+ shopPromoteCost:12,
+ shopOfferPrices:Object.freeze({
+  'hero:vanguard':10,
+  'hero:healer':11,
+  'hero:lancer':12,
+  'hero:archer':12,
+  'regiment:vanguard':14,
+  'regiment:lancer':14,
+  'regiment:archer':15,
+  'regiment:knight':16,
+  'lone:vanguard':20,
+  'promote':12
+ }),
  startingRoster:Object.freeze([
   Object.freeze({archetype:'hero',type:'vanguard'}),
   Object.freeze({archetype:'hero',type:'archer'})
@@ -746,7 +765,8 @@ function ensureCampaignEntitlement(rewardId){
   summary:reward.summary||'',
   unlockedAt:Math.round((state?.time||0)*1000)/1000,
   collectedPhysically:false,
-  claimedBy:new Set()
+  claimedBy:new Set(),
+  claimedChoices:{}
  };
  act1Campaign.entitlementLedger.set(rewardId,entry);
  campaignRecordEvent('entitlement-unlocked',{rewardId,sourceNode:reward.sourceNode});
@@ -896,6 +916,7 @@ function openCampaignRouteSelection(fromNodeId,outgoingRoutes){
  if(typeof clearDesktopCameraKeys==='function')clearDesktopCameraKeys('route-selection');
  if(typeof releaseFullscreenCursorConfinement==='function')releaseFullscreenCursorConfinement('route-selection');
  act1MapOpen=false;
+ if(typeof dismissCampaignLocalOverlay==='function')dismissCampaignLocalOverlay('route-selection');
  act1Campaign.routeSessionSeq=(act1Campaign.routeSessionSeq||0)+1;
  const sessionId=`${act1Campaign.expeditionId}:route-${act1Campaign.routeSessionSeq}`;
  const eligible=getRouteEligibleOwners();
@@ -1134,6 +1155,15 @@ function tickCampaignGuestRouteDisplay(realDeltaSec){
 
 function updateCampaignTreasurePickups(ctx){
  if(!ctx?.pickups?.length)return;
+ // CAM-PROG-01: In normal Campaign mode, treasure pickups use per-owner 2s physical channels + choice confirmation.
+ // First owner entering never consumes another player's access.
+ if(isCampaignNormalMode()){
+  for(const pickup of ctx.pickups){
+   const entry=act1Campaign?.entitlementLedger?.get(pickup.rewardId);
+   pickup.collected=!!entry&&act1Campaign.players.length>0&&act1Campaign.players.every(p=>entry.claimedBy.has(p));
+  }
+  return;
+ }
  const radius=ACT1_CAMPAIGN_CONFIG.treasurePickupRadius;
  for(const pickup of ctx.pickups){
   if(pickup.collected)continue;
@@ -1189,11 +1219,15 @@ function updateCampaignMedicalCamps(ctx,dt){
 
 function updateAct1Campaign(dt){
  if(!act1Campaign?.active||act1Campaign.isGuestMirror||!state?.campaign)return;
+ if(act1Campaign.draftPending)return;
  const ctx=act1Campaign.nodeContexts.get(state.campaignNodeId);
  if(!ctx)return;
  handleCampaignPointControlEvents(ctx);
  if(isCampaignRouteSelectionPaused())return;
  updateCampaignTreasurePickups(ctx);
+ if(isCampaignNormalMode()&&typeof updateCampaignPhysicalChannels==='function'){
+  updateCampaignPhysicalChannels(ctx,dt);
+ }
  updateCampaignMedicalCamps(ctx,dt);
  updateCampaignTimedRecoveries(ctx,dt);
  campaignSyncSharedWalletsToNode();
@@ -1238,6 +1272,7 @@ function suspendCampaignOwner(owner,reason='disconnect'){
  else if(reason==='standby')act1Campaign.standbyOwners.add(owner);
  else return {ok:false,reason:'invalid-reason'};
  act1Campaign.departureReadyOwners?.delete(owner);
+ if(typeof clearCampaignOwnerChannel==='function')clearCampaignOwnerChannel(owner);
 
  const alreadyStored=act1Campaign.suspendedSquadsByOwner.has(owner);
  let storedSquadIds=[];
@@ -1328,7 +1363,7 @@ function redeployCampaignOwner(owner,reason='reconnect'){
   withCampaignNodeContext(targetNodeId,ctx=>{
    const existingIds=new Set(state.squads.map(u=>u.id));
    const occupied=state.squads.filter(u=>!u.retired&&u.alive).map(u=>({x:u.x,z:u.z}));
-   const startFlag=ctx.spec.defaultArrival||CRYSTAL_TILE;
+   const startFlag=(isCampaignNormalMode()&&targetNodeId==='beachhead'&&ctx.spec.extractions?.[0]?.stagingPos)||ctx.spec.defaultArrival||CRYSTAL_TILE;
    for(let i=0;i<stored.length;i++){
     const s=stored[i];
     if(existingIds.has(s.id))continue;
@@ -1733,6 +1768,8 @@ function failCampaignExpedition(reason='party-wipe'){
   ctx.state.ended=true;
   ctx.state.win=false;
  }
+ if(typeof clearAllCampaignChannels==='function')clearAllCampaignChannels();
+ if(typeof resetCampaignLocalOverlay==='function')resetCampaignLocalOverlay();
  // Present defeat on Host viewer node and broadcast to all Guests.
  const viewerNode=act1Campaign.viewerNodeId;
  if(viewerNode&&act1Campaign.nodeContexts.has(viewerNode)){
@@ -1755,6 +1792,8 @@ function endCampaignExpedition(win=true){
  act1Campaign.win=true;
  act1Campaign.departed=true;
  act1MapOpen=false;
+ if(typeof clearAllCampaignChannels==='function')clearAllCampaignChannels();
+ if(typeof resetCampaignLocalOverlay==='function')resetCampaignLocalOverlay();
  for(const ctx of act1Campaign.nodeContexts.values()){
   if(!ctx?.state)continue;
   ctx.state.phase='ended';
@@ -2016,6 +2055,9 @@ function packCampaignGuestOverlay(nodeId){
  if(!ctx)return null;
  return {
   routeVersion:CAMPAIGN_ROUTE_VERSION,
+  progVersion:CAMPAIGN_PROG_VERSION,
+  sessionMode:act1Campaign.sessionMode||'sandbox',
+  draftPending:!!act1Campaign.draftPending,
   actId:act1Campaign.actId,
   expeditionId:act1Campaign.expeditionId,
   occupancyMode:act1Campaign.occupancyMode||'shared',
@@ -2043,8 +2085,16 @@ function packCampaignGuestOverlay(nodeId){
   progressionByOwner:Object.fromEntries(Object.entries(act1Campaign.progressionByOwner).map(([k,v])=>[k,{...v}])),
   entitlements:[...act1Campaign.entitlementLedger.values()].map(e=>({
    rewardId:e.rewardId,title:e.title,sourceNode:e.sourceNode,bonusGold:e.bonusGold,
-   summary:e.summary,collectedPhysically:e.collectedPhysically,claimedBy:[...e.claimedBy]
+   bonusEffects:{...(e.bonusEffects||{})},
+   summary:e.summary,collectedPhysically:e.collectedPhysically,claimedBy:[...e.claimedBy],
+   claimedChoices:JSON.parse(JSON.stringify(e.claimedChoices||{}))
   })),
+  ...(act1Campaign.sessionMode==='normal'?{
+   campUnlockedByNode:JSON.parse(JSON.stringify(act1Campaign.campUnlockedByNode||{})),
+   rewardOffersByOwner:JSON.parse(JSON.stringify(act1Campaign.rewardOffersByOwner||{})),
+   shopByNodeByOwner:JSON.parse(JSON.stringify(act1Campaign.shopByNodeByOwner||{})),
+   channelsByOwner:JSON.parse(JSON.stringify(act1Campaign.channelsByOwner||{}))
+  }:{}),
   pickups:ctx.pickups.map(p=>({...p})),
   extractions:ctx.extractions.map(e=>({...e})),
   camps:ctx.camps.map(c=>({...c})),
@@ -2068,11 +2118,12 @@ function syncAct1CampaignGuest(pkt,prevNodeId=null,prevActivationSeq=0){
   return;
  }
  const prevExpeditionId=act1Campaign?.expeditionId||null;
+ const prevDraftPending=!!act1Campaign?.draftPending;
  const nextActivationSeq=Number.isSafeInteger(c.activationSeq)?c.activationSeq:1;
  const spec=ACT1_NODE_SPECS[c.nodeId]||resolveGuestSpec(c.nodeId);
  const entitlementLedger=new Map();
  for(const e of c.entitlements||[]){
-  entitlementLedger.set(e.rewardId,{...e,claimedBy:new Set(e.claimedBy||[])});
+  entitlementLedger.set(e.rewardId,{...e,bonusEffects:{...(e.bonusEffects||{})},claimedBy:new Set(e.claimedBy||[]),claimedChoices:e.claimedChoices?JSON.parse(JSON.stringify(e.claimedChoices)):{}});
  }
  const timedMap=new Map();
  for(const ch of c.timedRecoveries||[])timedMap.set(ch.targetOwner,{...ch});
@@ -2090,6 +2141,9 @@ function syncAct1CampaignGuest(pkt,prevNodeId=null,prevActivationSeq=0){
   active:true,
   isGuestMirror:true,
   routeVersion:c.routeVersion||CAMPAIGN_ROUTE_VERSION,
+  progVersion:c.progVersion||CAMPAIGN_PROG_VERSION,
+  sessionMode:c.sessionMode||'sandbox',
+  draftPending:!!c.draftPending,
   occupancyMode:c.occupancyMode||'shared',
   activeNodeId:c.activeNodeId||c.nodeId,
   activationSeq:nextActivationSeq,
@@ -2126,6 +2180,11 @@ function syncAct1CampaignGuest(pkt,prevNodeId=null,prevActivationSeq=0){
   walletByOwner:{...(c.walletByOwner||pkt.wallet||{})},
   progressionByOwner:c.progressionByOwner||{},
   entitlementLedger,
+  campUnlockedByNode:c.campUnlockedByNode?JSON.parse(JSON.stringify(c.campUnlockedByNode)):{},
+  rewardOffersByOwner:c.rewardOffersByOwner?JSON.parse(JSON.stringify(c.rewardOffersByOwner)):{},
+  shopByNodeByOwner:c.shopByNodeByOwner?JSON.parse(JSON.stringify(c.shopByNodeByOwner)):{},
+  channelsByOwner:c.channelsByOwner?JSON.parse(JSON.stringify(c.channelsByOwner)):{},
+  channelCompletionSeq:0,
   nodeContexts:new Map([[c.nodeId,ctx]]),
   eventLog:[],
   eventSeq:0
@@ -2133,13 +2192,15 @@ function syncAct1CampaignGuest(pkt,prevNodeId=null,prevActivationSeq=0){
  act1ActiveContextNodeId=c.nodeId;
  const expeditionChanged=prevExpeditionId!==c.expeditionId;
  const activationChanged=prevActivationSeq!==nextActivationSeq;
- const nodeChanged=prevNodeId!==c.nodeId||activeMapId!==ctx.mapId||activationChanged;
+ const draftFinished=prevDraftPending&&!c.draftPending;
+ const nodeChanged=prevNodeId!==c.nodeId||activeMapId!==ctx.mapId||activationChanged||draftFinished;
  if(nodeChanged){
   if(typeof applyStageMap==='function')applyStageMap(ctx.mapId);
   if(typeof invalidateNavigationCache==='function')invalidateNavigationCache();
   if(typeof clearNavSpatialGrid==='function')clearNavSpatialGrid();
   if(typeof clearWalkingVisuals==='function')clearWalkingVisuals();
   if(expeditionChanged){clearViewerControls();act1MapOpen=false;}
+  if(typeof resetCampaignLocalOverlay==='function')resetCampaignLocalOverlay();
   stopViewerFocus(true,true,'campaign-node-change');
   if(typeof cancelSessionInput==='function')cancelSessionInput();
   else disarmTacticalCommand();
@@ -2167,20 +2228,26 @@ function syncAct1CampaignGuest(pkt,prevNodeId=null,prevActivationSeq=0){
   if(typeof focusBattlefieldCanvas==='function')focusBattlefieldCanvas();
  }
  if(pkt.ended&&$('endOverlay')){
+  if(typeof resetCampaignLocalOverlay==='function')resetCampaignLocalOverlay();
   $('endOverlay').hidden=false;
   const copy=campaignEndCopy(!!pkt.win);
   $('endTitle').textContent=copy.title;
   $('endText').textContent=copy.text;
  }
+ if(isCampaignRouteSelectionPaused()&&typeof dismissCampaignLocalOverlay==='function'){
+  dismissCampaignLocalOverlay('route-selection');
+ }
  renderCampaignRouteSelection();
  renderExpeditionMapOverlay();
  renderAct1CampaignPanel();
+ if(typeof syncCampaignLocalOverlays==='function')syncCampaignLocalOverlays();
 }
 
 function handleCampaignPlayerAction(owner,a,peerId=null){
  if(!act1Campaign?.active||act1Campaign.isGuestMirror||net.mode==='guest')return {ok:false,reason:'not-authority'};
  if(act1Campaign.ended)return {ok:false,reason:'expedition-ended'};
  if(!act1Campaign.players.includes(owner))return {ok:false,reason:'unknown-owner'};
+ if(act1Campaign.draftPending)return {ok:false,reason:'draft-pending'};
  if(a.op==='resume-standby'){
   const res=resumeCampaignStandby(owner);
   if(net.mode==='host'&&res?.ok&&typeof sendSnapshot==='function')sendSnapshot();
@@ -2209,11 +2276,21 @@ function handleCampaignPlayerAction(owner,a,peerId=null){
   });
  }else if(a.op==='complete-act'){
   res=completeAct1Departure(owner);
+ }else if(a.op==='claim-reward-choice'&&typeof a.rewardId==='string'&&Number.isInteger(a.choiceIndex)){
+  res=claimCampaignRewardChoice(owner,a.rewardId,a.choiceIndex);
+ }else if(a.op==='shop-action'&&a.purchase&&typeof a.purchase==='object'){
+  res=processCampaignShopAction(owner,a.purchase);
  }else if(a.op==='recruit'&&typeof a.catalogKey==='string'){
+  // Sandbox-only direct catalog recruitment; rejected in ordinary normal-mode Campaign expeditions.
+  if(isCampaignNormalMode())return {ok:false,reason:'sandbox-only'};
   res=campaignRecruit(owner,a.catalogKey);
  }else if(a.op==='upgrade'&&typeof a.effectKey==='string'){
+  // Sandbox-only direct stat purchase; rejected in ordinary normal-mode Campaign expeditions.
+  if(isCampaignNormalMode())return {ok:false,reason:'sandbox-only'};
   res=purchaseCampaignEffect(owner,a.effectKey);
  }else if(a.op==='claim-entitlement'&&typeof a.rewardId==='string'){
+  // Legacy sandbox instant extraction claim; in normal Campaign require tiered choice confirmation.
+  if(isCampaignNormalMode())return {ok:false,reason:'use-reward-choice'};
   const nodeId=act1Campaign.occupancyMode==='shared'?act1Campaign.activeNodeId:act1Campaign.ownerNode[owner];
   if(nodeId&&act1Campaign.nodeContexts.has(nodeId)){
    res=withCampaignNodeContext(nodeId,()=>claimCampaignEntitlement(owner,a.rewardId,'extraction'));
@@ -2766,6 +2843,8 @@ function travelCampaignParty(initiatorOwner,targetNodeId,options=null){
    exemptOwners:(status.exemptOwners||[]).map(e=>e.owner)
   });
   act1PanelStamp='';act1MapStamp='';dirty=true;
+  if(typeof clearAllCampaignChannels==='function')clearAllCampaignChannels();
+  if(typeof resetCampaignLocalOverlay==='function')resetCampaignLocalOverlay();
   activateViewerCampaignNode(targetNodeId,net.slot,{cameraFocus:landedCenter});
   notify(`Party arrived at ${destCtx.spec.name} near ${arrival.extraction?.label||destCtx.spec.name}.`,2.4);
   if(net.mode==='host'&&typeof sendSnapshot==='function'){
@@ -2979,12 +3058,14 @@ function campaignEndCopy(win){
  }
  const gold=act1Campaign.walletByOwner[net.slot]||0;
  const prog=campaignProgressionFor(net.slot);
+ const pendingRewards=uncollectedEntitlementsFor(net.slot);
+ const pendingNote=pendingRewards.length?` · Unclaimed pending rewards at exit: ${pendingRewards.length} (${pendingRewards.map(e=>e.title).join(', ')})`:'';
  const coopTag=act1Campaign.players.length>1?` · Co-op party: ${act1Campaign.players.length} players`:'';
  const exitName=campaignNodeSpec(campaignActExitNodeId())?.name||'Eastern Front';
  if(win){
   return {
    title:'Act I — Landing Complete!',
-   text:`${exitName} secured and Act I exit reached.${coopTag} Defeated ${act1Campaign.totalEnemiesDefeated} enemies · Optional sites cleared: ${clearedSites.length}/4 · Gold: ${gold} · Field buffs: +${prog.atk} ATK, +${prog.hp} HP, +${(prog.speed*.1).toFixed(1)} SPD. (Act II is outside Act I experimental scope.)`
+   text:`${exitName} secured and Act I exit reached.${coopTag} Defeated ${act1Campaign.totalEnemiesDefeated} enemies · Optional sites cleared: ${clearedSites.length}/4 · Gold: ${gold} · Field buffs: +${prog.atk} ATK, +${prog.hp} HP, +${(prog.speed*.1).toFixed(1)} SPD.${pendingNote} (Act II is outside Act I experimental scope.)`
   };
  }
  return {
@@ -3014,6 +3095,9 @@ function exportCampaignLedgerSnapshot(){
  if(!act1Campaign)return null;
  return {
   routeVersion:CAMPAIGN_ROUTE_VERSION,
+  progVersion:CAMPAIGN_PROG_VERSION,
+  sessionMode:act1Campaign.sessionMode||'sandbox',
+  draftPending:!!act1Campaign.draftPending,
   actId:act1Campaign.actId,
   expeditionId:act1Campaign.expeditionId,
   occupancyMode:act1Campaign.occupancyMode||'shared',
@@ -3042,14 +3126,1044 @@ function exportCampaignLedgerSnapshot(){
   walletByOwner:{...act1Campaign.walletByOwner},
   progressionByOwner:Object.fromEntries(Object.entries(act1Campaign.progressionByOwner).map(([k,v])=>[k,{...v}])),
   entitlements:[...act1Campaign.entitlementLedger.values()].map(e=>({
-   rewardId:e.rewardId,title:e.title,sourceNode:e.sourceNode,collectedPhysically:e.collectedPhysically,claimedBy:[...e.claimedBy]
+   rewardId:e.rewardId,title:e.title,sourceNode:e.sourceNode,collectedPhysically:e.collectedPhysically,claimedBy:[...e.claimedBy],
+   claimedChoices:JSON.parse(JSON.stringify(e.claimedChoices||{}))
   })),
+  campUnlockedByNode:JSON.parse(JSON.stringify(act1Campaign.campUnlockedByNode||{})),
+  shopByNodeByOwner:JSON.parse(JSON.stringify(act1Campaign.shopByNodeByOwner||{})),
   nodes:Object.fromEntries([...act1Campaign.nodeContexts.keys()].map(id=>[id,exportCampaignNodePersistence(id)]))
  };
 }
 
+// ============================================================================
+// CAM-PROG-01 — OPENING DRAFT, PHYSICAL INTERACTION CHANNELS, TIERED REWARDS &
+// PERSISTENT PER-BATTLEFIELD CAMP-FIRST RECRUITMENT SHOP
+// ============================================================================
+let campaignLocalOverlay={
+ openKind:null, // null | 'reward' | 'shop'
+ dismissedCompletionSeq:0,
+ activeRewardPageIndex:0,
+ pageRewardIds:[],
+ selectedChoiceIndex:null,
+ pendingPurchase:null,
+ manageOpen:false
+};
+let campaignInteractDockStamp='';
+let campaignLocalOverlayStamp='';
+
+function isCampaignNormalMode(){
+ return !!act1Campaign?.active&&act1Campaign.sessionMode==='normal';
+}
+function isCampaignSandboxMode(){
+ return !!act1Campaign?.active&&act1Campaign.sessionMode!=='normal';
+}
+function isCampaignLocalOverlayOpen(){
+ return isCampaignNormalMode()&&!!campaignLocalOverlay.openKind;
+}
+function resetCampaignLocalOverlay(){
+ campaignLocalOverlay.openKind=null;
+ campaignLocalOverlay.dismissedCompletionSeq=0;
+ campaignLocalOverlay.activeRewardPageIndex=0;
+ campaignLocalOverlay.pageRewardIds=[];
+ campaignLocalOverlay.selectedChoiceIndex=null;
+ campaignLocalOverlay.pendingPurchase=null;
+ campaignLocalOverlay.manageOpen=false;
+ campaignInteractDockStamp='';campaignLocalOverlayStamp='';
+ const rs=$('rewardScreen'),ss=$('shopScreen');
+ if(rs&&state?.phase!=='reward'){rs.hidden=true;rs.classList?.remove?.('campaignLocalOverlay');}
+ if(ss&&state?.phase!=='shop'){ss.hidden=true;ss.classList?.remove?.('campaignLocalOverlay');}
+ const dock=$('campaignInteractDock');
+ if(dock){dock.hidden=true;dock.replaceChildren?.();}
+ if(typeof syncHUDDialog==='function')syncHUDDialog();
+}
+function dismissCampaignLocalOverlay(reason='manual'){
+ const ch=act1Campaign?.channelsByOwner?.[net.slot]||null;
+ if(ch?.completed&&ch.completionSeq)campaignLocalOverlay.dismissedCompletionSeq=ch.completionSeq;
+ campaignLocalOverlay.openKind=null;
+ campaignLocalOverlay.selectedChoiceIndex=null;
+ campaignLocalOverlay.pendingPurchase=null;
+ campaignLocalOverlay.manageOpen=false;
+ const rs=$('rewardScreen'),ss=$('shopScreen');
+ if(rs&&state?.phase!=='reward'){rs.hidden=true;rs.classList?.remove?.('campaignLocalOverlay');}
+ if(ss&&state?.phase!=='shop'){ss.hidden=true;ss.classList?.remove?.('campaignLocalOverlay');}
+ uiStamp='';campaignInteractDockStamp='';campaignLocalOverlayStamp='';
+ if(typeof syncHUDDialog==='function')syncHUDDialog();
+ if(typeof renderCampaignInteractDock==='function')renderCampaignInteractDock();
+ if(reason==='manual'&&state?.phase==='combat'&&!state.ended&&typeof focusBattlefieldCanvas==='function'){
+  focusBattlefieldCanvas();
+ }
+}
+function clearCampaignOwnerChannel(owner){
+ if(!act1Campaign?.channelsByOwner)return;
+ delete act1Campaign.channelsByOwner[owner];
+ if(owner===net.slot){
+  resetCampaignLocalOverlay();
+ }
+}
+function clearAllCampaignChannels(){
+ if(!act1Campaign)return;
+ act1Campaign.channelsByOwner={};
+}
+
+function campaignRewardCategoryInfo(entry){
+ const fx=entry?.bonusEffects||{};
+ const keys=Object.keys(fx).filter(k=>(fx[k]||0)>0);
+ if(keys.length===1&&keys[0]==='atk'){
+  return {
+   categoryKey:'offensive',
+   categoryLabel:'Offensive',
+   tiers:[
+    {tier:'Weak',title:'Sharpened Edge',effects:{atk:1}},
+    {tier:'Strong',title:'Tempered Steel',effects:{atk:2}},
+    {tier:'Exceptional',title:'Masterwork Blades',effects:{atk:3}}
+   ]
+  };
+ }
+ if(keys.length===1&&keys[0]==='hp'){
+  return {
+   categoryKey:'defensive',
+   categoryLabel:'Defensive',
+   tiers:[
+    {tier:'Weak',title:'Reinforced Plates',effects:{hp:1}},
+    {tier:'Strong',title:'Bulwark Harness',effects:{hp:2}},
+    {tier:'Exceptional',title:'Bastion Aegis',effects:{hp:3}}
+   ]
+  };
+ }
+ if(keys.length===1&&keys[0]==='speed'){
+  return {
+   categoryKey:'mobility',
+   categoryLabel:'Mobility',
+   tiers:[
+    {tier:'Weak',title:'Light Stride',effects:{speed:1}},
+    {tier:'Strong',title:'Forced March',effects:{speed:2}},
+    {tier:'Exceptional',title:'Windstep Boots',effects:{speed:3}}
+   ]
+  };
+ }
+ // Provisional scaled bundle for existing mixed-category entitlement (Eastern Front Armory: ATK + HP).
+ return {
+  categoryKey:'mixed',
+  categoryLabel:'Offensive + Defensive',
+  tiers:[
+   {tier:'Weak',title:'Armory Kit I',effects:{atk:1,hp:1}},
+   {tier:'Strong',title:'Armory Kit II',effects:{atk:2,hp:2}},
+   {tier:'Exceptional',title:'Armory Kit III',effects:{atk:3,hp:3}}
+  ]
+ };
+}
+
+function formatCampaignRewardEffectText(owner,effects){
+ const prog=campaignProgressionFor(owner);
+ const parts=[];
+ let anyAttainable=false;
+ for(const [key,rawStacks] of Object.entries(effects||{})){
+  const def=ACT1_CAMPAIGN_CONFIG.progressionEffects[key];
+  if(!def||!(rawStacks>0))continue;
+  const cur=prog[key]||0;
+  const rem=Math.max(0,def.maxStacks-cur);
+  const actual=Math.min(rawStacks,rem);
+  const fmt=n=>key==='speed'?`+${(n*def.delta).toFixed(1)} MSPD`:`+${n*def.delta} ${def.unit}`;
+  if(actual>0){
+   anyAttainable=true;
+   if(actual<rawStacks)parts.push(`${fmt(actual)} (cap ${def.maxStacks}/${def.maxStacks})`);
+   else parts.push(fmt(actual));
+  }else{
+   parts.push(`${def.unit} at cap (${cur}/${def.maxStacks})`);
+  }
+ }
+ return {text:parts.join(' · ')||'No additional stat gain (at cap)',anyAttainable};
+}
+
+function ensureCampaignRewardOffersForOwner(owner,rewardId){
+ if(!act1Campaign||!Number.isInteger(owner)||!rewardId)return null;
+ const entry=act1Campaign.entitlementLedger.get(rewardId);
+ if(!entry)return null;
+ if(!act1Campaign.rewardOffersByOwner)act1Campaign.rewardOffersByOwner={};
+ if(!act1Campaign.rewardOffersByOwner[owner])act1Campaign.rewardOffersByOwner[owner]={};
+ if(!act1Campaign.rewardOffersByOwner[owner][rewardId]){
+  const cat=campaignRewardCategoryInfo(entry);
+  act1Campaign.rewardOffersByOwner[owner][rewardId]={
+   rewardId,
+   categoryKey:cat.categoryKey,
+   categoryLabel:cat.categoryLabel,
+   choices:cat.tiers.map((t,idx)=>({
+    index:idx,
+    tier:t.tier,
+    title:t.title,
+    effects:{...t.effects}
+   }))
+  };
+ }
+ return act1Campaign.rewardOffersByOwner[owner][rewardId];
+}
+
+function campaignShopOfferPrice(offer){
+ if(!offer)return 0;
+ if(offer.kind==='promote')return ACT1_CAMPAIGN_CONFIG.shopPromoteCost;
+ const key=`${offer.kind}:${offer.type||''}`;
+ return ACT1_CAMPAIGN_CONFIG.shopOfferPrices[key]??12;
+}
+
+function campaignShopInvalidOffers(nodeId,owner){
+ const inv=act1Campaign?.shopByNodeByOwner?.[nodeId]?.[owner];
+ if(!inv)return false;
+ return (inv.offers||[]).some((o,i)=>!inv.used?.[i]&&!shopOfferEligible(owner,o));
+}
+
+function campaignShopRerollPrice(nodeId,owner){
+ const base=ACT1_CAMPAIGN_CONFIG.shopRerollBaseCost;
+ return campaignShopInvalidOffers(nodeId,owner)?Math.ceil(base/2):base;
+}
+
+function rollCampaignShopOffers(nodeId,owner,rng=Math.random){
+ if(!act1Campaign||!nodeId||!Number.isInteger(owner))return null;
+ if(!act1Campaign.shopByNodeByOwner)act1Campaign.shopByNodeByOwner={};
+ if(!act1Campaign.shopByNodeByOwner[nodeId])act1Campaign.shopByNodeByOwner[nodeId]={};
+ const prev=act1Campaign.shopByNodeByOwner[nodeId][owner];
+ // Reuse original shopCatalog(owner); omit legacy free +1 supply fallback to prevent unintended gold creation.
+ const pool=shopCatalog(owner);
+ const offers=[];
+ while(offers.length<SHOP_OFFER_COUNT&&pool.length){
+  const i=Math.min(pool.length-1,Math.max(0,Math.floor(rng()*pool.length)));
+  offers.push(pool.splice(i,1)[0]);
+ }
+ const inv={
+  offers,
+  used:[],
+  rolls:(prev?.rolls||0)+1,
+  version:(prev?.version||0)+1,
+  paidRerolls:prev?.paidRerolls||0
+ };
+ act1Campaign.shopByNodeByOwner[nodeId][owner]=inv;
+ return inv;
+}
+
+function ensureCampaignShopForOwner(nodeId,owner,rng=Math.random){
+ if(!act1Campaign||!nodeId||!Number.isInteger(owner))return null;
+ const existing=act1Campaign.shopByNodeByOwner?.[nodeId]?.[owner];
+ if(existing)return existing;
+ return rollCampaignShopOffers(nodeId,owner,rng);
+}
+
+function isCampaignMilitaryCampUnlocked(nodeId,owner){
+ return !!act1Campaign?.campUnlockedByNode?.[nodeId]?.[owner];
+}
+
+function findEligiblePhysicalZoneForOwner(ctx,owner){
+ if(!act1Campaign?.active||!ctx||!Number.isInteger(owner))return null;
+ if(isCampaignOwnerSuspended(owner))return null;
+ const squads=ownerDeployedSquadsInCurrentNode(owner).filter(s=>s.alive&&armyLifecycle(s)==='active');
+ if(!squads.length)return null;
+ const hasInRadius=(x,z,r)=>squads.some(s=>Math.hypot(s.x-x,s.z-z)<=r);
+
+ // 1) Unlocked unclaimed physical reward pickups in current battlefield.
+ const pickR=ACT1_CAMPAIGN_CONFIG.treasurePickupRadius;
+ for(const p of ctx.pickups||[]){
+  const entry=act1Campaign.entitlementLedger.get(p.rewardId);
+  if(!entry||entry.claimedBy.has(owner))continue;
+  if(hasInRadius(p.x,p.z,pickR)){
+   return {zoneKey:`reward:${p.rewardId}`,kind:'reward',zoneId:p.id,label:p.title,x:p.x,z:p.z,radius:pickR,rewardId:p.rewardId,alsoExtraction:false};
+  }
+ }
+
+ // 2) Established Military Camps (primary recruitment unlock; Medical Camps never recruit).
+ const campR=ACT1_CAMPAIGN_CONFIG.physicalInteractRadius;
+ for(const camp of ctx.camps||[]){
+  if(camp.kind!=='military')continue;
+  if(hasInRadius(camp.x,camp.z,campR)){
+   // On Beachhead, Landing Camp and Landing Extraction share (4,10); combine seamlessly so player channels once.
+   const sharedEx=(ctx.extractions||[]).find(ex=>Math.hypot(ex.x-camp.x,ex.z-camp.z)<=1.0)||null;
+   return {zoneKey:`camp:${camp.id}`,kind:'camp',zoneId:camp.id,label:camp.label,x:camp.x,z:camp.z,radius:campR,rewardId:null,alsoExtraction:!!sharedEx};
+  }
+ }
+
+ // 3) Extraction Points (accessible when owner has pending unclaimed rewards OR Military Camp unlocked in this node).
+ const extR=ACT1_CAMPAIGN_CONFIG.physicalInteractRadius;
+ const hasPendingRewards=uncollectedEntitlementsFor(owner).length>0;
+ const shopUnlocked=isCampaignMilitaryCampUnlocked(ctx.nodeId,owner);
+ if(hasPendingRewards||shopUnlocked){
+  for(const ex of ctx.extractions||[]){
+   if(hasInRadius(ex.x,ex.z,extR)){
+    return {zoneKey:`extract:${ex.id}`,kind:'extraction',zoneId:ex.id,label:ex.label,x:ex.x,z:ex.z,radius:extR,rewardId:null,alsoExtraction:true};
+   }
+  }
+ }
+ return null;
+}
+
+function updateCampaignPhysicalChannels(ctx,dt){
+ if(!act1Campaign?.active||act1Campaign.isGuestMirror||!isCampaignNormalMode()||!ctx)return;
+ if(!act1Campaign.channelsByOwner)act1Campaign.channelsByOwner={};
+ const dur=ACT1_CAMPAIGN_CONFIG.interactChannelSeconds;
+ let broadcastNeeded=false;
+ for(const owner of act1Campaign.players){
+  const zone=findEligiblePhysicalZoneForOwner(ctx,owner);
+  const prev=act1Campaign.channelsByOwner[owner]||null;
+  if(!zone){
+   if(prev){
+    delete act1Campaign.channelsByOwner[owner];
+    if(owner===net.slot)resetCampaignLocalOverlay();
+    broadcastNeeded=true;
+    act1PanelStamp='';campaignInteractDockStamp='';
+   }
+   continue;
+  }
+  if(!prev||prev.zoneKey!==zone.zoneKey){
+   act1Campaign.channelsByOwner[owner]={
+    ...zone,
+    nodeId:ctx.nodeId,
+    elapsed:0,
+    duration:dur,
+    completed:false,
+    completionSeq:0
+   };
+   if(owner===net.slot){
+    campaignLocalOverlay.openKind=null;
+    campaignLocalOverlay.selectedChoiceIndex=null;
+    campaignLocalOverlay.pendingPurchase=null;
+    campaignLocalOverlay.manageOpen=false;
+   }
+   broadcastNeeded=true;
+   campaignInteractDockStamp='';
+   continue;
+  }
+  if(!prev.completed){
+   prev.elapsed=Math.min(prev.duration,prev.elapsed+Math.max(0,dt||0));
+   if(prev.elapsed>=prev.duration-1e-6){
+    prev.elapsed=prev.duration;
+    prev.completed=true;
+    prev.completionSeq=++act1Campaign.channelCompletionSeq;
+    if(prev.kind==='camp'){
+     if(!act1Campaign.campUnlockedByNode[ctx.nodeId])act1Campaign.campUnlockedByNode[ctx.nodeId]={};
+     const firstUnlock=!act1Campaign.campUnlockedByNode[ctx.nodeId][owner];
+     act1Campaign.campUnlockedByNode[ctx.nodeId][owner]=true;
+     ensureCampaignShopForOwner(ctx.nodeId,owner);
+     if(firstUnlock){
+      campaignRecordEvent('camp-shop-unlocked',{owner,nodeId:ctx.nodeId,campId:prev.zoneId});
+     }
+    }
+    if(prev.kind==='reward'&&prev.rewardId){
+     ensureCampaignRewardOffersForOwner(owner,prev.rewardId);
+    }
+    if(prev.kind==='extraction'||prev.alsoExtraction){
+     for(const ent of uncollectedEntitlementsFor(owner)){
+      ensureCampaignRewardOffersForOwner(owner,ent.rewardId);
+     }
+     if(isCampaignMilitaryCampUnlocked(ctx.nodeId,owner)){
+      ensureCampaignShopForOwner(ctx.nodeId,owner);
+     }
+    }
+    broadcastNeeded=true;
+    act1PanelStamp='';campaignInteractDockStamp='';uiStamp='';
+   }
+  }
+ }
+ if(broadcastNeeded&&net.mode==='host'&&typeof sendSnapshot==='function'){
+  sendSnapshot();
+ }
+ if(typeof syncCampaignLocalOverlays==='function')syncCampaignLocalOverlays();
+}
+
+function accessibleCampaignRewardsForOwner(owner=net.slot){
+ if(!act1Campaign?.active||!isCampaignNormalMode())return [];
+ const ch=act1Campaign.channelsByOwner?.[owner];
+ if(!ch||!ch.completed)return [];
+ if(ch.kind==='reward'&&ch.rewardId){
+  const e=act1Campaign.entitlementLedger.get(ch.rewardId);
+  return e&&!e.claimedBy.has(owner)?[e]:[];
+ }
+ if(ch.kind==='extraction'||ch.alsoExtraction){
+  return uncollectedEntitlementsFor(owner);
+ }
+ return [];
+}
+
+function canOpenCampaignShopAtCurrentChannel(owner=net.slot){
+ if(!act1Campaign?.active||!isCampaignNormalMode())return false;
+ const ch=act1Campaign.channelsByOwner?.[owner];
+ if(!ch||!ch.completed)return false;
+ const nodeId=state?.campaignNodeId||act1Campaign.activeNodeId;
+ if(ch.kind==='camp')return true;
+ if(ch.kind==='extraction')return isCampaignMilitaryCampUnlocked(nodeId,owner);
+ return false;
+}
+
+function claimCampaignRewardChoice(owner,rewardId,choiceIndex){
+ if(!act1Campaign?.active||act1Campaign.isGuestMirror||act1Campaign.ended||net.mode==='guest')return {ok:false,reason:'not-authority'};
+ if(!Number.isInteger(owner)||!rewardId||!Number.isInteger(choiceIndex))return {ok:false,reason:'invalid'};
+ if(isCampaignRouteSelectionPaused())return {ok:false,reason:'route-selection-paused'};
+ if(isCampaignOwnerSuspended(owner))return {ok:false,reason:'owner-suspended'};
+ const nodeId=act1Campaign.occupancyMode==='shared'?act1Campaign.activeNodeId:act1Campaign.ownerNode[owner];
+ if(!nodeId||!act1Campaign.nodeContexts.has(nodeId))return {ok:false,reason:'no-node'};
+
+ let result={ok:false,reason:'failed'};
+ withCampaignNodeContext(nodeId,ctx=>{
+  const ch=act1Campaign.channelsByOwner?.[owner];
+  if(!ch||!ch.completed){result={ok:false,reason:'channel-incomplete'};return;}
+  // Verify live eligible physical presence at transaction time (no stale clicks after leaving!).
+  const liveZone=findEligiblePhysicalZoneForOwner(ctx,owner);
+  if(!liveZone||liveZone.zoneKey!==ch.zoneKey){
+   delete act1Campaign.channelsByOwner[owner];
+   result={ok:false,reason:'not-in-zone'};return;
+  }
+  const allowedHere=(ch.kind==='reward'&&ch.rewardId===rewardId)||ch.kind==='extraction'||ch.alsoExtraction;
+  if(!allowedHere){result={ok:false,reason:'wrong-zone'};return;}
+  const entry=act1Campaign.entitlementLedger.get(rewardId);
+  if(!entry){result={ok:false,reason:'not-unlocked'};return;}
+  if(entry.claimedBy.has(owner)){result={ok:false,duplicate:true,reason:'already-claimed'};return;}
+  const offerSet=ensureCampaignRewardOffersForOwner(owner,rewardId);
+  const chosen=offerSet?.choices?.[choiceIndex];
+  if(!chosen){result={ok:false,reason:'invalid-choice'};return;}
+
+  entry.claimedBy.add(owner);
+  if(ch.kind==='reward')entry.collectedPhysically=true;
+  if(!entry.claimedChoices)entry.claimedChoices={};
+  entry.claimedChoices[owner]={
+   categoryLabel:offerSet.categoryLabel,
+   tier:chosen.tier,
+   title:chosen.title,
+   effects:{...chosen.effects},
+   bonusGold:entry.bonusGold||0
+  };
+  if(entry.bonusGold>0){
+   act1Campaign.walletByOwner[owner]=(act1Campaign.walletByOwner[owner]||0)+entry.bonusGold;
+  }
+  for(const [k,stacks] of Object.entries(chosen.effects||{})){
+   applyCampaignEffectStack(owner,k,stacks);
+  }
+  updateCampaignTreasurePickups(ctx);
+  campaignSyncSharedWalletsToNode();
+  campaignRecordEvent('reward-choice-claimed',{
+   owner,rewardId,choiceIndex,tier:chosen.tier,title:chosen.title,
+   category:offerSet.categoryLabel,bonusGold:entry.bonusGold||0,source:ch.kind
+  });
+  result={ok:true,claimed:true,rewardId,choice:entry.claimedChoices[owner],wallet:act1Campaign.walletByOwner[owner]};
+ });
+ if(result.ok){
+  act1PanelStamp='';campaignInteractDockStamp='';uiStamp='';dirty=true;
+  if(owner===net.slot){
+   const c=result.choice;
+   const goldNote=c.bonusGold>0?` · +${c.bonusGold}g`:'';
+   notify(`Claimed ${c.title} (${c.tier})${goldNote}`,2.2);
+   syncCampaignLocalOverlays(true);
+  }
+  if(net.mode==='host'&&typeof sendSnapshot==='function')sendSnapshot();
+ }
+ return result;
+}
+
+function processCampaignShopAction(owner,shopAction){
+ if(!act1Campaign?.active||act1Campaign.isGuestMirror||act1Campaign.ended||net.mode==='guest')return {ok:false,reason:'not-authority'};
+ if(!Number.isInteger(owner)||!shopAction||typeof shopAction!=='object')return {ok:false,reason:'invalid'};
+ if(isCampaignRouteSelectionPaused())return {ok:false,reason:'route-selection-paused'};
+ if(isCampaignOwnerSuspended(owner))return {ok:false,reason:'owner-suspended'};
+ const nodeId=act1Campaign.occupancyMode==='shared'?act1Campaign.activeNodeId:act1Campaign.ownerNode[owner];
+ if(!nodeId||!act1Campaign.nodeContexts.has(nodeId))return {ok:false,reason:'no-node'};
+
+ let result={ok:false,reason:'failed'};
+ withCampaignNodeContext(nodeId,ctx=>{
+  const ch=act1Campaign.channelsByOwner?.[owner];
+  if(!ch||!ch.completed){result={ok:false,reason:'channel-incomplete'};return;}
+  const liveZone=findEligiblePhysicalZoneForOwner(ctx,owner);
+  if(!liveZone||liveZone.zoneKey!==ch.zoneKey){
+   delete act1Campaign.channelsByOwner[owner];
+   result={ok:false,reason:'not-in-zone'};return;
+  }
+  const shopAllowed=ch.kind==='camp'||(ch.kind==='extraction'&&isCampaignMilitaryCampUnlocked(nodeId,owner));
+  if(!shopAllowed){result={ok:false,reason:'camp-not-unlocked'};return;}
+  const inv=ensureCampaignShopForOwner(nodeId,owner);
+  const wallet=act1Campaign.walletByOwner[owner]||0;
+
+  if(shopAction.kind==='reroll'){
+   if(shopAction.roll!==undefined&&shopAction.roll!==inv.rolls){result={ok:false,reason:'stale-roll'};return;}
+   const cost=campaignShopRerollPrice(nodeId,owner);
+   if(wallet<cost){result={ok:false,reason:'insufficient-gold'};return;}
+   if(!shopCatalog(owner).length){result={ok:false,reason:'no-eligible-offers'};return;}
+   act1Campaign.walletByOwner[owner]=wallet-cost;
+   const nextInv=rollCampaignShopOffers(nodeId,owner);
+   nextInv.paidRerolls=(inv.paidRerolls||0)+1;
+   campaignSyncSharedWalletsToNode();
+   campaignRecordEvent('campaign-shop-reroll',{owner,nodeId,cost,roll:nextInv.rolls});
+   result={ok:true,kind:'reroll',cost,roll:nextInv.rolls,wallet:act1Campaign.walletByOwner[owner]};
+   return;
+  }
+
+  if(shopAction.kind==='buy'){
+   if(!Number.isInteger(shopAction.index)||shopAction.index<0||shopAction.index>=SHOP_OFFER_COUNT){result={ok:false,reason:'invalid-index'};return;}
+   if(shopAction.roll!==undefined&&shopAction.roll!==inv.rolls){result={ok:false,reason:'stale-roll'};return;}
+   const offer=inv.offers?.[shopAction.index];
+   if(!offer||inv.used?.[shopAction.index]||!shopOfferEligible(owner,offer)){result={ok:false,reason:'offer-ineligible'};return;}
+   const price=campaignShopOfferPrice(offer);
+   if(wallet<price){result={ok:false,reason:'insufficient-gold'};return;}
+   if(offer.kind==='hero'||offer.kind==='regiment'){
+    const occupied=state.squads.filter(s=>!s.retired).map(s=>({x:s.x,z:s.z}));
+    const spot=findCampaignArrivalSpot({x:ch.x,z:ch.z},0,occupied);
+    const beforeLen=state.squads.length;
+    if(!recruit(owner,offer.kind,offer.type,{position:spot})){result={ok:false,reason:'recruit-rejected'};return;}
+    for(let i=beforeLen;i<state.squads.length;i++)state.squads[i].lastCombatAt=-999;
+    act1Campaign.walletByOwner[owner]=wallet-price;
+    inv.used[shopAction.index]=true;
+    campaignSyncSharedWalletsToNode();
+    const createdIds=state.squads.slice(beforeLen).map(s=>s.id);
+    campaignRecordEvent('campaign-shop-buy',{owner,nodeId,zoneId:ch.zoneId,offer,price,squadIds:createdIds});
+    result={ok:true,kind:'buy',offer,price,squadIds:createdIds,wallet:act1Campaign.walletByOwner[owner]};
+   }else if(offer.kind==='promote'){
+    const unit=squadById(offer.unitId);
+    if(!unit||unit.retired||!unit.alive||unit.owner!==owner||unit.archetype!=='lone'||unit.cost>=4||freeSlots(owner)<1){
+     result={ok:false,reason:'promote-ineligible'};return;
+    }
+    unit.cost++;
+    changeAllyMaxHP(unit,Math.round(unit.maxHp*1.2));
+    unit.damage*=1.16;
+    unit.role=unit.cost===3?'Champion • 3 skills':'Legend • 4 skills';
+    unit.name=unit.cost===3?'Champion Swordsman':'Legendary Swordsman';
+    act1Campaign.walletByOwner[owner]=wallet-price;
+    inv.used[shopAction.index]=true;
+    campaignSyncSharedWalletsToNode();
+    campaignRecordEvent('campaign-shop-promote',{owner,nodeId,unitId:unit.id,newCost:unit.cost,newName:unit.name,price});
+    result={ok:true,kind:'promote',unitId:unit.id,newCost:unit.cost,newName:unit.name,price,wallet:act1Campaign.walletByOwner[owner]};
+   }else{
+    result={ok:false,reason:'unsupported-offer'};
+   }
+   return;
+  }
+
+  if(shopAction.kind==='retire'){
+   const unit=squadById(shopAction.unitId);
+   const cost=ACT1_CAMPAIGN_CONFIG.shopRetireCost;
+   if(!unit||unit.retired||unit.owner!==owner||unit.cost<=0||ownDeployments(owner).length<=1||wallet<cost){
+    result={ok:false,reason:'retire-ineligible'};return;
+   }
+   act1Campaign.walletByOwner[owner]=wallet-cost;
+   for(const u of [unit,partnerOf(unit)].filter(Boolean)){
+    overrideArmyAssist(u);releaseRescueAssignments(u);
+    for(const target of state.squads)clearRescueCancellation(target,u.id);
+    u.retired=true;u.alive=false;u.route=[];clearTacticalOrder(u);
+   }
+   campaignSyncSharedWalletsToNode();
+   campaignRecordEvent('campaign-shop-retire',{owner,nodeId,unitId:unit.id,cost});
+   result={ok:true,kind:'retire',unitId:unit.id,cost,wallet:act1Campaign.walletByOwner[owner]};
+   return;
+  }
+  result={ok:false,reason:'unknown-shop-kind'};
+ });
+ if(result.ok){
+  reconcileViewerControls();
+  act1PanelStamp='';cardsStamp='';uiStamp='';dirty=true;
+  if(owner===net.slot){
+   makeCards();syncHUD();
+   if(result.kind==='promote')notify(`Promoted to ${result.newName}!`,2.2);
+   else if(result.kind==='buy')notify('Reinforcements recruited at camp.',2.0);
+   else if(result.kind==='retire')notify('Army retired.',1.8);
+   syncCampaignLocalOverlays();
+  }
+  if(net.mode==='host'&&typeof sendSnapshot==='function')sendSnapshot();
+ }
+ return result;
+}
+
+function startAct1CampaignDraft(playersList=[0],options=null){
+ if(net.frameFatal)return false;
+ if(net.mode!=='solo'&&!(net.mode==='host'&&options?.allowHost)){
+  notify('Start Act I Expedition in Solo or as Host in Online Co-op.',2.2);
+  return false;
+ }
+ reset();
+ if(net.disconnectedRunPeers?.clear)net.disconnectedRunPeers.clear();
+ const owners=Array.isArray(playersList)&&playersList.length?[...playersList]:[0];
+ const startGold=Number.isFinite(options?.startingGold)?options.startingGold:ACT1_CAMPAIGN_CONFIG.normalStartingGold;
+ const startNodeId=options?.startNodeId||'beachhead';
+ act1Campaign={
+  active:true,
+  isGuestMirror:false,
+  routeVersion:CAMPAIGN_ROUTE_VERSION,
+  progVersion:CAMPAIGN_PROG_VERSION,
+  sessionMode:'normal',
+  draftPending:true,
+  draftChoices:{},
+  occupancyMode:'shared',
+  activeNodeId:startNodeId,
+  activationSeq:1,
+  transitionInProgress:false,
+  actId:ACT1_CAMPAIGN_CONFIG.actId,
+  expeditionId:`act1-${++act1ExpeditionSerial}`,
+  players:owners,
+  ownerNode:Object.fromEntries(owners.map(p=>[p,startNodeId])),
+  viewerNodeId:startNodeId,
+  nextSquadId:0,
+  nodeGraph:null,
+  unlockedNodes:[startNodeId],
+  visitedNodes:new Set([startNodeId]),
+  completedNodes:new Set(),
+  excludedNodes:new Set(),
+  committedRoutes:{},
+  routeSelection:null,
+  routeSessionSeq:0,
+  routeRng:typeof options?.routeRng==='function'?options.routeRng:null,
+  awardedMandatoryObjectives:new Set(),
+  arrivalGuard:null,
+  arrivalGuardByOwner:{},
+  expeditionRecovery:newExpeditionRecovery(),
+  wipedOwners:new Set(),
+  disconnectedOwners:new Set(),
+  standbyOwners:new Set(),
+  suspendedSquadsByOwner:new Map(),
+  departureReadyOwners:new Set(),
+  steppingNode:false,
+  paused:false,
+  speed:1,
+  actComplete:false,
+  departed:false,
+  ended:false,
+  win:false,
+  totalEnemiesDefeated:0,
+  walletByOwner:Object.fromEntries(owners.map(p=>[p,startGold])),
+  progressionByOwner:Object.fromEntries(owners.map(p=>[p,{atk:0,hp:0,speed:0}])),
+  entitlementLedger:new Map(),
+  campUnlockedByNode:{},
+  rewardOffersByOwner:{},
+  shopByNodeByOwner:{},
+  channelsByOwner:{},
+  channelCompletionSeq:0,
+  nodeContexts:new Map(),
+  eventLog:[],
+  eventSeq:0
+ };
+ act1ActiveContextNodeId=null;
+ act1PanelCollapsed=false;
+ act1PanelStamp='';
+ act1RouteModalStamp='';
+ act1MapOpen=false;
+ act1MapStamp='';
+ resetCampaignLocalOverlay();
+
+ const bh=ensureCampaignNodeContext(startNodeId);
+ bh.visitCount=1;
+ withCampaignNodeContext(startNodeId,()=>{
+  state.phase='draft';
+  state.players=[...owners];
+  for(const owner of owners){
+   state.drafts[owner]=randomDraft(options?.draftRandom);
+   state.ready[owner]=false;
+   state.wallet[owner]=startGold;
+   state.upgradeLevels[owner]={};
+  }
+ });
+ if($('lobby'))$('lobby').hidden=true;
+ activateViewerCampaignNode(startNodeId,net.slot,{resetControls:true});
+ if(net.mode==='host'&&typeof sendSnapshot==='function')sendSnapshot();
+ return true;
+}
+
+function campaignDraftPick(owner,archetype,type){
+ if(!act1Campaign?.active||!act1Campaign.draftPending||act1Campaign.isGuestMirror)return false;
+ if(!act1Campaign.players.includes(owner)||state.ready[owner])return false;
+ act1Campaign.draftChoices[owner]={archetype,type};
+ state.ready[owner]=true;
+ uiStamp='';dirty=true;
+ if(act1Campaign.players.every(p=>state.ready[p])){
+  completeAct1CampaignDraft();
+ }else if(net.mode==='host'&&typeof sendSnapshot==='function'){
+  sendSnapshot();
+ }
+ return true;
+}
+
+function handleCampaignDraftDeparture(slot){
+ if(!act1Campaign?.active||!act1Campaign.draftPending||act1Campaign.isGuestMirror)return false;
+ act1Campaign.players=act1Campaign.players.filter(p=>p!==slot);
+ delete act1Campaign.ownerNode[slot];
+ delete act1Campaign.draftChoices[slot];
+ if(state?.players)state.players=state.players.filter(p=>p!==slot);
+ if(act1Campaign.players.length&&act1Campaign.players.every(p=>state.ready[p])){
+  completeAct1CampaignDraft();
+ }
+ uiStamp='';dirty=true;
+ return true;
+}
+
+function completeAct1CampaignDraft(){
+ if(!act1Campaign?.active||!act1Campaign.draftPending||act1Campaign.isGuestMirror)return false;
+ const startNodeId=act1Campaign.activeNodeId||'beachhead';
+ const bh=ensureCampaignNodeContext(startNodeId);
+ // Deploy at Beachhead landing staging area (3.0 tiles east of Landing Camp) so starting army never triggers an accidental t=0 popup.
+ const deployOrigin=bh.spec.extractions?.[0]?.stagingPos||bh.spec.defaultArrival;
+ withCampaignNodeContext(startNodeId,()=>{
+  const occupied=[];
+  for(const owner of act1Campaign.players){
+   const pick=act1Campaign.draftChoices[owner];
+   if(!pick)continue;
+   const spot=findCampaignArrivalSpot(deployOrigin,occupied.length,occupied);
+   occupied.push(spot);
+   const before=state.squads.length;
+   recruit(owner,pick.archetype,pick.type,{position:spot,select:owner===net.slot});
+   for(let j=before;j<state.squads.length;j++){
+    state.squads[j].lastCombatAt=-999;
+   }
+  }
+  state.phase='combat';
+  state.paused=false;
+  campaignSyncSharedWalletsToNode();
+ });
+ act1Campaign.draftPending=false;
+ act1Campaign.activationSeq=(act1Campaign.activationSeq||1)+1;
+ activateViewerCampaignNode(startNodeId,net.slot,{resetControls:true});
+ notify(act1Campaign.players.length>1?`Act I Co-op (${act1Campaign.players.length}P) — Beachhead: Secure Landing Ridge to choose your Wilderness route.`:'Act I — Beachhead: Secure Landing Ridge to choose your Wilderness route.',3.2);
+ if(net.mode==='host'&&typeof sendSnapshot==='function')sendSnapshot();
+ return true;
+}
+
+function openCampaignLocalOverlay(kind){
+ if(!isCampaignNormalMode()||state?.phase!=='combat'||state.ended)return false;
+ if(isCampaignRouteSelectionPaused())return false;
+ if(kind==='reward'){
+  const list=accessibleCampaignRewardsForOwner(net.slot);
+  if(!list.length)return false;
+  campaignLocalOverlay.openKind='reward';
+  campaignLocalOverlay.pageRewardIds=list.map(e=>e.rewardId);
+  campaignLocalOverlay.activeRewardPageIndex=0;
+  campaignLocalOverlay.selectedChoiceIndex=null;
+ }else if(kind==='shop'){
+  if(!canOpenCampaignShopAtCurrentChannel(net.slot))return false;
+  campaignLocalOverlay.openKind='shop';
+  campaignLocalOverlay.pendingPurchase=null;
+  campaignLocalOverlay.manageOpen=false;
+ }else return false;
+ uiStamp='';campaignInteractDockStamp='';campaignLocalOverlayStamp='';
+ renderCampaignLocalOverlays(true);
+ if(typeof syncHUDDialog==='function')syncHUDDialog();
+ return true;
+}
+
+function renderCampaignInteractDock(){
+ const dock=$('campaignInteractDock');
+ if(!dock||typeof document==='undefined'||typeof document.createElement!=='function')return;
+ if(!isCampaignNormalMode()||state?.phase!=='combat'||state.ended||isCampaignRouteSelectionPaused()||isCampaignOwnerSuspended(net.slot)){
+  if(!dock.hidden){dock.hidden=true;dock.replaceChildren();}
+  campaignInteractDockStamp='';
+  return;
+ }
+ const ch=act1Campaign.channelsByOwner?.[net.slot]||null;
+ if(!ch){
+  if(!dock.hidden){dock.hidden=true;dock.replaceChildren();}
+  campaignInteractDockStamp='';
+  return;
+ }
+ const pendingRewards=accessibleCampaignRewardsForOwner(net.slot);
+ const shopAvail=canOpenCampaignShopAtCurrentChannel(net.slot);
+ const pct=ch.completed?100:Math.min(100,Math.round(((ch.elapsed||0)/(ch.duration||2))*100));
+ const remSec=ch.completed?0:Math.max(0,(ch.duration||2)-(ch.elapsed||0));
+ const stamp=JSON.stringify([ch.zoneKey,ch.completed,ch.completionSeq,Math.floor(pct/5),pendingRewards.length,shopAvail,campaignLocalOverlay.openKind]);
+ if(campaignInteractDockStamp===stamp)return;
+ campaignInteractDockStamp=stamp;
+ dock.replaceChildren();
+
+ if(!ch.completed){
+  dock.hidden=false;
+  const label=document.createElement('div');
+  label.textContent=`⏱ Accessing ${ch.label} · ${remSec.toFixed(1)}s`;
+  const wrap=document.createElement('div');wrap.className='campChannelBarWrap';
+  const fill=document.createElement('div');fill.className='campChannelBarFill';fill.style.width=`${pct}%`;
+  wrap.append(fill);
+  dock.append(label,wrap);
+  return;
+ }
+ // Channel completed: show contextual reopen / secondary access buttons when overlay is not currently showing that kind.
+ const btns=document.createElement('div');btns.className='campInteractBtns';
+ if(pendingRewards.length&&campaignLocalOverlay.openKind!=='reward'){
+  const rb=document.createElement('button');rb.type='button';rb.className='primary';rb.id='campReopenRewardBtn';
+  rb.textContent=pendingRewards.length>1?`✦ Open Rewards (${pendingRewards.length})`:`✦ Open Reward`;
+  rb.onclick=e=>{e.stopPropagation();openCampaignLocalOverlay('reward');};
+  btns.append(rb);
+ }
+ if(shopAvail&&campaignLocalOverlay.openKind!=='shop'){
+  const sb=document.createElement('button');sb.type='button';sb.id='campReopenShopBtn';
+  if(!pendingRewards.length)sb.className='primary';
+  sb.textContent='⚔ Open Recruitment';
+  sb.onclick=e=>{e.stopPropagation();openCampaignLocalOverlay('shop');};
+  btns.append(sb);
+ }
+ if(!btns.childElementCount){dock.hidden=true;return;}
+ dock.hidden=false;
+ const head=document.createElement('div');
+ head.textContent=`✓ ${ch.label} ready`;
+ dock.append(head,btns);
+}
+
+function renderCampaignLocalOverlays(force=false){
+ if(!isCampaignNormalMode()||state?.phase!=='combat'||state.ended)return;
+ const me=net.slot;
+ const rs=$('rewardScreen'),ss=$('shopScreen');
+ const openKind=campaignLocalOverlay.openKind;
+ const nodeId=state.campaignNodeId||act1Campaign.activeNodeId;
+ const ch=act1Campaign.channelsByOwner?.[me]||null;
+ const cash=act1Campaign.walletByOwner[me]||0;
+
+ let rewardMeta=null;
+ if(openKind==='reward'){
+  const accessibleNow=accessibleCampaignRewardsForOwner(me);
+  for(const e of accessibleNow){
+   if(!campaignLocalOverlay.pageRewardIds.includes(e.rewardId))campaignLocalOverlay.pageRewardIds.push(e.rewardId);
+  }
+  const pageEntries=campaignLocalOverlay.pageRewardIds.map(id=>act1Campaign.entitlementLedger.get(id)).filter(Boolean);
+  if(!pageEntries.length||!accessibleNow.length){
+   dismissCampaignLocalOverlay('all-claimed');
+   return;
+  }
+  campaignLocalOverlay.activeRewardPageIndex=clamp(campaignLocalOverlay.activeRewardPageIndex,0,pageEntries.length-1);
+  const entry=pageEntries[campaignLocalOverlay.activeRewardPageIndex];
+  const claimed=entry.claimedBy.has(me);
+  const offerSet=ensureCampaignRewardOffersForOwner(me,entry.rewardId)||act1Campaign.rewardOffersByOwner?.[me]?.[entry.rewardId];
+  const prog=campaignProgressionFor(me);
+  const unclaimedCount=pageEntries.filter(e=>!e.claimedBy.has(me)).length;
+  rewardMeta={pageEntries,entry,claimed,offerSet,prog,unclaimedCount};
+ }
+
+ const inv=openKind==='shop'?(act1Campaign.shopByNodeByOwner?.[nodeId]?.[me]||{offers:[],used:[],rolls:1}):null;
+ const rosterSnap=openKind==='shop'?deploymentRoster().map(u=>[u.id,u.cost,u.alive,u.name]):null;
+ const stamp=JSON.stringify([
+  openKind,me,nodeId,ch?.zoneKey||null,cash,
+  openKind==='reward'?[
+   campaignLocalOverlay.pageRewardIds,campaignLocalOverlay.activeRewardPageIndex,
+   campaignLocalOverlay.selectedChoiceIndex,rewardMeta.claimed,rewardMeta.unclaimedCount,
+   rewardMeta.prog.atk,rewardMeta.prog.hp,rewardMeta.prog.speed,
+   rewardMeta.entry.claimedChoices?.[me]?.tier||null
+  ]:null,
+  openKind==='shop'?[
+   inv.rolls||1,inv.used||[],inv.offers||[],
+   campaignLocalOverlay.pendingPurchase||null,campaignLocalOverlay.manageOpen,
+   freeSlots(me),rosterSnap
+  ]:null
+ ]);
+ if(!force&&campaignLocalOverlayStamp===stamp){
+  renderCampaignInteractDock();
+  return;
+ }
+ campaignLocalOverlayStamp=stamp;
+
+ // 1) Campaign Non-Gold Reward Overlay (reuses #rewardScreen)
+ if(rs){
+  const showReward=openKind==='reward'&&!!rewardMeta;
+  rs.classList?.toggle?.('campaignLocalOverlay',showReward);
+  rs.hidden=!showReward;
+  const closeBtn=$('rewardClose');
+  if(closeBtn)closeBtn.hidden=!showReward;
+  const pag=$('rewardPagination');
+  if(showReward){
+   const {pageEntries,entry,claimed,offerSet,unclaimedCount}=rewardMeta;
+   const totalPages=pageEntries.length;
+
+   if($('rewardTitle'))$('rewardTitle').textContent=entry.title;
+   if(pag){
+    pag.hidden=totalPages<=1;
+    if(totalPages>1){
+     $('rewardPageLabel').textContent=`PAGE ${campaignLocalOverlay.activeRewardPageIndex+1} / ${totalPages}`;
+     const stEl=$('rewardPageStatus');
+     stEl.textContent=claimed?`✓ Claimed · ${campaignNodeSpec(entry.sourceNode)?.name||entry.sourceNode}`:`Unclaimed · ${campaignNodeSpec(entry.sourceNode)?.name||entry.sourceNode} · ${offerSet?.categoryLabel||''}`;
+     stEl.className=claimed?'claimed':'';
+     $('rewardPrevPage').disabled=campaignLocalOverlay.activeRewardPageIndex<=0;
+     $('rewardNextPage').disabled=campaignLocalOverlay.activeRewardPageIndex>=totalPages-1;
+    }
+   }
+   const goldNote=entry.bonusGold>0?` · +${entry.bonusGold}g on claim`:'';
+   $('rewardStageLabel').textContent=`${offerSet?.categoryLabel||'Reward'} · ${campaignNodeSpec(entry.sourceNode)?.name||entry.sourceNode}${goldNote}`;
+   $('rewardWallet').textContent=`Gold: ${cash}g`;
+   const cards=$('rewardCards');cards.replaceChildren();
+   const confirmBtn=$('rewardConfirm');
+   if(claimed){
+    const chosen=entry.claimedChoices?.[me];
+    confirmBtn.hidden=true;
+    const note=document.createElement('div');note.className='rewardCard';
+    note.innerHTML=`<strong>✓ Reward Claimed</strong><small>${chosen?`${chosen.title} (${chosen.tier})`:entry.summary}</small>`;
+    cards.appendChild(note);
+   }else{
+    confirmBtn.hidden=false;
+    const choices=offerSet?.choices||[];
+    for(const choice of choices){
+     const isSel=campaignLocalOverlay.selectedChoiceIndex===choice.index;
+     const card=document.createElement('div');
+     card.className='rewardCard'+(isSel?' selected':'');
+     const btn=document.createElement('button');btn.type='button';btn.className='rewardSelect';
+     btn.dataset.campaignRewardChoice=String(choice.index);
+     btn.setAttribute('aria-pressed',String(isSel));
+     const tier=document.createElement('span');
+     tier.className='rewardTierBadge tier-'+choice.tier.toLowerCase();
+     tier.textContent=choice.tier;
+     const title=document.createElement('strong');title.textContent=choice.title;
+     const catEl=document.createElement('small');catEl.textContent=offerSet?.categoryLabel||'Field Bonus';
+     const fxInfo=formatCampaignRewardEffectText(me,choice.effects);
+     const stats=document.createElement('div');stats.className='rewardStat';stats.textContent=fxInfo.text;
+     const goldEl=document.createElement('small');
+     goldEl.textContent=entry.bonusGold>0?`Includes +${entry.bonusGold} Gold (awarded once on confirm)`:'Permanent expedition bonus';
+     btn.append(tier,title,catEl,stats,goldEl);
+     btn.onclick=e=>{
+      e.stopPropagation();
+      campaignLocalOverlay.selectedChoiceIndex=choice.index;
+      renderCampaignLocalOverlays();
+     };
+     card.appendChild(btn);cards.appendChild(card);
+    }
+    confirmBtn.disabled=campaignLocalOverlay.selectedChoiceIndex===null;
+    confirmBtn.textContent='Confirm Reward';
+   }
+   $('rewardProgress').textContent=`Live battlefield active (no pause) · ${unclaimedCount} unclaimed reward${unclaimedCount===1?'':'s'} remaining`;
+  }else if(pag){
+   pag.hidden=true;
+  }
+ }
+
+ // 2) Campaign Persistent Camp-First Recruitment Shop Overlay (reuses #shopScreen)
+ if(ss){
+  const showShop=openKind==='shop';
+  ss.classList?.toggle?.('campaignLocalOverlay',showShop);
+  ss.hidden=!showShop;
+  const closeBtn=$('shopClose');
+  if(closeBtn)closeBtn.hidden=!showShop;
+  if(showShop){
+   const roll=inv.rolls||1;
+   if($('shopTitle'))$('shopTitle').textContent=`Recruitment · ${campaignNodeSpec(nodeId)?.name||nodeId}`;
+   $('shopHint').textContent=`${ch?.label||'Military Camp'} · Persistent battlefield inventory (live battlefield — no pause)`;
+   $('shopWallet').innerHTML=`${cash} <small>gold</small>`;
+   const items=inv.offers||[],used=inv.used||[],offers=$('shopOffers');offers.replaceChildren();
+   const pend=campaignLocalOverlay.pendingPurchase;
+   if(pend&&(pend.roll!==undefined&&pend.roll!==roll||
+      pend.kind==='buy'&&(used[pend.index]||!shopOfferEligible(me,items[pend.index])))){
+    campaignLocalOverlay.pendingPurchase=null;
+   }
+   for(let i=0;i<SHOP_OFFER_COUNT;i++){
+    const o=items[i],cell=document.createElement('div');cell.className='offerCell';
+    if(!o){cell.classList.add('empty');cell.innerHTML='<small>No offer</small>';offers.appendChild(cell);continue;}
+    const purchased=!!used[i],valid=shopOfferEligible(me,o),price=campaignShopOfferPrice(o);
+    const label=o.kind==='hero'?(specs.find(s=>s.type===o.type)||specs[0]).name+' + Squad':
+     o.kind==='regiment'?KIND_NAMES[o.type]+' Regiment':
+     o.kind==='promote'?(squadById(o.unitId)?.name||'Lone Hero')+' · Promote':'Offer';
+    const desc=o.kind==='hero'?'Hero + four soldiers · 1 slot':
+     o.kind==='regiment'?'Two five-soldier detachments · 1 slot':
+     o.kind==='promote'?'Promote Lone Hero · +1 slot, stats & skill':'';
+    const b=document.createElement('button');b.type='button';b.className='offerBtn';
+    b.dataset.campaignShopOffer=String(i);
+    b.disabled=purchased||!valid||cash<price;
+    if(campaignLocalOverlay.pendingPurchase?.kind==='buy'&&campaignLocalOverlay.pendingPurchase.index===i&&campaignLocalOverlay.pendingPurchase.roll===roll)b.classList.add('selected');
+    const badge=purchased?'Purchased':!valid?'Unavailable':cash<price?`Need ${price}g`:`${price}g · Select`;
+    const title=document.createElement('b');title.textContent=label;
+    const description=document.createElement('small');description.textContent=desc;
+    const priceLabel=document.createElement('span');priceLabel.textContent=badge;
+    b.append(title,description,priceLabel);
+    b.onclick=e=>{
+     e.stopPropagation();
+     campaignLocalOverlay.pendingPurchase={kind:'buy',index:i,roll,label,price};
+     renderCampaignLocalOverlays();
+    };
+    cell.appendChild(b);offers.appendChild(cell);
+   }
+   $('shopManagement').hidden=!campaignLocalOverlay.manageOpen;
+   const roster=$('shopRoster');roster.replaceChildren();
+   const retireCost=ACT1_CAMPAIGN_CONFIG.shopRetireCost;
+   for(const u of deploymentRoster()){
+    const box=document.createElement('div');box.className='rosterItem';
+    const header=document.createElement('b');header.textContent=u.name;
+    const subtitle=document.createElement('small');subtitle.textContent=`${u.cost} slot${u.cost!==1?'s':''} · ${u.archetype==='regiment'?'Alpha + Bravo':u.alive?'Active':'Downed/Routed'}`;
+    box.append(header,subtitle);
+    const retire=document.createElement('button');retire.type='button';retire.textContent=`Retire · ${retireCost}g`;
+    retire.disabled=cash<retireCost||ownDeployments(me).length<=1;
+    retire.onclick=e=>{
+     e.stopPropagation();
+     campaignLocalOverlay.pendingPurchase={kind:'retire',unitId:u.id,label:`Retire ${u.name}`,price:retireCost};
+     renderCampaignLocalOverlays();
+    };
+    box.appendChild(retire);roster.appendChild(box);
+   }
+   const tx=$('shopTransaction');tx.hidden=!campaignLocalOverlay.pendingPurchase;
+   if(campaignLocalOverlay.pendingPurchase){
+    $('shopTransactionText').textContent=`${campaignLocalOverlay.pendingPurchase.label} — ${campaignLocalOverlay.pendingPurchase.price}g. Confirm or cancel.`;
+    $('shopConfirmPurchase').disabled=cash<campaignLocalOverlay.pendingPurchase.price;
+   }
+   const rerollPrice=campaignShopRerollPrice(nodeId,me),discount=campaignShopInvalidOffers(nodeId,me);
+   const canReroll=shopCatalog(me).length>0;
+   $('shopReroll').textContent=`Reroll · ${rerollPrice}g${discount?' (50% off)':''}`;
+   $('shopReroll').disabled=cash<rerollPrice||!!campaignLocalOverlay.pendingPurchase||!canReroll;
+   $('shopStatus').textContent=`${freeSlots(me)} free slot${freeSlots(me)===1?'':'s'} · Inventory shared across camps & extractions in this battlefield.`;
+   $('shopReady').hidden=true;
+   $('shopStart').hidden=true;
+  }else if(state.phase==='shop'){
+   $('shopReady').hidden=false;
+  }
+ }
+ renderCampaignInteractDock();
+}
+
+function syncCampaignLocalOverlays(justClaimedReward=false){
+ if(!isCampaignNormalMode()||state?.phase!=='combat'||state.ended){
+  renderCampaignInteractDock();
+  return;
+ }
+ const me=net.slot;
+ const ch=act1Campaign.channelsByOwner?.[me]||null;
+ if(!ch||!ch.completed||isCampaignOwnerSuspended(me)){
+  if(campaignLocalOverlay.openKind)resetCampaignLocalOverlay();
+  else renderCampaignInteractDock();
+  return;
+ }
+ // Never stack involuntary popups over collective route selection or session menu.
+ if(isCampaignRouteSelectionPaused()||(typeof sessionMenuVisible!=='undefined'&&sessionMenuVisible)){
+  if(campaignLocalOverlay.openKind)dismissCampaignLocalOverlay('modal');
+  renderCampaignInteractDock();
+  return;
+ }
+ const pendingRewards=accessibleCampaignRewardsForOwner(me);
+ const shopAvail=canOpenCampaignShopAtCurrentChannel(me);
+
+ // If reward overlay is open and user just claimed a page, auto-advance to next unclaimed page (or close if all claimed).
+ if(campaignLocalOverlay.openKind==='reward'){
+  if(!pendingRewards.length){
+   dismissCampaignLocalOverlay('all-claimed');
+   return;
+  }
+  if(justClaimedReward){
+   campaignLocalOverlay.selectedChoiceIndex=null;
+   const nextIdx=campaignLocalOverlay.pageRewardIds.findIndex(id=>{
+    const e=act1Campaign.entitlementLedger.get(id);
+    return e&&!e.claimedBy.has(me);
+   });
+   if(nextIdx>=0)campaignLocalOverlay.activeRewardPageIndex=nextIdx;
+   else{
+    campaignLocalOverlay.pageRewardIds=pendingRewards.map(e=>e.rewardId);
+    campaignLocalOverlay.activeRewardPageIndex=0;
+   }
+  }
+  renderCampaignLocalOverlays();
+  return;
+ }
+ if(campaignLocalOverlay.openKind==='shop'){
+  if(!shopAvail){
+   dismissCampaignLocalOverlay('ineligible');
+   return;
+  }
+  renderCampaignLocalOverlays();
+  return;
+ }
+ // Auto-open ONCE per completed channel visit (never auto-reopen after manual dismissal within same visit).
+ if(ch.completionSeq&&ch.completionSeq!==campaignLocalOverlay.dismissedCompletionSeq){
+  // Prefer pending reward overlay first if both rewards and shop are accessible at an extraction.
+  if(pendingRewards.length){
+   openCampaignLocalOverlay('reward');
+   return;
+  }
+  if(shopAvail){
+   openCampaignLocalOverlay('shop');
+   return;
+  }
+ }
+ renderCampaignInteractDock();
+}
+
 function startAct1Campaign(options=null){
  if(net.frameFatal)return false;
+ if(options?.mode==='normal'){
+  const owners=Array.isArray(options?.players)&&options.players.length?[...options.players]:[0];
+  return startAct1CampaignDraft(owners,options);
+ }
  if(net.mode!=='solo'&&!(net.mode==='host'&&options?.allowHost)){
   notify('Start Act I Campaign in Solo or as Host in Online Co-op.',2.2);
   return false;
@@ -3069,6 +4183,10 @@ function startAct1Campaign(options=null){
   active:true,
   isGuestMirror:false,
   routeVersion:CAMPAIGN_ROUTE_VERSION,
+  progVersion:CAMPAIGN_PROG_VERSION,
+  sessionMode:'sandbox',
+  draftPending:false,
+  draftChoices:{},
   occupancyMode,
   activeNodeId:startNodeId,
   activationSeq:1,
@@ -3108,6 +4226,11 @@ function startAct1Campaign(options=null){
   walletByOwner:Object.fromEntries(playersList.map(p=>[p,startGold])),
   progressionByOwner:Object.fromEntries(playersList.map(p=>[p,{atk:0,hp:0,speed:0}])),
   entitlementLedger:new Map(),
+  campUnlockedByNode:{},
+  rewardOffersByOwner:{},
+  shopByNodeByOwner:{},
+  channelsByOwner:{},
+  channelCompletionSeq:0,
   nodeContexts:new Map(),
   eventLog:[],
   eventSeq:0
@@ -3118,6 +4241,7 @@ function startAct1Campaign(options=null){
  act1RouteModalStamp='';
  act1MapOpen=false;
  act1MapStamp='';
+ resetCampaignLocalOverlay();
 
  const bh=ensureCampaignNodeContext(startNodeId);
  bh.visitCount=1;
@@ -3139,7 +4263,7 @@ function startAct1Campaign(options=null){
  });
 
  activateViewerCampaignNode(startNodeId,net.slot,{resetControls:true});
- notify(playersList.length>1?`Act I Co-op (${playersList.length}P) — Beachhead: Secure Landing Ridge to choose your Wilderness route.`:'Act I — Beachhead: Secure Landing Ridge to choose your Wilderness route.',3.2);
+ notify(playersList.length>1?`Act I Sandbox Co-op (${playersList.length}P) — Beachhead: Secure Landing Ridge to choose your Wilderness route.`:'Act I Sandbox — Beachhead: Secure Landing Ridge to choose your Wilderness route.',3.2);
  if(net.mode==='host')if(typeof sendSnapshot==='function')sendSnapshot();
  return true;
 }
@@ -3153,6 +4277,7 @@ function cleanupAct1Campaign(){
  clearRouteSelectionDraft();
  act1MapOpen=false;
  act1MapStamp='';
+ resetCampaignLocalOverlay();
  if(typeof clearAlliedPathPreviews==='function')clearAlliedPathPreviews();
  if(typeof installNavigationCacheState==='function')installNavigationCacheState();
  if(typeof invalidateNavigationCache==='function')invalidateNavigationCache();
@@ -3160,6 +4285,8 @@ function cleanupAct1Campaign(){
  if(typeof clearWalkingVisuals==='function')clearWalkingVisuals();
  const panel=$('campaignPanel');
  if(panel)panel.hidden=true;
+ const dock=$('campaignInteractDock');
+ if(dock){dock.hidden=true;dock.replaceChildren?.();}
  const routeOv=$('routeSelectionOverlay');
  if(routeOv){routeOv.hidden=true;routeOv.replaceChildren?.();}
  const mapOv=$('expeditionMapOverlay');
@@ -3201,7 +4328,9 @@ function drawAct1CampaignMeshes(){
  }
  // Physical Treasure Pickups (golden bobbing crate)
  for(const p of ctx.pickups){
-  if(p.collected)continue;
+  const entry=act1Campaign.entitlementLedger?.get(p.rewardId);
+  const visibleLocal=isCampaignNormalMode()?(!!entry&&!entry.claimedBy.has(net.slot)):!p.collected;
+  if(!visibleLocal)continue;
   const [wx,,wz]=world(p.x,0,p.z);
   const gy=terrain(p.x,p.z);
   const bob=Math.sin(t*3.2)*.08;
@@ -3268,9 +4397,10 @@ function drawAct1CampaignOverlay(scale=1){
  // Medical & Military camp rings
  for(const c of ctx.camps){
   const col=c.kind==='medical'?'#6be8a7':'#f0ba67';
-  const r=c.kind==='medical'?ACT1_CAMPAIGN_CONFIG.medicalHealRadius:ACT1_CAMPAIGN_CONFIG.campInteractRadius;
+  const r=c.kind==='medical'?ACT1_CAMPAIGN_CONFIG.medicalHealRadius:(isCampaignNormalMode()?ACT1_CAMPAIGN_CONFIG.physicalInteractRadius:ACT1_CAMPAIGN_CONFIG.campInteractRadius);
   drawCampaignGroundRing(c.x,c.z,r,col,.48,.05,true);
-  drawCampaignLabel(c.x,c.z,1.05,c.kind==='medical'?`✚ ${c.label}`:`⚔ ${c.label}`,col,scale);
+  const milTag=isCampaignNormalMode()&&c.kind==='military'?(isCampaignMilitaryCampUnlocked(ctx.nodeId,net.slot)?`⚔ ${c.label} · Shop`:`⚔ ${c.label} (Unlock)`):`⚔ ${c.label}`;
+  drawCampaignLabel(c.x,c.z,1.05,c.kind==='medical'?`✚ ${c.label}`:milTag,col,scale);
  }
  // Active 20s Timed Reinforcement Recovery channels
  if(ctx.timedRecoveries?.size){
@@ -3284,11 +4414,34 @@ function drawAct1CampaignOverlay(scale=1){
    stack++;
   }
  }
- // Uncollected physical treasure pickups
+ // Uncollected physical treasure pickups (per-owner visibility in normal mode)
  for(const p of ctx.pickups){
-  if(p.collected)continue;
+  const entry=act1Campaign.entitlementLedger?.get(p.rewardId);
+  const visibleLocal=isCampaignNormalMode()?(!!entry&&!entry.claimedBy.has(net.slot)):!p.collected;
+  if(!visibleLocal)continue;
   drawCampaignGroundRing(p.x,p.z,ACT1_CAMPAIGN_CONFIG.treasurePickupRadius,'#ffd86b',.88,.12,false);
-  drawCampaignLabel(p.x,p.z,1.15,`✦ ${p.title} (COLLECT)`,'#ffe184',scale);
+  drawCampaignLabel(p.x,p.z,1.15,isCampaignNormalMode()?`✦ ${p.title} (2s)`:`✦ ${p.title} (COLLECT)`,'#ffe184',scale);
+ }
+ // Active viewer-local physical interaction channel progress ring (2s channel)
+ if(isCampaignNormalMode()){
+  const ch=act1Campaign.channelsByOwner?.[net.slot];
+  if(ch&&!ch.completed&&ch.elapsed>0){
+   const prog=clamp(ch.elapsed/Math.max(.01,ch.duration||2),0,1);
+   const r=(ch.radius||ACT1_CAMPAIGN_CONFIG.physicalInteractRadius)*.82;
+   const segs=Math.max(2,Math.round(36*prog));
+   fxCtx.save();
+   fxCtx.beginPath();
+   for(let i=0;i<=segs;i++){
+    const a=-Math.PI/2+(i/36)*Math.PI*2;
+    const gx=ch.x+Math.cos(a)*r,gz=ch.z+Math.sin(a)*r;
+    const pt=project(gx,terrain(gx,gz)+.09,gz);
+    if(i===0)fxCtx.moveTo(pt.x,pt.y);else fxCtx.lineTo(pt.x,pt.y);
+   }
+   fxCtx.strokeStyle='#ffe796';fxCtx.globalAlpha=.95;fxCtx.lineWidth=3.2;fxCtx.stroke();
+   fxCtx.restore();
+   const rem=Math.max(0,(ch.duration||2)-ch.elapsed);
+   drawCampaignLabel(ch.x,ch.z,1.65,`⏱ ${ch.label} · ${rem.toFixed(1)}s`,'#ffe796',scale);
+  }
  }
 }
 
@@ -3306,6 +4459,7 @@ function syncAct1CampaignHUD(){
  renderAct1CampaignPanel();
  renderCampaignRouteSelection();
  renderExpeditionMapOverlay();
+ if(isCampaignNormalMode())renderCampaignInteractDock();
 }
 
 function renderAct1CampaignFlow(){
@@ -3317,11 +4471,14 @@ function renderAct1CampaignFlow(){
   renderAct1CampaignPanel();
   renderCampaignRouteSelection();
   renderExpeditionMapOverlay();
+  if(isCampaignNormalMode())syncCampaignLocalOverlays();
  }else{
   const routeOv=$('routeSelectionOverlay');
   if(routeOv)routeOv.hidden=true;
   const mapOv=$('expeditionMapOverlay');
   if(mapOv)mapOv.hidden=true;
+  const dock=$('campaignInteractDock');
+  if(dock)dock.hidden=true;
  }
 }
 
@@ -3647,10 +4804,16 @@ function renderCampaignRouteSelection(){
   const subEl=document.createElement('div');subEl.className='routeCardSub';subEl.textContent=cand.subtitle||'';
 
   const lootBox=document.createElement('div');lootBox.className='routeLootBlock';
-  const lootTitle=document.createElement('div');lootTitle.className='routeLootTitle';lootTitle.textContent='Available Loot (Encounters)';
+  const lootTitle=document.createElement('div');lootTitle.className='routeLootTitle';lootTitle.textContent=isCampaignNormalMode()?'Available Loot Categories':'Available Loot (Encounters)';
   const lootList=document.createElement('ul');lootList.className='routeLootList';
-  for(const it of cand.lootPreview?.items||[]){
-   const li=document.createElement('li');li.textContent=it.label;lootList.append(li);
+  if(isCampaignNormalMode()&&cand.lootPreview?.categories?.length){
+   for(const cat of cand.lootPreview.categories){
+    const li=document.createElement('li');li.textContent=cat;lootList.append(li);
+   }
+  }else{
+   for(const it of cand.lootPreview?.items||[]){
+    const li=document.createElement('li');li.textContent=it.label;lootList.append(li);
+   }
   }
   const lootNote=document.createElement('div');lootNote.className='routeLootNote';
   lootNote.textContent='Acquired via battlefield encounters (not granted on selection)';
@@ -4098,59 +5261,82 @@ function renderAct1CampaignPanel(){
  if(destRow.childElementCount)travelSec.append(destRow);
  panel.append(travelSec);
 
- // Uncollected Special Entitlements (collectible at Extraction)
- if(entitlements.length){
-  const entSec=document.createElement('div');entSec.className='campSection';
-  const eh=document.createElement('div');eh.className='campSubHead';eh.textContent='Special Entitlements (Extraction)';
-  entSec.append(eh);
-  const atExt=!routePaused&&!selfSuspended&&isOwnerNearExtraction(owner);
-  for(const ent of entitlements){
-   const eb=document.createElement('button');eb.type='button';eb.className='campActionBtn';
-   eb.disabled=!atExt;
-   eb.textContent=`✦ Claim ${ent.title} (${ent.summary})`;
-   eb.onclick=e=>{e.stopPropagation();requestCampaignAction({op:'claim-entitlement',rewardId:ent.rewardId});};
-   entSec.append(eb);
+ // Uncollected Special Entitlements & Recruitment / Field Upgrades
+ if(isCampaignNormalMode()){
+  if(entitlements.length){
+   const entSec=document.createElement('div');entSec.className='campSection';
+   const eh=document.createElement('div');eh.className='campSubHead';eh.textContent=`Pending Rewards (${entitlements.length})`;
+   const note=document.createElement('div');note.className='campStatus';
+   note.textContent=ctx.nodeId===campaignActExitNodeId()&&act1Campaign.actComplete
+    ?`${entitlements.length} unclaimed reward${entitlements.length===1?'':'s'} — channel at any Extraction Point before departing Act I.`
+    :`Channel 2s at the treasure pickup or any Extraction Point to claim (${entitlements.map(e=>e.title).join(', ')}).`;
+   entSec.append(eh,note);
+   panel.append(entSec);
   }
-  panel.append(entSec);
- }
+  const shopUnlocked=isCampaignMilitaryCampUnlocked(ctx.nodeId,owner);
+  const campHintSec=document.createElement('div');campHintSec.className='campSection';
+  const chh=document.createElement('div');chh.className='campSubHead';chh.textContent='Recruitment Access';
+  const chNote=document.createElement('div');chNote.className='campStatus';
+  chNote.textContent=shopUnlocked
+   ?'✓ Military Camp unlocked here — channel 2s at Military Camp or any Extraction Point to recruit.'
+   :'Visit & channel 2s at this battlefield’s Military Camp to unlock recruitment here.';
+  campHintSec.append(chh,chNote);
+  panel.append(campHintSec);
+ }else{
+  // Sandbox mode: retain existing exposed extraction entitlements, direct field upgrades, and direct recruitment catalog.
+  if(entitlements.length){
+   const entSec=document.createElement('div');entSec.className='campSection';
+   const eh=document.createElement('div');eh.className='campSubHead';eh.textContent='Special Entitlements (Extraction)';
+   entSec.append(eh);
+   const atExt=!routePaused&&!selfSuspended&&isOwnerNearExtraction(owner);
+   for(const ent of entitlements){
+    const eb=document.createElement('button');eb.type='button';eb.className='campActionBtn';
+    eb.disabled=!atExt;
+    eb.textContent=`✦ Claim ${ent.title} (${ent.summary})`;
+    eb.onclick=e=>{e.stopPropagation();requestCampaignAction({op:'claim-entitlement',rewardId:ent.rewardId});};
+    entSec.append(eb);
+   }
+   panel.append(entSec);
+  }
 
- // Non-pausing Temporary Field Upgrades
- const upgSec=document.createElement('div');upgSec.className='campSection';
- const uh=document.createElement('div');uh.className='campSubHead';uh.textContent='Field Upgrades (No Pause)';
- upgSec.append(uh);
- const upgRow=document.createElement('div');upgRow.className='campBtnRow';
- for(const def of Object.values(ACT1_CAMPAIGN_CONFIG.progressionEffects)){
-  const stacks=prog[def.key]||0;
-  const ub=document.createElement('button');ub.type='button';ub.className='campMiniBtn';
-  ub.dataset.campUpgrade=def.key;
-  ub.disabled=routePaused||selfSuspended||gold<def.cost||stacks>=def.maxStacks;
-  ub.textContent=`+${def.delta} ${def.unit} (${def.cost}g) [${stacks}/${def.maxStacks}]`;
-  ub.onclick=e=>{e.stopPropagation();requestCampaignAction({op:'upgrade',effectKey:def.key});};
-  upgRow.append(ub);
- }
- upgSec.append(upgRow);
- panel.append(upgSec);
+  // Non-pausing Temporary Field Upgrades (Sandbox only)
+  const upgSec=document.createElement('div');upgSec.className='campSection';
+  const uh=document.createElement('div');uh.className='campSubHead';uh.textContent='Field Upgrades (No Pause)';
+  upgSec.append(uh);
+  const upgRow=document.createElement('div');upgRow.className='campBtnRow';
+  for(const def of Object.values(ACT1_CAMPAIGN_CONFIG.progressionEffects)){
+   const stacks=prog[def.key]||0;
+   const ub=document.createElement('button');ub.type='button';ub.className='campMiniBtn';
+   ub.dataset.campUpgrade=def.key;
+   ub.disabled=routePaused||selfSuspended||gold<def.cost||stacks>=def.maxStacks;
+   ub.textContent=`+${def.delta} ${def.unit} (${def.cost}g) [${stacks}/${def.maxStacks}]`;
+   ub.onclick=e=>{e.stopPropagation();requestCampaignAction({op:'upgrade',effectKey:def.key});};
+   upgRow.append(ub);
+  }
+  upgSec.append(upgRow);
+  panel.append(upgSec);
 
- // Recruitment at Extraction or Military Camp
- const recSec=document.createElement('div');recSec.className='campSection';
- const rh=document.createElement('div');rh.className='campSubHead';
- rh.textContent=nearCamp&&!selfSuspended?`Recruit · ${nearCamp.label}`:'Recruit (Move near Extraction / Military Camp)';
- recSec.append(rh);
- const recRow=document.createElement('div');recRow.className='campBtnRow';
- for(const item of ACT1_CAMPAIGN_CONFIG.recruitCatalog){
-  const rb=document.createElement('button');rb.type='button';rb.className='campMiniBtn';
-  rb.dataset.campRecruit=item.key;
-  rb.disabled=routePaused||selfSuspended||!nearCamp||gold<item.cost||slotsFree<item.slots;
-  rb.textContent=`${item.label} (${item.cost}g)`;
-  rb.onclick=e=>{e.stopPropagation();requestCampaignAction({op:'recruit',catalogKey:item.key});};
-  recRow.append(rb);
+  // Recruitment at Extraction or Military Camp (Sandbox only)
+  const recSec=document.createElement('div');recSec.className='campSection';
+  const rh=document.createElement('div');rh.className='campSubHead';
+  rh.textContent=nearCamp&&!selfSuspended?`Recruit · ${nearCamp.label}`:'Recruit (Move near Extraction / Military Camp)';
+  recSec.append(rh);
+  const recRow=document.createElement('div');recRow.className='campBtnRow';
+  for(const item of ACT1_CAMPAIGN_CONFIG.recruitCatalog){
+   const rb=document.createElement('button');rb.type='button';rb.className='campMiniBtn';
+   rb.dataset.campRecruit=item.key;
+   rb.disabled=routePaused||selfSuspended||!nearCamp||gold<item.cost||slotsFree<item.slots;
+   rb.textContent=`${item.label} (${item.cost}g)`;
+   rb.onclick=e=>{e.stopPropagation();requestCampaignAction({op:'recruit',catalogKey:item.key});};
+   recRow.append(rb);
+  }
+  recSec.append(recRow);
+  panel.append(recSec);
  }
- recSec.append(recRow);
- panel.append(recSec);
 }
 
 // Contain pointer/touch events on Campaign HUD & overlays so clicking never issues canvas commands
-for(const ovId of ['campaignPanel','routeSelectionOverlay','expeditionMapOverlay']){
+for(const ovId of ['campaignPanel','campaignInteractDock','routeSelectionOverlay','expeditionMapOverlay']){
  const el=$(ovId);
  if(el?.addEventListener){
   for(const evt of ['pointerdown','pointerup','mousedown','touchstart','click']){
@@ -4158,6 +5344,24 @@ for(const ovId of ['campaignPanel','routeSelectionOverlay','expeditionMapOverlay
   }
  }
 }
+if($('rewardClose'))$('rewardClose').onclick=e=>{e.stopPropagation();dismissCampaignLocalOverlay('manual');};
+if($('shopClose'))$('shopClose').onclick=e=>{e.stopPropagation();dismissCampaignLocalOverlay('manual');};
+if($('rewardPrevPage'))$('rewardPrevPage').onclick=e=>{
+ e.stopPropagation();
+ if(campaignLocalOverlay.activeRewardPageIndex>0){
+  campaignLocalOverlay.activeRewardPageIndex--;
+  campaignLocalOverlay.selectedChoiceIndex=null;
+  renderCampaignLocalOverlays();
+ }
+};
+if($('rewardNextPage'))$('rewardNextPage').onclick=e=>{
+ e.stopPropagation();
+ if(campaignLocalOverlay.activeRewardPageIndex<campaignLocalOverlay.pageRewardIds.length-1){
+  campaignLocalOverlay.activeRewardPageIndex++;
+  campaignLocalOverlay.selectedChoiceIndex=null;
+  renderCampaignLocalOverlays();
+ }
+};
 if($('startAct1Campaign')){
  $('startAct1Campaign').onclick=localMutationHandler('local-act1-campaign',()=>startAct1Campaign());
 }

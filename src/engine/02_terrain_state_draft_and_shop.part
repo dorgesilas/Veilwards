@@ -534,6 +534,9 @@ function enterShop(){suspendTacticalOrders();state.phase='shop';state.shopVersio
 function draftPick(owner,choice){if(net.frameFatal||state.phase!=='draft'||!players().includes(owner)||state.ready[owner])return false;
  const d=state.drafts[owner];const ar=choice==='lone'?'lone':choice==='hero'?'hero':choice==='regiment'?'regiment':null;
  if(!ar)return false;const type=ar==='lone'?'vanguard':ar==='hero'?d.hero:d.regiment;
+ if(typeof isAct1CampaignActive==='function'&&isAct1CampaignActive()&&act1Campaign.draftPending&&typeof campaignDraftPick==='function'){
+  return campaignDraftPick(owner,ar,type);
+ }
  if(!recruit(owner,ar,type))return false;state.ready[owner]=true;
  if(players().every(p=>state.ready[p]))beginWave();uiStamp='';dirty=true;return true}
 function processShop(owner,action){

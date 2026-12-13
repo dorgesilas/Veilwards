@@ -28,17 +28,20 @@ function p2pSend(key,data,target){
 }
 function lobbyButtons(){
  const joined=net.mode==='host'||net.mode==='guest',connecting=net.mode==='connecting';
+ const devOn=typeof isDeveloperModeEnabled==='function'&&isDeveloperModeEnabled();
+ const canHostLaunch=net.mode==='host'&&net.members.length>=1&&['lobby','menu'].includes(state.phase);
  $('hostRoom').hidden=joined||connecting;$('joinRoom').hidden=joined||connecting;
  $('retryRoom').hidden=!(connecting&&net.intent==='guest');
  $('leaveRoom').hidden=!joined&&!connecting;
  $('beginOnline').hidden=net.mode!=='host';
- $('beginOnline').disabled=net.mode!=='host'||net.members.length<1||!['lobby','menu'].includes(state.phase);
- if($('beginOnlineCampaign')){$('beginOnlineCampaign').hidden=net.mode!=='host';$('beginOnlineCampaign').disabled=net.mode!=='host'||net.members.length<1||!['lobby','menu'].includes(state.phase);}
+ $('beginOnline').disabled=!canHostLaunch;
+ if($('beginOnlineLegacy')){$('beginOnlineLegacy').hidden=net.mode!=='host'||!devOn;$('beginOnlineLegacy').disabled=!canHostLaunch;}
+ if($('beginOnlineCampaign')){$('beginOnlineCampaign').hidden=net.mode!=='host'||!devOn;$('beginOnlineCampaign').disabled=!canHostLaunch;}
  $('roomCode').readOnly=joined||connecting;
  const peers=net.members.map(m=>`P${m.slot+1}: ${m.name}${m.slot===0?' (HOST)':''}`).join(' · ');
  $('netPlayers').textContent=joined?'Room '+net.room+' · '+peers:connecting?'Searching for host · '+net.room:'';
  $('shareRoom').hidden=!joined;
- $('resetBtn').disabled=net.mode==='guest'||connecting;
+ $('resetBtn').disabled=connecting;
  $('pauseBtn').disabled=net.mode==='guest'||connecting;
  $('speedBtn').disabled=net.mode==='guest'||connecting;
 }
@@ -463,6 +466,9 @@ function updateRosterAfterDeparture(slot){
  else if(focus)endHeroFocus(focus,'peer-departure');
  if(typeof cleanupCampaignPeerFocus==='function')cleanupCampaignPeerFocus(slot);
  net.members=net.members.filter(m=>m.slot!==slot);
+ if(net.mode==='host'&&typeof isAct1CampaignActive==='function'&&isAct1CampaignActive()&&act1Campaign.draftPending&&typeof handleCampaignDraftDeparture==='function'){
+  handleCampaignDraftDeparture(slot);
+ }
  if(net.mode==='host'&&state.phase!=='menu'&&state.phase!=='lobby'&&!(typeof isAct1CampaignActive==='function'&&isAct1CampaignActive())){
   state.players=state.players.filter(p=>net.members.some(m=>m.slot===p));
   if(state.phase==='draft'&&state.players.length&&state.players.every(p=>state.ready[p]))beginWave();
@@ -477,12 +483,20 @@ function updateRosterAfterDeparture(slot){
 function registerHostPeer(peerId,msg){
  if(net.frameFatal||net.mode!=='host'||!msg||msg.protocol!==PROTOCOL)return;
  const routeVer=typeof CAMPAIGN_ROUTE_VERSION==='number'?CAMPAIGN_ROUTE_VERSION:1;
- if(typeof isAct1CampaignActive==='function'&&isAct1CampaignActive()&&(msg.campaignRouteVersion??0)<routeVer){
-  p2pSend('reject',{reason:'Incompatible Campaign version. Please update to CAM-ROUTE-01-C01.'},peerId);
-  return;
+ const progVer=typeof CAMPAIGN_PROG_VERSION==='number'?CAMPAIGN_PROG_VERSION:1;
+ const clientProgVer=Number.isInteger(msg.campaignProgVersion)?msg.campaignProgVersion:0;
+ if(typeof isAct1CampaignActive==='function'&&isAct1CampaignActive()){
+  if((msg.campaignRouteVersion??0)<routeVer){
+   p2pSend('reject',{reason:'Incompatible Campaign version. Please update to CAM-ROUTE-01-C01.'},peerId);
+   return;
+  }
+  if(typeof isCampaignNormalMode==='function'&&isCampaignNormalMode()&&clientProgVer<progVer){
+   p2pSend('reject',{reason:'Incompatible Campaign version. Please update to CAM-PROG-01-C01.'},peerId);
+   return;
+  }
  }
  if(net.peers.has(peerId)){
-  p2pSend('welcome',{slot:net.peers.get(peerId),members:net.members,protocol:PROTOCOL,manualTargetVersion:1,tacticalVersion:1,navigationVersion:2,campaignRouteVersion:routeVer,...focusWelcome(peerId,msg)},peerId);
+  p2pSend('welcome',{slot:net.peers.get(peerId),members:net.members,protocol:PROTOCOL,manualTargetVersion:1,tacticalVersion:1,navigationVersion:2,campaignRouteVersion:routeVer,campaignProgVersion:progVer,...focusWelcome(peerId,msg)},peerId);
   return;
  }
  // Re-admit only a previously authenticated transport peer for this same run or campaign expedition.
@@ -492,7 +506,7 @@ function registerHostPeer(peerId,msg){
   (typeof isAct1CampaignActive==='function'&&isAct1CampaignActive()&&saved.expeditionId&&act1Campaign.expeditionId===saved.expeditionId&&act1Campaign.players.includes(saved.slot)));
  if(sameRun&&!net.members.some(m=>m.slot===saved.slot)&&net.members.length<4){
   net.disconnectedRunPeers.delete(peerId);
-  net.members.push({...saved.member,peerId});net.members.sort((a,b)=>a.slot-b.slot);
+  net.members.push({...saved.member,peerId,campaignProgVersion:clientProgVer});net.members.sort((a,b)=>a.slot-b.slot);
   if(!state.players.includes(saved.slot)){state.players.push(saved.slot);state.players.sort((a,b)=>a-b);}
   const isCampReconnect=typeof isAct1CampaignActive==='function'&&isAct1CampaignActive()&&saved.expeditionId&&act1Campaign.expeditionId===saved.expeditionId;
   // CA-11: Reconnecting after an expedition has ended must NEVER redeploy armies or reactivate gameplay.
@@ -500,7 +514,7 @@ function registerHostPeer(peerId,msg){
   // racing ahead of welcome or occupying net.snapshotTransfers before sendTargetedSnapshot(peerId).
   if(isCampReconnect&&!act1Campaign.ended&&typeof onCampaignPeerReconnected==='function')onCampaignPeerReconnected(saved.slot);
   net.peers.set(peerId,saved.slot);
-  p2pSend('welcome',{protocol:PROTOCOL,slot:saved.slot,members:net.members,hostId:net.localPeer,manualTargetVersion:1,tacticalVersion:1,navigationVersion:2,campaignRouteVersion:routeVer,...focusWelcome(peerId,msg)},peerId);
+  p2pSend('welcome',{protocol:PROTOCOL,slot:saved.slot,members:net.members,hostId:net.localPeer,manualTargetVersion:1,tacticalVersion:1,navigationVersion:2,campaignRouteVersion:routeVer,campaignProgVersion:progVer,...focusWelcome(peerId,msg)},peerId);
   sendTargetedSnapshot(peerId);
   p2pSend('roster',{members:net.members});
   lobbyButtons();dirty=true;return;
@@ -520,7 +534,7 @@ function registerHostPeer(peerId,msg){
  if(slot===undefined){p2pSend('reject',{reason:'No free new-player slot in this run. Disconnected player slots are reserved.'},peerId);return;}
  const name=String(msg.name||'Commander').trim().slice(0,16)||'Commander';
  net.peers.set(peerId,slot);
- net.members.push({slot,name,peerId});net.members.sort((a,b)=>a.slot-b.slot);
+ net.members.push({slot,name,peerId,campaignProgVersion:clientProgVer});net.members.sort((a,b)=>a.slot-b.slot);
  if(joinDuringShop){
   state.players.push(slot);state.players.sort((a,b)=>a-b);
   state.run?.owners.push(slot);
@@ -529,7 +543,7 @@ function registerHostPeer(peerId,msg){
   state.shopConsolationClaimed[slot]=false;rollShopOffers(slot);
   state.rewardDone[slot]=true;uiStamp='';dirty=true;
  }
- p2pSend('welcome',{protocol:PROTOCOL,slot,members:net.members,hostId:net.localPeer,manualTargetVersion:1,tacticalVersion:1,navigationVersion:2,campaignRouteVersion:routeVer,...focusWelcome(peerId,msg)},peerId);
+ p2pSend('welcome',{protocol:PROTOCOL,slot,members:net.members,hostId:net.localPeer,manualTargetVersion:1,tacticalVersion:1,navigationVersion:2,campaignRouteVersion:routeVer,campaignProgVersion:progVer,...focusWelcome(peerId,msg)},peerId);
  p2pSend('roster',{members:net.members});
  lobbyButtons();notify(name+' joined the room.',2);
 }
@@ -613,6 +627,7 @@ function configureActions(room){
   net.navigationVersion=msg.navigationVersion===2?2:1;
   net.manualTargetSupported=msg.manualTargetVersion===1;net.tacticalSupported=msg.tacticalVersion===1;
   net.campaignRouteVersion=Number.isInteger(msg.campaignRouteVersion)?msg.campaignRouteVersion:0;
+  net.campaignProgVersion=Number.isInteger(msg.campaignProgVersion)?msg.campaignProgVersion:0;
   net.waitingNotified=false;net.lastNetError=null;net.candidates.clear();
   netLabel(`Connected! You're player ${msg.slot+1}. Waiting for host to start.`);
   presentGuestAuthority();
@@ -701,7 +716,7 @@ function configureActions(room){
   if(net.mode==='connecting'&&net.intent==='guest'){
    net.candidates.add(peerId);net.lastHello=performance.now();
    netLabel('Peer discovered. Negotiating WebRTC and joining the host…');
-   p2pSend('hello',{protocol:PROTOCOL,name:net.myName,focusVersion:HERO_FOCUS_VERSION,campaignRouteVersion:typeof CAMPAIGN_ROUTE_VERSION==='number'?CAMPAIGN_ROUTE_VERSION:1},peerId);
+   p2pSend('hello',{protocol:PROTOCOL,name:net.myName,focusVersion:HERO_FOCUS_VERSION,campaignRouteVersion:typeof CAMPAIGN_ROUTE_VERSION==='number'?CAMPAIGN_ROUTE_VERSION:1,campaignProgVersion:typeof CAMPAIGN_PROG_VERSION==='number'?CAMPAIGN_PROG_VERSION:1},peerId);
   }
   // The host does not assume new connections are players until they introduce themselves.
  });
@@ -859,6 +874,18 @@ $('shareRoom').onclick=async()=>{
 const startOnlineDraft=localMutationHandler('local-online-start',()=>{
  startDraft(net.members.map(m=>m.slot));lobbyButtons();return true;
 });
+const startOnlineCampaignNormal=localMutationHandler('local-online-campaign-normal',()=>{
+ if(typeof startAct1CampaignDraft!=='function')return false;
+ const progVer=typeof CAMPAIGN_PROG_VERSION==='number'?CAMPAIGN_PROG_VERSION:1;
+ const incompatible=net.members.filter(m=>m.slot!==0&&(m.campaignProgVersion??0)<progVer);
+ if(incompatible.length){
+  netLabel(`Incompatible build for Act I Expedition: ${incompatible.map(m=>m.name||`P${m.slot+1}`).join(', ')} must update to CAM-PROG-01-C01.`);
+  return false;
+ }
+ const ok=startAct1CampaignDraft(net.members.map(m=>m.slot),{allowHost:true});
+ if(ok){$('lobby').hidden=true;lobbyButtons();renderFlow();}
+ return ok;
+});
 const startOnlineCampaign=localMutationHandler('local-online-campaign',()=>{
  if(typeof startAct1Campaign!=='function')return false;
  const ok=startAct1Campaign({allowHost:true,players:net.members.map(m=>m.slot)});
@@ -866,6 +893,10 @@ const startOnlineCampaign=localMutationHandler('local-online-campaign',()=>{
  return ok;
 });
 $('beginOnline').onclick=()=>{
+ if(net.frameFatal||net.mode!=='host'||!['lobby','menu'].includes(state.phase))return;
+ if(startOnlineCampaignNormal())sendSnapshot();
+};
+if($('beginOnlineLegacy'))$('beginOnlineLegacy').onclick=()=>{
  if(net.frameFatal||net.mode!=='host'||state.phase!=='lobby')return;
  if(startOnlineDraft())sendSnapshot();
 };

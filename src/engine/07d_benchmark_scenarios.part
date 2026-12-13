@@ -760,7 +760,8 @@ function benchmarkUpdatePanel(message){
 
 function syncPerformanceLabAccess(){
  const dock=stage.querySelector('.cameraDock');
- const available=state.training||developmentDiagnostics&&state.phase!=='showcase';
+ const devOn=typeof isDeveloperModeEnabled==='function'&&isDeveloperModeEnabled();
+ const available=state.training||(developmentDiagnostics||devOn)&&state.phase!=='showcase';
  let button=$('battlePerformanceLab');
  if(available&&!button){
   button=document.createElement('button');
@@ -768,14 +769,15 @@ function syncPerformanceLabAccess(){
   button.setAttribute('aria-label','Open Performance Lab');
   button.textContent='Lab';button.onclick=benchmarkOpen;dock.append(button);
  }else if(!available)button?.remove();
- if(benchmarkPanel&&!benchmarkTrainingSetup&&!state.training&&state.phase!=='showcase'&&!developmentDiagnostics){
+ if(benchmarkPanel&&!benchmarkTrainingSetup&&!state.training&&state.phase!=='showcase'&&!developmentDiagnostics&&!devOn){
   if(benchmarkRun)benchmarkFinishRun('mode-changed');
   benchmarkPanel.remove();benchmarkPanel=null;
  }
 }
 
 function benchmarkOpen(){
- if(!state.training&&state.phase!=='showcase'&&!developmentDiagnostics)return false;
+ const devOn=typeof isDeveloperModeEnabled==='function'&&isDeveloperModeEnabled();
+ if(!state.training&&state.phase!=='showcase'&&!developmentDiagnostics&&!devOn)return false;
  if(!benchmarkPanel){
   benchmarkPanel=document.createElement('details');
   benchmarkPanel.id='benchmarkPanel';

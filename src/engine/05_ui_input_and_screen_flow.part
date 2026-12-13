@@ -2057,7 +2057,12 @@ $('pauseBtn').onclick=localMutationHandler('local-pause',()=>{if(net.mode==='gue
  if(typeof syncCampaignPauseAndSpeed==='function')syncCampaignPauseAndSpeed();
  dirty=true;syncHUD();});
 $('speedBtn').onclick=localMutationHandler('local-speed',()=>{if(net.mode==='guest'||battlefieldRecoveryPaused()||(typeof isCampaignRouteSelectionPaused==='function'&&isCampaignRouteSelectionPaused())||state.phase!=='combat')return;state.speed=state.speed===1?2:1;if(typeof syncCampaignPauseAndSpeed==='function')syncCampaignPauseAndSpeed();syncHUD();});
-$('resetBtn').onclick=$('playAgain').onclick=()=>{
+$('resetBtn').onclick=()=>{
+ if(net.frameFatal)return exitFrameFailure();
+ if(typeof openSessionMenu==='function'&&state?.phase!=='menu'&&state?.phase!=='lobby')return openSessionMenu();
+ return runLocalMutation('local-return-to-menu',net.mode==='guest'||net.mode==='host'?leaveLocal:reset);
+};
+$('playAgain').onclick=()=>{
  if(net.frameFatal)return exitFrameFailure();
  return runLocalMutation('local-return-to-menu',net.mode==='guest'||net.mode==='host'?leaveLocal:reset);
 };
@@ -2086,6 +2091,22 @@ window.addEventListener('keydown',e=>{
   }
   if(now-virtualCursor.lastUnlockAt<300){e.preventDefault();return;}
  }
+ if(e.key.toLowerCase()==='escape'&&typeof isCampaignLocalOverlayOpen==='function'&&isCampaignLocalOverlayOpen()){
+  e.preventDefault();
+  if(campaignLocalOverlay.openKind==='shop'&&campaignLocalOverlay.pendingPurchase){
+   campaignLocalOverlay.pendingPurchase=null;
+   renderCampaignLocalOverlays();
+   return;
+  }
+  dismissCampaignLocalOverlay('manual');
+  return;
+ }
+ if(e.key.toLowerCase()==='escape'&&typeof sessionMenuVisible!=='undefined'&&sessionMenuVisible&&$('sessionMenu')&&!$('sessionMenu').hidden){
+  e.preventDefault();
+  if(typeof closeSessionMenu==='function')closeSessionMenu();
+  else{sessionMenuVisible=false;$('sessionMenu').hidden=true;}
+  return;
+ }
  if(e.key.toLowerCase()==='escape'&&typeof act1MapOpen!=='undefined'&&act1MapOpen&&$('expeditionMapOverlay')?.hidden===false){
   e.preventDefault();
   if(typeof toggleExpeditionMapOverlay==='function')toggleExpeditionMapOverlay(false);
@@ -2095,7 +2116,9 @@ window.addEventListener('keydown',e=>{
  if(e.key.toLowerCase()==='escape'&&state?.phase==='shop'&&pendingShopPurchase){e.preventDefault();cancelShopPurchase();return}
  const active=document.activeElement,activeHidden=!!active?.closest?.('[hidden],[inert]'),choiceInput=active?.tagName==='INPUT'&&['checkbox','radio','button'].includes(active.type);
  const routeModalOpen=typeof isCampaignRouteSelectionPaused==='function'&&isCampaignRouteSelectionPaused();
- if((!activeHidden&&((['INPUT','TEXTAREA','SELECT'].includes(active?.tagName)&&!choiceInput)||active?.isContentEditable))||e.isComposing||!$('upgradeLedger').hidden||!$('lobby').hidden||routeModalOpen||$('graphicsDialog')?.open||$('rotateDevice')?.open||state.phase!=='combat'||state.ended)return;
+ const localCampOverlayOpen=typeof isCampaignLocalOverlayOpen==='function'&&isCampaignLocalOverlayOpen();
+ const sessionMenuOpen=!!(typeof sessionMenuVisible!=='undefined'&&sessionMenuVisible&&$('sessionMenu')&&!$('sessionMenu').hidden);
+ if((!activeHidden&&((['INPUT','TEXTAREA','SELECT'].includes(active?.tagName)&&!choiceInput)||active?.isContentEditable))||e.isComposing||!$('upgradeLedger').hidden||!$('lobby').hidden||sessionMenuOpen||localCampOverlayOpen||routeModalOpen||$('graphicsDialog')?.open||$('rotateDevice')?.open||state.phase!=='combat'||state.ended)return;
  if(e.key===' '&&(choiceInput||['BUTTON','SUMMARY'].includes(active?.tagName)))return;
  // Physical digits survive Shift punctuation. Ctrl+Shift+digit is a Set
  // alternative; native Ctrl+digit may be reserved by the browser tab strip.
@@ -2347,18 +2370,46 @@ function renderRewardScreen(me){
  $('rewardConfirm').disabled=!selectedRewardId;
 }
 function renderAcquiredUpgrades(me){
- const levels=Object.entries(state.upgradeLevels?.[me]||{}).filter(([,level])=>level>0);
  const target=$('upgradeLedgerRows');target.replaceChildren();
- if(!levels.length){target.textContent='No acquired upgrades yet.';return;}
+ let added=0;
+ if(typeof isAct1CampaignActive==='function'&&isAct1CampaignActive()&&typeof campaignProgressionFor==='function'){
+  const prog=campaignProgressionFor(me);
+  const summaryRow=document.createElement('div');summaryRow.className='ledgerEntry';
+  const hdr=document.createElement('b');hdr.textContent='Expedition Field Buffs';summaryRow.appendChild(hdr);
+  const line=document.createElement('small');
+  line.textContent=`+${prog.atk||0} ATK (cap ${ACT1_CAMPAIGN_CONFIG.progressionEffects.atk.maxStacks}) · +${prog.hp||0} HP (cap ${ACT1_CAMPAIGN_CONFIG.progressionEffects.hp.maxStacks}) · +${((prog.speed||0)*.1).toFixed(1)} MSPD (cap ${(ACT1_CAMPAIGN_CONFIG.progressionEffects.speed.maxStacks*.1).toFixed(1)})`;
+  summaryRow.appendChild(line);
+  target.appendChild(summaryRow);added++;
+  for(const entry of act1Campaign.entitlementLedger?.values?.()||[]){
+   if(!entry.claimedBy?.has?.(me))continue;
+   const ch=entry.claimedChoices?.[me];
+   const row=document.createElement('div');row.className='ledgerEntry';
+   const b=document.createElement('b');b.textContent=ch?`${ch.title} (${ch.tier})`:entry.title;row.appendChild(b);
+   const d=document.createElement('small');d.textContent=ch?`${entry.title} · ${ch.categoryLabel}${ch.bonusGold?` · +${ch.bonusGold}g`:''}`:entry.summary;row.appendChild(d);
+   target.appendChild(row);added++;
+  }
+ }
+ const levels=Object.entries(state.upgradeLevels?.[me]||{}).filter(([,level])=>level>0);
  for(const [id,level] of levels){
   const row=document.createElement('div');row.className='ledgerEntry';
   const info=rewardSummary(me,id,{context:'owned'});const header=document.createElement('b');header.textContent=`${info.name} · Lv ${level}`;row.appendChild(header);
   const desc=document.createElement('small');desc.textContent=info.description;row.appendChild(desc);
   const stats=document.createElement('small');stats.textContent=info.summary||info.details;row.appendChild(stats);
-  target.appendChild(row);
+  target.appendChild(row);added++;
  }
+ if(!added){target.textContent='No acquired upgrades yet.';}
 }
-$('rewardConfirm').onclick=()=>{if(selectedRewardId&&state.phase==='reward'&&state.upgradeOffers?.[net.slot]?.some(o=>o.id===selectedRewardId))playerAction({type:'reward',id:selectedRewardId});};
+$('rewardConfirm').onclick=()=>{
+ if(typeof isCampaignNormalMode==='function'&&isCampaignNormalMode()&&campaignLocalOverlay.openKind==='reward'){
+  const idx=campaignLocalOverlay.selectedChoiceIndex;
+  const rewardId=campaignLocalOverlay.pageRewardIds[campaignLocalOverlay.activeRewardPageIndex];
+  if(rewardId&&Number.isInteger(idx)){
+   requestCampaignAction({op:'claim-reward-choice',rewardId,choiceIndex:idx});
+  }
+  return;
+ }
+ if(selectedRewardId&&state.phase==='reward'&&state.upgradeOffers?.[net.slot]?.some(o=>o.id===selectedRewardId))playerAction({type:'reward',id:selectedRewardId});
+};
 for(const id of ['upgradeBagToggle','shopUpgradeBag']){
  $(id).onclick=()=>{
   hudDialogOpener=$(id);$('upgradeLedger').hidden=false;renderAcquiredUpgrades(net.slot);
@@ -2370,19 +2421,36 @@ function renderFlow(){if(!state)return;syncPerformanceLabAccess();if(state.phase
  if(typeof renderPointControlFlow==='function')renderPointControlFlow();
  if(typeof renderAct1CampaignFlow==='function')renderAct1CampaignFlow();
  const me=net.slot;
- const mark=JSON.stringify([state.training,state.phase,state.run?.encounterIndex,state.run?.status,state.run?.completed.length,net.mode,net.slot,state.shopVersion,players().map(p=>[p,state.ready[p]]),state.ready[me],state.wallet[me],state.drafts[me],state.offers[me],state.shopUsed?.[me],state.shopRolls?.[me],state.shopConsolationClaimed?.[me],pendingShopPurchase,shopManagementOpen,state.upgradeOffers?.[me],state.rewardDone,state.rewardStage,state.upgradeLevels?.[me],ownSquads().map(s=>[s.id,s.name,s.cost,s.level,s.hp,s.retired]),net.members.map(m=>m.slot)]);
+ const localOverlayKind=typeof isCampaignLocalOverlayOpen==='function'&&isCampaignLocalOverlayOpen()?campaignLocalOverlay.openKind:null;
+ const mark=JSON.stringify([state.training,state.phase,!!state.campaign,localOverlayKind,state.run?.encounterIndex,state.run?.status,state.run?.completed.length,net.mode,net.slot,state.shopVersion,players().map(p=>[p,state.ready[p]]),state.ready[me],state.wallet[me],state.drafts[me],state.offers[me],state.shopUsed?.[me],state.shopRolls?.[me],state.shopConsolationClaimed?.[me],pendingShopPurchase,shopManagementOpen,state.upgradeOffers?.[me],state.rewardDone,state.rewardStage,state.upgradeLevels?.[me],ownSquads().map(s=>[s.id,s.name,s.cost,s.level,s.hp,s.retired]),net.members.map(m=>m.slot)]);
  if(mark===uiStamp)return;
  uiStamp=mark;
  const phase=state.phase;if(phase!=='combat'&&hold)finishHold(null,false);if(phase!=='combat'||state.ended)releaseFullscreenCursorConfinement('phase');const start=$('mainMenu'),draft=$('draftScreen'),shop=$('shopScreen'),intermission=$('intermissionScreen');
  if(phase!=='shop')pendingShopPurchase=null;
- $('rewardScreen').hidden=phase!=='reward';if(phase==='reward')renderRewardScreen(me);else selectedRewardId=null;
+ if(!localOverlayKind){
+  $('rewardScreen').classList?.remove('campaignLocalOverlay');
+  if($('rewardClose'))$('rewardClose').hidden=true;
+  if($('rewardPagination'))$('rewardPagination').hidden=true;
+  if($('rewardTitle')&&phase==='reward')$('rewardTitle').textContent='Wave complete';
+  if($('rewardConfirm')&&phase==='reward')$('rewardConfirm').textContent='Confirm';
+  $('rewardScreen').hidden=phase!=='reward';if(phase==='reward')renderRewardScreen(me);else selectedRewardId=null;
+  shop.classList?.remove('campaignLocalOverlay');
+  if($('shopClose'))$('shopClose').hidden=true;
+  if($('shopTitle')&&phase==='shop')$('shopTitle').textContent='Wave complete';
+  if($('shopReady')&&phase==='shop')$('shopReady').hidden=false;
+  shop.hidden=phase!=='shop';
+ }else{
+  if(typeof renderCampaignLocalOverlays==='function')renderCampaignLocalOverlays();
+ }
  const bag=$('upgradeBagToggle');bag.hidden=state.training||!['combat','shop'].includes(phase);
  if(bag.hidden)$('upgradeLedger').hidden=true;else if(!$('upgradeLedger').hidden)renderAcquiredUpgrades(me);
- start.hidden=phase!=='menu'||!$('lobby').hidden||!!$('pointControlSetup')&&!$('pointControlSetup').hidden;draft.hidden=phase!=='draft';shop.hidden=phase!=='shop';intermission.hidden=phase!=='intermission';
+ start.hidden=phase!=='menu'||!$('lobby').hidden||!!$('pointControlSetup')&&!$('pointControlSetup').hidden;draft.hidden=phase!=='draft';intermission.hidden=phase!=='intermission';
+ if(phase==='menu'){sessionMenuVisible=false;if($('sessionMenu'))$('sessionMenu').hidden=true;}
  $('trainingPanel').hidden=!state.training;stage.classList.toggle('training-active',!!state.training);
  $('lobbyBtn').hidden=!!state.training||BUILD_MODE==='solo';
  $('notice').hidden=!!state.training;
  if(state.training)updateTrainingControls();
+ if(typeof syncDeveloperModeUI==='function')syncDeveloperModeUI();
  if(phase==='intermission'){
   const next=nextEncounter();$('intermissionTitle').textContent=next?.name||'Next encounter';
   $('intermissionSummary').textContent=`${state.run?.completed.length||0} encounter(s) secured · ${state.run?.completed.reduce((n,c)=>n+c.defeated,0)||0} enemies defeated · All surviving squad upgrades, health and supplies retained.`;
@@ -2395,11 +2463,15 @@ function renderFlow(){if(!state)return;syncPerformanceLabAccess();if(state.phase
  {kind:'hero',icon:'♞',name:(specs.find(s=>s.type===d.hero)||specs[0]).name+' + Squad',blurb:'Random offensive hero. Four soldiers and one active skill. Flexible upgrades later.',cost:'1 of 4 slots'},
  {kind:'regiment',icon:'▥',name:KIND_NAMES[d.regiment]+' Regiment',blurb:'Two independently controlled five-soldier detachments, each with a visual banner carrier. No formations.',cost:'1 of 4 slots'}]:[];
  options.forEach(o=>{const b=document.createElement('button');b.type='button';b.className='draftChoice';b.disabled=waiting;b.innerHTML=`<span class="glyph">${o.icon}</span><span class="kind">${o.kind==='lone'?'Lone hero':o.kind==='hero'?'Hero + army':'Soldiers only'}</span><strong>${o.name}</strong><span class="desc">${o.blurb}</span><span class="cost">${o.cost} · Choose</span>`;b.onclick=()=>playerAction({type:'draft',choice:o.kind});choices.appendChild(b)});
- const opening=waveDifficulty(1,players().length);
- $('draftHint').textContent=waiting?'Your choice is locked. Waiting for the other players.':`Pick ONE offensive starting unit. Wave 1: ${opening.count} enemies (${opening.players}P · ${Math.round(opening.multiplier*100)}%). The other slots remain free.`;
+ if(state.campaign){
+  $('draftHint').textContent=waiting?'Your choice is locked. Waiting for the other players.':`Act I — Beachhead · Pick ONE starting force (${state.wallet[me]??5}g starting gold). Remaining roster slots stay empty until recruited.`;
+ }else{
+  const opening=waveDifficulty(1,players().length);
+  $('draftHint').textContent=waiting?'Your choice is locked. Waiting for the other players.':`Pick ONE offensive starting unit. Wave 1: ${opening.count} enemies (${opening.players}P · ${Math.round(opening.multiplier*100)}%). The other slots remain free.`;
+ }
  $('draftProgress').textContent=`${players().filter(p=>state.ready[p]).length} / ${players().length} players drafted`;
  }
- if(phase==='shop'){
+ if(phase==='shop'&&!localOverlayKind){
  const cash=state.wallet[me]||0,ready=!!state.ready[me],roll=state.shopRolls?.[me]||0;
  $('shopWallet').innerHTML=`${cash} <small>supplies</small>`;
  $('shopHint').textContent=`Wave ${state.wave}/${encounterWaveLimit()} — Select bonus`;
@@ -2454,21 +2526,214 @@ function renderFlow(){if(!state)return;syncPerformanceLabAccess();if(state.phase
  }
  syncHUDDialog();
 }
-$('shopReroll').onclick=()=>{if(state.phase==='shop'&&!pendingShopPurchase)playerAction({type:'purchase',purchase:{kind:'reroll',roll:state.shopRolls?.[net.slot]}})};
-$('shopManageToggle').onclick=()=>{shopManagementOpen=!shopManagementOpen;uiStamp='';renderFlow()};
-$('shopManageClose').onclick=()=>{shopManagementOpen=false;uiStamp='';renderFlow()};
-$('shopCancelPurchase').onclick=()=>cancelShopPurchase();
+$('shopReroll').onclick=()=>{
+ if(typeof isCampaignNormalMode==='function'&&isCampaignNormalMode()&&campaignLocalOverlay.openKind==='shop'){
+  if(campaignLocalOverlay.pendingPurchase)return;
+  const nodeId=state.campaignNodeId||act1Campaign.activeNodeId;
+  const roll=act1Campaign.shopByNodeByOwner?.[nodeId]?.[net.slot]?.rolls;
+  requestCampaignAction({op:'shop-action',purchase:{kind:'reroll',roll}});
+  return;
+ }
+ if(state.phase==='shop'&&!pendingShopPurchase)playerAction({type:'purchase',purchase:{kind:'reroll',roll:state.shopRolls?.[net.slot]}});
+};
+$('shopManageToggle').onclick=()=>{
+ if(typeof isCampaignNormalMode==='function'&&isCampaignNormalMode()&&campaignLocalOverlay.openKind==='shop'){
+  campaignLocalOverlay.manageOpen=!campaignLocalOverlay.manageOpen;
+  renderCampaignLocalOverlays();return;
+ }
+ shopManagementOpen=!shopManagementOpen;uiStamp='';renderFlow();
+};
+$('shopManageClose').onclick=()=>{
+ if(typeof isCampaignNormalMode==='function'&&isCampaignNormalMode()&&campaignLocalOverlay.openKind==='shop'){
+  campaignLocalOverlay.manageOpen=false;
+  renderCampaignLocalOverlays();return;
+ }
+ shopManagementOpen=false;uiStamp='';renderFlow();
+};
+$('shopCancelPurchase').onclick=()=>{
+ if(typeof isCampaignNormalMode==='function'&&isCampaignNormalMode()&&campaignLocalOverlay.openKind==='shop'){
+  campaignLocalOverlay.pendingPurchase=null;
+  renderCampaignLocalOverlays();return;
+ }
+ cancelShopPurchase();
+};
 $('shopConfirmPurchase').onclick=localMutationHandler('local-shop-confirm',()=>{
+ if(typeof isCampaignNormalMode==='function'&&isCampaignNormalMode()&&campaignLocalOverlay.openKind==='shop'){
+  if(!campaignLocalOverlay.pendingPurchase)return;
+  const p=campaignLocalOverlay.pendingPurchase;
+  campaignLocalOverlay.pendingPurchase=null;
+  requestCampaignAction({op:'shop-action',purchase:{kind:p.kind,index:p.index,unitId:p.unitId,roll:p.roll}});
+  renderCampaignLocalOverlays();
+  return;
+ }
  if(!pendingShopPurchase||state.phase!=='shop')return;
  const purchase=pendingShopPurchase;pendingShopPurchase=null;uiStamp='';
  playerAction({type:'purchase',purchase});renderFlow();
 });
-$('shopScreen').addEventListener('contextmenu',e=>{if(pendingShopPurchase){e.preventDefault();cancelShopPurchase()}});
+$('shopScreen').addEventListener('contextmenu',e=>{
+ if(typeof isCampaignNormalMode==='function'&&isCampaignNormalMode()&&campaignLocalOverlay.openKind==='shop'&&campaignLocalOverlay.pendingPurchase){
+  e.preventDefault();campaignLocalOverlay.pendingPurchase=null;renderCampaignLocalOverlays();return;
+ }
+ if(pendingShopPurchase){e.preventDefault();cancelShopPurchase();}
+});
 $('shopReady').onclick=()=>playerAction({type:'purchase',purchase:{kind:state.ready[net.slot]?'unready':'ready'}});
 $('shopStart').onclick=()=>playerAction({type:'purchase',purchase:{kind:'start'}});
 $('intermissionReady').onclick=()=>playerAction({type:'continue'});
-$('startSolo').onclick=localMutationHandler('local-solo-start',()=>{if(net.mode!=='solo')leaveLocal();startSoloWithAI();});
+$('startSolo').onclick=localMutationHandler('local-solo-start',()=>{
+ if(net.mode!=='solo')leaveLocal();
+ if(typeof startAct1CampaignDraft==='function')startAct1CampaignDraft([0]);
+ else startSoloWithAI();
+});
+if($('startLegacyOutpost')){
+ $('startLegacyOutpost').onclick=localMutationHandler('local-legacy-solo-start',()=>{
+  if(net.mode!=='solo')leaveLocal();
+  startSoloWithAI();
+ });
+}
 $('startMultiplayer').onclick=()=>{if(BUILD_MODE==='solo')return; hudDialogOpener=$('startMultiplayer');$('mainMenu').hidden=true;$('lobby').hidden=false;uiStamp='';lobbyButtons()};
+
+// ============================================================================
+// UI-SESSION-01 — VIEWER-LOCAL DEVELOPER MODE & DISMISSIBLE SESSION MENU
+// ============================================================================
+const DEVELOPER_MODE_KEY='veilwards.developerMode.v1';
+let developerModeEnabled=false;
+try{developerModeEnabled=window.localStorage.getItem(DEVELOPER_MODE_KEY)==='1';}catch{}
+function isDeveloperModeEnabled(){return !!developerModeEnabled;}
+function setDeveloperModeEnabled(on){
+ developerModeEnabled=!!on;
+ try{window.localStorage.setItem(DEVELOPER_MODE_KEY,developerModeEnabled?'1':'0');}catch{}
+ syncDeveloperModeUI();
+}
+function syncDeveloperModeUI(){
+ const devOn=isDeveloperModeEnabled();
+ const diagOn=typeof developmentDiagnostics!=='undefined'&&!!developmentDiagnostics;
+ const toggle=$('developerModeToggle');
+ if(toggle)toggle.checked=devOn;
+ const devSec=$('devModesSection');
+ if(devSec)devSec.hidden=!devOn;
+ // Gate advanced Training labs behind Developer Mode (or ?diagnostics=1 / ?benchmark=1 URL param).
+ const showTrainingLabs=devOn||diagOn;
+ for(const id of ['individualAnimationLab','trainingMovementLab']){
+  const el=$(id);
+  if(el)el.hidden=!showTrainingLabs;
+ }
+ if(typeof lobbyButtons==='function')lobbyButtons();
+ if(typeof syncPerformanceLabAccess==='function')syncPerformanceLabAccess();
+}
+if($('developerModeToggle')){
+ $('developerModeToggle').onchange=()=>setDeveloperModeEnabled($('developerModeToggle').checked);
+}
+
+function renderSessionMenu(){
+ const menu=$('sessionMenu');
+ if(!menu||menu.hidden)return;
+ const inCampaign=typeof isAct1CampaignActive==='function'&&isAct1CampaignActive();
+ const inCombat=state?.phase==='combat';
+ const isHostOrSolo=net.mode!=='guest';
+ const routePaused=typeof isCampaignRouteSelectionPaused==='function'&&isCampaignRouteSelectionPaused();
+ if($('sessionMenuMap')){
+  $('sessionMenuMap').hidden=!inCampaign||!inCombat;
+  $('sessionMenuMap').disabled=routePaused;
+ }
+ if($('sessionMenuUpgrades')){
+  $('sessionMenuUpgrades').hidden=!!state?.training||!['combat','shop'].includes(state?.phase);
+ }
+ if($('sessionMenuPause')){
+  $('sessionMenuPause').hidden=!inCombat||!isHostOrSolo;
+  $('sessionMenuPause').disabled=battlefieldRecoveryPaused()||routePaused;
+  $('sessionMenuPause').textContent=state?.paused?'▶ Resume Expedition':'Ⅱ Pause Expedition';
+ }
+ const partySec=$('sessionMenuParty');
+ if(partySec){
+  const isCoop=inCampaign&&(act1Campaign.players?.length||1)>1;
+  partySec.hidden=!isCoop;
+  if(isCoop){
+   partySec.replaceChildren();
+   const hdr=document.createElement('div');hdr.className='sessionMenuPartyTitle';hdr.textContent='Party & Standby';
+   partySec.append(hdr);
+   for(const p of act1Campaign.players){
+    const row=document.createElement('div');row.className='sessionMenuPartyRow';
+    const disc=isCampaignOwnerDisconnected(p),sb=isCampaignOwnerInStandby(p),wiped=act1Campaign.wipedOwners?.has(p);
+    const label=document.createElement('span');
+    const st=disc?'Offline':sb?'Standby':wiped?'Wiped':'Active';
+    label.textContent=`P${p+1}${p===0?' (Host)':''} · ${st}`;
+    row.append(label);
+    if(net.slot===0&&p>0&&!disc&&!sb){
+     const btn=document.createElement('button');btn.type='button';btn.textContent='Set Standby';
+     btn.onclick=()=>{requestCampaignAction({op:'set-standby',targetOwner:p,standby:true});renderSessionMenu();};
+     row.append(btn);
+    }else if(p===net.slot&&sb){
+     const btn=document.createElement('button');btn.type='button';btn.textContent='▶ Resume Playing';
+     btn.onclick=()=>{requestCampaignAction({op:'resume-standby'});closeSessionMenu();};
+     row.append(btn);
+    }
+    partySec.append(row);
+   }
+  }
+ }
+ if($('sessionMenuLeaveText')){
+  $('sessionMenuLeaveText').textContent=net.mode==='host'
+   ?'Leave and close this hosted session for all connected players?'
+   :net.mode==='guest'
+    ?'Leave this multiplayer expedition and return to the main menu?'
+    :'Leave this expedition and return to the main menu?';
+ }
+}
+let sessionMenuVisible=false;
+if($('sessionMenu'))$('sessionMenu').hidden=true;
+function openSessionMenu(){
+ const menu=$('sessionMenu');
+ if(!menu)return;
+ if(typeof isCampaignLocalOverlayOpen==='function'&&isCampaignLocalOverlayOpen()){
+  dismissCampaignLocalOverlay('session-menu');
+ }
+ if($('sessionMenuLeaveConfirm'))$('sessionMenuLeaveConfirm').hidden=true;
+ hudDialogOpener=$('resetBtn');
+ sessionMenuVisible=true;
+ menu.hidden=false;
+ renderSessionMenu();
+ syncHUDDialog();
+}
+function closeSessionMenu(){
+ const menu=$('sessionMenu');
+ sessionMenuVisible=false;
+ if(!menu)return;
+ menu.hidden=true;
+ if($('sessionMenuLeaveConfirm'))$('sessionMenuLeaveConfirm').hidden=true;
+ syncHUDDialog();
+ if(state?.phase==='combat'&&!state.ended&&typeof focusBattlefieldCanvas==='function')focusBattlefieldCanvas();
+}
+if($('sessionMenuClose'))$('sessionMenuClose').onclick=()=>closeSessionMenu();
+if($('sessionMenuResume'))$('sessionMenuResume').onclick=()=>closeSessionMenu();
+if($('sessionMenuMap'))$('sessionMenuMap').onclick=()=>{
+ closeSessionMenu();
+ if(typeof toggleExpeditionMapOverlay==='function')toggleExpeditionMapOverlay(true);
+};
+if($('sessionMenuUpgrades'))$('sessionMenuUpgrades').onclick=()=>{
+ closeSessionMenu();
+ hudDialogOpener=$('resetBtn');
+ $('upgradeLedger').hidden=false;
+ renderAcquiredUpgrades(net.slot);
+ syncHUDDialog();
+};
+if($('sessionMenuPause'))$('sessionMenuPause').onclick=()=>{
+ $('pauseBtn').click();
+ renderSessionMenu();
+};
+if($('sessionMenuSettings'))$('sessionMenuSettings').onclick=()=>{
+ closeSessionMenu();
+ $('graphicsSettings0').click();
+};
+if($('sessionMenuLeave'))$('sessionMenuLeave').onclick=()=>{
+ if($('sessionMenuLeaveConfirm'))$('sessionMenuLeaveConfirm').hidden=false;
+};
+if($('sessionMenuCancelLeave'))$('sessionMenuCancelLeave').onclick=()=>{
+ if($('sessionMenuLeaveConfirm'))$('sessionMenuLeaveConfirm').hidden=true;
+};
+if($('sessionMenuConfirmLeave'))$('sessionMenuConfirmLeave').onclick=()=>{
+ closeSessionMenu();
+ runLocalMutation('local-return-to-menu',net.mode==='guest'||net.mode==='host'?leaveLocal:reset);
+};
 
 function renderArmyRecoveryControls(){
  const panel=$('armyRecovery'),rows=$('recoveryRows');
@@ -2532,11 +2797,11 @@ hudSettings.addEventListener('keydown',event=>{
  event.stopPropagation();hudSettings.open=false;hudSettings.querySelector('summary').focus();
 });
 
-const roomPanel=$('lobby'),upgradePanel=$('upgradeLedger'),hudBackdrop=$('hudBackdrop');
+const roomPanel=$('lobby'),upgradePanel=$('upgradeLedger'),sessionMenuPanel=$('sessionMenu'),hudBackdrop=$('hudBackdrop');
 const screenPanels=[...stage.querySelectorAll('.flowScreen,#endOverlay')];
 let hudDialog=null,hudDialogOpener=null;
 function syncHUDDialog(){
- const next=[upgradePanel,roomPanel].find(panel=>!panel.hidden)||null;
+ const next=[sessionMenuVisible?sessionMenuPanel:null,upgradePanel,roomPanel].filter(Boolean).find(panel=>!panel.hidden)||null;
  const flowOpen=screenPanels.some(panel=>!panel.hidden);
  const hudInert=!!next||flowOpen;
  if(hudInert){
@@ -2552,7 +2817,7 @@ function syncHUDDialog(){
  if(next){
   if(!hudDialog&&!hudDialogOpener)hudDialogOpener=document.activeElement;
   cancelViewportGestures();hudSettings.open=false;
-  next.querySelector('.close,#upgradeBagClose').focus();
+  next.querySelector('.close,#upgradeBagClose')?.focus();
  }else{
   if(!hudDialogOpener?.closest('[hidden],[inert]'))hudDialogOpener?.focus();
   hudDialogOpener=null;
@@ -2561,14 +2826,14 @@ function syncHUDDialog(){
 }
 if(typeof MutationObserver!=='undefined'){
  const observer=new MutationObserver(syncHUDDialog);
- for(const panel of [roomPanel,upgradePanel,...screenPanels])
+ for(const panel of [sessionMenuPanel,roomPanel,upgradePanel,...screenPanels].filter(Boolean))
   observer.observe(panel,{attributes:true,attributeFilter:['hidden']});
 }
 stage.addEventListener('keydown',event=>{
  if(!hudDialog)return;
  if(event.key==='Escape'){
   event.preventDefault();event.stopPropagation();
-  hudDialog.querySelector('.close,#upgradeBagClose').click();
+  hudDialog.querySelector('.close,#upgradeBagClose')?.click();
  }else if(event.key==='Tab'){
   const controls=[...hudDialog.querySelectorAll('button,input,select,[tabindex]')]
    .filter(el=>!el.disabled&&el.tabIndex>=0&&el.getClientRects().length);
@@ -2586,6 +2851,7 @@ for(const id of ['graphicsSettings0','graphicsSettings1','graphicsSettings2']){
   cancelViewportGestures();
   releaseFullscreenCursorConfinement('dialog');
   syncDesktopCameraConfigUI();
+  syncDeveloperModeUI();
   renderResolutionSelect.value=renderResolutionPreference;
   renderResolutionSelect.disabled=!!benchmarkRun;
   $('resolutionLabNote').hidden=!benchmarkRun;
