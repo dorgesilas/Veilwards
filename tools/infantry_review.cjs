@@ -226,6 +226,8 @@ async function run(){
    data.matched=0;
    for(const kind of ['idle','army','battle']){
     await call('load',kind);
+    // Prime the renderer and lazy shader variants before the paired warm-up frames.
+    for(let i=0;i<3;i++)await call("sample",true,0,false);
     for(let j=-4;j<24;j++){
      let first,stateAtFrame,pools;
      for(const [i,on] of (j%2?[false,true]:[true,false]).entries()){
