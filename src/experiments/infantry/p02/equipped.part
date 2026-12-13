@@ -39,4 +39,6 @@ function applyEquipmentCarry(pose,type,motion,phase,gesture){
  pose.heldPitch-=.25*rest;
  pose.heldRoll+=.19*rest;
  pose.swordRoll+=(carry+.115)*rest;
+ // Turn the guard just enough to clear the adjacent detachment at rest.
+ pose.swordYaw+=.14*rest;
 }

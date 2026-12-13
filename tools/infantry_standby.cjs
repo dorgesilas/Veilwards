@@ -47,6 +47,11 @@ for(const scale of [1.06,1.14,1.22]){
  const bladeFront=Math.min(...points.slice(0,env.sword[0].triangles.length*3).map(v=>
   v.clone().applyEuler(euler).multiplyScalar(base).z+front.grip[2]));
  r.forwardGap=bladeFront-bodyFront;
+ // At the closest ordinary stations in the two-detachment lineup, project both
+ // swords onto their common local Z axis. A positive gap separates all faces.
+ const depth=points.map(v=>v.z*base);
+ r.neighborGap=.18*Math.sin(front.pose.swordYaw)-(Math.max(...depth)-Math.min(...depth));
+ assert.ok(r.neighborGap>tol);
  assert.ok(r.forwardGap>tol&&front.grip[0]<0&&front.tip[1]<front.grip[1]);
 
  assert.ok(Math.abs(front.tip[0])<Math.abs(front.grip[0]));
