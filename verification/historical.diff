@@ -1,0 +1,26 @@
+--- ../rest/tools/infantry_review.cjs	2026-12-13 17:59:16.647811310 +0700
++++ old.cjs	2026-12-13 18:02:28.343053947 +0700
+@@ -6,2 +6,3 @@
+ function probe(){
++ performance.now=()=>10000;
+  const gl=renderer.getContext(),pixel=new Uint8Array(4);
+@@ -136,3 +137,3 @@
+  benchmarkResizeShadowMap(512,512);
+- window.lab={study:inspectInfantry,transitions,carry:value=>{vanguardFrontRest=value;},
++ window.lab={resetView:()=>resetCameraView(),study:inspectInfantry,transitions,carry:value=>{},
+   snapshot:()=>JSON.stringify(packState()),
+@@ -169,3 +170,3 @@
+   page.on('console',m=>{if(m.type()==='error'){console.error(m.text());errors.push(m.text());}});
+-  const file=path.join(__dirname,'../dist/Veilwards_P-VIS-02-P02-C02_Solo.html');
++  const file=path.join(__dirname,'../kit-delivery/Veilwards_P-VIS-02-P02-C01_Solo.html');
+   const html=fs.readFileSync(file,'utf8');
+@@ -178,3 +179,3 @@
+   if(mode==='measure'){
+-   test=test.replace('window.lab={study:',()=> 'window.lab={measure:('+require('./infantry_projection.cjs').toString()+'),study:')
++   test=test.replace('window.lab={resetView:()=>resetCameraView(),study:',()=> 'window.lab={measure:('+require('./infantry_projection.cjs').toString()+'),study:')
+     .replace('  draw(m,wx,wy,wz,sx*k,sy*height*k,sz*k,painted,',`
+@@ -273,2 +274,4 @@
+    await call('load','lineup');
++   await pair('lineup');
++   await call('resetView');await pair('normal');
+    for(const [label,yaw] of [['line',0],['angle',-.55],['profile',1.57]]){

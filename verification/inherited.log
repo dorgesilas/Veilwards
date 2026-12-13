@@ -1,0 +1,51 @@
+✖ independent Showcase mounts only in its own mode and cleans every banner and batch on repeated exit (32099.13959ms)
+✔ VIS-03 through VIS-04C imports retain supported values and export losslessly into fresh storage (10474.695738ms)
+✔ explicitly applied appearance renders in combat and survives editor changes and application reload (4757.646877ms)
+✔ semantic attachment geometry, banner clearance, movement and Showcase Lab share the production frame (13822.597438ms)
+✔ WebGL restoration rebuilds Showcase artwork and equipment without duplicating carriers (5780.039463ms)
+✔ Hero Focus poses the active gameplay refined sword through the shared batch and stays out of Showcase (8835.482832ms)
+✔ production equipment survives fresh storage, legacy presets and restoring colors in Solo and peer views (4813.702668ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 6
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 81281.336411
+
+✖ failing tests:
+
+test at tests/visual-integration.browser.mjs:135:1
+✖ independent Showcase mounts only in its own mode and cleans every banner and batch on repeated exit (32099.13959ms)
+  locator.tap: Timeout 30000ms exceeded.
+  Call log:
+    - waiting for locator('#startShowcase')
+      - locator resolved to <button type="button" id="startShowcase">Visual Showcase</button>
+    - attempting tap action
+      2 × waiting for element to be visible, enabled and stable
+        - element is visible, enabled and stable
+        - scrolling into view if needed
+        - done scrolling
+        - <dialog open="" id="rotateDevice" aria-labelledby="rotateTitle" aria-describedby="rotateMessage">…</dialog> intercepts pointer events
+      - retrying tap action
+      - waiting 20ms
+      2 × waiting for element to be visible, enabled and stable
+        - element is visible, enabled and stable
+        - scrolling into view if needed
+        - done scrolling
+        - <dialog open="" id="rotateDevice" aria-labelledby="rotateTitle" aria-describedby="rotateMessage">…</dialog> intercepts pointer events
+      - retrying tap action
+        - waiting 100ms
+      58 × waiting for element to be visible, enabled and stable
+         - element is visible, enabled and stable
+         - scrolling into view if needed
+         - done scrolling
+         - <dialog open="" id="rotateDevice" aria-labelledby="rotateTitle" aria-describedby="rotateMessage">…</dialog> intercepts pointer events
+       - retrying tap action
+         - waiting 500ms
+
+      at TestContext.<anonymous> (/workspace/work/rest-base/tests/visual-integration.browser.mjs:139:40) {
+    name: 'TimeoutError',
+    log: [ "  - waiting for locator('#startShowcase')", '    - locator resolved to <button type="button" id="startShowcase">Visual Showcase</button>', '  - attempting tap action', '    2 × waiting for element to be visible, enabled and stable', '      - element is visible, enabled and stable', '      - scrolling into view if needed', '      - done scrolling', '      - <dialog open="" id="rotateDevice" aria-labelledby="rotateTitle" aria-describedby="rotateMessage">…</dialog> intercepts pointer events', '    - retrying tap action', '    - waiting 20ms', '    2 × waiting for element to be visible, enabled and stable', '      - element is visible, enabled and stable', '      - scrolling into view if needed', '      - done scrolling', '      - <dialog open="" id="rotateDevice" aria-labelledby="rotateTitle" aria-describedby="rotateMessage">…</dialog> intercepts pointer events', '    - retrying tap action', '      - waiting 100ms', '    58 × waiting for element to be visible, enabled and stable', '       - element is visible, enabled and stable', '       - scrolling into view if needed', '       - done scrolling', '       - <dialog open="" id="rotateDevice" aria-labelledby="rotateTitle" aria-describedby="rotateMessage">…</dialog> intercepts pointer events', '     - retrying tap action', '       - waiting 500ms' ]
+  }
