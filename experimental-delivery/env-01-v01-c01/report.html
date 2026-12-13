@@ -1,0 +1,584 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wilderness pilot · Verification</title>
+<style>body{background:#f5f2e7;color:#213c35;font:16px/1.6 system-ui;margin:32px auto;padding:0 5%;max-width:1100px}a{color:#1b6959;text-underline-offset:3px}h1,h2,h3{font:normal clamp(28px,4.8vw,50px)/1.16 Georgia}h2{font-size:34px;margin:50px 0 15px}h3{font-size:26px;margin:30px 0 5px}p{max-width:93ch}table{display:block;overflow:auto;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}th,td{padding:9px 14px;white-space:nowrap;text-align:right;border-bottom:1px solid #bfc7ba}th{background:#24443c;color:white}td:first-child{text-align:left;font-weight:600}img{width:min(100%,820px);border-radius:6px}code{overflow-wrap:anywhere}</style><main>
+<h1 id="veilwards--env-01-v01-c01">Veilwards · ENV-01-V01-C01</h1>
+<p><a href="index.html">Open the field atlas</a> · <a
+href="Veilwards_ENV-01-V01-C01_Solo.html">Standalone Solo</a> · <a
+href="performance.csv">Measurements</a> · <a
+href="audit.txt">Audit</a></p>
+<p>This Tier 3 detached Wilderness pilot is ready for owner review. It
+retains Beachhead as the default and Eastern Front as the other
+expedition. The four 55 × 25 Wilderness plans are fixed. The original
+Wilderness remains in the frozen P05-C02 build. No changes were made to
+production NAV, progression, Campaign, multiplayer or release
+branches.</p>
+<p>Choose a field to redeploy. Random starts a Wilderness run using one
+unsigned 32-bit browser crypto draw modulo four. Immediate repeats are
+allowed. The selected ID is shown in the selector, with the draw in
+Performance and the tooltip. Replay by opening the standalone with
+?seed=7 for W04, or ?variant=W02 to select directly. Valid explicit IDs
+take precedence. No map uses the seed to generate terrain. Cosmetic
+controls persist independently. A new Wilderness run restores that
+plan's authored sizes. Reset keeps the current field. B and N open
+architecture and nature. Click a formation and right-click the ground or
+a target. Right-drag rotates, the wheel zooms and Space pauses.</p>
+<h2 id="authored-layouts">Authored layouts</h2>
+<h3 id="w01--woodland-crossing">W01 · Woodland Crossing</h3>
+<p>Follow the winding center path, climb through the cloister arch or
+turn south along the wood line. The original road and ruin clusters
+anchor the new wooded shelves.</p>
+<p><a href="views/W01-top.png"><img src="views/W01-top.png"
+alt="W01 overhead" /></a></p>
+<p><a href="views/W01-nav.svg">Connected area</a> · <a
+href="views/W01-play.png">Gameplay</a> · <a
+href="views/W01-landmark.png">Landmark</a> · <a
+href="W01-march.json">March trace</a></p>
+<h3 id="w02--broken-highlands">W02 · Broken Highlands</h3>
+<p>Two high rock masses divide the valley. The north shelf reaches 2.81
+tiles above datum. Use the central saddle to switch between the upper
+trail and the valley floor.</p>
+<p><a href="views/W02-top.png"><img src="views/W02-top.png"
+alt="W02 overhead" /></a></p>
+<p><a href="views/W02-nav.svg">Connected area</a> · <a
+href="views/W02-play.png">Gameplay</a> · <a
+href="views/W02-landmark.png">Landmark</a> · <a
+href="W02-march.json">March trace</a></p>
+<h3 id="w03--forgotten-settlement">W03 · Forgotten Settlement</h3>
+<p>The paved street takes the direct line through two gates. The orchard
+and lower courts give formations room to regroup on either side of the
+settlement.</p>
+<p><a href="views/W03-top.png"><img src="views/W03-top.png"
+alt="W03 overhead" /></a></p>
+<p><a href="views/W03-nav.svg">Connected area</a> · <a
+href="views/W03-play.png">Gameplay</a> · <a
+href="views/W03-landmark.png">Landmark</a> · <a
+href="W03-march.json">March trace</a></p>
+<h3 id="w04--deepwood">W04 · Deepwood</h3>
+<p>Opposing wooded ridges bend the main approach into an S. Shortcuts
+cut across the north of the first ridge and south of the second.</p>
+<p><a href="views/W04-top.png"><img src="views/W04-top.png"
+alt="W04 overhead" /></a></p>
+<p><a href="views/W04-nav.svg">Connected area</a> · <a
+href="views/W04-play.png">Gameplay</a> · <a
+href="views/W04-landmark.png">Landmark</a> · <a
+href="W04-march.json">March trace</a></p>
+<h2 id="reachable-ground">Reachable ground</h2>
+<p>One sample per tile center across the full 1,375-cell rectangle.
+Terrain excludes cliffs. Eligible also excludes solid centers with the
+existing 0.13-tile margin. Connected subtracts pockets outside the
+deployment component. Percent uses all 1,375 cells as denominator. This
+measures orderable grid area, not continuous surface area. The
+independent flood checks actual segment intersections and diagonal
+corner clearance. The viewer’s A* reached all 3,133 open nodes from
+their respective central clearings. Each deployment had a clear position
+and a connected nearest node. <a href="survey.json">Coordinates,
+restricted cells, routes and pockets</a></p>
+<table>
+<thead>
+<tr class="header">
+<th>Field</th>
+<th>Terrain</th>
+<th>Eligible</th>
+<th>Pockets</th>
+<th>Connected</th>
+<th>Share</th>
+<th>Height range</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>W01</td>
+<td>885</td>
+<td>843</td>
+<td>10</td>
+<td>833</td>
+<td>60.6%</td>
+<td>0.00–1.06</td>
+</tr>
+<tr class="even">
+<td>W02</td>
+<td>845</td>
+<td>810</td>
+<td>4</td>
+<td>806</td>
+<td>58.6%</td>
+<td>0.04–2.81</td>
+</tr>
+<tr class="odd">
+<td>W03</td>
+<td>809</td>
+<td>751</td>
+<td>2</td>
+<td>749</td>
+<td>54.5%</td>
+<td>0.00–0.98</td>
+</tr>
+<tr class="even">
+<td>W04</td>
+<td>776</td>
+<td>747</td>
+<td>2</td>
+<td>745</td>
+<td>54.2%</td>
+<td>0.05–0.83</td>
+</tr>
+</tbody>
+</table>
+<p>The annotated maps share the vertical camera footprint. Primary and
+branch lines are A* legs through selected waypoints, not scripted
+gameplay paths. Rings mark clearing samples. Blue and red points mark
+deployments. Crosses are excluded pockets. Dark dots locate the
+cross-sections below. The authoritative movement grid includes diagonal
+masks beyond the orthogonal edge marks drawn in the atlas. Raised wooded
+shelves use the ordinary cliff obstacle, wall geometry and optional turf
+colors. Reducing density leaves the banks. No canopy blocks a move.</p>
+<h2 id="march-and-attack-tests">March and attack tests</h2>
+<p>The measured maximum separation between two friendly roots in one
+stationary formation was 1.065 tiles. The inherited regiment occupancy
+diameter is 0.88. The table gives contiguous north–south runs of open,
+vertically connected centers at selected crossings, rather than a
+guaranteed physical clearance along an entire path. Each entry is (x,z)
+followed by the number of cells. The one-cell Orchard gate is
+intentional. The three-cell Deepwood shortcuts are optional. The
+ordinary sampled approaches provide wider alternatives.</p>
+<table>
+<thead>
+<tr class="header">
+<th>Field</th>
+<th>Sample widths</th>
+<th>Arrived</th>
+<th>Time s</th>
+<th>Slowed ticks¹</th>
+<th>Peak contact²</th>
+<th>Root samples</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>W01</td>
+<td>(14,11) 7 · (38,14) 10 · (21,14) 17</td>
+<td>24</td>
+<td>29.04</td>
+<td>4044</td>
+<td>0</td>
+<td>2800</td>
+</tr>
+<tr class="even">
+<td>W02</td>
+<td>(14,16) 5 · (14,5) 6 · (41,18) 6</td>
+<td>24</td>
+<td>31.98</td>
+<td>6996</td>
+<td>1</td>
+<td>3000</td>
+</tr>
+<tr class="odd">
+<td>W03</td>
+<td>(16,12) 1 · (15,4) 5 · (14,21) 5</td>
+<td>24</td>
+<td>35.04</td>
+<td>10137</td>
+<td>2</td>
+<td>3000</td>
+</tr>
+<tr class="even">
+<td>W04</td>
+<td>(12,16) 6 · (14,4) 3 · (40,8) 5 · (40,20) 3</td>
+<td>24</td>
+<td>36.39</td>
+<td>9870</td>
+<td>3</td>
+<td>3200</td>
+</tr>
+</tbody>
+</table>
+<p>¹ Formation-ticks with occupancy multiplier below 0.999 during the
+converging order. ² Maximum friendly groups in one sampled frame with a
+root within a 0.005-tile axial probe of a solid. This is a compression
+indicator. It does not measure limb overlap.</p>
+<p><a href="move.json">Movement evidence</a> uses default deployments,
+four repetitions of the six-group friendly roster and 48 hostile groups,
+with 16 each of Swift, Wisp and Brute. That gives 104 friendly and 96
+hostile visible models. At 50 models one selected group followed a
+waypoint itinerary. At 200, all 24 friendly formations received one
+spaced order toward (6,12). Each reached its assigned goal. No route
+failed and no recorded blocked timer exceeded 0.5 s. The Orchard gate
+registered 19 friendly centers within the crossing window. Five used
+other paths. The other intact arches and the Deepwood broken entry were
+checked directly with A*. The replay shows actual sampled centers every
+ten 30 ms steps plus final goals.</p>
+<p>For a separate targeted order, one hostile was placed at (6,12) and
+the first friendly group attacked from deployment. Each field registered
+a hit. Normal marching ran for 18 simulated seconds and combat for 45
+per field. Health, unit counts and center clearance were checked during
+motion. Ground-root samples cover the mass march, attack and normal
+activity at selected frames, totaling 12,000 roots. No sampled
+penetration or casualties occurred. This is not exhaustive mesh or
+per-frame verification. Narrow entries can bunch models. Arms, equipment
+and upper bodies can overlap scenery.</p>
+<h2 id="switching-rendering-and-controls">Switching, rendering and
+controls</h2>
+<p><a href="controls.json">Controls</a> covers five real draws, equal
+bins for the first 65,536 integer seeds, 18 field changes with a pending
+order, identical authored, placement and navigation hashes on re-entry,
+and matching renderer resource counts between the last two cycles. Low
+with no visible props or buildings, high at half density with building
+shadows, and medium at full density retained routes to all open nodes.
+<a href="edits.json">Dimension checks</a> exercised 36 Wilderness size
+controls at their extremes. The inherited Beachhead transaction rejected
+occupied and goal-conflicting growth, recalculated a live route,
+reopened a shortened route and delivered the group to its destination
+after re-extension.</p>
+<p>The <a href="turn.json">rotation check</a> sampled one projected
+tower-cap or roof point per field at 15-degree steps through 360
+degrees, medium geometry, isolated batches and shadows off. Each
+red-channel range was zero. The atlas adds ordinary views and opposite
+landmark angles with building shadows enabled. Kit and assembly sources
+are byte-identical to P05-C02. This does not exclude all angle-dependent
+artifacts. The existing cliff fade can soften a whole bank. The deferred
+policy still permits hidden solid trunks, boulders or buildings.
+Visibility does not alter collision. Bridges are cosmetic.</p>
+<p><a href="legacy.json">Beachhead and Front</a> retained their field
+source, terrain heights, controls, movement and invulnerability in smoke
+tests. <a href="live.json">Live viewer</a> tested the standalone bytes
+offline without test hooks, camera and panel inputs, both URL selection
+modes and nine header widths from 320 to 1,440 pixels. Chromium policy
+blocked direct file URL navigation. The ordinary viewer was loaded from
+bytes and query tests used locally intercepted documents. No external
+requests were observed. No physical device, desktop GPU or mobile
+acceptance is claimed. <a href="regression.txt">Regression results</a>
+contain 21 passing scoped checks.</p>
+<h2 id="performance">Performance</h2>
+<p>Chromium 156.0.8078.79 on x86-64 Linux in a two-CPU-quota Cloud
+environment used ANGLE Vulkan SwiftShader. All fields used 576 × 360
+pixels, medium models, full density, master and nature shadows on,
+building shadows off and the authored palettes. Camera span was 21 with
+yaw −0.39. The same <a href="profile.cjs">profile script</a> ran on the
+accepted P05-C02 standalone and this build. Field CPU measures an empty
+selection. Ready includes its first render and synchronous readback.
+Geometry estimates include shared libraries, instances and current
+terrain buffers. Ground textures remain 2255 × 1025, 12,321,736 bytes or
+11.75 MiB including RGBA8 mipmaps, within the 2304 cap.</p>
+<table>
+<thead>
+<tr class="header">
+<th>Field</th>
+<th>Props</th>
+<th>Modules</th>
+<th>Cliffs</th>
+<th>CPU ms</th>
+<th>Ready ms</th>
+<th>Geometry bytes</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>wild</td>
+<td>409</td>
+<td>61</td>
+<td>142</td>
+<td>349</td>
+<td>1579</td>
+<td>2437482</td>
+</tr>
+<tr class="even">
+<td>W01</td>
+<td>458</td>
+<td>61</td>
+<td>490</td>
+<td>403</td>
+<td>2454</td>
+<td>2775354</td>
+</tr>
+<tr class="odd">
+<td>W02</td>
+<td>317</td>
+<td>32</td>
+<td>530</td>
+<td>490</td>
+<td>1289</td>
+<td>2820930</td>
+</tr>
+<tr class="even">
+<td>W03</td>
+<td>310</td>
+<td>223</td>
+<td>566</td>
+<td>344</td>
+<td>1334</td>
+<td>2818554</td>
+</tr>
+<tr class="odd">
+<td>W04</td>
+<td>563</td>
+<td>24</td>
+<td>599</td>
+<td>293</td>
+<td>1632</td>
+<td>2875902</td>
+</tr>
+</tbody>
+</table>
+<p>The baseline is labelled wild. Frame times include one 1/30 s
+simulation update, rendering and synchronous readback. We measured four
+frames after 30 simulation steps (600 for combat) and one warm frame.
+Tick time excludes rendering, with three 300-step blocks after a warm
+block and 60 lead-in steps per block. Parentheses show observed minima
+and maxima. Values rounded to 0.000 are below useful timing precision.
+<a href="profile.json">Frame samples</a> · <a
+href="base-profile.json">P05 frames</a> · <a href="ticks.json">Tick
+samples</a> · <a href="base-ticks.json">P05 ticks</a></p>
+<table>
+<thead>
+<tr class="header">
+<th>Field</th>
+<th>Load</th>
+<th>Draws</th>
+<th>Triangles</th>
+<th>Mean frame ms</th>
+<th>Median tick ms</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>wild</td>
+<td>0 idle</td>
+<td>63</td>
+<td>278162</td>
+<td>748 (715–774)</td>
+<td>0.004 (0.004–0.011)</td>
+</tr>
+<tr class="even">
+<td>wild</td>
+<td>100 idle</td>
+<td>401.25</td>
+<td>489889</td>
+<td>1227 (1119–1393)</td>
+<td>0.573 (0.367–0.658)</td>
+</tr>
+<tr class="odd">
+<td>wild</td>
+<td>200 march</td>
+<td>749</td>
+<td>700704</td>
+<td>2152 (1543–3526)</td>
+<td>1.669 (1.444–1.849)</td>
+</tr>
+<tr class="even">
+<td>wild</td>
+<td>200 combat</td>
+<td>770.5</td>
+<td>701992</td>
+<td>3185 (2960–3534)</td>
+<td>2.048 (1.705–2.633)</td>
+</tr>
+<tr class="odd">
+<td>W01</td>
+<td>0 idle</td>
+<td>72</td>
+<td>329008</td>
+<td>1820 (1143–3155)</td>
+<td>0.002 (0.001–0.008)</td>
+</tr>
+<tr class="even">
+<td>W01</td>
+<td>100 idle</td>
+<td>408.25</td>
+<td>539561</td>
+<td>2842 (2103–4283)</td>
+<td>0.284 (0.264–0.305)</td>
+</tr>
+<tr class="odd">
+<td>W01</td>
+<td>200 march</td>
+<td>758</td>
+<td>750928</td>
+<td>1726 (1637–1808)</td>
+<td>1.337 (1.048–1.764)</td>
+</tr>
+<tr class="even">
+<td>W01</td>
+<td>200 combat</td>
+<td>778</td>
+<td>751669</td>
+<td>1996 (1696–2417)</td>
+<td>0.640 (0.607–0.702)</td>
+</tr>
+<tr class="odd">
+<td>W02</td>
+<td>0 idle</td>
+<td>62</td>
+<td>225682</td>
+<td>677 (646–737)</td>
+<td>0.000 (0.000–0.000)</td>
+</tr>
+<tr class="even">
+<td>W02</td>
+<td>100 idle</td>
+<td>398.25</td>
+<td>436995</td>
+<td>1197 (1078–1310)</td>
+<td>0.141 (0.096–0.217)</td>
+</tr>
+<tr class="odd">
+<td>W02</td>
+<td>200 march</td>
+<td>770</td>
+<td>648692</td>
+<td>1574 (1480–1715)</td>
+<td>0.511 (0.490–0.733)</td>
+</tr>
+<tr class="even">
+<td>W02</td>
+<td>200 combat</td>
+<td>762</td>
+<td>649527</td>
+<td>1747 (1484–2027)</td>
+<td>0.604 (0.575–0.632)</td>
+</tr>
+<tr class="odd">
+<td>W03</td>
+<td>0 idle</td>
+<td>76</td>
+<td>243972</td>
+<td>743 (652–803)</td>
+<td>0.000 (0.000–0.000)</td>
+</tr>
+<tr class="even">
+<td>W03</td>
+<td>100 idle</td>
+<td>412.25</td>
+<td>453747</td>
+<td>1159 (1122–1182)</td>
+<td>0.130 (0.125–0.157)</td>
+</tr>
+<tr class="odd">
+<td>W03</td>
+<td>200 march</td>
+<td>764</td>
+<td>665444</td>
+<td>1503 (1444–1563)</td>
+<td>0.517 (0.456–0.824)</td>
+</tr>
+<tr class="even">
+<td>W03</td>
+<td>200 combat</td>
+<td>782</td>
+<td>665855</td>
+<td>1512 (1408–1588)</td>
+<td>0.613 (0.603–1.173)</td>
+</tr>
+<tr class="odd">
+<td>W04</td>
+<td>0 idle</td>
+<td>66</td>
+<td>419772</td>
+<td>1192 (1006–1460)</td>
+<td>0.000 (0.000–0.001)</td>
+</tr>
+<tr class="even">
+<td>W04</td>
+<td>100 idle</td>
+<td>402.25</td>
+<td>629907</td>
+<td>1724 (1559–1850)</td>
+<td>0.128 (0.110–0.129)</td>
+</tr>
+<tr class="odd">
+<td>W04</td>
+<td>200 march</td>
+<td>765</td>
+<td>841604</td>
+<td>2918 (2394–3694)</td>
+<td>0.501 (0.467–0.503)</td>
+</tr>
+<tr class="even">
+<td>W04</td>
+<td>200 combat</td>
+<td>761</td>
+<td>841995</td>
+<td>2061 (1911–2292)</td>
+<td>0.613 (0.606–0.642)</td>
+</tr>
+</tbody>
+</table>
+<h3 id="performance-follow-up">Performance follow-up</h3>
+<p>W01 and W04 were the most expensive empty fields. Relative to P05,
+W04 submitted 141,610 extra triangles at full density. Of those, 125,720
+came from vegetation and rock instances including their shadow work. W01
+added 50,846 triangles with 36,400 from those instances. The remaining
+cost includes the larger cliff footprints. The table isolates the change
+by setting density to zero without changing collision or the camera.
+Each pair uses a warm draw and three timed readbacks. The second run
+reverses variant order. Times are mean milliseconds. <a
+href="recheck.json">First comparison</a> · <a
+href="reverse.json">Reverse order</a> · <a
+href="base-recheck.json">P05</a> · <a href="base-repeat.json">P05
+repeat</a></p>
+<table>
+<thead>
+<tr class="header">
+<th>Field</th>
+<th>Full tris</th>
+<th>Zero tris</th>
+<th>Full ms A · B</th>
+<th>Zero ms A · B</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>wild</td>
+<td>278162</td>
+<td>22002</td>
+<td>1208 · 655</td>
+<td>329 · 146</td>
+</tr>
+<tr class="even">
+<td>W01</td>
+<td>329008</td>
+<td>36448</td>
+<td>1572 · 1068</td>
+<td>414 · 353</td>
+</tr>
+<tr class="odd">
+<td>W02</td>
+<td>225682</td>
+<td>34482</td>
+<td>639 · 574</td>
+<td>349 · 275</td>
+</tr>
+<tr class="even">
+<td>W03</td>
+<td>243972</td>
+<td>45412</td>
+<td>850 · 1141</td>
+<td>330 · 433</td>
+</tr>
+<tr class="odd">
+<td>W04</td>
+<td>419772</td>
+<td>37892</td>
+<td>1012 · 1017</td>
+<td>258 · 321</td>
+</tr>
+</tbody>
+</table>
+<p>Some initial measurements overlapped other browser work, including
+the first baseline follow-up. Software timing varied markedly with load
+and test order. The geometry increase and extra work on the wooded
+layouts are real. The frame data do not establish a hardware speedup or
+a stable FPS estimate. The paired runs also include extra simulation
+timings for march and combat. The larger wooded fields remain the
+principal hardware review item. No physical hardware figures are
+inferred.</p>
+<h2 id="recovery-and-scope">Recovery and scope</h2>
+<p><a href="README.md">Source and rebuild guide</a> · <a
+href="rebuild.txt">Clean clone result</a> · <a
+href="ENV-01-V01-C01.bundle">Incremental Git bundle</a> · <a
+href="SHA256SUMS">Checksums</a></p>
+<p>The next Act's preceding finale should retain space for broad
+maneuvering. No finale was implemented. Authoritative placement,
+navigation versioning, objective accessibility and multiplayer
+synchronization remain future integration decisions. No owner
+acceptance, merge or production release is implied.</p>
+</main></html>
