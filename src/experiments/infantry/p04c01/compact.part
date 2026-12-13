@@ -1,0 +1,21 @@
+// P04-C01. The visual profile can be switched without changing controller state.
+let compactFinish=true;
+function compactLowerLeg(part){
+ const records=part.records.map(v=>{
+  const [x,y,z]=v,h=y+part.pivot[1];
+  if(h>=.20)return v;
+  const boot=h<.09;
+  const w=boot ? .75 : .80,d=boot ? (z>0 ? .64 : .79) : .81;
+  const height=boot ? .79 : 1;
+  const nx=v[3]/w,ny=v[4]/height,nz=v[5]/d,n=Math.hypot(nx,ny,nz);
+  return [x*w,h*height-part.pivot[1],z*d,nx/n,ny/n,nz/n,...v.slice(6)];
+ });
+ // Rebuild the support samples from both transformed boot rings. Deduplicate
+ // material seams and use the same precision as the position buffer.
+ const sole=[];
+ for(const v of records)if(v[1]+part.pivot[1]<.09){
+  const p=v.slice(0,3).map(Math.fround);
+  if(!sole.some(q=>q[0]===p[0]&&q[1]===p[1]&&q[2]===p[2]))sole.push(p);
+ }
+ return {...part,records,sole};
+}

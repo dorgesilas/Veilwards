@@ -22,6 +22,12 @@ if(process.argv.includes('--refined')){
  const refine=vm.runInNewContext(read('p04/refinement.part')+'\nrefineLowerLeg');
  for(const i of [1,3])parts[i]=refine(parts[i]);
 }
+const compact=process.argv.includes('--compact');
+if(compact){
+ assert.ok(process.argv.includes('--refined'));
+ const transform=vm.runInNewContext(read('p04c01/compact.part')+'\ncompactLowerLeg');
+ for(const i of [1,3])parts[i]=transform(parts[i]);
+}
 const env={infantryParts:parts,infantryChoice:'equipped',clamp:(v,a,b)=>Math.max(a,Math.min(v,b)),
  submitInfantry(style,i,x,y,z,k,angle,pitch,outline,roll){
   matrices[i]=new T.Matrix4().compose(new T.Vector3(x,y,z),
@@ -78,7 +84,7 @@ for(const scale of [1.06,1.14,1.22]){
  const result={poses:0,swordBottom:Infinity,lanceBottom:Infinity,soleError:0};
  for(const type of ['vanguard','lancer'])for(const gait of [0,.5,1])for(let step=0;step<16;step++)
   for(const swing of [-.42,-.254,0,.25,.5,.816,1]){
-   const p=env.drawFigurine(null,0,0,0,.515,.63,gait,step*Math.PI/8,{swing},false,type,0);
+   const p=env.drawFigurine({compact},0,0,0,.515,.63,gait,step*Math.PI/8,{swing},false,type,0);
    result.poses++;
    const inv=matrices[0].clone().invert();
    let minY=Infinity;

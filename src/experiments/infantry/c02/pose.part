@@ -14,22 +14,31 @@ function figurinePose(type,motion,phase,gesture){
  };
 }
 function drawFigurine(style,x,y,z,base,angle,motion,phase,gesture,outline,type,hop){
- const pose=figurinePose(type,motion,phase,gesture);
- const equipped=infantryChoice==='equipped';
- if(equipped)applyEquipmentCarry(pose,type,motion,phase,gesture);
+ const equipped=infantryChoice==='equipped',parts=style?.parts??infantryParts;
+ // Build the exact stable locomotion pose first. The new cue never enters
+ // the old stroke blend or the blade orientation. Keep legacy modes intact.
+ const forward=equipped&&style?.compact&&type==='vanguard'&&vanguardCarry==='stable';
+ const stroke=forward?null:gesture;
+ const pose=figurinePose(type,motion,phase,stroke);
+ if(equipped)applyEquipmentCarry(pose,type,motion,phase,stroke);
+ const signal=forward?clamp(gesture?.swing||0,0,1):0;
+ const cue=signal*signal*(3-2*signal);
+ pose.lean+=.09*cue;
+ pose.heldPitch-=.06*cue;
  const {leg,lean}=pose,k=base*figurineScale;
- const floor=Math.min(infantryFloor(infantryParts[1],leg),infantryFloor(infantryParts[3],-leg));
- const root=hop/k-floor,hip=infantryParts[1].pivot[1];
+ const floor=Math.min(infantryFloor(parts[1],leg),infantryFloor(parts[3],-leg));
+ const root=hop/k-floor,hip=parts[1].pivot[1];
  const co=Math.cos(angle),si=Math.sin(angle),ct=Math.cos(lean),st=Math.sin(lean);
  for(let i=0;i<5;i++){
-  const {pivot}=infantryParts[i],grip=equipped&&i===2?equippedGrip[type]:infantryParts[i].grip;
+  const {pivot}=parts[i],grip=equipped&&i===2?equippedGrip[type]:parts[i].grip;
   const upper=i===0||i===2||i===4;
   const pitch=i===0?lean:i===1?leg:i===3?-leg:i===2?pose.heldPitch:pose.freePitch;
   const roll=i===2?pose.heldRoll:i===4?pose.freeRoll:0;
   // Keep the inner wrist clear of the belt without widening either shoulder mesh.
   const px=pivot[0]+(i===2?-.012:i===4?.012:0);
   const py=root+(upper?hip+(pivot[1]-hip)*ct-pivot[2]*st:pivot[1]);
-  const pz=upper?pivot[2]*ct+(pivot[1]-hip)*st:pivot[2];
+  // Advance the rigid sleeve and its socket together, inside the shoulder overlap.
+  const pz=upper?pivot[2]*ct+(pivot[1]-hip)*st+(i===2 ? .020*cue : 0):pivot[2];
   submitInfantry(style,i,x+k*(px*co+pz*si),y+k*py,z+k*(pz*co-px*si),k,angle,pitch,outline,roll);
   if(grip){
    const cr=Math.cos(roll),sr=Math.sin(roll),ca=Math.cos(pitch),sa=Math.sin(pitch);

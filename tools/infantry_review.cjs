@@ -127,7 +127,7 @@ function probe(){
     let low=Infinity;
     for(const index of legs){
      style.batches[index].getMatrixAt(i,matrix);
-     for(const pt of infantryParts[index].sole)low=Math.min(low,v.fromArray(pt).applyMatrix4(matrix).y);
+     for(const pt of style.parts[index].sole)low=Math.min(low,v.fromArray(pt).applyMatrix4(matrix).y);
     }
     style.batches[0].getMatrixAt(i,matrix);
     const expected=terrain(matrix.elements[12]+9,matrix.elements[14]+7);
@@ -177,10 +177,13 @@ async function run(){
   const page=await browser.newPage({viewport,offline:true});
   page.on('pageerror',e=>{console.error(e);errors.push(e.message);});
   page.on('console',m=>{if(m.type()==='error'){console.error(m.text());errors.push(m.text());}});
-  const file=path.join(__dirname,'../dist/Veilwards_P-VIS-02-P04_Solo.html');
+  const file=path.join(__dirname,'../dist/Veilwards_P-VIS-02-P04-C01_Solo.html');
   const html=fs.readFileSync(file,'utf8');
   let test=html.replace('scheduleFrame();\n})();',()=> '('+probe.toString()+')();\n})();');
   assert.notEqual(test,html);
+  // These suites specifically assert the historical stroke endpoint. Exercise
+  // that profile intact. The new matrix checks cover Compact independently.
+  if(mode==='stability'||mode==='measure')test=test.replace('let compactFinish=true;','let compactFinish=false;');
   if(['inspect','review','stability'].includes(mode)){
    test=test.replace('false,type,0,0,false,1,0,false,tint,0,0,','false,type,0,window.studyPose?.motion||0,false,1,0,false,tint,0,window.studyPose?.phase||0,')
     .replace("null,'regiment',false,null,0,0,null,true);","null,'regiment',false,null,0,0,window.studyPose||null,true);");
