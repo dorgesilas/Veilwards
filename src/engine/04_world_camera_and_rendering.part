@@ -2429,6 +2429,8 @@ function drawManualTargetOrder(){
   const target=manualOrderTarget(s),point=target||o.destination;
   if(!point)continue;
   // Confirmed orders only. No armed tactical modes or guest target prediction.
+  // C03: When 3D depth-tested ground rings are active, fixed ground destination markers render in 3D beneath armies.
+  if(!target&&typeof groundRing3DReady==='function'&&groundRing3DReady())continue;
   drawTargetRingAt(point,target?'#ef9186':'#e4bf83',.65,1.4,false,.35);
  }
 }
@@ -2436,7 +2438,337 @@ const UNIT_RING_32_COS=Float32Array.from({length:33},(_,i)=>Math.cos(i*Math.PI*2
 const UNIT_RING_32_SIN=Float32Array.from({length:33},(_,i)=>Math.sin(i*Math.PI*2/32));
 const DEST_RING_28_COS=Float32Array.from({length:29},(_,i)=>Math.cos(i*Math.PI*2/28));
 const DEST_RING_28_SIN=Float32Array.from({length:29},(_,i)=>Math.sin(i*Math.PI*2/28));
+const PIP_RING_16_COS=Float32Array.from({length:17},(_,i)=>Math.cos(i*Math.PI*2/16));
+const PIP_RING_16_SIN=Float32Array.from({length:17},(_,i)=>Math.sin(i*Math.PI*2/16));
+// CAM-ROUTE-01-C03: Reusable 3D depth-tested terrain-aligned ground ring renderer.
+// Renders selection rings and fixed destination rings inside the WebGL 3D scene with depthTest:true
+// and depthWrite:false so soldiers, heroes, weapons and banners naturally occlude the rings via
+// the scene depth buffer, with zero extra shadow casters, zero per-frame mesh allocations, and
+// zero per-soldier occlusion calculations.
+const GROUND_RING_BASE_Y=.026;
+const GROUND_RING_BRIGHT_Y=.032;
+const GROUND_RING_INIT_VERTS=4096;
+let groundRingRenderer=null;
+const groundRingColorCache=new Map();
+let groundRingTmpColor=null;
+function groundRing3DReady(){
+ return typeof THREE!=='undefined'&&!!THREE&&
+  typeof THREE.BufferGeometry==='function'&&
+  typeof THREE.BufferAttribute==='function'&&
+  typeof THREE.MeshBasicMaterial==='function'&&
+  typeof THREE.Mesh==='function'&&
+  typeof THREE.Color==='function'&&
+  typeof scene!=='undefined'&&!!scene&&typeof scene.add==='function';
+}
+function createGroundRingLayer(name,renderOrder){
+ const capacity=GROUND_RING_INIT_VERTS;
+ const pos=new Float32Array(capacity*3);
+ const col=new Float32Array(capacity*4);
+ const geometry=new THREE.BufferGeometry();
+ const posAttr=new THREE.BufferAttribute(pos,3);
+ const colAttr=new THREE.BufferAttribute(col,4);
+ if(typeof posAttr.setUsage==='function'&&THREE.DynamicDrawUsage!==undefined){
+  posAttr.setUsage(THREE.DynamicDrawUsage);
+  colAttr.setUsage(THREE.DynamicDrawUsage);
+ }
+ geometry.setAttribute('position',posAttr);
+ geometry.setAttribute('color',colAttr);
+ geometry.setDrawRange(0,0);
+ const material=new THREE.MeshBasicMaterial({
+  vertexColors:true,
+  transparent:true,
+  depthTest:true,
+  depthWrite:false,
+  side:THREE.DoubleSide,
+  polygonOffset:true,
+  polygonOffsetFactor:-2,
+  polygonOffsetUnits:-2,
+  toneMapped:false
+ });
+ const mesh=new THREE.Mesh(geometry,material);
+ mesh.name=name;
+ mesh.renderOrder=renderOrder;
+ mesh.castShadow=false;
+ mesh.receiveShadow=false;
+ mesh.frustumCulled=false;
+ mesh.visible=false;
+ scene.add(mesh);
+ return {mesh,geometry,material,pos,col,posAttr,colAttr,capacity,count:0};
+}
+function ensureGroundRingRenderer(){
+ if(!groundRing3DReady())return null;
+ if(!groundRingRenderer){
+  groundRingTmpColor=new THREE.Color();
+  groundRingRenderer={
+   base:createGroundRingLayer('battlefieldGroundRingBase',7),
+   bright:createGroundRingLayer('battlefieldGroundRingBright',8),
+   oxShift:0,
+   ozShift:0,
+   lastCounts:{selection:0,destination:0,queued:0}
+  };
+ }
+ return groundRingRenderer;
+}
+function ensureGroundRingCapacity(layer,extraVerts){
+ const needed=layer.count+extraVerts;
+ if(needed<=layer.capacity)return;
+ let cap=layer.capacity;
+ while(cap<needed)cap*=2;
+ const nextPos=new Float32Array(cap*3);
+ const nextCol=new Float32Array(cap*4);
+ nextPos.set(layer.pos.subarray(0,layer.count*3));
+ nextCol.set(layer.col.subarray(0,layer.count*4));
+ layer.pos=nextPos;layer.col=nextCol;layer.capacity=cap;
+ layer.posAttr=new THREE.BufferAttribute(nextPos,3);
+ layer.colAttr=new THREE.BufferAttribute(nextCol,4);
+ if(typeof layer.posAttr.setUsage==='function'&&THREE.DynamicDrawUsage!==undefined){
+  layer.posAttr.setUsage(THREE.DynamicDrawUsage);
+  layer.colAttr.setUsage(THREE.DynamicDrawUsage);
+ }
+ layer.geometry.setAttribute('position',layer.posAttr);
+ layer.geometry.setAttribute('color',layer.colAttr);
+}
+function groundRingRGB(hex){
+ let rgb=groundRingColorCache.get(hex);
+ if(!rgb){
+  if(!groundRingTmpColor)groundRingTmpColor=new THREE.Color();
+  groundRingTmpColor.set(hex);
+  rgb=[groundRingTmpColor.r,groundRingTmpColor.g,groundRingTmpColor.b];
+  groundRingColorCache.set(hex,rgb);
+ }
+ return rgb;
+}
+function pushGroundRingTri(layer,x0,y0,z0,x1,y1,z1,x2,y2,z2,r,g,b,a){
+ ensureGroundRingCapacity(layer,3);
+ const ox=groundRingRenderer.oxShift,oz=groundRingRenderer.ozShift;
+ let pi=layer.count*3,ci=layer.count*4;
+ const pos=layer.pos,col=layer.col;
+ pos[pi]=x0+ox;pos[pi+1]=y0;pos[pi+2]=z0+oz;
+ pos[pi+3]=x1+ox;pos[pi+4]=y1;pos[pi+5]=z1+oz;
+ pos[pi+6]=x2+ox;pos[pi+7]=y2;pos[pi+8]=z2+oz;
+ col[ci]=r;col[ci+1]=g;col[ci+2]=b;col[ci+3]=a;
+ col[ci+4]=r;col[ci+5]=g;col[ci+6]=b;col[ci+7]=a;
+ col[ci+8]=r;col[ci+9]=g;col[ci+10]=b;col[ci+11]=a;
+ layer.count+=3;
+}
+function pushGroundRingQuad(layer,ax,ay,az,bx,by,bz,cx,cy,cz,dx,dy,dz,r,g,b,a){
+ pushGroundRingTri(layer,ax,ay,az,bx,by,bz,cx,cy,cz,r,g,b,a);
+ pushGroundRingTri(layer,ax,ay,az,cx,cy,cz,dx,dy,dz,r,g,b,a);
+}
+function groundRingWalkableY(px,pz,yCenter){
+ const tx=Math.round(px),tz=Math.round(pz);
+ const y=terrain(px,pz)-tileCompressionAt(tx,tz);
+ // Do not climb onto adjacent tall blocked walls/cliffs; let wall depth naturally occlude any touching edge.
+ if(typeof blocked==='function'&&blocked(tx,tz)&&y-yCenter>.55)return yCenter;
+ return y;
+}
+function groundRingPxToWorld(){
+ const span=Number.isFinite(cameraRig?.span)?cameraRig.span:16.6;
+ const h=Math.max(420,playableView?.h||720);
+ return clamp(span/h,.011,.046)*1.18;
+}
+function pushGroundRingDisc(layer,cx,cz,yCenter,radius,cosArr,sinArr,segments,yBias,hex,alpha){
+ if(alpha<=.002||radius<=.001)return;
+ const [r,g,b]=groundRingRGB(hex);
+ const cy=yCenter+yBias;
+ let px0=cx+cosArr[0]*radius,pz0=cz+sinArr[0]*radius;
+ for(let j=1;j<=segments;j++){
+  const px1=cx+cosArr[j]*radius,pz1=cz+sinArr[j]*radius;
+  pushGroundRingTri(layer,cx,cy,cz,px0,cy,pz0,px1,cy,pz1,r,g,b,alpha);
+  px0=px1;pz0=pz1;
+ }
+}
+function pushGroundRingRibbon(layer,cx,cz,yCenter,radius,halfW,cosArr,sinArr,segments,yBias,hex,alpha,dashed=false){
+ if(alpha<=.002||halfW<=.0005)return;
+ const [r,g,b]=groundRingRGB(hex);
+ const rIn=Math.max(.008,radius-halfW),rOut=radius+halfW;
+ const sampleAt=j=>{
+  const c=cosArr[j],s=sinArr[j];
+  const ix=cx+c*rIn,iz=cz+s*rIn;
+  const mx=cx+c*radius,mz=cz+s*radius;
+  const ox=cx+c*rOut,oz=cz+s*rOut;
+  const y=groundRingWalkableY(mx,mz,yCenter)+yBias;
+  return {ix,iz,mx,mz,ox,oz,y};
+ };
+ let p0=sampleAt(0);
+ for(let j=1;j<=segments;j++){
+  const p1=sampleAt(j);
+  if(!dashed||((j-1)%3!==2)){
+   if(Math.abs(p1.y-p0.y)<=.008){
+    pushGroundRingQuad(layer,p0.ix,p0.y,p0.iz,p0.ox,p0.y,p0.oz,p1.ox,p1.y,p1.oz,p1.ix,p1.y,p1.iz,r,g,b,alpha);
+   }else{
+    // Conform cleanly across walkable tile elevation steps by splitting at the exact half-integer tile seam.
+    const tx0=Math.round(p0.mx),tz0=Math.round(p0.mz),tx1=Math.round(p1.mx),tz1=Math.round(p1.mz);
+    let tEdge=.5;
+    const cands=[];
+    if(tx0!==tx1&&Math.abs(p1.mx-p0.mx)>1e-5){
+     const t=((tx0+tx1)*.5-p0.mx)/(p1.mx-p0.mx);
+     if(t>.01&&t<.99)cands.push(t);
+    }
+    if(tz0!==tz1&&Math.abs(p1.mz-p0.mz)>1e-5){
+     const t=((tz0+tz1)*.5-p0.mz)/(p1.mz-p0.mz);
+     if(t>.01&&t<.99)cands.push(t);
+    }
+    if(cands.length===1)tEdge=cands[0];
+    else if(cands.length===2){
+     cands.sort((a,b)=>a-b);
+     const tm=(cands[0]+cands[1])*.5;
+     const ym=groundRingWalkableY(p0.mx+(p1.mx-p0.mx)*tm,p0.mz+(p1.mz-p0.mz)*tm,yCenter)+yBias;
+     tEdge=Math.abs(ym-p0.y)<Math.abs(ym-p1.y)?cands[1]:cands[0];
+    }
+    const iex=p0.ix+(p1.ix-p0.ix)*tEdge,iez=p0.iz+(p1.iz-p0.iz)*tEdge;
+    const oex=p0.ox+(p1.ox-p0.ox)*tEdge,oez=p0.oz+(p1.oz-p0.oz)*tEdge;
+    pushGroundRingQuad(layer,p0.ix,p0.y,p0.iz,p0.ox,p0.y,p0.oz,oex,p0.y,oez,iex,p0.y,iez,r,g,b,alpha);
+    pushGroundRingQuad(layer,iex,p0.y,iez,oex,p0.y,oez,oex,p1.y,oez,iex,p1.y,iez,r,g,b,alpha);
+    pushGroundRingQuad(layer,iex,p1.y,iez,oex,p1.y,oez,p1.ox,p1.y,p1.oz,p1.ix,p1.y,p1.iz,r,g,b,alpha);
+   }
+  }
+  p0=p1;
+ }
+}
+function pushSelectionGroundRing3D(s,isFocused,multi,px){
+ const gr=groundRingRenderer;
+ const yCenter=terrain(s.x,s.z)-tileCompressionAt(Math.round(s.x),Math.round(s.z));
+ const radius=s.archetype==='lone'?.52:.45;
+ const ringColor=isFocused?'#fff3c4':'#74e8ff';
+ const backHalfW=(isFocused?2.2:1.8)*px;
+ const ringHalfW=(isFocused?1.2:.95)*px;
+ // Layer 0 (renderOrder 7): soft interior fill first, then dark contrast backing over its rim.
+ pushGroundRingDisc(gr.base,s.x,s.z,yCenter,radius,UNIT_RING_32_COS,UNIT_RING_32_SIN,32,GROUND_RING_BASE_Y,ringColor,isFocused?.10:.07);
+ pushGroundRingRibbon(gr.base,s.x,s.z,yCenter,radius,backHalfW,UNIT_RING_32_COS,UNIT_RING_32_SIN,32,GROUND_RING_BASE_Y,'#07141f',.76,false);
+ // Layer 1 (renderOrder 8): crisp bright selection ring.
+ pushGroundRingRibbon(gr.bright,s.x,s.z,yCenter,radius,ringHalfW,UNIT_RING_32_COS,UNIT_RING_32_SIN,32,GROUND_RING_BRIGHT_Y,ringColor,isFocused?.96:.88,false);
+ // Multi-selection focused outer cyan rim so Tab focus remains immediately readable.
+ if(multi&&isFocused){
+  const rimHalfW=.68*px;
+  const outerR=radius+Math.max(.085,backHalfW+rimHalfW+.012);
+  pushGroundRingRibbon(gr.bright,s.x,s.z,yCenter,outerR,rimHalfW,UNIT_RING_32_COS,UNIT_RING_32_SIN,32,GROUND_RING_BRIGHT_Y,'#74e8ff',.68,false);
+ }
+}
+function pushDestinationGroundRing3D(point,kind,alpha,px){
+ if(!point||!Number.isFinite(point.x)||!Number.isFinite(point.z)||alpha<=.01)return;
+ const gr=groundRingRenderer;
+ const yCenter=terrain(point.x,point.z)-tileCompressionAt(Math.round(point.x),Math.round(point.z));
+ if(kind==='fallback'){
+  const backHalfW=1.35*px,ringHalfW=.75*px;
+  pushGroundRingRibbon(gr.base,point.x,point.z,yCenter,.35,backHalfW,DEST_RING_28_COS,DEST_RING_28_SIN,28,GROUND_RING_BASE_Y,'#07141f',.46*alpha,false);
+  pushGroundRingRibbon(gr.bright,point.x,point.z,yCenter,.35,ringHalfW,DEST_RING_28_COS,DEST_RING_28_SIN,28,GROUND_RING_BRIGHT_Y,'#e4bf83',alpha,false);
+  return;
+ }
+ const isQueued=kind==='queued';
+ const color=kind==='attackMove'?'#f4b06e':kind==='defend'?'#7bc4f2':isQueued?'#9ad9d4':'#7be8d8';
+ const radius=isQueued?.27:.38;
+ const backHalfW=(isQueued?1.3:1.8)*px;
+ const ringHalfW=(isQueued?.75:1.03)*px;
+ pushGroundRingDisc(gr.base,point.x,point.z,yCenter,radius,DEST_RING_28_COS,DEST_RING_28_SIN,28,GROUND_RING_BASE_Y,color,(isQueued?.06:.11)*alpha);
+ pushGroundRingRibbon(gr.base,point.x,point.z,yCenter,radius,backHalfW,DEST_RING_28_COS,DEST_RING_28_SIN,28,GROUND_RING_BASE_Y,'#07141f',(isQueued?.50:.70)*alpha,isQueued);
+ pushGroundRingRibbon(gr.bright,point.x,point.z,yCenter,radius,ringHalfW,DEST_RING_28_COS,DEST_RING_28_SIN,28,GROUND_RING_BRIGHT_Y,color,(isQueued?.80:.94)*alpha,isQueued);
+ if(!isQueued){
+  const pipBackR=Math.max(.072,3.1*px);
+  const pipBrightR=Math.max(.046,2.0*px);
+  pushGroundRingDisc(gr.base,point.x,point.z,yCenter,pipBackR,PIP_RING_16_COS,PIP_RING_16_SIN,16,GROUND_RING_BASE_Y,'#07141f',.72*alpha);
+  pushGroundRingDisc(gr.bright,point.x,point.z,yCenter,pipBrightR,PIP_RING_16_COS,PIP_RING_16_SIN,16,GROUND_RING_BRIGHT_Y,color,.95*alpha);
+ }
+}
+function finalizeGroundRingLayer(layer){
+ if(layer.count>0){
+  layer.mesh.visible=true;
+  if(typeof layer.posAttr.clearUpdateRanges==='function'){
+   layer.posAttr.clearUpdateRanges();layer.posAttr.addUpdateRange(0,layer.count*3);
+   layer.colAttr.clearUpdateRanges();layer.colAttr.addUpdateRange(0,layer.count*4);
+  }
+  layer.posAttr.needsUpdate=true;
+  layer.colAttr.needsUpdate=true;
+  layer.geometry.setDrawRange(0,layer.count);
+ }else{
+  layer.mesh.visible=false;
+  layer.geometry.setDrawRange(0,0);
+ }
+}
+function syncBattlefieldGroundRings(){
+ const gr=ensureGroundRingRenderer();
+ if(!gr)return;
+ gr.base.count=0;
+ gr.bright.count=0;
+ gr.lastCounts.selection=0;
+ gr.lastCounts.destination=0;
+ gr.lastCounts.queued=0;
+ if(state?.phase!=='combat'&&state?.phase!=='showcase'){
+  finalizeGroundRingLayer(gr.base);
+  finalizeGroundRingLayer(gr.bright);
+  return;
+ }
+ const [oxShift,,ozShift]=world(0,0,0);
+ gr.oxShift=oxShift;gr.ozShift=ozShift;
+ const px=groundRingPxToWorld();
+ // 1) Selection rings (combat & visual showcase).
+ const selectedList=selectedCommandableSquads();
+ const multi=selectedList.length>1;
+ for(const s of selectedList){
+  pushSelectionGroundRing3D(s,s.id===selected,multi,px);
+  gr.lastCounts.selection++;
+ }
+ // 2) Fixed destination rings & queued destination rings (combat only).
+ if(state.phase==='combat'){
+  const now=typeof performance!=='undefined'?performance.now():Date.now();
+  const shiftHeld=typeof rtsShiftHeld!=='undefined'&&!!rtsShiftHeld;
+  const queueUntil=typeof alliedQueuePreviewUntil==='number'?alliedQueuePreviewUntil:0;
+  for(const s of state.squads||[]){
+   if(!shouldDrawOwnedPath(s))continue;
+   let preview=typeof alliedPathPreview!=='undefined'?alliedPathPreview.get(s.id):null;
+   let previewFade=0;
+   if(preview){
+    const holdMs=preview.holdMs??(typeof ALLIED_PATH_HOLD_MS==='number'?ALLIED_PATH_HOLD_MS:1000);
+    const fadeMs=preview.fadeMs??(typeof ALLIED_PATH_FADE_MS==='number'?ALLIED_PATH_FADE_MS:400);
+    const elapsed=Math.max(0,now-preview.startedAt);
+    if(elapsed<holdMs+fadeMs){
+     previewFade=elapsed<=holdMs?1:clamp(1-(elapsed-holdMs)/Math.max(1,fadeMs),0,1);
+    }else preview=null;
+   }
+   const endpoint=typeof squadDestinationEndpoint==='function'?squadDestinationEndpoint(s):
+    (s.route?.length?{x:s.route[s.route.length-1].x,z:s.route[s.route.length-1].z,kind:'move'}:null);
+   const selectedNow=isSquadSelected(s.id);
+   if(endpoint&&endpoint.kind!=='approach'){
+    if(selectedNow){
+     pushDestinationGroundRing3D(endpoint,endpoint.kind,.92,px);
+     gr.lastCounts.destination++;
+    }else if(preview&&preview.reason==='command'&&previewFade>0){
+     pushDestinationGroundRing3D(endpoint,endpoint.kind,.72*previewFade,px);
+     gr.lastCounts.destination++;
+    }
+   }
+   // Fallback fixed-destination ring for confirmed manual orders whose target died.
+   if(s.id===selected&&s.tacticalOrder&&!net.pendingMoves.has(s.id)&&s.tacticalOrder.kind!=='attackGroup'){
+    const o=s.tacticalOrder;
+    if(!manualOrderTarget(s)&&o.destination&&o.kind!=='attackMove'&&o.kind!=='defend'){
+     pushDestinationGroundRing3D(o.destination,'fallback',.65,px);
+     gr.lastCounts.destination++;
+    }
+   }
+   const queueWindowActive=shiftHeld||now<queueUntil||(preview&&previewFade>0);
+   if(s.orderQueue?.length&&selectedNow&&queueWindowActive){
+    let qFade=1;
+    if(!shiftHeld){
+     const rem=queueUntil-now;
+     const winFade=rem<=0?0:rem<400?clamp(rem/400,0,1):1;
+     qFade=Math.max(previewFade,winFade);
+    }
+    if(qFade>.01){
+     for(const q of s.orderQueue){
+      if(q.type==='move'||q.type==='tactical'){
+       pushDestinationGroundRing3D({x:q.x,z:q.z},'queued',.82*qFade,px);
+       gr.lastCounts.queued++;
+      }
+     }
+    }
+   }
+  }
+ }
+ finalizeGroundRingLayer(gr.base);
+ finalizeGroundRingLayer(gr.bright);
+}
 function drawSelectedUnitCircle(){
+ if(typeof groundRing3DReady==='function'&&groundRing3DReady())return;
  if(state.phase!=='combat'&&state.phase!=='showcase')return;
  const list=selectedCommandableSquads();
  if(!list.length)return;
@@ -2486,6 +2818,7 @@ function drawSelectedUnitCircle(){
  }
 }
 function drawDestinationRingAt(point,kind='move',alpha=.92,scale=1){
+ if(typeof groundRing3DReady==='function'&&groundRing3DReady())return;
  if(!point||!Number.isFinite(point.x)||!Number.isFinite(point.z)||alpha<=.01)return;
  const isQueued=kind==='queued';
  const color=kind==='attackMove'?'#f4b06e':kind==='defend'?'#7bc4f2':isQueued?'#9ad9d4':'#7be8d8';
@@ -3293,6 +3626,7 @@ function render(capture=null){
  for(const cache of WALK_VISUAL_CACHES)for(const [id,v] of cache)if(v.frame!==walkVisualFrame)cache.delete(id);
  for(const e of state.effects){let [x,,z]=world(e.x,0,e.z),r=e.size*(1-e.life/e.max+.45);draw(cone,x,terrain(e.x,e.z)+.05,z,r,.09,r,e.c)}
  const sphereInstances=finishDraw();
+ syncBattlefieldGroundRings();
  if(shadowMeshVariant){
   const variantStarted=capture?performance.now():0;
   applyBenchmarkShadowMeshVariant(shadowMeshVariant);

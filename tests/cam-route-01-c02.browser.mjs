@@ -450,9 +450,9 @@ test('CAM-ROUTE-01-C02 browser (Desktop Solo 1280x720): verifies all 7 correctio
   // Disarm back to neutral (C) and verify C02-06 (clear selection + destination rings) & C02-07 (brief 1.4s path fade, zero drawOwned pf())
   await page.keyboard.press('c');
   await page.evaluate(() => {
+   window.__c02Probe.centerOn(10, 10);
    window.__c02Probe.resetPfCounters();
    window.__c02Probe.issueMoveForSelected(14, 10);
-   window.__c02Probe.centerOn(10, 10);
   });
   await page.waitForTimeout(180);
   const duringPreview = await page.evaluate(() => ({
@@ -630,6 +630,7 @@ test('CAM-ROUTE-01-C02 browser (Real WebRTC Co-op): Guest Wire v10 moveGoalsById
    return !!s?.endpoint && Math.abs(s.endpoint.x - 14) <= 1.5;
   }, null, { timeout: 8000 });
   await guestPage.waitForTimeout(1600);
+  await guestPage.evaluate(() => window.__c02Probe.renderNow());
   const guestMoveRes = await guestPage.evaluate(() => ({
    st: window.__c02Probe.getState(),
    pf: window.__c02Probe.getPfCounters(),
