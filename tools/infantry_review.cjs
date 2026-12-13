@@ -138,6 +138,13 @@ function probe(){
  }
  benchmarkResizeShadowMap(512,512);
  window.lab={study:inspectInfantry,transitions,carry:value=>{vanguardCarry=value?'stable':'front';},
+  resetView:()=>resetCameraView(),
+  order:(dx,dz)=>{for(const s of state.squads)applyLocalSquadAction(s.id,{type:'move',x:s.x+dx,z:s.z+dz});},
+  follow:kind=>{
+   const s=state.squads[0];
+   if(kind==='march')camera(s.x-.39,s.z+.16,1.19,0);
+   else camera(s.x,s.z-.24,2.35,.32);
+  },
   snapshot:()=>JSON.stringify(packState()),
   pools:()=>[...infantryStyles.values()].flatMap(s=>s.batches.map(b=>[b.id,b.geometry.id,b.material.id])),
   kit:(hat='class',long=true)=>{infantryHat=hat;extendedHem=long;},
@@ -166,7 +173,7 @@ async function run(){
   args:['--no-sandbox','--enable-unsafe-swiftshader','--use-angle=swiftshader']});
  const errors=[];
  try{
-  const viewport=['bench','carrybench'].includes(mode)?{width:640,height:360}:['motion','carryfilm'].includes(mode)?{width:800,height:450}:{width:1200,height:720};
+  const viewport=['bench','carrybench'].includes(mode)?{width:640,height:360}:['motion','carryfilm','stability'].includes(mode)?{width:800,height:450}:{width:1200,height:720};
   const page=await browser.newPage({viewport,offline:true});
   page.on('pageerror',e=>{console.error(e);errors.push(e.message);});
   page.on('console',m=>{if(m.type()==='error'){console.error(m.text());errors.push(m.text());}});
@@ -174,9 +181,30 @@ async function run(){
   const html=fs.readFileSync(file,'utf8');
   let test=html.replace('scheduleFrame();\n})();',()=> '('+probe.toString()+')();\n})();');
   assert.notEqual(test,html);
-  if(['inspect','review'].includes(mode)){
+  if(['inspect','review','stability'].includes(mode)){
    test=test.replace('false,type,0,0,false,1,0,false,tint,0,0,','false,type,0,window.studyPose?.motion||0,false,1,0,false,tint,0,window.studyPose?.phase||0,')
     .replace("null,'regiment',false,null,0,0,null,true);","null,'regiment',false,null,0,0,window.studyPose||null,true);");
+  }
+  if(mode==='stability'){
+   // Recover the grip and tip from the actual equipment submission, in the
+   // Soldier's frame. Read the hand independently from the instanced arm.
+   test=test.replace('turnHop);\n }else{\n const bodyW=',`turnHop);
+  if(type==='vanguard'){
+   const arm=style.batches[2],matrix=new THREE.Matrix4();
+   arm.getMatrixAt(arm.count-1,matrix);
+   window.palm=new THREE.Vector3(...equippedGrip.vanguard).applyMatrix4(matrix);
+  }
+ }else{
+ const bodyW=`).replace('  draw(m,wx,wy,wz,sx*k,sy*height*k,sz*k,painted,',`
+  if(imported&&type==='vanguard'&&m.appearanceEquipment){
+   const local=p=>p.sub(new THREE.Vector3(x,y,z)).applyAxisAngle(new THREE.Vector3(0,1,0),-angle).toArray();
+   const anchor=new THREE.Vector3(wx,wy,wz);
+   const tip=local(new THREE.Vector3(0,REFINED_SWORD_TIP*k,0)
+    .applyEuler(new THREE.Euler(pitch+tilt,angle+yaw,roll,'YXZ')).add(anchor));
+   const error=anchor.distanceTo(window.palm);
+   window.captureCarry.push({x,z,angle,gait:Number(motion),swing:gesture?.swing||0,grip:local(anchor),tip,error,roll});
+  }
+  draw(m,wx,wy,wz,sx*k,sy*height*k,sz*k,painted,`);
   }
   if(mode==='measure'){
    test=test.replace('window.lab={study:',()=> 'window.lab={measure:('+require('./infantry_projection.cjs').toString()+'),study:')
@@ -225,6 +253,70 @@ async function run(){
   };
   console.log(data.renderer);
   const variants=['original','c01','c02','equipped'];
+  if(mode==='stability'){
+   data.frames=[];
+   let frame=0;
+   const pair=async(kind,steps=0,scale=1.14)=>{
+    await call('advance',steps);
+    const index=String(frame++).padStart(3,'0');
+    if(kind==='march'||kind==='turn')await call('follow',kind);
+    const rows=[];
+    for(const stable of [false,true]){
+     await call('carry',stable);
+     await page.evaluate(()=>window.captureCarry=[]);
+     const result=await save((stable?'after':'before')+index);
+     const figures=await page.evaluate(()=>window.captureCarry);
+     assert.ok(figures.length>0&&figures.every(a=>a.error<1e-5));
+     const observed=figures[2]||figures[0];
+     rows.push({...observed,worst:Math.max(...figures.map(a=>a.error)),count:figures.length,time:result.seconds});
+    }
+    const [before,after]=rows;
+    for(const key of ['angle','gait','swing','x','z','time'])assert.equal(before[key],after[key],kind+' '+index+' '+key);
+    data.frames.push({index,kind,scale,before,after});
+   };
+   await call('load','lineup');
+   for(let i=0;i<54;i++){
+    if(i===10)await call('order',0,2);
+    await pair('march',5);
+   }
+   await call('order',2,0);
+   for(let i=0;i<20;i++)await pair('turn',5);
+   await call('load','fight');await call('camera',6.45,6.22,2.5,.48);
+   for(let i=0;i<24;i++)await pair('fight',3);
+   // Replay a measured ANIM-01 gesture on the same model at rest and at full gait.
+   const swing=(await call('transitions')).fight;
+   await call('study',-.36);await call('camera',8.65,7,1.18,0);
+   for(const gait of [0,1])for(let i=0;i<24;i++){
+    await call('studyPose',gait,i*.39,swing[i*3][2]);
+    await pair(gait?'movingReplay':'idleReplay');
+   }
+   for(const scale of [1.06,1.14,1.22]){
+    await call('scale',scale);
+    for(const [angle,gait] of [[0,0],[0,.25],[0,1],[.75,.5],[1.57,1],[3.14,.15]]){
+     await call('study',angle);
+     await call('camera',8.65,7,1.16,0);
+     await call('studyPose',gait,1.4,0);await pair('preset',0,scale);
+    }
+    await call('load','walk');await call('resetView');
+    await pair('tactical',54,scale);
+   }
+   const march=data.frames.filter(f=>f.kind==='march');
+   const spread=(rows,key,part)=>Math.max(...rows.map(r=>r[key][part][0]))-Math.min(...rows.map(r=>r[key][part][0]));
+   assert.ok(march[0].after.gait===0&&march.some(f=>f.after.gait===1)&&march.at(-1).after.gait===0);
+   for(const part of ['grip','tip']){
+    assert.ok(spread(march,'before',part)>1e-5);
+    for(const scale of [1.06,1.14,1.22]){
+     const zero=data.frames.filter(f=>f.scale===scale&&f.after.swing===0);
+     assert.ok(spread(zero,'after',part)<1e-5);
+    }
+   }
+   for(const kind of ['idleReplay','movingReplay']){
+    const rows=data.frames.filter(f=>f.kind===kind);
+    assert.ok(rows.some(f=>f.after.swing<-.1)&&rows.some(f=>f.after.swing>.7));
+    for(const f of rows.filter(f=>f.after.swing>=.7))assert.deepEqual(f.before,f.after);
+    assert.ok(rows.at(-1).after.swing===0&&rows.at(-1).after.gait===(kind==='movingReplay'?1:0));
+   }
+  }
   if(mode==='carrybench'){
    data.matched=0;
    for(const kind of ['idle','army','battle']){

@@ -74,6 +74,37 @@ for(const scale of [1.06,1.14,1.22]){
   const {ground}=sample(true,'vanguard',.73,i/20,j*Math.PI/6,swing);
   if(ground<r.minimum){r.minimum=ground;r.at=[i/20,j,swing];}
  }
+ // C03 keeps C02's idle grip and blade in the Soldier's lateral frame.
+ // Check the real socket, moving legs, and blade envelope rather than pose constants.
+ const stable=sample('stable','vanguard',0);
+ assert.deepEqual(stable,front);
+ const sweep=r.stability={samples:0,carrySamples:0,minY:Infinity,maxY:-Infinity,tipDelta:0,gripDelta:0,lead:Infinity,lowest:Infinity};
+ const edge=points.slice(0,env.sword[0].triangles.length*3);
+ const old=sample(true,'vanguard',0,1);
+ sweep.oldGripDelta=old.grip[0]-front.grip[0];sweep.oldTipDelta=old.tip[0]-front.tip[0];
+ assert.ok(Math.abs(sweep.oldGripDelta)>tol&&Math.abs(sweep.oldTipDelta)>tol);
+ for(let i=0;i<=20;i++)for(let j=0;j<12;j++){
+  const gait=i/20,phase=j*Math.PI/6,angle=(i+j)%8*Math.PI/4;
+  for(const swing of [-.42,-.25,-.1,0,.08,.2,.4,.6,.8,1]){
+   const a=sample('stable','vanguard',angle,gait,phase,swing);
+   sweep.samples++;sweep.lowest=Math.min(sweep.lowest,a.ground);
+   if(swing>=.7)assert.deepEqual(a,sample(true,'vanguard',angle,gait,phase,swing));
+   if(swing)continue;
+   sweep.carrySamples++;
+   sweep.minY=Math.min(sweep.minY,a.grip[1]);sweep.maxY=Math.max(sweep.maxY,a.grip[1]);
+   sweep.gripDelta=Math.max(sweep.gripDelta,Math.abs(a.grip[0]-front.grip[0]));
+   sweep.tipDelta=Math.max(sweep.tipDelta,Math.abs(a.tip[0]-front.tip[0]));
+   const frontZ=Math.max(...[0,1,3].flatMap(k=>parts[k].records.map(v=>
+    new T.Vector3().fromArray(v).applyMatrix4(matrices[k]).sub(origin).applyAxisAngle(Y,-angle).z)));
+   const bladeZ=Math.min(...edge.map(v=>v.clone().applyEuler(euler).z*base+a.grip[2]));
+   sweep.lead=Math.min(sweep.lead,bladeZ-frontZ);
+   assert.equal(a.pose.swordYaw,front.pose.swordYaw);
+   assert.equal(a.pose.swordRoll,front.pose.swordRoll);
+  }
+  assert.deepEqual(sample('stable','lancer',angle,gait,phase,.3),sample(true,'lancer',angle,gait,phase,.3));
+ }
+ assert.ok(sweep.gripDelta<tol&&sweep.tipDelta<tol&&sweep.maxY-sweep.minY>tol&&sweep.lowest>0);
+ assert.ok(sweep.lead>tol,JSON.stringify(sweep));
 }
 console.log(JSON.stringify(report,null,2));
 for(const {front,prior} of Object.values(report.scales))assert.ok(front.ground>prior.ground&&front.grip[1]>prior.grip[1]);
