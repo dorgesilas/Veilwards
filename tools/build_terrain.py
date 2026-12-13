@@ -1,4 +1,4 @@
-"""Build the offline ENV-01-P05-C02 Solo laboratory from the shared engine."""
+"""Build the offline ENV-01-V01-C01 Solo laboratory from the shared engine."""
 import argparse
 from base64 import b64encode
 import hashlib
@@ -13,7 +13,7 @@ from pack_nature import pack
 from prepare_enemy_model import prepare_model  # noqa: E402
 
 LAB = ROOT / "src" / "experiments" / "enemy-visual"
-BUILD_ID = "ENV-01-P05-C02"
+BUILD_ID = "ENV-01-V01-C01"
 ARTIFACT = f"Veilwards_{BUILD_ID}_Solo.html"
 THREE_HASHES = {
     "three.core.min.js": "61ba0df005b05991361d040d8ff670e1aadfd0ce7aeebd1fdb0725957a8957de",
@@ -133,6 +133,7 @@ def build(three_directory, output):
     kit = LAB.parent / "architecture"
     expedition = LAB.parent / "expedition"
     code.extend([(kit / "assemblies.js").read_text(), (expedition / "fields.js").read_text(),
+                 (expedition / "wilderness.js").read_text(),
                  (ENV / "roads.part").read_text(), (expedition / "survey.part").read_text(),
                  (ENV / "outcrop.part").read_text(),
                  (expedition / "footprints.part").read_text(), (ENV / "terrain.part").read_text(), (ENV / "battle.part").read_text(),

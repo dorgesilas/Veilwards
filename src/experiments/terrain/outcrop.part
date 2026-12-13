@@ -65,7 +65,7 @@ function outcrop(cells,tri){
   const center=[x,heights[z][x],z];
   function cap(a,b){
    const c=wave(a[0][0],a[0][2],4);
-   face(center,b[4],a[4],c>.25?'#aaa995':'#a1a38e',.97+.051*c);
+   face(center,b[4],a[4],field.turf?field.turf[+(c<=.25)]:c>.25?'#aaa995':'#a1a38e',.97+.051*c);
   }
   for(const [k,[dx,dz]] of directions.entries()){
    const corner=ring[k];

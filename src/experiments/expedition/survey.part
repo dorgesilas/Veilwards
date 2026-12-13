@@ -1,7 +1,21 @@
 // One live field. The engine's navigation cache keys include the active map,
 // dimensions and ObstacleSet version. Only surveyed cliff cells enter the set.
 const plansForField=fieldPlans();
-const fields=expeditionFields(plansForField);
+const {beach,wild,front}=expeditionFields(plansForField);
+const variants=wildernessVariants(plansForField,wild);
+const pool=Object.keys(variants);
+const fields={beach,...variants,front};
+// A draw indexes the four static plans. Replay via ?variant=W03 or ?seed=123.
+// All 2^32 possible values have equal-sized bins. Never use a cosmetic seed.
+function drawVariant(seed){
+ if(!Number.isInteger(seed)||seed<0||seed>0xffffffff)throw Error('Invalid selection seed');
+ return pool[seed%pool.length];
+}
+const query=new URLSearchParams(location.search);
+const seedText=query.get('seed');
+const initialSeed=/^[0-9]{1,10}$/.test(seedText)&&+seedText<=0xffffffff?+seedText:null;
+const explicit=query.get('variant');
+const firstField=Object.hasOwn(fields,explicit)?explicit:initialSeed===null?'beach':drawVariant(initialSeed);
 let field,W,H,MAP_CENTER,activeMapId,heights,crags,roadRoutes,texels;
 const obstacles=new ObstacleSet();
 function bench(x,z){
@@ -38,7 +52,7 @@ function survey(id){
  Object.assign(sun.shadow.camera,{left:-r,right:r,top:r,bottom:-r,far:85});
  sun.shadow.camera.updateProjectionMatrix();
 }
-survey('beach');
+survey(firstField);
 
 // A painted break of surf outside the playable west edge. No pick target,
 // terrain cell, water shader or extra texture. The foreshore itself is dry.

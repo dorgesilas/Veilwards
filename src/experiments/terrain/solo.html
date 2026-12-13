@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-<link rel="icon" href="data:,"><title>Veilwards · Battlefield composition · ENV-01-P05-C02</title>
+<link rel="icon" href="data:,"><title>Veilwards · Wilderness variants · ENV-01-V01-C01</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#273847;font:14px system-ui,sans-serif;color:#f6f3e8;user-select:none;overscroll-behavior:none}
 #scene,#fxLayer,#stage{position:fixed;width:100%;height:100%;inset:0;touch-action:none}#fxLayer{pointer-events:none}
@@ -74,13 +74,20 @@ button:focus-visible,select:focus-visible{outline:2px solid #ffe0ad}button.icon{
 @media(max-width:960px){#survey button span{display:none}.brand b{font-size:15px}}
 @media(max-width:620px){#env-button .wide{display:none}#survey button{padding:0 5px}#field{font-size:13px;padding:0 3px}#survey{gap:1px}}
 @media(max-width:400px){#survey button,#env-button,#perf{padding:0 3px}#field{width:111px}}
+#shuffle{background:#405745;color:#f5e7bd}
+#field{max-width:245px}
+@media(max-width:1260px){#dimensions,#env-summary,#perf .wide{display:none}}
+@media(max-width:1070px){#survey button span{display:none}}
+@media(max-width:950px){.brand{display:none}}
+@media(max-width:560px){#field{font-size:12px;max-width:calc(100vw - 212px)}}
+@media(max-width:400px){#field{width:auto;max-width:calc(100vw - 193px)}}
 </style>
 </head>
 <body>
 <main id="stage"><canvas id="scene"></canvas><canvas id="fxLayer"></canvas></main>
 <header>
-<div class="brand"><svg viewBox="0 0 40 40"><path d="M20 2 38 20 20 38 2 20Z M8 20l12 12 12-12M10 16l10 10 10-10M14 12l6 6 6-6"/></svg><div><b>VEILWARDS</b><small>EXPEDITION · C02</small></div></div>
-<div class="bar" id="survey"><select aria-label="Battlefield" id="field"><option value="beach">Beachhead</option><option value="wild">Wilderness</option><option value="front">Eastern Front</option></select><span id="dimensions"></span>
+<div class="brand"><svg viewBox="0 0 40 40"><path d="M20 2 38 20 20 38 2 20Z M8 20l12 12 12-12M10 16l10 10 10-10M14 12l6 6 6-6"/></svg><div><b>VEILWARDS</b><small>WILDERNESS · V01</small></div></div>
+<div class="bar" id="survey"><select aria-label="Battlefield" id="field"></select><button id="shuffle" title="Start a new run on a random Wilderness battlefield" aria-label="New random Wilderness run"><svg viewBox="0 0 24 24"><path d="M3 6h3c5 0 7 12 12 12h3m-3-3 3 3-3 3M3 18h3c2 0 3-2 4-3m4-6c1-2 2-3 4-3h3m-3-3 3 3-3 3"/></svg><span>Random</span></button><span id="dimensions"></span>
 <button id="landmark" title="Focus the main landmark" aria-label="Landmark"><svg viewBox="0 0 24 24"><path d="M4 21h16M7 21V10L5 8V3h3v3h3V3h2v3h3V3h3v5l-2 2v11M10 21v-6h4v6"/></svg><span>Landmark</span></button>
 <button id="overview" aria-label="Overview" title="Frame the whole battlefield"><svg viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/><path d="m7 12 5-4 5 4-5 4z"/></svg><span>Overview</span></button></div>
 <div class="bar"><button id="env-button" aria-label="Environment" aria-pressed="false" title="Architecture (B) · Nature (N)"><svg viewBox="0 0 24 24"><path d="M10 21v-7m0 3-3-3m3 0 3-3M5 17a4.5 4.5 0 0 1-1-8A6.5 6.5 0 0 1 17 8a5 5 0 0 1-2 9M4 21h15"/></svg><span class="wide">Environment</span><span id="env-summary"></span></button><button id="perf" title="Performance and quality" aria-label="Performance" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M2 13h5l3-9 4 16 3-10 2 3h3"/></svg><span class="wide">Performance</span></button><button class="icon" id="reset" title="Reset laboratory" aria-label="Reset laboratory"><svg viewBox="0 0 24 24"><path d="M4 4v6h6M4 10a8.5 8.5 0 1 1 .5 6"/></svg></button></div>

@@ -139,12 +139,13 @@ const architecture=(()=>{
   const X=x-MAP_CENTER.x,Z=z-MAP_CENTER.z;
   return reservations.some(({min,max})=>X>=min.x-radius&&X<=max.x+radius&&Z>=min.z-radius&&Z<=max.z+radius);
  }
- function configure(patch={},reset=false){
+ function configure(patch={},reset=false,newRun=false){
   freshUploads=true;
   const t=performance.now();
   const changed=k=>!initialized||reset||Object.hasOwn(patch,k)&&patch[k]!==opt[k];
-  const layout=changed('layout'),repaint=changed('palette'),sites=layout||changed('show')||changed('clear');
+  const layout=newRun||changed('layout'),repaint=changed('palette'),sites=layout||changed('show')||changed('clear');
   Object.assign(opt,patch);
+  if(newRun)edits[opt.layout]=layouts[opt.layout].map(s=>({...s}));
   if(reset)for(const k in layouts)edits[k]=layouts[k].map(s=>({...s}));
   if(repaint)pigment();
   if(layout){
