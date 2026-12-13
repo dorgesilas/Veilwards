@@ -47,10 +47,17 @@ for(const scale of [1.06,1.14,1.22]){
  const bladeFront=Math.min(...points.slice(0,env.sword[0].triangles.length*3).map(v=>
   v.clone().applyEuler(euler).multiplyScalar(base).z+front.grip[2]));
  r.forwardGap=bladeFront-bodyFront;
- // At the closest ordinary stations in the two-detachment lineup, project both
- // swords onto their common local Z axis. A positive gap separates all faces.
- const depth=points.map(v=>v.z*base);
- r.neighborGap=.18*Math.sin(front.pose.swordYaw)-(Math.max(...depth)-Math.min(...depth));
+ // At the closest ordinary stations, adjacent guards separate along their
+ // tilted local Y axis. Every other pair of pieces separates laterally.
+ assert.equal(front.pose.swordYaw,prior.pose.swordYaw);
+ const pieces=env.sword.map(piece=>{
+  const vertices=piece.triangles.flatMap(t=>t.map(([p])=>new T.Vector3(...p).multiplyScalar(base)));
+  const xs=vertices.map(p=>p.clone().applyEuler(euler).x);
+  const ys=vertices.map(p=>p.y);
+  return {name:piece.name,left:Math.min(...xs),right:Math.max(...xs),height:Math.max(...ys)-Math.min(...ys)};
+ });
+ r.neighborGap=Math.min(...pieces.flatMap(a=>pieces.map(b=>
+  a.name==='crossguard'&&a===b ? .18*Math.cos(euler.y)*Math.sin(euler.z)-a.height : .18+b.left-a.right)));
  assert.ok(r.neighborGap>tol);
  assert.ok(r.forwardGap>tol&&front.grip[0]<0&&front.tip[1]<front.grip[1]);
 
