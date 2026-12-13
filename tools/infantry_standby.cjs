@@ -1,0 +1,68 @@
+// Pose regression against the existing C01 transforms, with no camera or frame scheduler.
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict'),T=require('three');
+const read=f=>fs.readFileSync('src/experiments/infantry/'+f,'utf8');
+const model=JSON.parse(read('c02/soldier.json')),parts=model.parts,matrices=[];
+for(const [i,...v] of JSON.parse(read('p02/equipment.json')).hem)parts[0].records[i].splice(0,6,...v);
+const env=vm.createContext({infantryParts:parts,infantryChoice:'equipped',clamp:(v,a,b)=>Math.max(a,Math.min(v,b)),
+ submitInfantry(style,i,x,y,z,k,angle,pitch,outline,roll){
+  matrices[i]=new T.Matrix4().compose(new T.Vector3(x,y,z),
+   new T.Quaternion().setFromEuler(new T.Euler(pitch,angle,roll,'YXZ')),new T.Vector3(k,k,k));
+ }});
+const common=read('infantry.part'),art=fs.readFileSync('src/engine/04a_appearance_rendering.part','utf8');
+vm.runInContext(common.slice(common.indexOf('function infantryFloor'),common.indexOf('function drawInfantry'))+
+ read('c02/pose.part')+read('p02/equipped.part')+
+ art.slice(art.indexOf('const SWORD_GRIP_ANCHOR'),art.indexOf('let refinedSwordParts='))+
+ '\nthis.setCarry=on=>{vanguardFrontRest=on};this.sword=buildSwordParts();this.palm=equippedGrip.vanguard;',env);
+const points=env.sword.flatMap(piece=>piece.triangles.flatMap(t=>t.map(([p])=>new T.Vector3(...p))));
+assert.equal(points.length,92*3);
+const localTip=points.reduce((lowest,v)=>v.y<lowest.y?v:lowest);
+const tol=1e-5,base=.515,origin=new T.Vector3(-2.1,.34,1.7),Y=new T.Vector3(0,1,0);
+const report={scales:{},worstSocket:0,poses:0,lowest:Infinity};
+function sample(on,type,angle,gait=0,phase=0,swing=0){
+ env.setCarry(on);
+ const pose=env.drawFigurine(null,origin.x,origin.y,origin.z,base,angle,gait,phase,{swing},false,type,0);
+ const grip=new T.Vector3(pose.x,pose.y,pose.z).multiplyScalar(base);
+ const arm=new T.Vector3(...(type==='vanguard'?env.palm:vm.runInContext('equippedGrip.lancer',env))).applyMatrix4(matrices[2]);
+ const err=arm.distanceTo(grip.clone().applyAxisAngle(Y,angle).add(origin));
+ report.worstSocket=Math.max(report.worstSocket,err);
+ assert.ok(err<tol);
+ const blade=new T.Matrix4().compose(grip,new T.Quaternion().setFromEuler(new T.Euler(0,pose.swordYaw,pose.swordRoll,'YXZ')),
+  new T.Vector3(base,base,base));
+ const tip=localTip.clone().applyMatrix4(blade);
+ const ground=Math.min(...points.map(v=>v.clone().applyMatrix4(blade).y));
+ if(type==='vanguard'){
+  report.poses++;report.lowest=Math.min(report.lowest,ground);
+ }
+ return {grip:grip.toArray(),tip:tip.toArray(),ground,pose};
+}
+for(const scale of [1.06,1.14,1.22]){
+ env.figurineScale=scale;
+ const prior=sample(false,'vanguard',0),front=sample(true,'vanguard',0);
+ const r=report.scales[scale]={prior,front,minimum:Infinity};
+ // A front rest is still on the weapon side. The entire blade clears the
+ // forward envelope of the torso and boots, including the extended hem.
+ const bodyFront=Math.max(...[0,1,3].flatMap(i=>parts[i].records.map(v=>
+  new T.Vector3().fromArray(v).applyMatrix4(matrices[i]).z-origin.z)));
+ const euler=new T.Euler(0,front.pose.swordYaw,front.pose.swordRoll,'YXZ');
+ const bladeFront=Math.min(...points.slice(0,env.sword[0].triangles.length*3).map(v=>
+  v.clone().applyEuler(euler).multiplyScalar(base).z+front.grip[2]));
+ r.forwardGap=bladeFront-bodyFront;
+ assert.ok(r.forwardGap>tol&&front.grip[0]<0&&front.tip[1]<front.grip[1]);
+
+ assert.ok(Math.abs(front.tip[0])<Math.abs(front.grip[0]));
+ for(let i=0;i<8;i++){
+  const angle=i*Math.PI/4;
+  assert.deepEqual(sample(true,'vanguard',angle),front);
+  for(const [gait,swing] of [[0,0],[1,0],[.5,-.254],[0,.816],[1,1]]){
+   assert.deepEqual(sample(true,'lancer',angle,gait,1,swing),sample(false,'lancer',angle,gait,1,swing));
+   if(gait===1||swing>=.8)assert.deepEqual(sample(true,'vanguard',angle,gait,1,swing),sample(false,'vanguard',angle,gait,1,swing));
+  }
+ }
+ for(let i=0;i<=20;i++)for(let j=0;j<12;j++)for(const swing of [-.42,-.25,-.1,0,.08,.2,.4,.6,.8,1]){
+  const {ground}=sample(true,'vanguard',.73,i/20,j*Math.PI/6,swing);
+  if(ground<r.minimum){r.minimum=ground;r.at=[i/20,j,swing];}
+ }
+}
+console.log(JSON.stringify(report,null,2));
+for(const {front,prior} of Object.values(report.scales))assert.ok(front.ground>prior.ground&&front.grip[1]>prior.grip[1]);
+assert.ok(report.lowest>0);

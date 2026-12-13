@@ -5,7 +5,7 @@ const {chromium}=require('playwright-core'),fs=require('fs'),assert=require('nod
  const b=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium',args:['--no-sandbox','--enable-unsafe-swiftshader','--use-angle=swiftshader']});
  try{
  const p=await b.newPage({viewport:{width:1280,height:760},offline:true});
- const err=[],resources=[],file='dist/Veilwards_P-VIS-02-P02-C01_Solo.html';
+ const err=[],resources=[],file='dist/Veilwards_P-VIS-02-P02-C02_Solo.html';
  const summary={sha256:require('crypto').createHash('sha256').update(fs.readFileSync(file)).digest('hex'),err,resources,events:[]};
  p.on('console',msg=>{if(msg.type()==='error')err.push(msg.text())});p.on('pageerror',e=>err.push(e.message));p.on('request',r=>{if(!r.url().startsWith('blob:'))resources.push(r.url().slice(0,120));});
  await p.route('http://localhost:3000/',r=>r.fulfill({path:file,contentType:'text/html'}));
@@ -13,7 +13,7 @@ const {chromium}=require('playwright-core'),fs=require('fs'),assert=require('nod
  await p.waitForSelector('#infantryTrain select[aria-label="Soldier model"]',{timeout:60000});
  const status=async name=>{
   await p.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
-  const text=await p.locator('body').innerText();assert.ok(text.includes('INFANTRY · P02 C01'));let result=await p.locator('#infantryTrain select[aria-label="Soldier model"]').inputValue();
+  const text=await p.locator('body').innerText();assert.ok(text.includes('INFANTRY · P02 C02'));let result=await p.locator('#infantryTrain select[aria-label="Soldier model"]').inputValue();
   summary.events.push([name,result,text.match(/\d+ dummies/)?.[0]||'']);console.log(summary.events.at(-1));
  };
  await status('boot');await p.screenshot({path:out+'/solo.png',timeout:60000});
@@ -22,7 +22,7 @@ const {chromium}=require('playwright-core'),fs=require('fs'),assert=require('nod
  await p.selectOption('#infantryTrain select[aria-label="Soldier model"]','c02');
  await status('c02');
  await p.selectOption('#infantryTrain select[aria-label="Soldier model"]','equipped');
- for(const [label,values] of [['Headwear',['none','brim','nasal','class']],['Tunic',['short','long']]]){
+ for(const [label,values] of [['Vanguard sword carry',['prior','front']],['Headwear',['none','brim','nasal','class']],['Tunic',['short','long']]]){
   const field=p.locator('#infantryTrain select[aria-label="'+label+'"]');
   for(const value of values){
    await field.selectOption(value);await status(label+' '+value);assert.equal(await field.inputValue(),value);

@@ -25,19 +25,20 @@ function probe(){
   Math.random=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
   startTrainingGround();
   if(['lineup','walk','fight','terrain'].includes(kind))infantryLineup(kind);
-  else if(kind==='army'||kind==='battle'){
+  else if(['idle','army','battle'].includes(kind)){
    benchmarkPrepareTraining({armies:9,active:true});
-   if(kind==='army'){
+   if(kind!=='battle'){
     $('trainingClearEnemies').onclick();
-    for(const s of state.squads)applyLocalSquadAction(s.id,{type:'move',x:s.x,z:s.z+5});
+    if(kind==='army')for(const s of state.squads)applyLocalSquadAction(s.id,{type:'move',x:s.x,z:s.z+5});
    }
   }else if(!loadIndividualDemo(kind))throw Error('Failed to load '+kind);
  }
  function stats(){
   let instances=0,batches=0,capacity=0,used=0,geometryBytes=0,infantryBytes=0,infantryBatches=0;
-  const seen=new Set();
+  const seen=new Set(),materials=new Set();
   scene.traverseVisible(o=>{
    if(!o.isMesh)return;
+   materials.add(o.material);
    if(o.isInstancedMesh&&o.count){
     batches++;instances+=o.count;
     if(o.name.startsWith('Infantry '))infantryBatches++;
@@ -51,7 +52,7 @@ function probe(){
    }
   });
   const info=renderer.info.render;
-  return {calls:info.calls,triangles:info.triangles,shadowCalls,shadowTriangles,shadowTime,
+  return {materials:materials.size,programs:renderer.info.programs.length,calls:info.calls,triangles:info.triangles,shadowCalls,shadowTriangles,shadowTime,
    controllerMs:infantryCpu,batches,instances,capacity,used,geometryBytes,infantryBytes,infantryBatches,
    imported:infantryCount,mask:selectedOutlineParts,banners:bannerUploads};
  }
@@ -103,8 +104,12 @@ function probe(){
      [s.id,v.slot,s.x+v.off.x+(v.x||0),s.z+v.off.z+(v.z||0)]));
     const pose=figurinePose(m.type,m.gait,1.1+m.localPhase,m.gesture);
     const previousPitch=pose.heldPitch;
+    vanguardFrontRest=false;
     applyEquipmentCarry(pose,m.type,m.gait,1.1+m.localPhase,m.gesture);
-    track.push([t,m.gait||0,m.gesture.swing,m.heading,pose.leg,previousPitch,pose.freePitch,pose.heldPitch]);
+    vanguardFrontRest=true;
+    const front=figurinePose(m.type,m.gait,1.1+m.localPhase,m.gesture);
+    applyEquipmentCarry(front,m.type,m.gait,1.1+m.localPhase,m.gesture);
+    track.push([t,m.gait||0,m.gesture.swing,m.heading,pose.leg,previousPitch,pose.freePitch,pose.heldPitch,front.heldPitch,front.swordRoll]);
    }
    results[kind]=track;
   }
@@ -129,7 +134,9 @@ function probe(){
   return {worst,count};
  }
  benchmarkResizeShadowMap(512,512);
- window.lab={study:inspectInfantry,transitions,
+ window.lab={study:inspectInfantry,transitions,carry:value=>{vanguardFrontRest=value;},
+  snapshot:()=>JSON.stringify(packState()),
+  pools:()=>[...infantryStyles.values()].flatMap(s=>s.batches.map(b=>[b.id,b.geometry.id,b.material.id])),
   kit:(hat='class',long=true)=>{infantryHat=hat;extendedHem=long;},
   helmet:()=>{const field=$('helmet-hex');field.value='3354d9';field.oninput();},
   studyPose:(motion,phase,swing)=>{window.studyPose={motion,phase,swing};},scale:v=>figurineScale=v,device,triangles,load,sample,colors:styleColors,camera,position,advance,feet,
@@ -156,11 +163,11 @@ async function run(){
   args:['--no-sandbox','--enable-unsafe-swiftshader','--use-angle=swiftshader']});
  const errors=[];
  try{
-  const viewport=mode==='bench'?{width:640,height:360}:mode==='motion'?{width:800,height:450}:{width:1200,height:720};
+  const viewport=['bench','carrybench'].includes(mode)?{width:640,height:360}:['motion','carryfilm'].includes(mode)?{width:800,height:450}:{width:1200,height:720};
   const page=await browser.newPage({viewport,offline:true});
   page.on('pageerror',e=>{console.error(e);errors.push(e.message);});
   page.on('console',m=>{if(m.type()==='error'){console.error(m.text());errors.push(m.text());}});
-  const file=path.join(__dirname,'../dist/Veilwards_P-VIS-02-P02-C01_Solo.html');
+  const file=path.join(__dirname,'../dist/Veilwards_P-VIS-02-P02-C02_Solo.html');
   const html=fs.readFileSync(file,'utf8');
   let test=html.replace('scheduleFrame();\n})();',()=> '('+probe.toString()+')();\n})();');
   assert.notEqual(test,html);
@@ -215,6 +222,66 @@ async function run(){
   };
   console.log(data.renderer);
   const variants=['original','c01','c02','equipped'];
+  if(mode==='carrybench'){
+   data.matched=0;
+   for(const kind of ['idle','army','battle']){
+    await call('load',kind);
+    for(let j=-4;j<24;j++){
+     let first,stateAtFrame,pools;
+     for(const [i,on] of (j%2?[false,true]:[true,false]).entries()){
+      await call('carry',on);
+      const row=await save(kind+'-'+(on?'after':'before')+'-'+j,true,i?0:j===-4?24:4,false);
+      if(!i){
+       first=row;stateAtFrame=await call('snapshot');pools=await call('pools');
+      }else{
+       assert.ok(stateAtFrame===await call('snapshot'),'packed state changed on redraw');
+       assert.deepEqual(await call('pools'),pools);
+       for(const key of ['seconds','imported','infantryBatches','geometryBytes','materials','programs','instances','used'])
+        assert.equal(row[key],first[key],kind+' '+j+' '+key);
+       data.matched++;
+      }
+     }
+     if(j%8===0)console.log(kind,j,first.synchronized,first.moving,first.swings);
+    }
+   }
+  }
+  if(mode==='carryfilm'){
+   let frame=0;
+   for(const [kind,n] of [['lineup',24],['walk',24],['fight',36]]){
+    await call('load',kind);
+    for(let i=0;i<n;i++,frame++){
+     const center=await call('center');
+     await call('camera',kind==='lineup'?6:6.5,kind==='walk'?center-.32:kind==='fight'?6.22:5.64,
+      kind==='lineup'?1.85:2.55,kind==='lineup'?-.65*i/(n-1):kind==='walk'?.45:.86);
+     for(const on of [false,true]){
+      await call('carry',on);
+      await save((on?'after':'before')+String(frame).padStart(3,'0'),true,on?0:5);
+     }
+    }
+   }
+  }
+  if(mode==='compare'){
+   const pair=async label=>{
+    for(const on of [false,true]){
+     await call('carry',on);await save(label+'-'+(on?'after':'before'));
+    }
+   };
+   await call('load','idle');
+   await pair('tactical');
+   await call('load','lineup');
+   for(const [label,yaw] of [['line',0],['angle',-.55],['profile',1.57]]){
+    await call('camera',6,5.64,1.78,yaw);
+    await pair(label);
+   }
+   for(const [label,yaw] of [['front',0],['oblique',-.55],['side',1.57]]){
+    await call('study',yaw);
+    await pair(label);
+   }
+   await call('study',0);
+   for(const scale of [1.06,1.14,1.22]){
+    await call('scale',scale);await pair('scale-'+scale);
+   }
+  }
   if(mode==='measure'){
    await call('load','lineup');
    for(const type of ['vanguard','lancer']){
@@ -235,6 +302,9 @@ async function run(){
    const {lineup,walk,fight}=data.transitions;
    assert.ok(lineup.every(r=>r[1]===0&&r[4]===0&&r[5]===-.45));
    assert.ok(lineup.every(r=>r[7]===-1.095)&&walk.at(-1)[7]===-1.095&&Math.abs(fight.at(-1)[7]+1.095)<1e-5);
+   assert.ok(lineup.every(r=>r[8]<r[7]));
+   assert.ok(walk.filter(r=>r[1]===1).every(r=>r[8]===r[7]));
+   for(const rows of [walk,fight])assert.ok(Math.abs(rows.at(-1)[8]-lineup[0][8])<1e-5);
    assert.ok(walk.some(r=>r[1]===1)&&walk.some(r=>r[1]>0&&r[1]<1)&&walk.at(-1)[1]===0);
    assert.ok(fight.some(r=>r[2]<-.1)&&fight.some(r=>r[2]>.5)&&Math.abs(fight.at(-1)[2])<.001);
    for(const k of ['lineup','walk','fight']){

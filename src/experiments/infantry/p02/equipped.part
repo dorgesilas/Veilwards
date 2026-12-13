@@ -36,7 +36,7 @@ function applyEquipmentCarry(pose,type,motion,phase,gesture){
  // Ease out the rest offset on the existing gait and gesture, with no new clock.
  const activity=clamp(Math.max(Number(motion)||0,Math.abs(swing)/.7),0,1);
  const rest=1-activity*activity*(3-2*activity);
- pose.heldPitch-=.20*rest;
+ pose.heldPitch-=.25*rest;
  pose.heldRoll+=.19*rest;
  pose.swordRoll+=(carry+.115)*rest;
 }
