@@ -9,9 +9,13 @@ function infantryAnchor(s,group){
     s.archetype!=='regiment'||(s.type!=='vanguard'&&s.type!=='lancer'))return null;
  return group.members.get(0);
 }
-function infantryInset(x,z,ax,az){
+function infantryInset(ax,az){
  // Leave open combat positions alone as the leader breaks from station.
  const t=clamp((Math.hypot(ax,az)-.055)/.145,0,1);
- const shrink=.20*(1-t*t*(3-2*t));
- return Math.min(shrink,.11/Math.max(.001,Math.hypot(x-ax,z-az)));
+ return 1-t*t*(3-2*t);
+}
+function insetComponent(distance){
+ // Tuck the outer edges into a soft square. Preserve room in the inner ranks.
+ const a=Math.abs(distance),t=clamp((a-.28)/.13,0,1);
+ return Math.sign(distance)*Math.min(.11,.20*a)*t*t*(3-2*t);
 }

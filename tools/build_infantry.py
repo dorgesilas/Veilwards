@@ -83,16 +83,16 @@ def build(directory):
   let dx=individual?.x||0,dz=individual?.z||0;
   if(centerMember&&i!==0&&!isArcher){
    const ax=centerMember.off.x+(centerMember.x||0),az=centerMember.off.z+(centerMember.z||0);
-   const inset=infantryInset(off.x+dx,off.z+dz,ax,az);
-   dx+=(ax-off.x-dx)*inset;dz+=(az-off.z-dz)*inset;
+   const inset=infantryInset(ax,az);
+   dx+=insetComponent(ax-off.x-dx)*inset;dz+=insetComponent(az-off.z-dz)*inset;
   }""")
     change('   const gx=s.x+off.x+(pose?.x||0),gz=s.z+off.z+(pose?.z||0);',"""
    let gx=s.x+off.x+(pose?.x||0),gz=s.z+off.z+(pose?.z||0);
    const anchor=infantryAnchor(s,occupation);
    if(anchor&&i!==0&&!pose?.isBackup){
     const ax=anchor.off.x+(anchor.x||0),az=anchor.off.z+(anchor.z||0);
-    const inset=infantryInset(gx-s.x,gz-s.z,ax,az);
-    gx+=(s.x+ax-gx)*inset;gz+=(s.z+az-gz)*inset;
+    const inset=infantryInset(ax,az);
+    gx+=insetComponent(s.x+ax-gx)*inset;gz+=insetComponent(s.z+az-gz)*inset;
    }""")
     change('strikeLean=0,gesture=null){','strikeLean=0,gesture=null,ordinary=false){')
     change('s.flash>0,null,0,0,gesture);',

@@ -1,18 +1,18 @@
 """P03. Sparse restyling of the existing welded head and two helmet shells."""
 from prepare_equipment import LAB, BASE, normal, unit, validate
-from pathlib import Path
+
 from hashlib import sha256
 import math
 import json
 
 KIT='0514db004fe7e46251bbd2ef541cdae53b70834eb0819f39daa440ff6b938153'
 # Preserve the neck seam and the original ring count. Coordinates are relative to the foot.
-HEAD=[(.745,.116),(.806,.156),(.873,.151),(.935,.116),(.974,.061)]
+HEAD=[(.735,.128),(.808,.156),(.873,.151),(.935,.112),(.974,.061)]
 CROWNS={
     'nasal':[(.848,.183,.181),(.879,.183,.181),(.884,.173,.171),
-             (.946,.159,.157),(.997,.103,.102)],
+             (.955,.152,.150),(.999,.096,.095)],
     'brim':[(.843,.216,.213),(.861,.216,.213),(.888,.172,.170),
-            (.949,.157,.155),(.993,.106,.105)]
+            (.955,.150,.148),(.996,.098,.097)]
 }
 
 
@@ -37,7 +37,7 @@ def helmet_edit(part,old,name):
             rx,rz,(height,u,w)=rings[round(y,5)]
             return [x*u/rx,height-.5,z*w/rz]
         if x==z==0:
-            return [0,.516 if name=='nasal' else .511,0]
+            return [0,.523 if name=='nasal' else .518,0]
         assert name=='nasal' and y in (.261,.392)
         return [x,.27 if y==.261 else .378,.154 if z<.15 else .18]
     pts=[point(v) for v in part['records']]
