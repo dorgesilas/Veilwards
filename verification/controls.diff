@@ -1,0 +1,19 @@
+--- repro.cjs	2026-12-13 21:56:24.300155472 +0700
++++ history.cjs	2026-12-13 22:00:19.213589745 +0700
+@@ -6,2 +6,3 @@
+ function probe(){
++ performance.now=()=>10000;
+  const gl=renderer.getContext(),pixel=new Uint8Array(4);
+@@ -169,3 +170,3 @@
+   page.on('console',m=>{if(m.type()==='error'){console.error(m.text());errors.push(m.text());}});
+-  const file=path.join(__dirname,'../rest-delivery/Veilwards_P-VIS-02-P02-C02_Solo.html');
++  const file=process.argv[4];
+   const html=fs.readFileSync(file,'utf8');
+@@ -231,5 +232,6 @@
+   console.log(data.renderer);
+-  testMarker:
++  // Matched origins and simulation ticks
+   {
+    await call('load','lineup');
++   if(process.argv[5])await page.selectOption('#infantryTrain select[aria-label="Vanguard sword carry"] >> nth=0',process.argv[5],{timeout:4000});
+    await call('camera',5.65,6.34,1.15,0);

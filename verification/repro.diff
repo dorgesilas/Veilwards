@@ -1,0 +1,38 @@
+--- ../rest/tools/infantry_review.cjs	2026-12-13 17:59:16.647811310 +0700
++++ repro.cjs	2026-12-13 21:56:24.300155472 +0700
+@@ -136,3 +136,3 @@
+  benchmarkResizeShadowMap(512,512);
+- window.lab={study:inspectInfantry,transitions,carry:value=>{vanguardFrontRest=value;},
++ window.lab={go:()=>{for(const s of state.squads)applyLocalSquadAction(s.id,{type:'move',x:s.x,z:s.z+2})},study:inspectInfantry,transitions,carry:value=>{vanguardFrontRest=value;},
+   snapshot:()=>JSON.stringify(packState()),
+@@ -169,3 +169,3 @@
+   page.on('console',m=>{if(m.type()==='error'){console.error(m.text());errors.push(m.text());}});
+-  const file=path.join(__dirname,'../dist/Veilwards_P-VIS-02-P02-C02_Solo.html');
++  const file=path.join(__dirname,'../rest-delivery/Veilwards_P-VIS-02-P02-C02_Solo.html');
+   const html=fs.readFileSync(file,'utf8');
+@@ -173,2 +173,10 @@
+   assert.notEqual(test,html);
++  test=test.replace('  draw(m,wx,wy,wz,sx*k,sy*height*k,sz*k,painted,', `
++  if(imported&&type==='vanguard'&&m.appearanceEquipment){
++   const asLocal=(pt)=>pt.sub(new THREE.Vector3(x,y,z)).applyAxisAngle(new THREE.Vector3(0,1,0),-angle).toArray();
++   const grip=asLocal(new THREE.Vector3(wx,wy,wz));
++   const tip=asLocal(new THREE.Vector3(0,-.584*k,0).applyEuler(new THREE.Euler(pitch+tilt,angle+yaw,roll,'YXZ')).add(new THREE.Vector3(wx,wy,wz)));
++   window.trace.push({x,z,angle,motion,swing:gesture?.swing,grip,tip,roll});
++  }
++  draw(m,wx,wy,wz,sx*k,sy*height*k,sz*k,painted,`);
+   if(['inspect','review'].includes(mode)){
+@@ -223,2 +231,14 @@
+   console.log(data.renderer);
++  testMarker:
++  {
++   await call('load','lineup');
++   await call('camera',5.65,6.34,1.15,0);
++   for(const [i,steps] of [10,1,2,3,5,20,36].entries()){
++    if(i===1)await page.evaluate(()=>lab.go());
++    await page.evaluate(()=>window.trace=[]);
++    await save('live'+i,true,steps);
++    const rows=await page.evaluate(()=>trace);
++    console.log(i,rows[2]);data.samples['live'+i].row=rows[2];
++   }
++  }
+   const variants=['original','c01','c02','equipped'];
