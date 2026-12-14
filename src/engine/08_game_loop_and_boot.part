@@ -115,6 +115,7 @@ function stopFailedFrame(classification,attempt,error,phase=framePhase){
  frameRecoveryIssues=null;
  if(outlineRestoreError)(frameRecoveryIssues={}).outline=frameErrorDetails(outlineRestoreError);
  recordFrameFailure(classification,attempt,error,phase);
+ tryFailureRecoveryStep('background-scheduler',()=>{if(typeof stopBackgroundSimulation==='function')stopBackgroundSimulation('frame-fatal');});
  tryFailureRecoveryStep('network-publication',cancelSnapshotTransfers);
  net.guestAuthorityStale=false;
  tryFailureRecoveryStep('authority-status',()=>{if(net.mode==='guest')presentGuestAuthority();});
@@ -199,6 +200,238 @@ function framePresentationFailed(error){
  if(frameInLab){frameLabPresentationFailure=true;throw error;}
 }
 
+// CAM-PROG-01-C03: Hidden-window simulation & network continuity scheduler.
+// Runs ONLY while document.hidden is true for eligible live sessions; zero foreground
+// overhead and zero hidden WebGL/Canvas/camera/DOM HUD rendering.
+const BG_SIM_WORKER_INTERVAL_MS=50;
+const BG_SIM_FALLBACK_INTERVAL_MS=100;
+const BG_SIM_MAX_SUBSTEP_SEC=.05;
+const BG_SIM_MAX_CATCHUP_SEC=.25;
+const BG_SIM_WORKER_SOURCE='let t=null;self.onmessage=e=>{const m=e.data;if(m&&m.op==="arm"){if(t!==null){clearTimeout(t);t=null;}const ms=Math.max(16,m.ms||50),tok=m.token|0;t=setTimeout(()=>{t=null;self.postMessage(tok);},ms);}else if(m&&m.op==="disarm"){if(t!==null){clearTimeout(t);t=null;}}};';
+const bgSim={
+ active:false,
+ mode:'idle', // 'idle' | 'worker' | 'fallback'
+ workerFailed:false,
+ worker:null,
+ workerUrl:null,
+ timer:null,
+ token:0,
+ inFlight:false,
+ lastTickAt:0,
+ ranWhileHidden:false,
+ stats:{ticks:0,substeps:0,droppedSec:0,snapshots:0,fallbackActivations:0,starts:0,stops:0,lastTickMs:0,totalSimMs:0}
+};
+
+function backgroundSimulationEligibility(){
+ if(typeof document==='undefined'||!document.hidden)return {stepSim:false,stepNet:false,routePaused:false};
+ if(net.frameFatal||(typeof benchmarkRun!=='undefined'&&benchmarkRun))return {stepSim:false,stepNet:false,routePaused:false};
+ const phase=state?.phase;
+ if(phase==='showcase')return {stepSim:false,stepNet:false,routePaused:false};
+ const routePaused=typeof isCampaignRouteSelectionPaused==='function'&&isCampaignRouteSelectionPaused();
+ const guest=net.mode==='guest';
+ const stepNet=net.mode==='host'||guest||(net.mode==='connecting'&&net.intent==='guest');
+ const liveAuthPhase=phase==='combat'||['shop','reward','intermission'].includes(phase);
+ const stepSim=!guest&&!state?.ended&&(routePaused||(liveAuthPhase&&!state?.paused));
+ return {stepSim,stepNet,routePaused};
+}
+
+function teardownBackgroundWorker(){
+ if(bgSim.worker){
+  try{bgSim.worker.onmessage=null;bgSim.worker.onerror=null;bgSim.worker.postMessage({op:'disarm'});}catch{}
+  try{bgSim.worker.terminate();}catch{}
+  bgSim.worker=null;
+ }
+ if(bgSim.workerUrl){
+  try{if(typeof URL!=='undefined'&&typeof URL.revokeObjectURL==='function')URL.revokeObjectURL(bgSim.workerUrl);}catch{}
+  bgSim.workerUrl=null;
+ }
+}
+
+function stopBackgroundSimulation(reason='stop'){
+ bgSim.token++;
+ const wasActive=bgSim.active||!!bgSim.worker||bgSim.timer!==null;
+ bgSim.active=false;
+ bgSim.mode='idle';
+ if(bgSim.timer!==null){clearTimeout(bgSim.timer);bgSim.timer=null;}
+ teardownBackgroundWorker();
+ if(wasActive)bgSim.stats.stops++;
+ return wasActive;
+}
+
+function armBackgroundWake(expectedToken){
+ if(!bgSim.active||expectedToken!==bgSim.token)return;
+ if(bgSim.mode==='worker'&&bgSim.worker){
+  try{
+   bgSim.worker.postMessage({op:'arm',ms:BG_SIM_WORKER_INTERVAL_MS,token:expectedToken});
+   return;
+  }catch{
+   activateBackgroundFallback('post-failed');
+   return;
+  }
+ }
+ if(bgSim.mode==='fallback'){
+  if(bgSim.timer!==null){clearTimeout(bgSim.timer);bgSim.timer=null;}
+  bgSim.timer=setTimeout(()=>{
+   bgSim.timer=null;
+   runBackgroundTick(expectedToken);
+  },BG_SIM_FALLBACK_INTERVAL_MS);
+ }
+}
+
+function activateBackgroundFallback(reason='worker-unavailable'){
+ if(!bgSim.active)return;
+ bgSim.workerFailed=true;
+ teardownBackgroundWorker();
+ bgSim.mode='fallback';
+ bgSim.stats.fallbackActivations++;
+ armBackgroundWake(bgSim.token);
+}
+
+function startBackgroundSimulation(){
+ if(bgSim.active)return true;
+ const elig=backgroundSimulationEligibility();
+ if(!elig.stepSim&&!elig.stepNet)return false;
+ const tok=++bgSim.token;
+ bgSim.active=true;
+ bgSim.lastTickAt=performance.now();
+ bgSim.stats.starts++;
+ if(!bgSim.workerFailed&&typeof Worker==='function'&&typeof Blob==='function'&&typeof URL!=='undefined'&&typeof URL.createObjectURL==='function'){
+  try{
+   const url=URL.createObjectURL(new Blob([BG_SIM_WORKER_SOURCE],{type:'text/javascript'}));
+   const w=new Worker(url);
+   bgSim.workerUrl=url;
+   bgSim.worker=w;
+   bgSim.mode='worker';
+   w.onmessage=ev=>{
+    if(ev?.data===bgSim.token)runBackgroundTick(ev.data);
+   };
+   w.onerror=()=>{
+    if(bgSim.worker===w&&bgSim.active)activateBackgroundFallback('worker-error');
+    else{bgSim.workerFailed=true;teardownBackgroundWorker();}
+   };
+   armBackgroundWake(tok);
+   return true;
+  }catch{
+   teardownBackgroundWorker();
+   bgSim.workerFailed=true;
+  }
+ }
+ bgSim.mode='fallback';
+ bgSim.stats.fallbackActivations++;
+ armBackgroundWake(tok);
+ return true;
+}
+
+function syncBackgroundSimulationScheduler(){
+ const elig=backgroundSimulationEligibility();
+ if(elig.stepSim||elig.stepNet){
+  if(!bgSim.active)startBackgroundSimulation();
+  return bgSim.active;
+ }
+ const stopped=stopBackgroundSimulation('ineligible');
+ if(typeof document!=='undefined'&&!document.hidden){
+  if(bgSim.ranWhileHidden){
+   bgSim.ranWhileHidden=false;
+   lastTime=performance.now();
+   dirty=true;
+   hudLast=0;
+   if(typeof syncCampaignLocalOverlays==='function')syncCampaignLocalOverlays();
+  }
+  if(!net.frameFatal)scheduleFrame();
+ }
+ return stopped;
+}
+
+function runBackgroundTick(expectedToken){
+ if(!bgSim.active||expectedToken!==bgSim.token||bgSim.inFlight)return;
+ const elig=backgroundSimulationEligibility();
+ if(!elig.stepSim&&!elig.stepNet){
+  stopBackgroundSimulation('tick-ineligible');
+  return;
+ }
+ bgSim.inFlight=true;
+ const startedAt=performance.now();
+ const rawElapsedSec=Math.max(0,(startedAt-bgSim.lastTickAt)/1000);
+ bgSim.lastTickAt=startedAt;
+ lastTime=startedAt;
+ bgSim.ranWhileHidden=true;
+ try{
+  if(elig.stepSim){
+   framePhase='authority-update';
+   if(elig.routePaused){
+    // Real-time route countdown preserves exact wall-clock deadline without stepping combat.
+    update(0,rawElapsedSec);
+    bgSim.stats.substeps++;
+   }else{
+    const simBudget=Math.min(rawElapsedSec,BG_SIM_MAX_CATCHUP_SEC);
+    bgSim.stats.droppedSec+=Math.max(0,rawElapsedSec-simBudget);
+    let rem=simBudget;
+    while(rem>1e-6&&!net.frameFatal){
+     if(state?.ended||state?.paused)break;
+     if(typeof isCampaignRouteSelectionPaused==='function'&&isCampaignRouteSelectionPaused())break;
+     const step=Math.min(rem,BG_SIM_MAX_SUBSTEP_SEC);
+     rem-=step;
+     update(step,step);
+     bgSim.stats.substeps++;
+    }
+   }
+  }
+  if(elig.stepNet&&!net.frameFatal){
+   tickNetworkFrame(performance.now());
+  }
+  const elapsedMs=performance.now()-startedAt;
+  bgSim.stats.ticks++;
+  bgSim.stats.lastTickMs=elapsedMs;
+  bgSim.stats.totalSimMs+=elapsedMs;
+ }catch(error){
+  stopBackgroundSimulation('tick-error');
+  if(!net.frameFatal){
+   const classification=framePhase==='authority-update'?'authoritative-failure':'frame-runtime-failure';
+   stopFailedFrame(classification,1,error);
+  }
+  return;
+ }finally{
+  bgSim.inFlight=false;
+ }
+ if(!bgSim.active||expectedToken!==bgSim.token)return;
+ const nextElig=backgroundSimulationEligibility();
+ if(!nextElig.stepSim&&!nextElig.stepNet){
+  stopBackgroundSimulation('post-tick-ineligible');
+  return;
+ }
+ armBackgroundWake(expectedToken);
+}
+
+function tickNetworkFrame(t){
+ framePhase='network';
+ if(net.mode==='host'&&t-net.lastSend>260){
+  net.lastSend=t;
+  sendSnapshot();
+  if(bgSim.active)bgSim.stats.snapshots++;
+ }
+ if(net.mode==='guest'&&net.guestConnectedAt!=null&&!net.guestAuthorityStale&&
+    t-(net.recvCount?net.lastReceive:net.guestConnectedAt)>3000){
+  net.guestAuthorityStale=true;
+  presentGuestAuthority();
+ }
+ if(net.mode==='guest'&&net.hostPeer&&t-net.lastPing>2100){
+  net.lastPing=t;net.pingSent=t;net.pingSequence++;
+  p2pSend('ping',{seq:net.pingSequence},net.hostPeer);
+ }
+ if(net.mode==='connecting'&&net.intent==='guest'){
+  // Guard against a missed hello/welcome exchange after a peer appears.
+  if(net.candidates.size&&t-net.lastHello>1800){
+   net.lastHello=t;
+   for(const peerId of net.candidates)p2pSend('hello',{protocol:PROTOCOL,name:net.myName,focusVersion:HERO_FOCUS_VERSION,campaignRouteVersion:typeof CAMPAIGN_ROUTE_VERSION==='number'?CAMPAIGN_ROUTE_VERSION:1,campaignProgVersion:typeof CAMPAIGN_PROG_VERSION==='number'?CAMPAIGN_PROG_VERSION:1},peerId);
+  }
+  // An empty room doesn't always trigger onJoinError. Show a useful next step.
+  if(!net.waitingNotified&&t-net.waitingSince>15000){
+   net.waitingNotified=true;
+   netLabel('Still waiting for a connection. Confirm the code and that the host has their tab open; tap Retry Join. Some networks need a TURN relay.');
+  }
+ }
+}
+
 function frame(t){
  framePending=false;
  if(net.frameFatal)return;
@@ -218,7 +451,19 @@ function frame(t){
   }
  }finally{scheduleFrame();}
 }
-function drawFrame(t){const frameDelta=Math.max(0,(t-lastTime)/1000),dt=Math.min(frameDelta,.06);lastTime=t;
+function drawFrame(t){
+ if(bgSim.active){
+  if(typeof document!=='undefined'&&document.hidden&&!benchmarkRun)return;
+  stopBackgroundSimulation('visible-frame');
+ }
+ if(bgSim.ranWhileHidden){
+  bgSim.ranWhileHidden=false;
+  lastTime=t;
+  dirty=true;
+  hudLast=0;
+  if(typeof syncCampaignLocalOverlays==='function')syncCampaignLocalOverlays();
+ }
+ const frameDelta=Math.max(0,(t-lastTime)/1000),dt=Math.min(frameDelta,.06);lastTime=t;
  // The recovery clock is independent of the authority/presentation clocks.
  if(rendererLoss&&rendererRecoveryTimedOut(rendererLoss)){
   stopFailedFrame('renderer-state-failure',1,Error('WebGL context restoration timed out.'),'context-restore');
@@ -299,29 +544,7 @@ function drawFrame(t){const frameDelta=Math.max(0,(t-lastTime)/1000),dt=Math.min
   framePresentationFailed(error);
   if(net.frameFatal)return;
  }
- framePhase='network';
- if(net.mode==='host'&&t-net.lastSend>260){net.lastSend=t;sendSnapshot()}
- if(net.mode==='guest'&&net.guestConnectedAt!=null&&!net.guestAuthorityStale&&
-    t-(net.recvCount?net.lastReceive:net.guestConnectedAt)>3000){
-  net.guestAuthorityStale=true;
-  presentGuestAuthority();
- }
- if(net.mode==='guest'&&net.hostPeer&&t-net.lastPing>2100){
-  net.lastPing=t;net.pingSent=t;net.pingSequence++;
-  p2pSend('ping',{seq:net.pingSequence},net.hostPeer);
- }
- if(net.mode==='connecting'&&net.intent==='guest'){
-  // Guard against a missed hello/welcome exchange after a peer appears.
-  if(net.candidates.size&&t-net.lastHello>1800){
-   net.lastHello=t;
-   for(const peerId of net.candidates)p2pSend('hello',{protocol:PROTOCOL,name:net.myName,focusVersion:HERO_FOCUS_VERSION,campaignRouteVersion:typeof CAMPAIGN_ROUTE_VERSION==='number'?CAMPAIGN_ROUTE_VERSION:1,campaignProgVersion:typeof CAMPAIGN_PROG_VERSION==='number'?CAMPAIGN_PROG_VERSION:1},peerId);
-  }
-  // An empty room doesn't always trigger onJoinError. Show a useful next step.
-  if(!net.waitingNotified&&t-net.waitingSince>15000){
-   net.waitingNotified=true;
-   netLabel('Still waiting for a connection. Confirm the code and that the host has their tab open; tap Retry Join. Some networks need a TURN relay.');
-  }
- }
+ tickNetworkFrame(t);
  if(capture)capture.add('wholeFrameCallback',performance.now()-callbackAt);
 }
 function presentFrameHUD(t){
@@ -381,7 +604,9 @@ window.__VEILWARDS_DEV__={read:()=>state,selection:()=>({ids:selectedCommandable
  figureSilhouetteMode:activeFigureSilhouetteMode,
  setFigureSilhouetteInstancing:on=>{figureSilhouetteInstancingEnabled=!!on;},
  individualAnimationMode:()=>individualAnimationMode,
- setIndividualAnimationMode:mode=>setIndividualAnimationMode(mode),benchmark:benchmarkDev};
+ setIndividualAnimationMode:mode=>setIndividualAnimationMode(mode),
+ backgroundScheduler:()=>({active:bgSim.active,mode:bgSim.mode,workerFailed:bgSim.workerFailed,stats:{...bgSim.stats}}),
+ benchmark:benchmarkDev};
 function blockStoppedSessionInput(event){
  if(!net.frameFatal)return;
  event.preventDefault();event.stopImmediatePropagation();
@@ -405,6 +630,10 @@ syncFullscreenControls();
 syncMobileOrientation();
 window.addEventListener('resize',invalidatePlayableView);
 if(typeof ResizeObserver!=='undefined')new ResizeObserver(invalidatePlayableView).observe(canvas);
+if(typeof document!=='undefined'&&typeof document.addEventListener==='function'){
+ document.addEventListener('visibilitychange',syncBackgroundSimulationScheduler);
+}
+window.addEventListener('pagehide',()=>stopBackgroundSimulation('pagehide'));
 if(bootParams.get('focusTrace')==='1'){
  startFocusAttackTrace();
  const button=$('focusTraceExport');button.hidden=false;

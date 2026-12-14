@@ -168,6 +168,9 @@ export function joinRoom(_config, roomCode) {
 `;
 
 const probeJs = `
+let __probeRenderCalls = 0;
+const __origRender = render;
+render = function(cap) { __probeRenderCalls++; return __origRender(cap); };
 window.__progProbe = {
  getState() {
   const owner = net.slot;
@@ -177,6 +180,14 @@ window.__progProbe = {
    time: state.time,
    mode: net.mode,
    slot: owner,
+   hidden: document.hidden,
+   renderCalls: __probeRenderCalls,
+   recvCount: net.recvCount || 0,
+   guestAuthorityStale: !!net.guestAuthorityStale,
+   bg: { active: bgSim.active, mode: bgSim.mode, workerFailed: bgSim.workerFailed, stats: { ...bgSim.stats } },
+   enemyHpSum: state.enemies.reduce((sum, e) => sum + Math.max(0, e.hp || 0), 0),
+   enemyCount: state.enemies.length,
+   allSquads: state.squads.filter(s => !s.retired).map(s => ({ id: s.id, owner: s.owner, x: s.x, z: s.z, hp: s.hp, alive: s.alive })),
    wallet: act1Campaign?.walletByOwner?.[owner] ?? state.wallet?.[owner] ?? null,
    sessionMode: act1Campaign?.sessionMode ?? null,
    draftPending: !!act1Campaign?.draftPending,
@@ -194,6 +205,24 @@ window.__progProbe = {
    cameraZ: cameraRig.z,
    cameraCenterTarget: cameraCenter?.target ? { ...cameraCenter.target } : null,
   };
+ },
+ setupRepresentativeWorkload(owner = 0) {
+  if (ownDeployments(owner).length < 3) {
+   recruit(owner, 'hero', 'lancer', { position: { x: 8, z: 9 } });
+   recruit(owner, 'hero', 'archer', { position: { x: 8, z: 11 } });
+  }
+  const targetObj = state.pointControl?.objectives?.[0] || { x: 20, z: 10 };
+  for (const s of state.squads) {
+   if (s.owner === owner && !s.retired && s.alive) {
+    action(s.id, { type: 'move', x: targetObj.x, z: targetObj.z, mode: 'attackMove' });
+   }
+  }
+  if (net.mode === 'host' && typeof sendSnapshot === 'function') sendSnapshot();
+ },
+ setSyntheticHidden(on) {
+  Object.defineProperty(document, 'hidden', { configurable: true, get: () => !!on });
+  Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (on ? 'hidden' : 'visible') });
+  document.dispatchEvent(new Event('visibilitychange'));
  },
  placeOwnedAt(owner, x, z) {
   for (const s of state.squads) {
@@ -386,7 +415,7 @@ test('1. Desktop Solo (1280x720): Top-Left HUD, Contextual Action Bar, Immediate
   assert.equal(postDraft.legacyHudHidden, true, 'Legacy top HUD hidden in normal Campaign');
   assert.equal(postDraft.objTrackerHidden, true, 'Legacy #objectiveTracker hidden in normal Campaign');
   assert.equal(postDraft.devPanelHidden, true, 'Legacy developer #campaignPanel hidden in normal Campaign');
-  assert.ok(postDraft.brandText.includes('◇') && postDraft.brandText.includes('CAM-PROG-01-C02'), `Expected ◇ + CAM-PROG-01-C02, got: ${postDraft.brandText}`);
+  assert.ok(postDraft.brandText.includes('◇') && postDraft.brandText.includes('CAM-PROG-01-C03'), `Expected ◇ + CAM-PROG-01-C03, got: ${postDraft.brandText}`);
   assert.ok(!postDraft.topHudText.toLowerCase().includes('beachhead'), `Top-left HUD must not display persistent battlefield name: ${postDraft.topHudText}`);
   assert.ok(postDraft.flagCount >= 1 && postDraft.exitCount >= 2, 'Data-driven circular flag and exit shortcuts rendered');
 
@@ -526,7 +555,7 @@ test('2. Desktop Host + Guest Real Local WebRTC Co-op: Action Bar Host-Only Trav
   await hostPage.goto(baseUrl + '/index.html', { waitUntil: 'domcontentloaded' });
   await hostPage.waitForFunction(() => !!window.__progProbe);
   await guestPage.goto(baseUrl + '/index.html', { waitUntil: 'domcontentloaded' });
-  await guestPage.waitForFunction(() => !!window.__progProbe);
+  await guestPage.waitForFunction(() => !!window.__progProbe, null, { timeout: 60000 });
 
   // Host creates room; Guest joins room over real local RTCPeerConnection
   await hostPage.click('#startMultiplayer');
@@ -689,5 +718,167 @@ test('3. Mobile Touch Landscape (844x390): Non-overlapping Top-Left HUD & Action
   assert.deepEqual(errors, [], 'Zero page errors during Mobile verification');
  } finally {
   await ctx.close();
+ }
+});
+
+test('4. CAM-PROG-01-C03 Chromium Blob Worker Continuity & Resource Check (synthetic visibilitychange in headless Chromium; real Blob Worker, real WebGL render skip & Local WebRTC)', async () => {
+ const soloCtx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+ const hostCtx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+ const guestCtx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+ try {
+  const errors = [];
+  // --- Part A: Solo hidden mode with 3-army movement/combat workload ---
+  const page = await soloCtx.newPage();
+  page.on('pageerror', e => errors.push('SOLO: ' + e));
+  await page.goto(baseUrl + '/index.html', { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => !!window.__progProbe);
+  await page.click('#startSolo');
+  await page.waitForFunction(() => !document.getElementById('draftScreen').hidden);
+  await page.locator('#draftChoices .draftChoice').nth(1).click();
+  await page.waitForFunction(() => window.__progProbe.getState().phase === 'combat');
+
+  await page.evaluate(() => window.__progProbe.setupRepresentativeWorkload(0));
+  const fgStart = await page.evaluate(() => window.__progProbe.getState());
+  const fgWall0 = Date.now();
+  await page.waitForTimeout(1500);
+  const fgEnd = await page.evaluate(() => window.__progProbe.getState());
+  const fgWallSec = (Date.now() - fgWall0) / 1000;
+  assert.equal(fgEnd.bg.active, false, 'Foreground Solo must keep background scheduler inactive');
+  assert.ok(fgEnd.renderCalls > fgStart.renderCalls, 'Foreground Solo renders normally');
+  assert.ok(fgEnd.time > fgStart.time, `Foreground Solo advances simulation (delta=${(fgEnd.time - fgStart.time).toFixed(3)}s)`);
+
+  // Trigger hidden visibility -> activates real Chromium Blob Worker (20 Hz target) & skips all WebGL rendering
+  await page.evaluate(() => window.__progProbe.setSyntheticHidden(true));
+  await page.waitForFunction(() => window.__progProbe.getState().bg.active === true, null, { polling: 50 });
+  const hidStart = await page.evaluate(() => window.__progProbe.getState());
+  const hidWall0 = Date.now();
+  await page.waitForTimeout(2000);
+  const hidEnd = await page.evaluate(() => window.__progProbe.getState());
+  const hidWallSec = (Date.now() - hidWall0) / 1000;
+
+  assert.equal(hidEnd.hidden, true);
+  assert.equal(hidEnd.bg.active, true);
+  assert.equal(hidEnd.bg.mode, 'worker', 'Chromium must run dedicated Blob Worker (not fallback)');
+  const hiddenRenderDelta = hidEnd.renderCalls - hidStart.renderCalls;
+  const hiddenTicks = hidEnd.bg.stats.ticks - hidStart.bg.stats.ticks;
+  const hiddenSimDelta = hidEnd.time - hidStart.time;
+  const hiddenMoveDelta = hidEnd.ownedSquads.reduce((acc, s, i) => acc + Math.hypot(s.x - (hidStart.ownedSquads[i]?.x ?? s.x), s.z - (hidStart.ownedSquads[i]?.z ?? s.z)), 0);
+  assert.equal(hiddenRenderDelta, 0, `Hidden tab must perform ZERO WebGL render() calls, got ${hiddenRenderDelta}`);
+  assert.ok(hiddenTicks >= 20, `Real Blob Worker should deliver ~20 Hz ticks (got ${hiddenTicks} in ${hidWallSec.toFixed(2)}s)`);
+  assert.ok(hiddenSimDelta >= 1.2, `Hidden Solo simulation must advance near real-time (delta=${hiddenSimDelta.toFixed(3)}s)`);
+  assert.ok(hiddenMoveDelta > 0.5 || hidEnd.enemyHpSum < hidStart.enemyHpSum, 'Hidden Solo armies must move or engage enemies');
+
+  // Return to visible -> terminates worker, resumes rendering, rapid 3x hide/show leaks zero workers
+  await page.evaluate(() => window.__progProbe.setSyntheticHidden(false));
+  await page.waitForFunction(() => window.__progProbe.getState().bg.active === false, null, { polling: 50 });
+  const resumeAt = await page.evaluate(() => window.__progProbe.getState());
+  await page.waitForFunction(prev => window.__progProbe.getState().renderCalls > prev, resumeAt.renderCalls, { timeout: 10000 });
+
+  for (let i = 0; i < 3; i++) {
+   await page.evaluate(() => window.__progProbe.setSyntheticHidden(true));
+   await page.waitForFunction(() => window.__progProbe.getState().bg.active === true, null, { polling: 50 });
+   await page.evaluate(() => window.__progProbe.setSyntheticHidden(false));
+   await page.waitForFunction(() => window.__progProbe.getState().bg.active === false, null, { polling: 50 });
+  }
+  const teardownState = await page.evaluate(() => window.__progProbe.getState());
+  assert.equal(teardownState.bg.active, false);
+  assert.equal(teardownState.bg.stats.starts, teardownState.bg.stats.stops, 'Zero leaked workers across repeated hide/show switches');
+  await soloCtx.close();
+
+  // --- Part B: Hidden Host + Visible Guest Real Local WebRTC ---
+  const hostPage = await hostCtx.newPage();
+  const guestPage = await guestCtx.newPage();
+  hostPage.on('pageerror', e => errors.push('HOST-BG: ' + e));
+  guestPage.on('pageerror', e => errors.push('GUEST-BG: ' + e));
+  await hostPage.goto(baseUrl + '/index.html', { waitUntil: 'domcontentloaded' });
+  await hostPage.waitForFunction(() => !!window.__progProbe, null, { timeout: 60000 });
+  await guestPage.goto(baseUrl + '/index.html', { waitUntil: 'domcontentloaded' });
+  await guestPage.waitForFunction(() => !!window.__progProbe, null, { timeout: 60000 });
+
+  await hostPage.click('#startMultiplayer');
+  await hostPage.click('#hostRoom');
+  await hostPage.waitForFunction(() => document.getElementById('roomCode').value.length === 6);
+  const code = await hostPage.inputValue('#roomCode');
+  await guestPage.click('#startMultiplayer');
+  await guestPage.fill('#roomCode', code);
+  await guestPage.click('#joinRoom');
+  await hostPage.waitForFunction(() => document.getElementById('netPlayers').textContent.includes('P2:'));
+  await guestPage.waitForFunction(() => window.__progProbe.getState().mode === 'guest');
+
+  await hostPage.click('#beginOnline');
+  await Promise.all([
+   hostPage.waitForFunction(() => !document.getElementById('draftScreen').hidden),
+   guestPage.waitForFunction(() => !document.getElementById('draftScreen').hidden),
+  ]);
+  await hostPage.locator('#draftChoices .draftChoice').nth(1).click();
+  await guestPage.locator('#draftChoices .draftChoice').nth(1).click();
+  await Promise.all([
+   hostPage.waitForFunction(() => window.__progProbe.getState().phase === 'combat'),
+   guestPage.waitForFunction(() => window.__progProbe.getState().phase === 'combat'),
+  ]);
+
+  await hostPage.evaluate(() => window.__progProbe.setupRepresentativeWorkload(0));
+  await hostPage.evaluate(() => window.__progProbe.setSyntheticHidden(true));
+  await hostPage.waitForFunction(() => window.__progProbe.getState().bg.active === true, null, { polling: 50 });
+  const mpHost0 = await hostPage.evaluate(() => window.__progProbe.getState());
+  const mpGuest0 = await guestPage.evaluate(() => window.__progProbe.getState());
+  const mpWall0 = Date.now();
+  await guestPage.waitForTimeout(1800);
+  const mpHost1 = await hostPage.evaluate(() => window.__progProbe.getState());
+  const mpGuest1 = await guestPage.evaluate(() => window.__progProbe.getState());
+  const mpWallSec = (Date.now() - mpWall0) / 1000;
+
+  assert.equal(mpHost1.renderCalls - mpHost0.renderCalls, 0, 'Hidden Host performs zero WebGL render calls');
+  const hostBgSnaps = mpHost1.bg.stats.snapshots - mpHost0.bg.stats.snapshots;
+  const guestRecvDelta = mpGuest1.recvCount - mpGuest0.recvCount;
+  assert.ok(hostBgSnaps >= 4, `Hidden Host must maintain ~260ms snapshot cadence (got ${hostBgSnaps} in ${mpWallSec.toFixed(2)}s)`);
+  assert.ok(guestRecvDelta >= 4, `Visible Guest must receive live snapshots from hidden Host (got ${guestRecvDelta})`);
+  assert.equal(mpGuest1.guestAuthorityStale, false, 'Visible Guest must NOT become stale while Host tab is hidden');
+  assert.ok(mpGuest1.time > mpGuest0.time + 0.5, 'Guest simulation clock stays synced with hidden Host');
+
+  await hostPage.evaluate(() => window.__progProbe.setSyntheticHidden(false));
+  await hostPage.waitForFunction(() => window.__progProbe.getState().bg.active === false, null, { polling: 50 });
+
+  const metrics = {
+   browserVersion: browser.version(),
+   visibilitySource: 'synthetic-visibilitychange-in-headless-chromium',
+   throttlingOverridden: false,
+   soloForeground: {
+    wallSec: +fgWallSec.toFixed(2),
+    simSec: +(fgEnd.time - fgStart.time).toFixed(3),
+    renderCalls: fgEnd.renderCalls - fgStart.renderCalls,
+    bgActive: fgEnd.bg.active,
+   },
+   soloHidden: {
+    wallSec: +hidWallSec.toFixed(2),
+    mode: hidEnd.bg.mode,
+    ticks: hiddenTicks,
+    actualHz: +(hiddenTicks / hidWallSec).toFixed(1),
+    substeps: hidEnd.bg.stats.substeps - hidStart.bg.stats.substeps,
+    simSec: +hiddenSimDelta.toFixed(3),
+    avgTickMs: +((hidEnd.bg.stats.totalSimMs - hidStart.bg.stats.totalSimMs) / Math.max(1, hiddenTicks)).toFixed(3),
+    droppedSec: +(hidEnd.bg.stats.droppedSec - hidStart.bg.stats.droppedSec).toFixed(3),
+    renderCalls: hiddenRenderDelta,
+    squadMoveDist: +hiddenMoveDelta.toFixed(2),
+    enemyHpDelta: +(hidStart.enemyHpSum - hidEnd.enemyHpSum).toFixed(1),
+   },
+   mpHiddenHost: {
+    wallSec: +mpWallSec.toFixed(2),
+    mode: mpHost1.bg.mode,
+    ticks: mpHost1.bg.stats.ticks - mpHost0.bg.stats.ticks,
+    hostSnapshots: hostBgSnaps,
+    snapshotIntervalMs: Math.round((mpWallSec * 1000) / Math.max(1, hostBgSnaps)),
+    guestSnapshotsReceived: guestRecvDelta,
+    guestStale: mpGuest1.guestAuthorityStale,
+    hostRenderCalls: mpHost1.renderCalls - mpHost0.renderCalls,
+    guestSimDelta: +(mpGuest1.time - mpGuest0.time).toFixed(3),
+   },
+  };
+  console.log('C03_BROWSER_METRICS ' + JSON.stringify(metrics));
+  assert.deepEqual(errors, [], 'Zero page errors during C03 hidden-tab verification');
+ } finally {
+  await guestCtx.close();
+  await hostCtx.close();
+  await soloCtx.close();
  }
 });

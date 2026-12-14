@@ -70,7 +70,7 @@ function collectNodeText(node) {
  return [node.textContent || '', node.innerHTML || '', ...(node.children || []).map(collectNodeText)].join(' ');
 }
 
-function createHarness({ withNetwork = false } = {}) {
+function createHarness({ withNetwork = false, withLoop = false, failWorker = false } = {}) {
  const elements = new Map();
  const storage = new Map();
  const sent = [];
@@ -78,6 +78,12 @@ function createHarness({ withNetwork = false } = {}) {
  const docListeners = new Map();
  const winListeners = new Map();
  const noop = () => {};
+ let nowMs = 1000;
+ let nextTimerId = 1;
+ const timers = new Map();
+ const workers = [];
+ const revokedUrls = [];
+ let renderCalls = 0, cameraCalls = 0, snapshotCalls = 0, rafCalls = 0;
  const $ = id => { if (!elements.has(id)) elements.set(id, makeNode(id)); return elements.get(id); };
  const addL = (m, t, fn) => { if (!m.has(t)) m.set(t, []); m.get(t).push(fn); };
  const fireL = (m, ev) => { for (const fn of m.get(ev.type) || []) fn(ev); };
@@ -105,15 +111,38 @@ function createHarness({ withNetwork = false } = {}) {
   removeEventListener: noop,
   dispatchEvent: ev => fireL(winListeners, ev),
   matchMedia: () => ({ matches: false, addEventListener: noop }),
-  requestAnimationFrame: () => 1, cancelAnimationFrame: noop, localStorage,
+  requestAnimationFrame: () => { rafCalls++; return rafCalls; }, cancelAnimationFrame: noop, localStorage,
  };
+ class MockWorker {
+  constructor(url) {
+   if (failWorker) throw new Error('CSP blocked blob worker');
+   this.url = url;
+   this.messages = [];
+   this.terminated = false;
+   this.onmessage = null;
+   this.onerror = null;
+   workers.push(this);
+  }
+  postMessage(msg) { this.messages.push(msg); }
+  terminate() { this.terminated = true; }
+  deliver(token) { if (!this.terminated && typeof this.onmessage === 'function') this.onmessage({ data: token }); }
+  fail() { if (typeof this.onerror === 'function') this.onerror(new Error('worker-runtime-error')); }
+ }
+ const mockSetTimeout = (fn, ms) => { const id = nextTimerId++; timers.set(id, { fn, ms, at: nowMs + (ms || 0) }); return id; };
+ const mockClearTimeout = id => { timers.delete(id); };
  const ctx = createContext({
   console, Math, Date, JSON, Object, Array, Map, Set, WeakMap, WeakSet, Number, String, Boolean, RegExp, Error, Promise,
   AbortController, Float32Array, Int32Array, Uint8Array, Uint16Array, Uint32Array,
-  setTimeout, clearTimeout, performance: { now: () => Date.now() },
+  setTimeout: withLoop ? mockSetTimeout : setTimeout,
+  clearTimeout: withLoop ? mockClearTimeout : clearTimeout,
+  requestAnimationFrame: () => { rafCalls++; return rafCalls; },
+  performance: { now: () => withLoop ? nowMs : Date.now() },
+  Blob: withLoop ? class MockBlob { constructor(parts, opts) { this.parts = parts; this.opts = opts; } } : Blob,
+  URL: withLoop ? { createObjectURL: () => `blob:bg-${workers.length + 1}`, revokeObjectURL: u => revokedUrls.push(u) } : URL,
+  Worker: withLoop ? MockWorker : undefined,
   window, document, localStorage, screen: { orientation: { type: 'landscape-primary', addEventListener: noop } },
   navigator: { userAgent: 'node', maxTouchPoints: 0 },
-  BUILD_MODE: 'online', BENCHMARK_BUILD: { commit: 'cam-prog-test', dirty: false, buildId: 'CAM-PROG-01-C02' },
+  BUILD_MODE: 'online', BENCHMARK_BUILD: { commit: 'cam-prog-test', dirty: false, buildId: 'CAM-PROG-01-C03' },
   $, canvas: $('canvas'), stage: $('stage'), gameRoot: $('gameRoot'), fxCtx: null,
   playableView: { left: 0, top: 0, w: 1280, h: 720 }, viewportNeedsMeasure: false,
   toastEl: $('toast'), toastTimeout: 0,
@@ -128,6 +157,7 @@ function createHarness({ withNetwork = false } = {}) {
   world: (x, y, z) => [x, y, z], terrain: () => 0, project: () => ({ x: 0, y: 0 }), pickTile: () => null, canvasPos: () => ({ x: 0, y: 0 }), draw: noop, cube: {},
   panCameraPixels: noop, zoomCameraAt: noop, turnCamera: noop, moveCameraKeys: noop, toggleCameraFollow: noop,
   centerCameraOnSquad: () => true, resize: noop, measurePlayableView: noop,
+  stepCameraFollow: () => { cameraCalls++; return true; },
   applySilhouetteRenderingMode: noop, applyRenderResolution: noop, setShadowsEnabled: noop,
   ceramicPortrait: () => '', blendHex: c => c, addRenderResolutionOptions: noop,
   tileCompressionAt: () => 0, tintGroundTile: noop, shouldDrawOwnedPath: () => true,
@@ -148,12 +178,13 @@ function createHarness({ withNetwork = false } = {}) {
   centerCameraOnTile: (x, z) => { cameraFocusCalls.push({ x, z }); return true; },
   cancelCameraCenter: noop, stopCameraFollow: noop,
   clearWalkingVisuals: noop, clearIndividualVisuals: noop, focusBattlefieldCanvas: noop,
-  render: noop, notify: noop, playSound: noop, lobbyButtons: noop,
+  render: () => { renderCalls++; }, notify: noop, playSound: noop, lobbyButtons: noop,
   p2pSend: (key, data, target) => { sent.push({ key, data, target }); return true; },
-  sendSnapshot: noop, publishSnapshot: () => true,
+  sendSnapshot: () => { snapshotCalls++; }, publishSnapshot: () => true,
   cancelSnapshotTransfers: noop, cancelSnapshotTransfer: noop,
   updateRosterAfterDeparture: noop, presentGuestAuthority: noop,
   netLabel: noop, leaveGuestRoom: noop, leaveLocal: noop,
+  rescueTrace: null, lastShadowCasterCount: 0,
   stopFailedFrame(c, a, e) { throw e || new Error(c); },
  });
  runInContext('var globalThis=this;let individualAnimationMode="warband-anchoring";let individualVisuals=new Map(),occupationAttacks=new Map(),occupationGuestStrikes=new WeakSet(),occupationGuestBattle=null;let individualVisualTime=null,individualVisualPhase=null,individualVisualBattle=null;', ctx);
@@ -163,13 +194,26 @@ function createHarness({ withNetwork = false } = {}) {
   runInContext(NETWORK_CODE.slice(NETWORK_CODE.indexOf('const startOnlineDraft=')), ctx);
   runInContext(`p2pSend = (key, data, target) => { __sent.push({ key, data, target }); return true; };`, Object.assign(ctx, { __sent: sent }));
  }
+ if (withLoop) {
+  const bootSrc = readEngine('08_game_loop_and_boot.part');
+  runInContext(bootSrc.slice(0, bootSrc.indexOf('window.__VEILWARDS_DEV__=')), ctx);
+  document.addEventListener('visibilitychange', () => runInContext('syncBackgroundSimulationScheduler();', ctx));
+ }
  runInContext('reset();syncDeveloperModeUI();', ctx);
  const plain = v => JSON.parse(JSON.stringify(v));
  const step = (sec, dt = 0.05) => {
   const n = Math.max(1, Math.round(sec / dt));
   for (let i = 0; i < n; i++) runInContext(`update(${dt});`, ctx);
  };
- return { ctx, $, storage, sent, cameraFocusCalls, window, document, plain, step, run: code => runInContext(code, ctx) };
+ return {
+  ctx, $, storage, sent, cameraFocusCalls, window, document, plain, step,
+  workers, timers, revokedUrls,
+  counters: () => ({ renderCalls, cameraCalls, snapshotCalls, rafCalls }),
+  advanceNow: ms => { nowMs += ms; return nowMs; },
+  now: () => nowMs,
+  runTimers: () => { for (const [id, t] of [...timers.entries()]) { if (t.at <= nowMs) { timers.delete(id); t.fn(); } } },
+  run: code => runInContext(code, ctx),
+ };
 }
 
 test('UI-SESSION-01: Developer Mode defaults OFF, hides dev/sandbox modes, persists in localStorage, and local Session Menu never pauses', () => {
@@ -589,7 +633,7 @@ test('CAM-PROG-01-C02 Top-Left HUD & Contextual Action Bar: logo/version, circul
  assert.equal(h.$('campaignTopHud').hidden, false);
  assert.equal(h.$('legacyTopHud').hidden, true);
  assert.equal(h.$('campaignPanel').hidden, true);
- assert.equal(h.$('campBrandVersion').textContent, 'CAM-PROG-01-C02');
+ assert.equal(h.$('campBrandVersion').textContent, 'CAM-PROG-01-C03');
 
  // Persistent battlefield name must NOT appear in normal top-left HUD
  const topHudText = collectNodeText(h.$('campaignTopHud'));
@@ -738,4 +782,185 @@ test('CAM-PROG-01-C02 Multiplayer Compatibility: CAMPAIGN_PROG_VERSION = 2 enfor
  h.run('registerHostPeer("c01-peer", { protocol: PROTOCOL, name: "C01Client", campaignRouteVersion: 1, campaignProgVersion: 1 });');
  const rej = h.sent.find(m => m.key === 'reject' && m.target === 'c01-peer');
  assert.ok(rej && rej.data.reason.includes('CAM-PROG-01-C02'), 'Host in normal Campaign must reject C01/legacy peer with clear CAM-PROG-01-C02 message');
+});
+
+test('CAM-PROG-01-C03 Hidden-Window Scheduler (Solo): lazy worker, zero hidden render, bounded catch-up, pause/menu/lab gating, stale tokens, teardown & CSP fallback', () => {
+ const h = createHarness({ withLoop: true });
+ // Menu phase when hidden -> NO worker created
+ h.document.hidden = true;
+ h.document.dispatchEvent({ type: 'visibilitychange' });
+ assert.equal(h.run('bgSim.active'), false, 'Menu must never start background worker');
+ assert.equal(h.workers.length, 0);
+ h.document.hidden = false;
+ h.document.dispatchEvent({ type: 'visibilitychange' });
+
+ // Start Solo Campaign combat and issue a real march order
+ h.run('startAct1CampaignDraft([0]); draftPick(0, "hero");');
+ assert.equal(h.run('action(state.squads[0].id, { type: "move", x: 14, z: 10 })'), true);
+ const startX = h.run('state.squads[0].x');
+ const startTime = h.run('state.time');
+ assert.equal(h.run('bgSim.active'), false, 'Foreground must never activate background worker');
+ assert.equal(h.workers.length, 0);
+
+ // Hide tab (focus-loss pause OFF) -> lazy Blob Worker created & armed with single 50ms wake
+ h.document.hidden = true;
+ h.document.dispatchEvent({ type: 'visibilitychange' });
+ assert.equal(h.run('bgSim.active'), true);
+ assert.equal(h.run('bgSim.mode'), 'worker');
+ assert.equal(h.workers.length, 1);
+ const w1 = h.workers[0];
+ assert.equal(w1.messages.length, 1);
+ assert.equal(w1.messages[0].op, 'arm');
+ assert.equal(w1.messages[0].ms, 50);
+ const tok1 = w1.messages[0].token;
+
+ // Deliver 20 ticks of 50ms (1.0s) -> army advances, ZERO render/camera calls, mutual exclusion with rAF drawFrame!
+ const cBefore = h.counters();
+ for (let i = 0; i < 20; i++) {
+  h.advanceNow(50);
+  w1.deliver(tok1);
+ }
+ // Even if browser fires rAF while hidden & bgSim.active, drawFrame must NOT double-step or render
+ h.run(`drawFrame(${h.now() + 50});`);
+ const cAfter = h.counters();
+ assert.equal(cAfter.renderCalls, cBefore.renderCalls, 'Zero hidden WebGL render() calls');
+ assert.equal(cAfter.cameraCalls, cBefore.cameraCalls, 'Zero hidden camera updates');
+ assert.ok(h.run('state.time') > startTime + 0.95, 'Hidden Solo simulation advances cleanly');
+ assert.ok(h.run('state.squads[0].x') > startX + 0.5, 'Ordered army actually moves while hidden');
+
+ // Long suspension (5.0s elapsed) -> strictly capped to 0.25s catch-up (5 substeps), excess dropped, no burst!
+ const timePreSuspend = h.run('state.time');
+ h.advanceNow(5000);
+ w1.deliver(tok1);
+ const simAdvanced = h.run('state.time') - timePreSuspend;
+ assert.ok(simAdvanced <= 0.251 && simAdvanced >= 0.249, `Catch-up must cap at 0.25s, got ${simAdvanced}`);
+ assert.ok(h.run('bgSim.stats.droppedSec') >= 4.7, 'Excess suspension time must be dropped, not queued');
+
+ // Return to visible -> terminates worker, revokes Blob URL, ignores stale queued token, rebases lastTime cleanly!
+ h.document.hidden = false;
+ h.document.dispatchEvent({ type: 'visibilitychange' });
+ assert.equal(h.run('bgSim.active'), false);
+ assert.equal(w1.terminated, true, 'Worker must be terminated on visible return');
+ assert.equal(h.revokedUrls.length, 1, 'Blob URL must be revoked on teardown');
+ const timeAtReturn = h.run('state.time');
+ w1.deliver(tok1); // Stale message must be ignored
+ assert.equal(h.run('state.time'), timeAtReturn);
+ // First visible drawFrame after return must not produce a burst
+ h.run(`drawFrame(${h.now()});`);
+ assert.equal(h.run('state.time'), timeAtReturn, 'Rebased resume frame produces zero burst');
+
+ // Solo focus-loss pause ON and manual pause -> NO unauthorized simulation while hidden!
+ h.run('setPauseOnBlurEnabled(true);');
+ h.document.hidden = true;
+ h.document.dispatchEvent({ type: 'visibilitychange' });
+ assert.equal(h.run('state.paused'), true);
+ assert.equal(h.run('bgSim.active'), false, 'Paused Solo must not run background ticker');
+ h.document.hidden = false;
+ h.document.dispatchEvent({ type: 'visibilitychange' });
+ assert.equal(h.run('state.paused'), false, 'Focus-loss ON resumes focus-induced pause');
+
+ // Manual pause preserved across hide/show and never runs background ticker
+ h.run('setPauseOnBlurEnabled(false); state.paused = true;');
+ h.document.hidden = true;
+ h.document.dispatchEvent({ type: 'visibilitychange' });
+ assert.equal(h.run('bgSim.active'), false, 'Manually paused Solo must not start background ticker');
+ h.document.hidden = false;
+ h.document.dispatchEvent({ type: 'visibilitychange' });
+ assert.equal(h.run('state.paused'), true, 'Manual pause preserved after hide/show');
+ h.run('state.paused = false;');
+
+ // Performance Lab (benchmarkRun) & reset() & fatal teardown prevent background worker leaks
+ h.run('benchmarkRun = { active: true };');
+ h.document.hidden = true;
+ h.document.dispatchEvent({ type: 'visibilitychange' });
+ assert.equal(h.run('bgSim.active'), false, 'Performance Lab must never activate background scheduler');
+ h.run('benchmarkRun = null; syncBackgroundSimulationScheduler();');
+ assert.equal(h.run('bgSim.active'), true);
+ const w2 = h.workers[h.workers.length - 1];
+ h.run('reset();');
+ assert.equal(h.run('bgSim.active'), false, 'reset() must tear down active background worker');
+ assert.equal(w2.terminated, true);
+ assert.equal(h.workers.every(w => w.terminated), true, 'Zero leaked workers after rapid cycles & reset');
+
+ // Worker failure (CSP throw) -> bounded 100ms degraded fallback with zero retry storm
+ const fb = createHarness({ withLoop: true, failWorker: true });
+ fb.run('startAct1CampaignDraft([0]); draftPick(0, "hero");');
+ fb.document.hidden = true;
+ fb.document.dispatchEvent({ type: 'visibilitychange' });
+ assert.equal(fb.run('bgSim.active'), true);
+ assert.equal(fb.run('bgSim.mode'), 'fallback');
+ assert.equal(fb.run('bgSim.workerFailed'), true);
+ assert.equal(fb.run('bgSim.stats.fallbackActivations'), 1);
+ assert.equal(fb.timers.size, 1, 'At most one chained fallback timer scheduled');
+ const t0 = fb.run('state.time');
+ fb.advanceNow(100);
+ fb.runTimers();
+ assert.ok(fb.run('state.time') > t0 + 0.09, 'Fallback timer advances simulation cleanly');
+ assert.equal(fb.timers.size, 1, 'Re-arms single fallback timer after tick');
+ fb.document.hidden = false;
+ fb.document.dispatchEvent({ type: 'visibilitychange' });
+ assert.equal(fb.run('bgSim.active'), false);
+ assert.equal(fb.timers.size, 0, 'Fallback timer cleared cleanly on visible return');
+});
+
+test('CAM-PROG-01-C03 Hidden Multiplayer Continuity: Host snapshots + real-time 30s route countdown + paused Host keepalive + Guest non-authoritative maintenance', () => {
+ // 1) Hidden Host advances authority, publishes ~260ms snapshots, and resolves real-time route countdown once
+ const host = createHarness({ withLoop: true });
+ host.run('net.mode="host"; net.lastSend=0; startAct1CampaignDraft([0, 1], { allowHost: true }); draftPick(0, "hero"); draftPick(1, "hero");');
+ host.run('action(state.squads[0].id, { type: "move", x: 18, z: 10 });');
+ host.document.hidden = true;
+ host.document.dispatchEvent({ type: 'visibilitychange' });
+ assert.equal(host.run('bgSim.active'), true);
+ const wHost = host.workers[0];
+ const tok = wHost.messages[0].token;
+ const snapBefore = host.counters().snapshotCalls;
+ for (let i = 0; i < 12; i++) { // 600ms wall time -> >= 2 periodic snapshots at ~260ms cadence
+  host.advanceNow(50);
+  wHost.deliver(tok);
+ }
+ assert.ok(host.counters().snapshotCalls - snapBefore >= 2, `Hidden Host must maintain ~260ms snapshot cadence, got ${host.counters().snapshotCalls - snapBefore}`);
+
+ // Hidden Host manually paused: NO combat time advance, STILL sends keepalive snapshots!
+ host.run('state.paused = true; syncBackgroundSimulationScheduler();');
+ assert.equal(host.run('bgSim.active'), true, 'Paused Host still keeps network maintenance active while hidden');
+ const pausedTime = host.run('state.time');
+ const snapPausedBefore = host.counters().snapshotCalls;
+ for (let i = 0; i < 6; i++) { host.advanceNow(50); wHost.deliver(tok); }
+ assert.equal(host.run('state.time'), pausedTime, 'Paused hidden Host must not advance combat time');
+ assert.ok(host.counters().snapshotCalls > snapPausedBefore, 'Paused hidden Host continues snapshot keepalive');
+
+ // Hidden Host during Route Selection collective pause: real-time 30s countdown resolves ONCE without stepping combat!
+ host.run('state.paused = false; openCampaignRouteSelection("beachhead", campaignNodeSpec("beachhead").outgoingRoutes); submitCampaignRouteVote(0, "wilderness_a");');
+ assert.equal(host.run('isCampaignRouteSelectionPaused()'), true);
+ const timeAtVote = host.run('state.time');
+ for (let i = 0; i < 31; i++) { // 31s wall time in 1s chunks -> resolves 30s route countdown cleanly!
+  host.advanceNow(1000);
+  wHost.deliver(tok);
+ }
+ assert.equal(host.run('isCampaignRouteSelectionPaused()'), false, 'Hidden Host must resolve 30s route countdown on real-time deadline');
+ assert.equal(host.run('act1Campaign.committedRoutes.beachhead.chosenNodeId'), 'wilderness_a');
+ assert.ok(host.run('state.time') <= timeAtVote + 0.3, 'Route vote resolution must not burst pre-resolution combat time');
+ host.document.hidden = false;
+ host.document.dispatchEvent({ type: 'visibilitychange' });
+ assert.equal(wHost.terminated, true);
+
+ // 2) Hidden Guest: NEVER runs authoritative update(), only services ping / staleness maintenance
+ const guest = createHarness({ withLoop: true });
+ guest.run('net.mode="host"; startAct1CampaignDraft([0, 1], { allowHost: true }); draftPick(0, "hero"); draftPick(1, "hero");');
+ guest.run('net.mode="guest"; net.slot=1; net.hostPeer="host-p"; net.lastPing=0; net.guestConnectedAt=0; net.lastReceive=performance.now();');
+ const guestTimeBefore = guest.run('state.time');
+ guest.sent.length = 0;
+ guest.document.hidden = true;
+ guest.document.dispatchEvent({ type: 'visibilitychange' });
+ assert.equal(guest.run('bgSim.active'), true);
+ const wGuest = guest.workers[0];
+ const gTok = wGuest.messages[0].token;
+ guest.advanceNow(2200);
+ wGuest.deliver(gTok);
+ assert.equal(guest.run('state.time'), guestTimeBefore, 'Hidden Guest must NEVER advance authoritative simulation');
+ assert.ok(guest.sent.some(m => m.key === 'ping' && m.target === 'host-p'), 'Hidden Guest services periodic ping maintenance');
+ assert.equal(guest.counters().renderCalls, 0, 'Hidden Guest performs zero rendering');
+ guest.document.hidden = false;
+ guest.document.dispatchEvent({ type: 'visibilitychange' });
+ assert.equal(wGuest.terminated, true);
 });

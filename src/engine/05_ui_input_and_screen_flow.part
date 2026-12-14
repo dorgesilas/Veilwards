@@ -2079,9 +2079,13 @@ function handleWindowFocusLoss(reason='blur'){
   if(typeof syncCampaignPauseAndSpeed==='function')syncCampaignPauseAndSpeed();
   dirty=true;syncHUD();
  }
+ if(typeof syncBackgroundSimulationScheduler==='function')syncBackgroundSimulationScheduler();
 }
 function handleWindowFocusGain(reason='focus'){
- if(!focusLossAutoPaused)return;
+ if(!focusLossAutoPaused){
+  if(typeof syncBackgroundSimulationScheduler==='function')syncBackgroundSimulationScheduler();
+  return;
+ }
  focusLossAutoPaused=false;
  // Only resume a focus-induced pause; never clear manual or collective route pauses.
  if(net.mode==='solo'&&state?.phase==='combat'&&!state.ended&&state.paused&&
@@ -2090,6 +2094,7 @@ function handleWindowFocusGain(reason='focus'){
   if(typeof syncCampaignPauseAndSpeed==='function')syncCampaignPauseAndSpeed();
   dirty=true;syncHUD();
  }
+ if(typeof syncBackgroundSimulationScheduler==='function')syncBackgroundSimulationScheduler();
 }
 window.addEventListener('focus',()=>handleWindowFocusGain('focus'));
 if(typeof document!=='undefined'&&typeof document.addEventListener==='function'){
@@ -2104,6 +2109,7 @@ $('pauseBtn').onclick=localMutationHandler('local-pause',()=>{if(net.mode==='gue
   for(const session of heroFocusSessions.values())clearHeroFocusInput(session);
  }
  if(typeof syncCampaignPauseAndSpeed==='function')syncCampaignPauseAndSpeed();
+ if(typeof syncBackgroundSimulationScheduler==='function')syncBackgroundSimulationScheduler();
  dirty=true;syncHUD();});
 $('speedBtn').onclick=localMutationHandler('local-speed',()=>{if(net.mode==='guest'||battlefieldRecoveryPaused()||(typeof isCampaignRouteSelectionPaused==='function'&&isCampaignRouteSelectionPaused())||state.phase!=='combat')return;state.speed=state.speed===1?2:1;if(typeof syncCampaignPauseAndSpeed==='function')syncCampaignPauseAndSpeed();syncHUD();});
 $('resetBtn').onclick=()=>{

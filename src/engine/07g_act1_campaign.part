@@ -4313,6 +4313,7 @@ function renderCampaignLocalOverlays(force=false){
  }
 
  function syncCampaignLocalOverlays(justClaimedReward=false){
+  if(typeof document!=='undefined'&&document.hidden)return;
   if(!isCampaignNormalMode()||state?.phase!=='combat'||state.ended){
    renderCampaignActionBar();
    return;
@@ -4719,7 +4720,7 @@ function renderCampaignTopHud(){
    hud.addEventListener?.(ev,stopEvt,{passive:ev==='touchstart'});
   }
  }
- const buildId=(typeof BENCHMARK_BUILD!=='undefined'&&BENCHMARK_BUILD?.buildId)?BENCHMARK_BUILD.buildId:'CAM-PROG-01-C02';
+ const buildId=(typeof BENCHMARK_BUILD!=='undefined'&&BENCHMARK_BUILD?.buildId)?BENCHMARK_BUILD.buildId:'CAM-PROG-01-C03';
  const pc=state.pointControl;
  const isCrystal=!pc?.objectives?.length||pc.objectiveType==='crystal';
  const objSnap=isCrystal
