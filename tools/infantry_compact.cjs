@@ -2,13 +2,14 @@
 const fs=require('node:fs'),vm=require('node:vm'),T=require('three'),assert=require('node:assert/strict');
 const read=f=>fs.readFileSync('src/experiments/infantry/'+f,'utf8');
 const model=JSON.parse(read('c02/soldier.json')),base=model.parts,old=base.slice(),next=base.slice();
+const p05=process.argv.includes('--p05');
 const common=read('infantry.part'),matrices=[];
 const env=vm.createContext({infantryChoice:'equipped',clamp:(x,l,h)=>Math.max(l,Math.min(h,x)),
  submitInfantry(style,i,x,y,z,k,angle,pitch,outline,roll){
   matrices[i]=new T.Matrix4().compose(new T.Vector3(x,y,z),
    new T.Quaternion().setFromEuler(new T.Euler(pitch,angle,roll,'YXZ')),new T.Vector3(k,k,k));
  }});
-vm.runInContext([read('p04/refinement.part'),read('p04c01/compact.part'),
+vm.runInContext([read('p05/silhouette.part'),read('p04/refinement.part'),read('p04c01/compact.part'),
  common.slice(common.indexOf('function infantryFloor'),common.indexOf('function drawInfantry')),
  read('c02/pose.part'),read('p02/equipped.part'),'this.hand=equippedGrip;'].join('\n'),env);
 const report={legs:[],scales:{},maxSupportDelta:0,hipUnchanged:true};
@@ -20,12 +21,14 @@ function dimensions(p){
   toe:Math.max(...boot.map(r=>r[2])),support:p.sole.length};
 }
 for(const i of [1,3]){
- const p=old[i]=env.refineLowerLeg(base[i]),q=next[i]=env.compactLowerLeg(p);
+ const refined=env.refineLowerLeg(base[i]),compact=env.compactLowerLeg(refined);
+ const p=old[i]=p05?compact:refined,q=next[i]=p05?env.slenderLeg(compact):compact;
  const r={index:i,before:dimensions(p),after:dimensions(q),pitchSamples:0,minFaceDot:1,error:0};
  assert.equal(p.indices,q.indices);assert.equal(p.pivot,q.pivot);
  assert.ok(Math.abs(r.before.leg-r.after.leg)<1e-6);
  for(let j=0;j<p.records.length;j++){
   const a=p.records[j],b=q.records[j];
+  if(p05)assert.equal(a[1],b[1]);
   if(a[1]+p.pivot[1]>=.20)assert.equal(a,b);
   assert.deepEqual(Array.from(a.slice(6)),Array.from(b.slice(6)));
   assert.ok(Math.abs(Math.hypot(...b.slice(3,6))-1)<1e-4);
@@ -52,7 +55,7 @@ for(const scale of [1.06,1.14,1.22]){
  const r=report.scales[scale]={samples:0,worstSocket:0,xDrift:0,forward:0,lowest:Infinity,rootDelta:0,shoulderInside:0};
  const right=new T.Vector3(0,1,0);
  function pose(compact,type,a,g,phase,swing){
-  const p=env.drawFigurine({compact,parts:compact?next:old},0,0,0,.515,a,g,phase,{swing},false,type,0);
+  const p=env.drawFigurine({compact:compact||p05,parts:compact?next:old},0,0,0,.515,a,g,phase,{swing},false,type,0);
   const socket=new T.Vector3(p.x,p.y,p.z).multiplyScalar(.515).applyAxisAngle(right,a);
   const error=socket.distanceTo(point(env.hand[type]).applyMatrix4(matrices[2]));
   r.worstSocket=Math.max(r.worstSocket,error);assert.ok(error<1e-6);

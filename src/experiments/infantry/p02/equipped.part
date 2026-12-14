@@ -1,7 +1,8 @@
 // Only the static torso varies. Reuse the original four limb geometries and all instance pools.
 const equippedTorsos=new Map();
-function equippedTorso(type){
- const hat=infantryHat==='class'?(type==='vanguard'?'nasal':'brim'):infantryHat;
+function equippedTorso(type,silhouette=false){
+ let hat=infantryHat==='class'?(type==='vanguard'?'nasal':type==='archer'?'hood':'brim'):infantryHat;
+ if(silhouette&&type==='vanguard'&&hat==='nasal')hat='tall';
  if(!roundedInfantry&&!extendedHem&&hat==='none')return infantryGeometries.c02[0];
  const key=hat+'/'+extendedHem+'/'+roundedInfantry;
  if(!equippedTorsos.has(key)){
@@ -10,10 +11,16 @@ function equippedTorso(type){
   if(roundedInfantry)for(const [i,...v] of roundEdits.head)records[i]=v.concat(records[i].slice(6));
   let indices=body.indices;
   if(hat!=='none'){
-   const cap=infantryKit.helmets[hat];
+   const model=hat==='tall'?'nasal':hat;
+   let cap;
+   if(model==='hood')cap=clothHood();
+   else{
+    cap=infantryKit.helmets[model];
+    if(roundedInfantry)cap={...cap,records:roundEdits[model].map((v,i)=>v.concat(cap.records[i].slice(6)))};
+    if(hat==='tall')cap=tallCrown(cap);
+   }
    indices=indices.concat(cap.indices.map(i=>i+records.length));
-   if(roundedInfantry)roundEdits[hat].forEach((v,i)=>records.push(v.concat(cap.records[i].slice(6))));
-   else records.push(...cap.records);
+   records.push(...cap.records);
   }
   const [part]=infantryGeometry({...source,parts:[{...body,records,indices}]});
   equippedTorsos.set(key,part);

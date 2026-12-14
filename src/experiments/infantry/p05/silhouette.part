@@ -1,0 +1,86 @@
+// P05 is a local finish. Y is vertical in the renderer, including hip-local records.
+let silhouetteFinish=true;
+function slenderLeg(part){
+ const records=part.records.map(v=>{
+  const [x,y,z]=v,h=y+part.pivot[1];
+  if(h>=.20)return v;
+  const w=h<.09?.76:.78,d=h<.09?.75:.78;
+  const nx=v[3]/w,ny=v[4],nz=v[5]/d,n=Math.hypot(nx,ny,nz);
+  return [x*w,y,z*d,nx/n,ny/n,nz/n,...v.slice(6)];
+ });
+ const sole=[];
+ for(const v of records)if(v[1]+part.pivot[1]<.09){
+  const p=v.slice(0,3).map(Math.fround);
+  if(!sole.some(q=>q.every((x,i)=>x===p[i])))sole.push(p);
+ }
+ return {...part,records,sole};
+}
+
+// The metal and cloth caps are faceted. Recalculate lighting from the actual
+// faces, retaining the source orientation even on double-sided geometry.
+function capNormal(a,b,c){
+ const u=new THREE.Vector3().fromArray(b).sub(new THREE.Vector3().fromArray(a));
+ const v=new THREE.Vector3().fromArray(c).sub(new THREE.Vector3().fromArray(a));
+ return u.cross(v).normalize().toArray();
+}
+function tallCrown(cap){
+ const records=cap.records.map(v=>{
+  const [x,y,z]=v;
+  // Only the two upper rings and summit move. The P02 head toggle has
+  // different ring radii, so preserve the old rim and guard in that mode too.
+  if(y<.44)return v.slice();
+  const upper=y>.48,top=y>.54||(!x&&!z);
+  const factor=top?1:(upper?.143:.171)/Math.hypot(x,z/.99);
+  return [x*factor,top?.653:upper?.632:.593,z*factor,...v.slice(3)];
+ });
+ for(let i=0;i<300;i+=3){
+  const tri=cap.indices.slice(i,i+3).map(j=>records[j]);
+  const n=capNormal(...tri);
+  if(n.reduce((s,x,j)=>s+x*tri[0][3+j],0)<0)for(let j=0;j<3;j++)n[j]*=-1;
+  for(const v of tri)v.splice(3,3,...n);
+ }
+ return {records,indices:cap.indices};
+}
+
+// Loops run around the exposed face, then over the crown and down the back.
+// Seat the return inside the head, extend the lower edge onto the shoulders.
+// Use only uniform main/dark/light. The porcelain face keeps its own role.
+function clothHood(){
+ const records=[],indices=[],rings=[],count=12;
+ function ring(width,up,down,depth,slope,point=0){
+  const row=[];
+  for(let i=0;i<count;i++){
+   const a=i*2*Math.PI/count,x=Math.cos(a),y=Math.sin(a);
+   row.push([width*x,.321+(y>0?up:down)*y+point*Math.max(0,y)**8,depth+slope*y]);
+  }
+  rings.push(row);
+ }
+ ring(.098,.084,.072,.020,0);
+ ring(.117,.111,.092,.144,.017);
+ ring(.135,.128,.114,.155,.018);
+ ring(.179,.164,.166,.083,.033,.019);
+ ring(.199,.191,.191,-.028,.018,.031);
+ ring(.161,.153,.163,-.151,-.009,.024);
+ ring(.092,.078,.088,-.201,-.014);
+ function face(a,b,c,shade,shared=null){
+  const n=capNormal(a,b,c);
+  for(const v of [a,b,c]){
+   if(shared?.has(v)){indices.push(shared.get(v));continue;}
+   shared?.set(v,records.length);
+   indices.push(records.length);
+   const value=shade===1?.55:1;
+   records.push([...v,...n,value,value,value,1,shade]);
+  }
+ }
+ for(let i=0;i<count;i++){
+  const j=(i+1)%count;
+  for(let k=1;k<rings.length;k++){
+   const a=rings[k-1],b=rings[k],shade=k===1?1:k===2?2:0;
+   const patch=new Map();
+   face(a[i],b[i],b[j],shade,patch);face(a[i],b[j],a[j],shade,patch);
+  }
+  face([0,.321,.020],rings[0][i],rings[0][j],1);
+  face([0,.321,-.216],rings[6][j],rings[6][i],0);
+ }
+ return {records,indices};
+}

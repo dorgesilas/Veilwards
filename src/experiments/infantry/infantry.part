@@ -38,6 +38,9 @@ const refinedParts=infantryGeometries.c02.slice();
 const compactParts=refinedParts.slice();
 [compactParts[1],compactParts[3]]=infantryGeometry({...infantryModels.c02,
  parts:[1,3].map(i=>compactLowerLeg(refineLowerLeg(infantryModels.c02.parts[i])))});
+const slenderParts=compactParts.slice();
+[slenderParts[1],slenderParts[3]]=infantryGeometry({...infantryModels.c02,
+ parts:[1,3].map(i=>slenderLeg(compactLowerLeg(refineLowerLeg(infantryModels.c02.parts[i]))))});
 let infantryParts=refinedParts;
 // One set of shared geometry. Resolve palettes once per visible style per frame.
 // The vertex shader evaluates the existing four paint bands in world orientation.
@@ -71,8 +74,9 @@ function infantryPalette(type,archetype,owner,materials,appearance,flash,robe,tr
  if(style.frame!==infantryFrame){
   style.frame=infantryFrame;
   style.compact=compactFinish&&infantryChoice==='equipped'&&archetype==='regiment';
-  style.parts=style.compact?compactParts:infantryParts;
-  style.torso=infantryChoice==='equipped'?equippedTorso(type):infantryParts[0];
+  const silhouette=style.compact&&silhouetteFinish;
+  style.parts=silhouette?slenderParts:style.compact?compactParts:infantryParts;
+  style.torso=infantryChoice==='equipped'?equippedTorso(type,silhouette):infantryParts[0];
   const colors=['#ffffff',robe,trim,mantle,porcelain,porcelain,porcelain,
    '#91a6b2','#516776','#c3d2d6'];
   for(let i=1;i<colors.length;i++){

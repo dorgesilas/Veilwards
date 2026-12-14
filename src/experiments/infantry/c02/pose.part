@@ -13,6 +13,7 @@ function figurinePose(type,motion,phase,gesture){
   lanceTilt:.055+.026*wave+1.40*reach+.42*load,lanceGrip:.355
  };
 }
+const bowMitt=[.138,-.236,-.002];
 function drawFigurine(style,x,y,z,base,angle,motion,phase,gesture,outline,type,hop){
  const equipped=infantryChoice==='equipped',parts=style?.parts??infantryParts;
  // Build the exact stable locomotion pose first. The new cue never enters
@@ -20,7 +21,13 @@ function drawFigurine(style,x,y,z,base,angle,motion,phase,gesture,outline,type,h
  const forward=equipped&&style?.compact&&type==='vanguard'&&vanguardCarry==='stable';
  const stroke=forward?null:gesture;
  const pose=figurinePose(type,motion,phase,stroke);
- if(equipped)applyEquipmentCarry(pose,type,motion,phase,stroke);
+ const bow=equipped&&type==='archer';
+ if(bow){
+  // Bow is on the positive-X side in the procedural model. The free mitt
+  // carries it here. Leave the other sleeve on the ordinary gait.
+  pose.heldPitch=pose.freePitch;pose.heldRoll=-pose.freeRoll;
+  pose.freePitch=-1.69;pose.freeRoll=.25;
+ }else if(equipped)applyEquipmentCarry(pose,type,motion,phase,stroke);
  const signal=forward?clamp(gesture?.swing||0,0,1):0;
  const cue=signal*signal*(3-2*signal);
  pose.lean+=.09*cue;
@@ -30,7 +37,8 @@ function drawFigurine(style,x,y,z,base,angle,motion,phase,gesture,outline,type,h
  const root=hop/k-floor,hip=parts[1].pivot[1];
  const co=Math.cos(angle),si=Math.sin(angle),ct=Math.cos(lean),st=Math.sin(lean);
  for(let i=0;i<5;i++){
-  const {pivot}=parts[i],grip=equipped&&i===2?equippedGrip[type]:parts[i].grip;
+  const {pivot}=parts[i],grip=bow?(i===4?bowMitt:null):
+   equipped&&i===2?equippedGrip[type]:parts[i].grip;
   const upper=i===0||i===2||i===4;
   const pitch=i===0?lean:i===1?leg:i===3?-leg:i===2?pose.heldPitch:pose.freePitch;
   const roll=i===2?pose.heldRoll:i===4?pose.freeRoll:0;
