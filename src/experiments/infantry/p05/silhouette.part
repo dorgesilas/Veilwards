@@ -31,7 +31,7 @@ function tallCrown(cap){
   if(y<.44)return v.slice();
   const upper=y>.48,top=y>.54||(!x&&!z);
   const factor=top?1:(upper?.143:.171)/Math.hypot(x,z/.99);
-  return [x*factor,top?.653:upper?.632:.593,z*factor,...v.slice(3)];
+  return [x*factor,top?.600:upper?.580:.542,z*factor,...v.slice(3)];
  });
  for(let i=0;i<300;i+=3){
   const tri=cap.indices.slice(i,i+3).map(j=>records[j]);
