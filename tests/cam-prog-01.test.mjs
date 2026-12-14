@@ -74,16 +74,23 @@ function createHarness({ withNetwork = false } = {}) {
  const elements = new Map();
  const storage = new Map();
  const sent = [];
+ const cameraFocusCalls = [];
+ const docListeners = new Map();
+ const winListeners = new Map();
  const noop = () => {};
  const $ = id => { if (!elements.has(id)) elements.set(id, makeNode(id)); return elements.get(id); };
+ const addL = (m, t, fn) => { if (!m.has(t)) m.set(t, []); m.get(t).push(fn); };
+ const fireL = (m, ev) => { for (const fn of m.get(ev.type) || []) fn(ev); };
  const document = {
-  hidden: false, activeElement: null, pointerLockElement: null, fullscreenElement: null,
+  hidden: false, visibilityState: 'visible', activeElement: null, pointerLockElement: null, fullscreenElement: null,
   body: makeNode('body', 'BODY'), documentElement: makeNode('html', 'HTML'),
   getElementById: $, elementFromPoint: () => $('canvas'),
   createElement: tag => makeNode('', tag || 'DIV'),
   createElementNS: (_ns, tag) => makeNode('', tag || 'SVG'),
   querySelector: () => makeNode(), querySelectorAll: () => [],
-  addEventListener: noop, removeEventListener: noop,
+  addEventListener: (t, fn) => addL(docListeners, t, fn),
+  removeEventListener: noop,
+  dispatchEvent: ev => fireL(docListeners, ev),
   exitPointerLock: noop, exitFullscreen: noop,
  };
  const localStorage = {
@@ -94,7 +101,9 @@ function createHarness({ withNetwork = false } = {}) {
  const window = {
   innerWidth: 1280, innerHeight: 720, devicePixelRatio: 1,
   location: { search: '', hash: '', href: 'http://localhost/' },
-  addEventListener: noop, removeEventListener: noop,
+  addEventListener: (t, fn) => addL(winListeners, t, fn),
+  removeEventListener: noop,
+  dispatchEvent: ev => fireL(winListeners, ev),
   matchMedia: () => ({ matches: false, addEventListener: noop }),
   requestAnimationFrame: () => 1, cancelAnimationFrame: noop, localStorage,
  };
@@ -104,7 +113,7 @@ function createHarness({ withNetwork = false } = {}) {
   setTimeout, clearTimeout, performance: { now: () => Date.now() },
   window, document, localStorage, screen: { orientation: { type: 'landscape-primary', addEventListener: noop } },
   navigator: { userAgent: 'node', maxTouchPoints: 0 },
-  BUILD_MODE: 'online', BENCHMARK_BUILD: { commit: 'cam-prog-test', dirty: false, buildId: 'CAM-PROG-01-C01' },
+  BUILD_MODE: 'online', BENCHMARK_BUILD: { commit: 'cam-prog-test', dirty: false, buildId: 'CAM-PROG-01-C02' },
   $, canvas: $('canvas'), stage: $('stage'), gameRoot: $('gameRoot'), fxCtx: null,
   playableView: { left: 0, top: 0, w: 1280, h: 720 }, viewportNeedsMeasure: false,
   toastEl: $('toast'), toastTimeout: 0,
@@ -135,7 +144,9 @@ function createHarness({ withNetwork = false } = {}) {
    if (!m) return;
    activeMapId = m.id; W = m.width; H = m.height; MAP_CENTER = m.center; CRYSTAL_TILE = m.crystalTile; obstacles = m.obstacles; heights = m.heights;
   },
-  updateCameraPose: noop, resetCameraView: noop, centerCameraOnTile: noop, cancelCameraCenter: noop, stopCameraFollow: noop,
+  updateCameraPose: noop, resetCameraView: noop,
+  centerCameraOnTile: (x, z) => { cameraFocusCalls.push({ x, z }); return true; },
+  cancelCameraCenter: noop, stopCameraFollow: noop,
   clearWalkingVisuals: noop, clearIndividualVisuals: noop, focusBattlefieldCanvas: noop,
   render: noop, notify: noop, playSound: noop, lobbyButtons: noop,
   p2pSend: (key, data, target) => { sent.push({ key, data, target }); return true; },
@@ -158,7 +169,7 @@ function createHarness({ withNetwork = false } = {}) {
   const n = Math.max(1, Math.round(sec / dt));
   for (let i = 0; i < n; i++) runInContext(`update(${dt});`, ctx);
  };
- return { ctx, $, storage, sent, plain, step, run: code => runInContext(code, ctx) };
+ return { ctx, $, storage, sent, cameraFocusCalls, window, document, plain, step, run: code => runInContext(code, ctx) };
 }
 
 test('UI-SESSION-01: Developer Mode defaults OFF, hides dev/sandbox modes, persists in localStorage, and local Session Menu never pauses', () => {
@@ -251,49 +262,69 @@ test('CAM-PROG-01 Opening Draft: Solo (all 3 archetypes), Beachhead staging spaw
  assert.equal(dep.run('usedSlots(0)'), 1);
 });
 
-test('CAM-PROG-01 Physical 2s Channeling: non-pausing, no multi-army speedup, combat-tolerant, dismiss/reopen, leave reset', () => {
+test('CAM-PROG-01-C02 Immediate Physical Presence: zero 2s delay, co-located Beachhead extraction button-only, first-entry auto-open on standalone camp & reward, modal non-consumption, leave reset', () => {
  const h = createHarness();
  h.run('startAct1CampaignDraft([0]); draftPick(0, "hero");');
- // Add a second army to verify multiple armies do NOT accelerate channeling
+ // Add a second army on Beachhead co-located Landing Extraction / Landing Camp (4, 10) while taking combat damage
  h.run('act1Campaign.walletByOwner[0] = 30; recruit(0, "hero", "vanguard", { position: { x: 4, z: 10 } });');
- // Place both armies onto Beachhead Landing Camp (4, 10) while actively taking damage / in combat
  h.run('for (const s of state.squads) { s.x = 4; s.z = 10; s.lastCombatAt = state.time; s.hp = Math.max(1, s.hp - 10); }');
 
- h.step(1.0);
- const mid = h.plain(h.run('act1Campaign.channelsByOwner[0]'));
- assert.equal(mid.zoneId, 'bh-mil');
- assert.ok(mid.elapsed >= 0.9 && mid.elapsed < 1.3, `2 armies must not accelerate channel (elapsed=${mid.elapsed})`);
- assert.equal(mid.completed, false);
- assert.equal(h.run('campaignLocalOverlay.openKind'), null);
- assert.equal(h.run('state.paused'), false, 'Channeling must never pause');
+ // Single tiny tick (0.05s) — NO 2.0s channel!
+ h.step(0.05);
+ const extZone = h.plain(h.run('act1Campaign.channelsByOwner[0]'));
+ assert.equal(extZone.kind, 'extraction', 'Co-located Beachhead (4, 10) uses extraction button-only precedence');
+ assert.equal(extZone.zoneId, 'bh-west-extract');
+ assert.equal(extZone.overlapsCamp, true);
+ assert.equal(extZone.completed, true, 'Eligibility is immediate (no 2s delay)');
+ assert.equal(extZone.duration, 0);
+ assert.equal(h.run('isCampaignMilitaryCampUnlocked("beachhead", 0)'), true, 'Co-located Beachhead camp still unlocks immediately');
+ assert.equal(h.run('campaignLocalOverlay.openKind'), null, 'Extraction/co-located arrival must NEVER auto-open shop/reward overlay');
+ assert.equal(h.run('hasCampaignIntroSeen(0, "camp", "beachhead")'), false, 'Co-located extraction must NOT consume first-entry camp auto-presentation');
+ assert.equal(h.$('campaignActionBar').hidden, false, 'Contextual action bar exposes Recruit immediately');
+ assert.ok(collectNodeText(h.$('campaignActionBar')).includes('Recruit'));
+ assert.equal(h.run('state.paused'), false);
 
- // Keep simulating combat damage while finishing the 2.0s channel
- h.run('for (const s of state.squads) { s.lastCombatAt = state.time; s.hp = Math.max(1, s.hp - 5); }');
- h.step(1.1);
- const done = h.plain(h.run('act1Campaign.channelsByOwner[0]'));
- assert.equal(done.completed, true, '2.0s channel must complete despite combat & damage');
- assert.equal(h.run('campaignLocalOverlay.openKind'), 'shop', 'Military Camp channel auto-opens recruitment once');
- assert.equal(h.run('state.paused'), false, 'Opening local shop overlay must NEVER pause gameplay');
+ // Explicit open via Recruit button works immediately, dismiss returns to button-only
+ assert.equal(h.run('openCampaignLocalOverlay("shop")'), true);
+ assert.equal(h.run('campaignLocalOverlay.openKind'), 'shop');
  assert.equal(h.$('shopScreen').hidden, false);
-
- // Manual dismissal closes overlay and exposes contextual reopen without re-channeling
  h.run('dismissCampaignLocalOverlay();');
  assert.equal(h.run('campaignLocalOverlay.openKind'), null);
  assert.equal(h.$('shopScreen').hidden, true);
- assert.equal(h.$('campaignInteractDock').hidden, false, 'Reopen dock must be visible while still in zone');
- // Stepping further must NOT involuntarily reopen after manual dismissal
- h.step(1.5);
- assert.equal(h.run('campaignLocalOverlay.openKind'), null, 'Dismissed overlay must not involuntarily re-pop during same visit');
- // Reopen immediately without re-channeling
- assert.equal(h.run('openCampaignLocalOverlay("shop")'), true);
- assert.equal(h.run('campaignLocalOverlay.openKind'), 'shop');
+ assert.equal(h.$('campaignActionBar').hidden, false);
 
- // Leaving zone resets channel, closes overlay, and hides reopen button
- h.run('for (const s of state.squads) { s.x = 9; s.z = 10; }');
- h.step(0.1);
- assert.equal(h.run('act1Campaign.channelsByOwner[0] || null'), null, 'Leaving zone must reset channel');
- assert.equal(h.run('campaignLocalOverlay.openKind'), null, 'Leaving zone must close open overlay');
- assert.equal(h.$('campaignInteractDock').hidden, true, 'Leaving zone must hide reopen dock');
+ // Leaving zone clears eligibility, closes overlay, and hides contextual bar
+ h.run('for (const s of state.squads) { s.x = 12; s.z = 10; }');
+ h.step(0.05);
+ assert.equal(h.run('act1Campaign.channelsByOwner[0] || null'), null);
+ assert.equal(h.$('campaignActionBar').hidden, true);
+
+ // First-entry auto-open on physical reward pickup + modal non-consumption:
+ h.run(`
+  const ctx = act1Campaign.nodeContexts.get('beachhead');
+  ensureCampaignEntitlement('act1:beachhead:cache');
+  if (!ctx.pickups.some(p => p.rewardId === 'act1:beachhead:cache')) {
+   ctx.pickups.push({ id: 'test-cache', rewardId: 'act1:beachhead:cache', title: 'Sunken Cache', x: 16, z: 10, collected: false });
+  }
+  const p = ctx.pickups.find(p => p.rewardId === 'act1:beachhead:cache');
+  sessionMenuVisible = true;
+  for (const s of state.squads) { s.x = p.x; s.z = p.z; }
+ `);
+ h.step(0.05);
+ assert.equal(h.run('campaignLocalOverlay.openKind'), null, 'Unrelated modal (Session Menu) must block auto-open');
+ assert.equal(h.run('hasCampaignIntroSeen(0, "reward", "act1:beachhead:cache")'), false, 'Blocked auto-open must NOT consume first-entry reward presentation');
+ // Close unrelated modal while still standing on reward -> first-entry auto-open fires and consumes intro once
+ h.run('sessionMenuVisible = false; syncCampaignLocalOverlays();');
+ assert.equal(h.run('campaignLocalOverlay.openKind'), 'reward', 'Closing unrelated modal triggers preserved first-entry reward auto-open');
+ assert.equal(h.run('hasCampaignIntroSeen(0, "reward", "act1:beachhead:cache")'), true);
+ // Close, leave, re-enter -> subsequent entry is button-only (NO auto-open!)
+ h.run('dismissCampaignLocalOverlay(); for (const s of state.squads) { s.x = 12; s.z = 10; }');
+ h.step(0.05);
+ h.run(`{ const pk = act1Campaign.nodeContexts.get('beachhead').pickups.find(x => x.rewardId === 'act1:beachhead:cache'); for (const s of state.squads) { s.x = pk.x; s.z = pk.z; } }`);
+ h.step(0.05);
+ assert.equal(h.run('campaignLocalOverlay.openKind'), null, 'Subsequent reward entry must be button-only (no auto-open)');
+ assert.equal(h.$('campaignActionBar').hidden, false);
+ assert.ok(collectNodeText(h.$('campaignActionBar')).includes('Rewards'));
 });
 
 test('CAM-PROG-01 Tiered Non-Gold Rewards: categories, cap honesty, persisted offers, per-owner Co-op, extraction pagination & route previews', () => {
@@ -316,10 +347,14 @@ test('CAM-PROG-01 Tiered Non-Gold Rewards: categories, cap honesty, persisted of
  assert.equal(h.run('act1Campaign.walletByOwner[0]'), 5, 'Unlocking reward site must not auto-grant gold before player confirms');
  assert.equal(h.run('act1Campaign.walletByOwner[1]'), 5);
 
- // Move P0 onto Beachhead Landing Camp/Extraction (4, 10) for 2s -> opens paginated reward overlay FIRST (2 unclaimed pages)
+ // Move P0 onto Beachhead Landing Extraction (4, 10) -> immediately exposes Rewards (2) contextual button (NO auto-open!)
  h.run('for (const s of state.squads.filter(u=>u.owner===0)) { s.x = 4; s.z = 10; }');
- h.step(2.1);
- assert.equal(h.run('campaignLocalOverlay.openKind'), 'reward', 'Pending rewards take priority over shop at extraction');
+ h.step(0.05);
+ assert.equal(h.run('campaignLocalOverlay.openKind'), null, 'Extraction point must stay button-only even with pending rewards');
+ assert.ok(collectNodeText(h.$('campaignActionBar')).includes('Rewards (2)'));
+ // Clicking Rewards opens paginated reward overlay with 2 unclaimed pages
+ assert.equal(h.run('openCampaignLocalOverlay("reward")'), true);
+ assert.equal(h.run('campaignLocalOverlay.openKind'), 'reward');
  assert.equal(h.run('accessibleCampaignRewardsForOwner(0).length'), 2);
  assert.equal(h.$('rewardPagination').hidden, false, 'Pagination bar visible for multiple unclaimed rewards');
  assert.equal(h.$('rewardPageLabel').textContent, 'PAGE 1 / 2');
@@ -353,9 +388,9 @@ test('CAM-PROG-01 Tiered Non-Gold Rewards: categories, cap honesty, persisted of
  h.run('campaignProgressionFor(1).atk = 9;');
  const capInfo = h.plain(h.run('formatCampaignRewardEffectText(1, { atk: 3 })'));
  assert.ok(capInfo.text.includes('+1 ATK') && capInfo.text.includes('cap 10/10'), `Cap-honest display expected, got: ${JSON.stringify(capInfo)}`);
- // Move P1 into extraction zone, channel 2s, claim Exceptional -> clamped cleanly at cap 10
+ // Move P1 into extraction zone (immediate eligibility!), claim Exceptional -> clamped cleanly at cap 10
  h.run('for (const s of state.squads.filter(u=>u.owner===1)) { s.x = 4; s.z = 10; }');
- h.step(2.1);
+ h.step(0.05);
  const p1Claim = h.plain(h.run('claimCampaignRewardChoice(1, "act1:beachhead:cache", 2)'));
  assert.equal(p1Claim.ok, true);
  assert.equal(h.run('campaignProgressionFor(1).atk'), 10, 'Stat must clamp cleanly at cap 10');
@@ -389,25 +424,36 @@ test('CAM-PROG-01 Persistent Per-Battlefield Camp-First Shop: unlock rules, dist
  // 1) Medical Camp NEVER unlocks or opens recruitment
  const medCamp = h.plain(h.run('act1Campaign.nodeContexts.get("wilderness_a").spec.camps.find(c=>c.kind==="medical")'));
  h.run(`for (const s of state.squads) { s.x = ${medCamp.x}; s.z = ${medCamp.z}; }`);
- h.step(2.2);
+ h.step(0.1);
  assert.equal(h.run('isCampaignMilitaryCampUnlocked("wilderness_a", 0)'), false, 'Medical camp must never unlock shop');
  assert.equal(h.run('campaignLocalOverlay.openKind'), null, 'Medical camp must never open recruitment overlay');
 
  // 2) Extraction Point BEFORE visiting Military Camp does NOT allow recruitment
  const extPt = h.plain(h.run('act1Campaign.nodeContexts.get("wilderness_a").spec.extractions[0]'));
  h.run(`for (const s of state.squads) { s.x = ${extPt.x}; s.z = ${extPt.z}; }`);
- h.step(2.2);
+ h.step(0.1);
  assert.equal(h.run('canOpenCampaignShopAtCurrentChannel(0)'), false, 'Extraction must NOT allow recruitment before Military Camp unlock');
  assert.equal(h.run('campaignLocalOverlay.openKind'), null);
 
- // 3) Visit Wilderness Military Camp -> 2s channel unlocks recruitment for Wilderness A and opens 3-offer shop
+ // 3) Visit Wilderness Military Camp -> immediate first-entry unlock & auto-open (no 2s delay!)
  const milCamp = h.plain(h.run('act1Campaign.nodeContexts.get("wilderness_a").spec.camps.find(c=>c.kind==="military")'));
  h.run(`for (const s of state.squads) { s.x = ${milCamp.x}; s.z = ${milCamp.z}; }`);
- h.step(2.2);
- assert.equal(h.run('isCampaignMilitaryCampUnlocked("wilderness_a", 0)'), true, 'Military Camp channel unlocks battlefield shop');
- assert.equal(h.run('campaignLocalOverlay.openKind'), 'shop');
+ h.step(0.05);
+ assert.equal(h.run('isCampaignMilitaryCampUnlocked("wilderness_a", 0)'), true, 'Military Camp entry immediately unlocks battlefield shop');
+ assert.equal(h.run('campaignLocalOverlay.openKind'), 'shop', 'First entry to non-overlapping Military Camp auto-opens recruitment');
+ assert.equal(h.run('hasCampaignIntroSeen(0, "camp", "wilderness_a")'), true);
  const wildShop = h.plain(h.run('ensureCampaignShopForOwner("wilderness_a", 0)'));
  assert.equal(wildShop.offers.length, 3);
+
+ // 3b) Leave and re-enter Wilderness Military Camp -> button-only (NO second auto-open!)
+ h.run('dismissCampaignLocalOverlay(); for (const s of state.squads) { s.x = 12; s.z = 12; }');
+ h.step(0.05);
+ h.run(`for (const s of state.squads) { s.x = ${milCamp.x}; s.z = ${milCamp.z}; }`);
+ h.step(0.05);
+ assert.equal(h.run('campaignLocalOverlay.openKind'), null, 'Subsequent Military Camp entry must NOT auto-open');
+ assert.equal(h.$('campaignActionBar').hidden, false);
+ assert.ok(collectNodeText(h.$('campaignActionBar')).includes('Recruit'));
+ h.run('openCampaignLocalOverlay("shop");');
 
  // 4) Buy a 1-slot unit -> spawns AT Military Camp coordinates, deducts gold
  const buyableIdx = wildShop.offers.findIndex((o, i) => o && !wildShop.used[i] && o.kind !== 'promote');
@@ -458,11 +504,12 @@ test('CAM-PROG-01 Persistent Per-Battlefield Camp-First Shop: unlock rules, dist
  // 9) Extraction Point on Wilderness A now shares the EXACT SAME persistent inventory!
  const snapOffers = h.plain(h.run('ensureCampaignShopForOwner("wilderness_a", 0).offers'));
  h.run(`for (const s of state.squads) { s.x = ${extPt.x}; s.z = ${extPt.z}; }`);
- h.step(2.2);
+ h.step(0.05);
  assert.equal(h.run('canOpenCampaignShopAtCurrentChannel(0)'), true, 'After Military Camp unlock, Extraction opens shared battlefield shop');
  assert.deepEqual(h.plain(h.run('ensureCampaignShopForOwner("wilderness_a", 0).offers')), snapOffers);
 
- // 10) Backtrack to Beachhead -> distinct inventory, and returning to Wilderness A restores exact Wilderness A shop!
+ // 10) Backtrack to Beachhead -> distinct inventory, and returning to Wilderness A restores exact Wilderness A shop & intro-seen persistence!
+ h.step(1.6);
  h.run('for (const s of state.squads) { s.lastCombatAt = -99; }');
  assert.equal(h.plain(h.run('travelCampaignParty(0, "beachhead")')).ok, true);
  assert.equal(h.run('isCampaignMilitaryCampUnlocked("beachhead", 0)'), false, 'Beachhead shop unlock state is independent of Wilderness A');
@@ -471,12 +518,13 @@ test('CAM-PROG-01 Persistent Per-Battlefield Camp-First Shop: unlock rules, dist
  const trBack = h.plain(h.run('travelCampaignParty(0, "wilderness_a")'));
  assert.equal(trBack.ok, true, `Backtrack return to wilderness_a failed: ${JSON.stringify(trBack)}`);
  assert.equal(h.run('isCampaignMilitaryCampUnlocked("wilderness_a", 0)'), true, 'Backtracking preserves Wilderness A unlock');
+ assert.equal(h.run('hasCampaignIntroSeen(0, "camp", "wilderness_a")'), true, 'Backtracking preserves first-entry intro-seen state');
  assert.deepEqual(h.plain(h.run('ensureCampaignShopForOwner("wilderness_a", 0).offers')), snapOffers, 'Backtracking preserves exact Wilderness A offers');
 
  // 11) Out-of-zone shop action rejected; sandbox-only actions rejected in normal mode even when Dev Mode is ON
  h.run('setDeveloperModeEnabled(true);');
  h.run('for (const s of state.squads) { s.x = 12; s.z = 12; }');
- h.step(0.1);
+ h.step(0.05);
  assert.equal(h.plain(h.run('processCampaignShopAction(0, { kind: "reroll", roll: ensureCampaignShopForOwner("wilderness_a", 0).rolls })')).ok, false, 'Out-of-zone shop action must be rejected');
  const wBeforeSandboxAttempt = h.run('act1Campaign.walletByOwner[0]');
  h.run('handleCampaignPlayerAction(0, { type: "campaign", op: "upgrade", stat: "atk" });');
@@ -485,21 +533,209 @@ test('CAM-PROG-01 Persistent Per-Battlefield Camp-First Shop: unlock rules, dist
  assert.equal(h.run('campaignProgressionFor(0).atk'), 0);
 });
 
-test('CAM-PROG-01 Multiplayer Compatibility: CAMPAIGN_PROG_VERSION enforced in normal Campaign, Legacy Outpost 07 preserved', () => {
- const h = createHarness({ withNetwork: true });
- h.run('net.mode="host"; net.localPeer="host-peer"; net.members=[{slot:0,name:"Host",peerId:"host-peer",campaignProgVersion:1}]; state.phase="lobby";');
+test('CAM-PROG-01-C02 Focus Loss Setting: default OFF, Solo ON pauses/resumes only focus-induced pause, never clears manual or route pause, MP never auto-pauses', () => {
+ const h = createHarness();
+ h.run('startAct1CampaignDraft([0]); draftPick(0, "hero");');
+ assert.equal(h.run('pauseOnBlurEnabled'), false, 'Pause on focus loss must default OFF');
+ assert.equal(h.$('pauseOnBlurToggle').checked, false);
 
- // Legacy client (no campaignProgVersion) CAN join lobby (for Legacy Outpost 07)
+ // Setting OFF: blur & hidden visibility do NOT pause Solo
+ h.window.dispatchEvent({ type: 'blur' });
+ assert.equal(h.run('state.paused'), false, 'OFF: window blur must not pause Solo');
+ h.document.hidden = true; h.document.visibilityState = 'hidden';
+ h.document.dispatchEvent({ type: 'visibilitychange' });
+ assert.equal(h.run('state.paused'), false, 'OFF: visibility hidden must not pause Solo');
+ h.document.hidden = false; h.document.visibilityState = 'visible';
+
+ // Toggle ON & verify persistence
+ h.run('setPauseOnBlurEnabled(true);');
+ assert.equal(h.storage.get('veilwards.pauseOnBlur.v1'), '1');
+ h.window.dispatchEvent({ type: 'blur' });
+ assert.equal(h.run('state.paused'), true, 'ON: Solo blur must auto-pause');
+ assert.equal(h.run('focusLossAutoPaused'), true);
+ h.window.dispatchEvent({ type: 'focus' });
+ assert.equal(h.run('state.paused'), false, 'ON: regaining focus must resume focus-induced pause');
+ assert.equal(h.run('focusLossAutoPaused'), false);
+
+ // Manual pause MUST NOT be cleared by focus regain!
+ h.run('state.paused = true; focusLossAutoPaused = false;');
+ h.window.dispatchEvent({ type: 'blur' });
+ assert.equal(h.run('focusLossAutoPaused'), false, 'Already-paused Solo must not be marked focus-induced');
+ h.window.dispatchEvent({ type: 'focus' });
+ assert.equal(h.run('state.paused'), true, 'Regaining focus must NEVER clear an existing manual pause');
+
+ // Route-selection collective pause MUST NOT be cleared by focus regain!
+ h.run('state.paused = false; openCampaignRouteSelection("beachhead", campaignNodeSpec("beachhead").outgoingRoutes);');
+ h.window.dispatchEvent({ type: 'blur' });
+ h.window.dispatchEvent({ type: 'focus' });
+ assert.equal(h.run('isCampaignRouteSelectionPaused()'), true, 'Collective route pause stays active across blur/focus');
+ h.run('act1Campaign.routeSelection = null;');
+
+ // Multiplayer (Host or Guest): NEVER auto-pauses even when setting is ON
+ h.run('net.mode = "host"; state.paused = false; focusLossAutoPaused = false;');
+ h.window.dispatchEvent({ type: 'blur' });
+ assert.equal(h.run('state.paused'), false, 'Host multiplayer must NEVER auto-pause on focus loss');
+ h.run('net.mode = "guest"; state.paused = false;');
+ h.window.dispatchEvent({ type: 'blur' });
+ assert.equal(h.run('state.paused'), false, 'Guest multiplayer must NEVER auto-pause on focus loss');
+});
+
+test('CAM-PROG-01-C02 Top-Left HUD & Contextual Action Bar: logo/version, circular SVG flags, crystal variant, exit camera-only shortcuts, no battlefield name, Host-only travel', () => {
+ const h = createHarness();
+ h.run('net.mode="host"; startAct1CampaignDraft([0, 1], { allowHost: true }); draftPick(0, "hero"); draftPick(1, "hero");');
+ h.run('renderAct1CampaignFlow(); syncAct1CampaignHUD();');
+
+ // Legacy top HUD, #objectiveTracker, and dev #campaignPanel are hidden in normal Campaign
+ assert.equal(h.$('campaignTopHud').hidden, false);
+ assert.equal(h.$('legacyTopHud').hidden, true);
+ assert.equal(h.$('campaignPanel').hidden, true);
+ assert.equal(h.$('campBrandVersion').textContent, 'CAM-PROG-01-C02');
+
+ // Persistent battlefield name must NOT appear in normal top-left HUD
+ const topHudText = collectNodeText(h.$('campaignTopHud'));
+ assert.ok(!topHudText.toLowerCase().includes('beachhead'), `Top-left HUD must not show persistent battlefield name, got: ${topHudText}`);
+ assert.ok(!topHudText.includes('v4.49'), 'Top-left HUD must not imply production v4.49');
+
+ // Circular SVG flag state rendering: hostile (red), capturing (yellow + partial ring), secured (green + ✓), dependency-locked (silver + 🔒)
+ h.run(`
+  state.pointControl.objectives = [
+   { id: 'test-hos', label: 'A', name: 'Landing Ridge', x: 14, z: 10, owner: 'enemy', progress: 0, capacity: 20, cleared: false, contested: false },
+   { id: 'test-cap', label: 'B', name: 'Mid Ridge', x: 18, z: 10, owner: 'enemy', progress: 10, capacity: 20, cleared: false, contested: false },
+   { id: 'test-sec', label: 'C', name: 'North Watch', x: 24, z: 10, owner: 'friendly', progress: 20, capacity: 20, cleared: true },
+   { id: 'test-lock', label: 'D', name: 'Inner Keep', x: 30, z: 10, owner: 'enemy', progress: 0, capacity: 20, cleared: false, locked: true }
+  ];
+  campaignTopHudStamp = ''; renderCampaignTopHud();
+ `);
+ const flagBtns = h.$('campObjStrip').children;
+ assert.equal(flagBtns.length, 4);
+ assert.equal(flagBtns[0].dataset.campObjState, 'hostile');
+ assert.equal(flagBtns[1].dataset.campObjState, 'capturing');
+ assert.equal(flagBtns[1].dataset.campObjPct, '50');
+ assert.equal(flagBtns[2].dataset.campObjState, 'secured');
+ assert.equal(flagBtns[3].dataset.campObjState, 'locked');
+
+ // Clicking a flag focuses camera ONLY (no army order, no selection change)
+ const selBefore = h.plain(h.run('[...(state.selected||[])]'));
+ const posBefore = h.plain(h.run('state.squads.map(s => [s.x, s.z, s.goal])'));
+ flagBtns[1].click();
+ assert.equal(h.cameraFocusCalls.length, 1);
+ assert.deepEqual(h.cameraFocusCalls[0], { x: 18, z: 10 });
+ assert.deepEqual(h.plain(h.run('[...(state.selected||[])]')), selBefore);
+ assert.deepEqual(h.plain(h.run('state.squads.map(s => [s.x, s.z, s.goal])')), posBefore);
+
+ // Data-driven Exit shortcuts (EXIT 1, EXIT 2): locked exit still focuses camera ONLY with zero travel/move side effects
+ const exitBtns = h.$('campExitStrip').children;
+ assert.equal(exitBtns.length, 2);
+ assert.ok(exitBtns[0].textContent.startsWith('EXIT 1'));
+ assert.ok(exitBtns[1].textContent.startsWith('EXIT 2'));
+ assert.equal(exitBtns[1].dataset.campExitState, 'locked');
+ exitBtns[1].click();
+ assert.equal(h.cameraFocusCalls.length, 2);
+ assert.deepEqual(h.cameraFocusCalls[1], { x: 37, z: 10 });
+ assert.equal(h.run('act1Campaign.activeNodeId'), 'beachhead', 'Exit shortcut must NEVER trigger travel');
+
+ // Crystal-objective alternative renders authoritative CRYSTAL bar
+ h.run('state.pointControl.objectiveType = "crystal"; state.beacon = 42; state.maxBeacon = 100; campaignTopHudStamp = ""; renderCampaignTopHud();');
+ const crystalText = collectNodeText(h.$('campObjStrip'));
+ assert.ok(crystalText.includes('CRYSTAL') && crystalText.includes('42/100'), `Crystal HUD expected, got: ${crystalText}`);
+
+ // Contextual Action Bar above roster: Host gets Travel button, Guest gets disabled readiness explanation (host-only travel)
+ h.run(`
+  state.pointControl.objectiveType = 'flags';
+  act1Campaign.unlockedNodes.push('wilderness_a');
+  for (const s of state.squads) { s.x = 37; s.z = 10; s.lastCombatAt = -99; }
+ `);
+ h.step(0.05);
+ const hostBarText = collectNodeText(h.$('campaignActionBar'));
+ assert.ok(hostBarText.includes('Travel') && hostBarText.includes('Wilderness A'), `Host action bar must expose Travel, got: ${hostBarText}`);
+ h.run('net.slot = 1; campaignActionBarStamp = ""; renderCampaignActionBar();');
+ const guestTravelBtn = h.$('campaignActionBar').children.find(b => b.dataset.travelTarget === 'wilderness_a');
+ assert.ok(guestTravelBtn, 'Guest action bar must display Travel readiness button');
+ assert.equal(guestTravelBtn.disabled, true, 'Guest Travel button must remain disabled (Host-only authority)');
+ assert.ok(collectNodeText(h.$('campaignActionBar')).includes('Host'), `Guest action bar must explain host-only authority, got: ${collectNodeText(h.$('campaignActionBar'))}`);
+});
+
+test('CAM-PROG-01-C02 Guest Reward Pagination Reconciliation & Strict Host Request Identity Validation', () => {
+ // 1) Guest reward pagination auto-advances ONLY when Host authoritative snapshot confirms claimedBy.has(1)
+ const g = createHarness();
+ g.run(`
+  net.mode = 'host'; net.slot = 0;
+  startAct1CampaignDraft([0, 1], { allowHost: true });
+  draftPick(0, 'hero'); draftPick(1, 'hero');
+  ensureCampaignEntitlement('act1:beachhead:cache');
+  ensureCampaignEntitlement('act1:wilderness_a:hollow-stash');
+  for (const s of state.squads.filter(u => u.owner === 1)) { s.x = 4; s.z = 10; }
+ `);
+ g.step(0.05);
+ g.run('net.mode = "guest"; net.slot = 1;');
+ assert.equal(g.run('openCampaignLocalOverlay("reward")'), true);
+ assert.equal(g.$('rewardPageLabel').textContent, 'PAGE 1 / 2');
+ // Guest selects choice 1 and clicks Confirm -> enters pendingRewardClaimId waiting state, does NOT optimistically advance
+ g.run('campaignLocalOverlay.selectedChoiceIndex = 1; renderCampaignLocalOverlays();');
+ g.$('rewardConfirm').click();
+ assert.equal(g.run('campaignLocalOverlay.pendingRewardClaimId'), 'act1:beachhead:cache');
+ assert.equal(g.$('rewardConfirm').disabled, true);
+ assert.equal(g.$('rewardPageLabel').textContent, 'PAGE 1 / 2', 'Guest must wait for authoritative Host confirmation before advancing');
+ // Authoritative snapshot confirms claim -> Guest automatically advances to PAGE 2 / 2!
+ g.run(`
+  const e = act1Campaign.entitlementLedger.get('act1:beachhead:cache');
+  e.claimedBy.add(1);
+  e.claimedChoices[1] = { tier: 'Strong', title: 'Battlefield Drill', bonusGold: 10 };
+  syncCampaignLocalOverlays();
+ `);
+ assert.equal(g.run('campaignLocalOverlay.pendingRewardClaimId'), null);
+ assert.equal(g.$('rewardPageLabel').textContent, 'PAGE 2 / 2', 'Guest must auto-advance to Page 2 upon authoritative Host confirmation');
+ // Guest can navigate back to Page 1 to inspect Claimed status
+ g.$('rewardPrevPage').click();
+ assert.equal(g.$('rewardPageLabel').textContent, 'PAGE 1 / 2');
+ assert.ok(collectNodeText(g.$('rewardPageStatus')).includes('Claimed'));
+
+ // 2) Strict Host request identity validation for remote-peer normal-mode Campaign transactions
+ const h = createHarness({ withNetwork: true });
+ h.run(`
+  net.mode = 'host'; net.slot = 0;
+  startAct1CampaignDraft([0, 1], { allowHost: true });
+  draftPick(0, 'hero'); draftPick(1, 'hero');
+  ensureCampaignEntitlement('act1:beachhead:cache');
+  act1Campaign.walletByOwner[1] = 30;
+  for (const s of state.squads.filter(u => u.owner === 1)) { s.x = 4; s.z = 10; }
+ `);
+ h.step(0.05);
+ const curZoneKey = h.run('act1Campaign.channelsByOwner[1].zoneKey');
+ const curActSeq = h.run('act1Campaign.activationSeq');
+ const curRoll = h.run('ensureCampaignShopForOwner("beachhead", 1).rolls');
+
+ // Missing activationSeq / nodeId / zoneKey from remote peer (owner 1) MUST be rejected!
+ assert.equal(h.plain(h.run('handleCampaignPlayerAction(1, { op: "claim-reward-choice", rewardId: "act1:beachhead:cache", choiceIndex: 0 }, { remotePeer: true })')).ok, false);
+ assert.equal(h.run('act1Campaign.entitlementLedger.get("act1:beachhead:cache").claimedBy.has(1)'), false);
+ // Stale activationSeq or wrong nodeId or wrong zoneKey MUST be rejected!
+ assert.equal(h.plain(h.run(`handleCampaignPlayerAction(1, { op: "claim-reward-choice", rewardId: "act1:beachhead:cache", choiceIndex: 0, nodeId: "beachhead", activationSeq: ${curActSeq - 1}, zoneKey: ${JSON.stringify(curZoneKey)} }, { remotePeer: true })`)).ok, false);
+ assert.equal(h.plain(h.run(`handleCampaignPlayerAction(1, { op: "claim-reward-choice", rewardId: "act1:beachhead:cache", choiceIndex: 0, nodeId: "wilderness_a", activationSeq: ${curActSeq}, zoneKey: ${JSON.stringify(curZoneKey)} }, { remotePeer: true })`)).ok, false);
+ assert.equal(h.plain(h.run(`handleCampaignPlayerAction(1, { op: "claim-reward-choice", rewardId: "act1:beachhead:cache", choiceIndex: 0, nodeId: "beachhead", activationSeq: ${curActSeq}, zoneKey: "wrong:zone" }, { remotePeer: true })`)).ok, false);
+ // Valid remote-peer reward claim with full matching identity SUCCEEDS!
+ assert.equal(h.plain(h.run(`handleCampaignPlayerAction(1, { op: "claim-reward-choice", rewardId: "act1:beachhead:cache", choiceIndex: 0, nodeId: "beachhead", activationSeq: ${curActSeq}, zoneKey: ${JSON.stringify(curZoneKey)} }, { remotePeer: true })`)).ok, true);
+ assert.equal(h.run('act1Campaign.entitlementLedger.get("act1:beachhead:cache").claimedBy.has(1)'), true);
+
+ // Remote-peer shop buy/reroll without roll or with stale roll MUST be rejected!
+ assert.equal(h.plain(h.run(`handleCampaignPlayerAction(1, { op: "shop-action", purchase: { kind: "reroll" }, nodeId: "beachhead", activationSeq: ${curActSeq}, zoneKey: ${JSON.stringify(curZoneKey)} }, { remotePeer: true })`)).ok, false);
+ assert.equal(h.plain(h.run(`handleCampaignPlayerAction(1, { op: "shop-action", purchase: { kind: "reroll", roll: ${curRoll} }, nodeId: "beachhead", activationSeq: ${curActSeq}, zoneKey: ${JSON.stringify(curZoneKey)} }, { remotePeer: true })`)).ok, true);
+});
+
+test('CAM-PROG-01-C02 Multiplayer Compatibility: CAMPAIGN_PROG_VERSION = 2 enforced in normal Campaign (rejects legacy & C01 peers), Legacy Outpost 07 preserved', () => {
+ const h = createHarness({ withNetwork: true });
+ h.run('net.mode="host"; net.localPeer="host-peer"; net.members=[{slot:0,name:"Host",peerId:"host-peer",campaignProgVersion:CAMPAIGN_PROG_VERSION}]; state.phase="lobby";');
+
+ // Legacy client (no campaignProgVersion) and old C01 client (campaignProgVersion: 1) CAN join lobby (for Legacy Outpost 07)
  h.run('registerHostPeer("legacy-peer", { protocol: PROTOCOL, name: "LegacyGuest", campaignRouteVersion: 1 });');
  assert.ok(h.sent.some(m => m.key === 'welcome' && m.target === 'legacy-peer'), 'Legacy client admitted to lobby for Outpost 07');
  // Host launching normal Act I Campaign with an incompatible lobby guest is blocked cleanly
- assert.equal(h.run('startOnlineCampaignNormal()'), false, 'Normal Campaign must refuse start if a lobby guest lacks CAMPAIGN_PROG_VERSION');
+ assert.equal(h.run('startOnlineCampaignNormal()'), false, 'Normal Campaign must refuse start if a lobby guest lacks CAMPAIGN_PROG_VERSION = 2');
 
- // Start solo/compatible normal Campaign -> incompatible mid-session join/reconnect is explicitly rejected
+ // Start solo/compatible normal Campaign -> incompatible mid-session join/reconnect (both legacy and C01) is explicitly rejected
  h.sent.length = 0;
- h.run('net.members=[{slot:0,name:"Host",peerId:"host-peer",campaignProgVersion:1}]; net.peers.clear();');
+ h.run('net.members=[{slot:0,name:"Host",peerId:"host-peer",campaignProgVersion:CAMPAIGN_PROG_VERSION}]; net.peers.clear();');
  assert.equal(h.run('startAct1CampaignDraft([0], { allowHost: true })'), true);
- h.run('registerHostPeer("old-peer", { protocol: PROTOCOL, name: "OldClient", campaignRouteVersion: 1 });');
- const rej = h.sent.find(m => m.key === 'reject' && m.target === 'old-peer');
- assert.ok(rej && rej.data.reason.includes('CAM-PROG-01-C01'), 'Host in normal Campaign must reject incompatible peer with clear message');
+ h.run('registerHostPeer("c01-peer", { protocol: PROTOCOL, name: "C01Client", campaignRouteVersion: 1, campaignProgVersion: 1 });');
+ const rej = h.sent.find(m => m.key === 'reject' && m.target === 'c01-peer');
+ assert.ok(rej && rej.data.reason.includes('CAM-PROG-01-C02'), 'Host in normal Campaign must reject C01/legacy peer with clear CAM-PROG-01-C02 message');
 });

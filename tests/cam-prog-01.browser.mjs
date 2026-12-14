@@ -186,15 +186,19 @@ window.__progProbe = {
    channel: act1Campaign?.channelsByOwner?.[owner] ? { ...act1Campaign.channelsByOwner[owner] } : null,
    overlayKind: campaignLocalOverlay?.openKind ?? null,
    devMode: isDeveloperModeEnabled(),
+   pauseOnBlur: !!pauseOnBlurEnabled,
    atk: act1Campaign?.active ? (campaignProgressionFor(owner)?.atk ?? 0) : 0,
    hp: act1Campaign?.active ? (campaignProgressionFor(owner)?.hp ?? 0) : 0,
    shopUnlocked: act1Campaign?.active ? isCampaignMilitaryCampUnlocked(act1Campaign.activeNodeId || state.campaignNodeId, owner) : false,
+   cameraX: cameraRig.x,
+   cameraZ: cameraRig.z,
+   cameraCenterTarget: cameraCenter?.target ? { ...cameraCenter.target } : null,
   };
  },
  placeOwnedAt(owner, x, z) {
   for (const s of state.squads) {
    if (s.owner === owner && !s.retired && s.alive) {
-    s.x = x; s.z = z; s.route = [];
+    s.x = x; s.z = z; s.route = []; s.lastCombatAt = -99;
    }
   }
  },
@@ -208,17 +212,35 @@ window.__progProbe = {
  unlockTwoRewards() {
   ensureCampaignEntitlement('act1:beachhead:cache');
   ensureCampaignEntitlement('act1:wilderness_a:hollow-stash');
+  const ctx = act1Campaign?.nodeContexts?.get(act1Campaign.activeNodeId);
+  if (ctx && !ctx.pickups.some(p => p.rewardId === 'act1:beachhead:cache')) {
+   ctx.pickups.push({ id: 'bh-cache-pickup', rewardId: 'act1:beachhead:cache', title: 'Sunken Cache', x: 16, z: 10, collected: false });
+  }
+  if (net.mode === 'host' && typeof sendSnapshot === 'function') sendSnapshot();
+ },
+ unlockWildernessRoute() {
+  if (act1Campaign && !act1Campaign.unlockedNodes.includes('wilderness_a')) {
+   act1Campaign.unlockedNodes.push('wilderness_a');
+  }
+  if (state?.pointControl?.objectives?.[0]) {
+   state.pointControl.objectives[0].progress = Math.round((state.pointControl.objectives[0].capacity || 20) * 0.55);
+  }
   if (net.mode === 'host' && typeof sendSnapshot === 'function') sendSnapshot();
  },
  stepSim(sec, dt = 0.05) {
   const n = Math.max(1, Math.round(sec / dt));
   for (let i = 0; i < n; i++) update(dt);
   syncCampaignLocalOverlays();
+  renderCampaignTopHud();
+  renderCampaignActionBar();
   if (net.mode === 'host' && typeof sendSnapshot === 'function') sendSnapshot();
  },
  sendSandboxAttempt() {
   playerAction({ type: 'campaign', op: 'upgrade', stat: 'atk' });
   playerAction({ type: 'campaign', op: 'recruit', key: 'hero:vanguard' });
+ },
+ sendStaleRewardAttempt() {
+  playerAction({ type: 'campaign', op: 'claim-reward-choice', rewardId: 'act1:beachhead:cache', choiceIndex: 0, nodeId: 'beachhead', activationSeq: 0, zoneKey: 'wrong:zone' });
  },
 };
 `;
@@ -316,7 +338,7 @@ after(async () => {
  await new Promise(resolve => server?.close(resolve));
 });
 
-test('1. Desktop Solo (1280x720): Menu, Opening Draft, Session Menu, 2s Physical Shop & Reward Pagination, and Developer Mode persistence', async () => {
+test('1. Desktop Solo (1280x720): Top-Left HUD, Contextual Action Bar, Immediate Presence, Focus-Loss Setting, and Developer Mode', async () => {
  const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
  try {
   const page = await ctx.newPage();
@@ -334,9 +356,9 @@ test('1. Desktop Solo (1280x720): Menu, Opening Draft, Session Menu, 2s Physical
    settings: !document.getElementById('graphicsSettings1').hidden,
    devHidden: document.getElementById('devModesSection').hidden,
    devMode: window.__progProbe.getState().devMode,
+   pauseOnBlur: window.__progProbe.getState().pauseOnBlur,
   }));
-  assert.deepEqual(menuState, { solo: true, mp: true, training: true, settings: true, devHidden: true, devMode: false });
-  if (screenshotDir) await page.screenshot({ path: join(screenshotDir, 'cam_prog_01_main_menu.png') });
+  assert.deepEqual(menuState, { solo: true, mp: true, training: true, settings: true, devHidden: true, devMode: false, pauseOnBlur: false });
 
   // Start Solo -> Opening Draft -> pick Lone Swordsman
   await page.click('#startSolo');
@@ -348,14 +370,38 @@ test('1. Desktop Solo (1280x720): Menu, Opening Draft, Session Menu, 2s Physical
   await page.waitForFunction(() => window.__progProbe.getState().phase === 'combat');
   const postDraft = await page.evaluate(() => ({
    ...window.__progProbe.getState(),
-   sandboxUpgradesVisible: document.querySelectorAll('#act1CampaignPanel [data-camp-upgrade]').length,
-   sandboxRecruitsVisible: document.querySelectorAll('#act1CampaignPanel [data-camp-recruit]').length,
+   topHudVisible: !document.getElementById('campaignTopHud').hidden,
+   legacyHudHidden: document.getElementById('legacyTopHud').hidden,
+   objTrackerHidden: document.getElementById('objectiveTracker').hidden,
+   devPanelHidden: document.getElementById('campaignPanel').hidden,
+   brandText: document.getElementById('campBrandBadge')?.textContent?.trim() || '',
+   topHudText: document.getElementById('campaignTopHud')?.textContent || '',
+   flagCount: document.querySelectorAll('#campObjStrip .campFlagBtn').length,
+   exitCount: document.querySelectorAll('#campExitStrip .campExitBtn').length,
   }));
   assert.equal(postDraft.sessionMode, 'normal');
   assert.equal(postDraft.wallet, 5);
   assert.equal(postDraft.usedSlots, 2);
-  assert.equal(postDraft.sandboxUpgradesVisible, 0, 'Normal Campaign HUD must not expose sandbox stat-purchase controls');
-  assert.equal(postDraft.sandboxRecruitsVisible, 0, 'Normal Campaign HUD must not expose sandbox catalog recruitment');
+  assert.equal(postDraft.topHudVisible, true, 'Compact C02 top-left HUD visible in normal Campaign');
+  assert.equal(postDraft.legacyHudHidden, true, 'Legacy top HUD hidden in normal Campaign');
+  assert.equal(postDraft.objTrackerHidden, true, 'Legacy #objectiveTracker hidden in normal Campaign');
+  assert.equal(postDraft.devPanelHidden, true, 'Legacy developer #campaignPanel hidden in normal Campaign');
+  assert.ok(postDraft.brandText.includes('◇') && postDraft.brandText.includes('CAM-PROG-01-C02'), `Expected ◇ + CAM-PROG-01-C02, got: ${postDraft.brandText}`);
+  assert.ok(!postDraft.topHudText.toLowerCase().includes('beachhead'), `Top-left HUD must not display persistent battlefield name: ${postDraft.topHudText}`);
+  assert.ok(postDraft.flagCount >= 1 && postDraft.exitCount >= 2, 'Data-driven circular flag and exit shortcuts rendered');
+
+  // Clicking locked EXIT 2 focuses camera ONLY (no army order, no travel)
+  const squadPosBefore = await page.evaluate(() => window.__progProbe.getState().ownedSquads.map(s => [s.x, s.z]));
+  await page.locator('#campExitStrip .campExitBtn').nth(1).click();
+  await page.waitForTimeout(120);
+  const afterExitClick = await page.evaluate(() => ({
+   activeNodeId: window.__progProbe.getState().activeNodeId,
+   cameraCenterTarget: window.__progProbe.getState().cameraCenterTarget,
+   squadPos: window.__progProbe.getState().ownedSquads.map(s => [s.x, s.z]),
+  }));
+  assert.equal(afterExitClick.activeNodeId, 'beachhead', 'Exit shortcut must NEVER travel');
+  assert.ok(afterExitClick.cameraCenterTarget, 'Exit shortcut must focus camera');
+  assert.deepEqual(afterExitClick.squadPos, squadPosBefore, 'Exit shortcut must not issue army movement');
 
   // Local Session Menu: opens without pausing, confirmed leave cancel works
   await page.click('#resetBtn');
@@ -368,35 +414,65 @@ test('1. Desktop Solo (1280x720): Menu, Opening Draft, Session Menu, 2s Physical
   await page.click('#sessionMenuResume');
   assert.equal(await page.evaluate(() => document.getElementById('sessionMenu').hidden), true);
 
-  // Move army to Beachhead Landing Camp (4, 10), give gold, channel 2.0s -> opens Shop non-blocking
+  // Move army to Beachhead co-located Landing Extraction/Camp (4, 10) with rewards & unlocked route -> IMMEDIATE button-only (zero 2s delay, zero auto-open flash!)
   await page.evaluate(() => {
    window.__progProbe.giveGold(0, 40);
-   window.__progProbe.placeOwnedAt(0, 4, 10);
-   window.__progProbe.stepSim(2.1);
-  });
-  await page.waitForFunction(() => !document.getElementById('shopScreen').hidden);
-  assert.equal(await page.evaluate(() => window.__progProbe.getState().paused), false, 'Local shop must not pause');
-  if (screenshotDir) await page.screenshot({ path: join(screenshotDir, 'cam_prog_01_shop_overlay.png') });
-
-  // Dismiss via ✕ button -> contextual reopen dock appears -> click reopen
-  await page.click('#shopClose');
-  await page.waitForFunction(() => document.getElementById('shopScreen').hidden);
-  assert.equal(await page.evaluate(() => document.getElementById('campaignInteractDock').hidden), false);
-  await page.locator('#campaignInteractDock button').first().click();
-  await page.waitForFunction(() => !document.getElementById('shopScreen').hidden);
-  await page.click('#shopClose');
-
-  // Unlock 2 rewards while in Beachhead Landing Camp/Extraction -> open paginated Reward overlay
-  await page.evaluate(() => {
    window.__progProbe.unlockTwoRewards();
+   window.__progProbe.unlockWildernessRoute();
+   window.__progProbe.placeOwnedAt(0, 4, 10);
    window.__progProbe.stepSim(0.05);
   });
-  await page.locator('#campaignInteractDock button', { hasText: 'Reward' }).click();
+  await page.waitForFunction(() => !document.getElementById('campaignActionBar').hidden);
+  const barCheck = await page.evaluate(() => {
+   const bar = document.getElementById('campaignActionBar');
+   const barRect = bar.getBoundingClientRect();
+   const rosterRect = document.getElementById('barRow').getBoundingClientRect();
+   return {
+    shopHidden: document.getElementById('shopScreen').hidden,
+    rewardHidden: document.getElementById('rewardScreen').hidden,
+    barText: bar.textContent,
+    aboveRoster: barRect.bottom <= rosterRect.top + 4,
+   };
+  });
+  assert.equal(barCheck.shopHidden, true, 'Co-located Beachhead extraction must NOT auto-open shop');
+  assert.equal(barCheck.rewardHidden, true, 'Co-located Beachhead extraction must NOT auto-open rewards');
+  assert.equal(barCheck.aboveRoster, true, 'Contextual action bar must sit directly above the army roster');
+  assert.ok(barCheck.barText.includes('Rewards (2)') && barCheck.barText.includes('Recruit') && barCheck.barText.includes('Travel'),
+   `Action bar should expose Rewards, Recruit, and Travel, got: ${barCheck.barText}`);
+  if (screenshotDir) await page.screenshot({ path: join(screenshotDir, 'cam_prog_c02_desktop_hud.png') });
+
+  // Open Shop immediately via Recruit button in #campaignActionBar, dismiss with ✕
+  await page.locator('#campaignActionBar button', { hasText: 'Recruit' }).click();
+  await page.waitForFunction(() => !document.getElementById('shopScreen').hidden);
+  assert.equal(await page.evaluate(() => window.__progProbe.getState().paused), false, 'Local shop must not pause');
+  await page.click('#shopClose');
+  await page.waitForFunction(() => document.getElementById('shopScreen').hidden);
+
+  // Move onto physical reward pickup (16, 10): first eligible entry IMMEDIATELY auto-opens Reward overlay (single physical reward); dismiss/leave/re-enter -> button-only!
+  await page.evaluate(() => {
+   window.__progProbe.placeOwnedAt(0, 16, 10);
+   window.__progProbe.stepSim(0.05);
+  });
+  await page.waitForFunction(() => !document.getElementById('rewardScreen').hidden);
+  assert.equal(await page.evaluate(() => document.getElementById('rewardPagination').hidden), true, 'Physical pickup opens its single reward');
+  await page.click('#rewardClose');
+  await page.waitForFunction(() => document.getElementById('rewardScreen').hidden);
+  await page.evaluate(() => {
+   window.__progProbe.placeOwnedAt(0, 12, 10);
+   window.__progProbe.stepSim(0.05);
+   window.__progProbe.placeOwnedAt(0, 16, 10);
+   window.__progProbe.stepSim(0.05);
+  });
+  assert.equal(await page.evaluate(() => document.getElementById('rewardScreen').hidden), true, 'Subsequent entry to reward pickup must be button-only');
+  assert.equal(await page.evaluate(() => document.getElementById('campaignActionBar').hidden), false);
+  // Return to Beachhead extraction (4, 10) -> open paginated multi-reward overlay (PAGE 1 / 2), confirm Strong (+2 ATK) -> auto-advance to Page 2 / 2
+  await page.evaluate(() => {
+   window.__progProbe.placeOwnedAt(0, 4, 10);
+   window.__progProbe.stepSim(0.05);
+  });
+  await page.locator('#campaignActionBar button', { hasText: 'Rewards (2)' }).click();
   await page.waitForFunction(() => !document.getElementById('rewardScreen').hidden);
   assert.equal(await page.textContent('#rewardPageLabel'), 'PAGE 1 / 2');
-  if (screenshotDir) await page.screenshot({ path: join(screenshotDir, 'cam_prog_01_reward_pagination.png') });
-
-  // Select Strong (+2 ATK, index 1) and confirm -> +2 ATK, +10g, auto-advance to Page 2 / 2
   await page.locator('#rewardCards .rewardSelect').nth(1).click();
   await page.click('#rewardConfirm');
   await page.waitForFunction(() => window.__progProbe.getState().atk === 2);
@@ -404,27 +480,40 @@ test('1. Desktop Solo (1280x720): Menu, Opening Draft, Session Menu, 2s Physical
   assert.equal(await page.textContent('#rewardPageLabel'), 'PAGE 2 / 2', 'Confirm must auto-advance to next unclaimed page');
   await page.click('#rewardClose');
 
-  // Toggle Developer Mode ON via Session Menu -> Settings -> persists across reload and reveals dev modes + Performance Lab
+  // Focus-loss setting verification (default OFF -> blur does NOT pause; ON -> blur auto-pauses & focus resumes; manual pause preserved!)
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  assert.equal(await page.evaluate(() => window.__progProbe.getState().paused), false, 'Default OFF: blur must not pause Solo');
   await page.click('#resetBtn');
   await page.click('#sessionMenuSettings');
   await page.waitForFunction(() => document.getElementById('graphicsDialog').open);
+  await page.click('#pauseOnBlurToggle');
   await page.click('#developerModeToggle');
-  assert.equal(await page.evaluate(() => window.__progProbe.getState().devMode), true);
-  assert.equal(await page.evaluate(() => localStorage.getItem('veilwards.developerMode.v1')), '1');
-  assert.equal(await page.evaluate(() => !!document.getElementById('battlePerformanceLab')), true, 'Performance Lab button exposed under Developer Mode');
+  await page.click('#graphicsDialog button[type="submit"]');
+  await page.waitForFunction(() => !document.getElementById('graphicsDialog').open);
+  assert.equal(await page.evaluate(() => localStorage.getItem('veilwards.pauseOnBlur.v1')), '1');
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  assert.equal(await page.evaluate(() => window.__progProbe.getState().paused), true, 'Setting ON: Solo blur auto-pauses');
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  assert.equal(await page.evaluate(() => window.__progProbe.getState().paused), false, 'Setting ON: focus regain resumes focus-induced pause');
+  // Manual pause via #pauseBtn must NOT be cleared by focus regain
+  await page.click('#pauseBtn');
+  assert.equal(await page.evaluate(() => window.__progProbe.getState().paused), true);
+  await page.evaluate(() => { window.dispatchEvent(new Event('blur')); window.dispatchEvent(new Event('focus')); });
+  assert.equal(await page.evaluate(() => window.__progProbe.getState().paused), true, 'Manual pause must survive blur/focus');
 
-  // Reload page and verify Developer Mode persisted and reveals #devModesSection on Main Menu
+  // Reload page and verify Developer Mode + Pause-on-Blur persisted
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => !!window.__progProbe);
   assert.equal(await page.evaluate(() => document.getElementById('devModesSection').hidden), false);
   assert.equal(await page.evaluate(() => window.__progProbe.getState().devMode), true);
+  assert.equal(await page.evaluate(() => window.__progProbe.getState().pauseOnBlur), true);
   assert.deepEqual(errors, [], 'Zero page errors during Desktop Solo verification');
  } finally {
   await ctx.close();
  }
 });
 
-test('2. Desktop Host + Guest Real Local WebRTC Co-op: Opening Draft, Guest Session Menu, and Sandbox Authority Isolation', async () => {
+test('2. Desktop Host + Guest Real Local WebRTC Co-op: Action Bar Host-Only Travel, Guest Reward Pagination Auto-Advance, Focus-Loss MP Immunity & Strict Host Validation', async () => {
  const hostCtx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
  const guestCtx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
  try {
@@ -459,57 +548,68 @@ test('2. Desktop Host + Guest Real Local WebRTC Co-op: Opening Draft, Guest Sess
    guestPage.waitForFunction(() => !document.getElementById('draftScreen').hidden),
   ]);
 
-  // Host picks Warband (index 1); Guest stays in draft until Guest picks Regiment (index 2)
   await hostPage.locator('#draftChoices .draftChoice').nth(1).click();
-  await hostPage.waitForTimeout(250);
+  await hostPage.waitForTimeout(200);
   assert.equal(await hostPage.evaluate(() => window.__progProbe.getState().phase), 'draft', 'Host must wait for Guest draft pick');
   await guestPage.locator('#draftChoices .draftChoice').nth(2).click();
 
-  // Both transition to Beachhead combat with 5g each
   await Promise.all([
    hostPage.waitForFunction(() => window.__progProbe.getState().phase === 'combat'),
    guestPage.waitForFunction(() => window.__progProbe.getState().phase === 'combat'),
   ]);
-  assert.equal(await hostPage.evaluate(() => window.__progProbe.getState().wallet), 5);
-  assert.equal(await guestPage.evaluate(() => window.__progProbe.getState().wallet), 5);
 
-  // Guest can open local Session Menu without pausing party and without Host Pause button
-  assert.equal(await guestPage.evaluate(() => document.getElementById('resetBtn').disabled), false);
-  await guestPage.click('#resetBtn');
-  await guestPage.waitForFunction(() => !document.getElementById('sessionMenu').hidden);
-  assert.equal(await hostPage.evaluate(() => window.__progProbe.getState().paused), false, 'Guest Session Menu must not pause Host');
-  assert.equal(await guestPage.evaluate(() => document.getElementById('sessionMenuPause').hidden), true);
-  await guestPage.click('#sessionMenuResume');
+  // Multiplayer focus loss NEVER pauses Host or Guest even with setting enabled
+  await hostPage.evaluate(() => { localStorage.setItem('veilwards.pauseOnBlur.v1', '1'); window.dispatchEvent(new Event('blur')); });
+  await guestPage.evaluate(() => { localStorage.setItem('veilwards.pauseOnBlur.v1', '1'); window.dispatchEvent(new Event('blur')); });
+  assert.equal(await hostPage.evaluate(() => window.__progProbe.getState().paused), false, 'MP Host never pauses on focus loss');
+  assert.equal(await guestPage.evaluate(() => window.__progProbe.getState().paused), false, 'MP Guest never pauses on focus loss');
 
-  // Guest enables local Developer Mode and attempts sandbox upgrade/recruit -> Host MUST reject!
+  // Guest enables local Dev Mode & sends sandbox + stale reward attempts -> Host MUST reject both!
   await guestPage.evaluate(() => {
    localStorage.setItem('veilwards.developerMode.v1', '1');
    window.__progProbe.sendSandboxAttempt();
+   window.__progProbe.sendStaleRewardAttempt();
   });
-  await hostPage.waitForTimeout(300);
-  assert.equal(await hostPage.evaluate(() => window.__progProbe.getState().atk), 0);
-  assert.equal(await guestPage.evaluate(() => window.__progProbe.getState().atk), 0, 'Guest local Dev Mode must never grant sandbox authority');
+  await hostPage.waitForTimeout(250);
+  assert.equal(await guestPage.evaluate(() => window.__progProbe.getState().atk), 0, 'Host must reject Guest sandbox & stale identity requests');
 
-  // Independent per-owner rewards: unlock reward, Host claims, Guest still has unclaimed reward!
+  // Move both players to Beachhead extraction (4, 10) with 2 unlocked rewards + Wilderness A unlocked -> immediate action bar (no auto-open!)
   await hostPage.evaluate(() => {
    window.__progProbe.unlockTwoRewards();
+   window.__progProbe.unlockWildernessRoute();
    window.__progProbe.placeOwnedAt(0, 4, 10);
    window.__progProbe.placeOwnedAt(1, 4, 10);
-   window.__progProbe.stepSim(2.2);
+   window.__progProbe.stepSim(0.05);
   });
   await Promise.all([
-   hostPage.waitForFunction(() => !document.getElementById('rewardScreen').hidden),
-   guestPage.waitForFunction(() => !document.getElementById('rewardScreen').hidden),
+   hostPage.waitForFunction(() => !document.getElementById('campaignActionBar').hidden),
+   guestPage.waitForFunction(() => !document.getElementById('campaignActionBar').hidden && document.getElementById('campaignActionBar').textContent.includes('Rewards (2)')),
   ]);
-  await hostPage.locator('#rewardCards .rewardSelect').nth(0).click();
-  await hostPage.click('#rewardConfirm');
-  await hostPage.waitForFunction(() => window.__progProbe.getState().atk === 1);
-  // Guest independently chooses Strong (+2 ATK) on the same reward
+  // Verify Guest sees disabled Travel with host-only explanation, and neither auto-opened reward overlay on extraction
+  const mpBar = await guestPage.evaluate(() => {
+   const tb = document.querySelector('#campaignActionBar [data-travel-target="wilderness_a"]');
+   return {
+    rewardHidden: document.getElementById('rewardScreen').hidden,
+    travelDisabled: !!tb?.disabled,
+    barText: document.getElementById('campaignActionBar').textContent,
+   };
+  });
+  assert.equal(mpBar.rewardHidden, true, 'Extraction must remain button-only for Guest');
+  assert.equal(mpBar.travelDisabled, true, 'Guest Travel button must remain disabled');
+  assert.ok(mpBar.barText.includes('Host'), `Guest action bar must explain host-only travel: ${mpBar.barText}`);
+
+  // Guest opens Rewards (2) -> PAGE 1 / 2 -> selects Strong (+2 ATK) -> confirms -> real WebRTC Host reconciliation AUTO-ADVANCES Guest to PAGE 2 / 2!
+  await guestPage.locator('#campaignActionBar button', { hasText: 'Rewards' }).click();
+  await guestPage.waitForFunction(() => !document.getElementById('rewardScreen').hidden);
+  assert.equal(await guestPage.textContent('#rewardPageLabel'), 'PAGE 1 / 2');
   await guestPage.locator('#rewardCards .rewardSelect').nth(1).click();
   await guestPage.click('#rewardConfirm');
-  await guestPage.waitForFunction(() => window.__progProbe.getState().atk === 2);
-  assert.equal(await hostPage.evaluate(() => window.__progProbe.getState().atk), 1, 'Host reward remains +1 ATK');
-  assert.equal(await guestPage.evaluate(() => window.__progProbe.getState().atk), 2, 'Guest independently claimed +2 ATK');
+  await guestPage.waitForFunction(() => window.__progProbe.getState().atk === 2 && document.getElementById('rewardPageLabel').textContent === 'PAGE 2 / 2');
+  // Guest can step back to Page 1 and inspect Claimed status
+  await guestPage.click('#rewardPrevPage');
+  assert.equal(await guestPage.textContent('#rewardPageLabel'), 'PAGE 1 / 2');
+  assert.ok((await guestPage.textContent('#rewardPageStatus')).includes('Claimed'));
+  assert.equal(await hostPage.evaluate(() => window.__progProbe.getState().atk), 0, 'Host reward remains independent');
   assert.deepEqual(errors, [], 'Zero page errors during Host+Guest Co-op verification');
  } finally {
   await guestCtx.close();
@@ -517,7 +617,7 @@ test('2. Desktop Host + Guest Real Local WebRTC Co-op: Opening Draft, Guest Sess
  }
 });
 
-test('3. Mobile Touch Landscape (844x390): >= 48x48 dismiss targets, multi-reward pagination, and Session Menu', async () => {
+test('3. Mobile Touch Landscape (844x390): Non-overlapping Top-Left HUD & Action Bar above Roster, >= 48x48 dismiss targets, and Session Menu', async () => {
  const ctx = await browser.newContext({
   viewport: { width: 844, height: 390 },
   hasTouch: true,
@@ -535,12 +635,34 @@ test('3. Mobile Touch Landscape (844x390): >= 48x48 dismiss targets, multi-rewar
   await page.locator('#draftChoices .draftChoice').nth(1).click();
   await page.waitForFunction(() => window.__progProbe.getState().phase === 'combat');
 
-  // Trigger physical channel with 2 rewards on Mobile -> verify >= 48x48 close target and pagination
+  // Place on Beachhead (4, 10) with 2 rewards + Wilderness route -> all 3 contextual actions visible above roster without overlap!
   await page.evaluate(() => {
    window.__progProbe.unlockTwoRewards();
+   window.__progProbe.unlockWildernessRoute();
    window.__progProbe.placeOwnedAt(0, 4, 10);
-   window.__progProbe.stepSim(2.1);
+   window.__progProbe.stepSim(0.05);
   });
+  await page.waitForFunction(() => !document.getElementById('campaignActionBar').hidden);
+  const mobileLayout = await page.evaluate(() => {
+   const top = document.getElementById('campaignTopHud').getBoundingClientRect();
+   const bar = document.getElementById('campaignActionBar').getBoundingClientRect();
+   const roster = document.getElementById('barRow').getBoundingClientRect();
+   return {
+    topBottom: top.bottom, topRight: top.right,
+    barTop: bar.top, barBottom: bar.bottom, barHeight: bar.height,
+    rosterTop: roster.top,
+    noTopBarOverlap: top.bottom <= bar.top + 2,
+    barAboveRoster: bar.bottom <= roster.top + 4,
+    barText: document.getElementById('campaignActionBar').textContent,
+   };
+  });
+  assert.equal(mobileLayout.noTopBarOverlap, true, `Mobile top HUD must not overlap action bar: ${JSON.stringify(mobileLayout)}`);
+  assert.equal(mobileLayout.barAboveRoster, true, `Mobile action bar must stay above roster: ${JSON.stringify(mobileLayout)}`);
+  assert.ok(mobileLayout.barText.includes('Rewards') && mobileLayout.barText.includes('Recruit') && mobileLayout.barText.includes('Travel'));
+  if (screenshotDir) await page.screenshot({ path: join(screenshotDir, 'cam_prog_c02_mobile_hud.png') });
+
+  // Open Rewards via action bar -> verify >= 48x48 close target and pagination
+  await page.locator('#campaignActionBar button', { hasText: 'Rewards' }).click();
   await page.waitForFunction(() => !document.getElementById('rewardScreen').hidden);
   const rewardCloseBox = await page.locator('#rewardClose').boundingBox();
   assert.ok(rewardCloseBox && rewardCloseBox.width >= 48 && rewardCloseBox.height >= 48,
@@ -551,8 +673,8 @@ test('3. Mobile Touch Landscape (844x390): >= 48x48 dismiss targets, multi-rewar
   await page.click('#rewardClose');
   await page.waitForFunction(() => document.getElementById('rewardScreen').hidden);
 
-  // Open Shop on Mobile via contextual reopen dock -> verify >= 48x48 #shopClose button
-  await page.locator('#campaignInteractDock button', { hasText: 'Recruitment' }).click();
+  // Open Shop via Recruit button -> verify >= 48x48 #shopClose button
+  await page.locator('#campaignActionBar button', { hasText: 'Recruit' }).click();
   await page.waitForFunction(() => !document.getElementById('shopScreen').hidden);
   const shopCloseBox = await page.locator('#shopClose').boundingBox();
   assert.ok(shopCloseBox && shopCloseBox.width >= 48 && shopCloseBox.height >= 48,

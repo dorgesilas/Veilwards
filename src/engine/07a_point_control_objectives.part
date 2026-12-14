@@ -1875,7 +1875,8 @@ function renderPointControlTracker(){
  const tracker=$('objectiveTracker');
  if(!tracker)return;
  const pc=state?.pointControl;
- const visible=!!pc&&['combat','ended'].includes(state.phase)&&!state.training;
+ const normalCamp=typeof isCampaignNormalMode==='function'&&isCampaignNormalMode();
+ const visible=!!pc&&['combat','ended'].includes(state.phase)&&!state.training&&!normalCamp;
  tracker.hidden=!visible;
  if(!visible)return;
  if(typeof document==='undefined'||typeof document.createElement!=='function'||typeof tracker.replaceChildren!=='function')return;

@@ -2049,7 +2049,56 @@ $('receiverPolicyBtn').onclick=()=>{
  notify(selectiveShadowReceiversEnabled?'Fast sphere rendering active':'Original sphere receiver shading restored',1.8);
 };
 updateReceiverPolicyToggle();
-$('pauseBtn').onclick=localMutationHandler('local-pause',()=>{if(net.mode==='guest'||battlefieldRecoveryPaused()||(typeof isCampaignRouteSelectionPaused==='function'&&isCampaignRouteSelectionPaused())||state.phase!=='combat')return;state.paused=!state.paused;
+const PAUSE_ON_BLUR_KEY='veilwards.pauseOnBlur.v1';
+let pauseOnBlurEnabled=false,focusLossAutoPaused=false;
+try{pauseOnBlurEnabled=window.localStorage.getItem(PAUSE_ON_BLUR_KEY)==='1';}catch{}
+function isPauseOnBlurEnabled(){return !!pauseOnBlurEnabled;}
+function setPauseOnBlurEnabled(on){
+ pauseOnBlurEnabled=!!on;
+ try{window.localStorage.setItem(PAUSE_ON_BLUR_KEY,pauseOnBlurEnabled?'1':'0');}catch{}
+ if(!pauseOnBlurEnabled)focusLossAutoPaused=false;
+ if($('pauseOnBlurToggle'))$('pauseOnBlurToggle').checked=pauseOnBlurEnabled;
+}
+if($('pauseOnBlurToggle')){
+ $('pauseOnBlurToggle').checked=pauseOnBlurEnabled;
+ $('pauseOnBlurToggle').onchange=()=>setPauseOnBlurEnabled($('pauseOnBlurToggle').checked);
+}
+function handleWindowFocusLoss(reason='blur'){
+ rtsShiftHeld=false;
+ if(typeof keepArmedWhileShift!=='undefined'&&keepArmedWhileShift){keepArmedWhileShift=false;disarmTacticalCommand();updateTacticalDock();}
+ if(typeof clearDesktopCameraKeys==='function')clearDesktopCameraKeys(reason);
+ if(typeof handleWindowBlur==='function')handleWindowBlur();
+ else{focusView.lastMouse=null;cancelViewportGestures();}
+ // CAM-PROG-01-C02: Never auto-pause in multiplayer (Host or Guest) or when setting is OFF.
+ if(pauseOnBlurEnabled&&net.mode==='solo'&&state?.phase==='combat'&&!state.ended&&!state.paused&&
+    !battlefieldRecoveryPaused()&&!(typeof isCampaignRouteSelectionPaused==='function'&&isCampaignRouteSelectionPaused())){
+  state.paused=true;
+  focusLossAutoPaused=true;
+  resetViewerFocusInput();
+  for(const session of heroFocusSessions.values())clearHeroFocusInput(session);
+  if(typeof syncCampaignPauseAndSpeed==='function')syncCampaignPauseAndSpeed();
+  dirty=true;syncHUD();
+ }
+}
+function handleWindowFocusGain(reason='focus'){
+ if(!focusLossAutoPaused)return;
+ focusLossAutoPaused=false;
+ // Only resume a focus-induced pause; never clear manual or collective route pauses.
+ if(net.mode==='solo'&&state?.phase==='combat'&&!state.ended&&state.paused&&
+    !battlefieldRecoveryPaused()&&!(typeof isCampaignRouteSelectionPaused==='function'&&isCampaignRouteSelectionPaused())){
+  state.paused=false;
+  if(typeof syncCampaignPauseAndSpeed==='function')syncCampaignPauseAndSpeed();
+  dirty=true;syncHUD();
+ }
+}
+window.addEventListener('focus',()=>handleWindowFocusGain('focus'));
+if(typeof document!=='undefined'&&typeof document.addEventListener==='function'){
+ document.addEventListener('visibilitychange',()=>{
+  if(document.hidden)handleWindowFocusLoss('visibility');
+  else handleWindowFocusGain('visibility');
+ });
+}
+$('pauseBtn').onclick=localMutationHandler('local-pause',()=>{if(net.mode==='guest'||battlefieldRecoveryPaused()||(typeof isCampaignRouteSelectionPaused==='function'&&isCampaignRouteSelectionPaused())||state.phase!=='combat')return;focusLossAutoPaused=false;state.paused=!state.paused;
  if(state.paused){
   resetViewerFocusInput();
   for(const session of heroFocusSessions.values())clearHeroFocusInput(session);
@@ -2068,7 +2117,7 @@ $('playAgain').onclick=()=>{
 };
 let rtsShiftHeld=false;
 window.addEventListener('keyup',e=>{const k=e.key.toLowerCase();focusView.keys.delete(k);if(typeof desktopCameraKeys!=='undefined')desktopCameraKeys.delete(k);if(k==='shift'){rtsShiftHeld=false;if(keepArmedWhileShift){keepArmedWhileShift=false;disarmTacticalCommand();updateTacticalDock();}}});
-window.addEventListener('blur',()=>{rtsShiftHeld=false;typeof handleWindowBlur==='function'?handleWindowBlur():(focusView.lastMouse=null,cancelViewportGestures());});
+window.addEventListener('blur',()=>{if(typeof handleWindowFocusLoss==='function')return handleWindowFocusLoss('blur');rtsShiftHeld=false;if(typeof keepArmedWhileShift!=='undefined'&&keepArmedWhileShift){keepArmedWhileShift=false;disarmTacticalCommand();updateTacticalDock();}if(typeof clearDesktopCameraKeys==='function')clearDesktopCameraKeys('blur');if(typeof handleWindowBlur==='function')handleWindowBlur();else{focusView.lastMouse=null;cancelViewportGestures();}});
 window.addEventListener('keydown',e=>{
  if(net.frameFatal)return;
  if(e.key==='Shift'){
@@ -2403,8 +2452,13 @@ $('rewardConfirm').onclick=()=>{
  if(typeof isCampaignNormalMode==='function'&&isCampaignNormalMode()&&campaignLocalOverlay.openKind==='reward'){
   const idx=campaignLocalOverlay.selectedChoiceIndex;
   const rewardId=campaignLocalOverlay.pageRewardIds[campaignLocalOverlay.activeRewardPageIndex];
-  if(rewardId&&Number.isInteger(idx)){
-   requestCampaignAction({op:'claim-reward-choice',rewardId,choiceIndex:idx});
+  if(rewardId&&Number.isInteger(idx)&&campaignLocalOverlay.pendingRewardClaimId!==rewardId){
+   const ch=act1Campaign?.channelsByOwner?.[net.slot]||null;
+   if(net.mode==='guest'){
+    campaignLocalOverlay.pendingRewardClaimId=rewardId;
+    renderCampaignLocalOverlays(true);
+   }
+   requestCampaignAction({op:'claim-reward-choice',rewardId,choiceIndex:idx,zoneKey:ch?.zoneKey||null});
   }
   return;
  }
@@ -2422,19 +2476,22 @@ function renderFlow(){if(!state)return;syncPerformanceLabAccess();if(state.phase
  if(typeof renderAct1CampaignFlow==='function')renderAct1CampaignFlow();
  const me=net.slot;
  const localOverlayKind=typeof isCampaignLocalOverlayOpen==='function'&&isCampaignLocalOverlayOpen()?campaignLocalOverlay.openKind:null;
- const mark=JSON.stringify([state.training,state.phase,!!state.campaign,localOverlayKind,state.run?.encounterIndex,state.run?.status,state.run?.completed.length,net.mode,net.slot,state.shopVersion,players().map(p=>[p,state.ready[p]]),state.ready[me],state.wallet[me],state.drafts[me],state.offers[me],state.shopUsed?.[me],state.shopRolls?.[me],state.shopConsolationClaimed?.[me],pendingShopPurchase,shopManagementOpen,state.upgradeOffers?.[me],state.rewardDone,state.rewardStage,state.upgradeLevels?.[me],ownSquads().map(s=>[s.id,s.name,s.cost,s.level,s.hp,s.retired]),net.members.map(m=>m.slot)]);
+ const normalCampCombat=typeof isCampaignNormalMode==='function'&&isCampaignNormalMode()&&state.phase==='combat'&&!state.training;
+ const mark=JSON.stringify([state.training,state.phase,!!state.campaign,normalCampCombat,localOverlayKind,state.run?.encounterIndex,state.run?.status,state.run?.completed.length,net.mode,net.slot,state.shopVersion,players().map(p=>[p,state.ready[p]]),state.ready[me],state.wallet[me],state.drafts[me],state.offers[me],state.shopUsed?.[me],state.shopRolls?.[me],state.shopConsolationClaimed?.[me],pendingShopPurchase,shopManagementOpen,state.upgradeOffers?.[me],state.rewardDone,state.rewardStage,state.upgradeLevels?.[me],ownSquads().map(s=>[s.id,s.name,s.cost,s.level,s.hp,s.retired]),net.members.map(m=>m.slot)]);
  if(mark===uiStamp)return;
  uiStamp=mark;
  const phase=state.phase;if(phase!=='combat'&&hold)finishHold(null,false);if(phase!=='combat'||state.ended)releaseFullscreenCursorConfinement('phase');const start=$('mainMenu'),draft=$('draftScreen'),shop=$('shopScreen'),intermission=$('intermissionScreen');
+ if($('legacyTopHud'))$('legacyTopHud').hidden=normalCampCombat;
+ if($('campaignTopHud'))$('campaignTopHud').hidden=!normalCampCombat;
  if(phase!=='shop')pendingShopPurchase=null;
  if(!localOverlayKind){
-  $('rewardScreen').classList?.remove('campaignLocalOverlay');
+  $('rewardScreen').classList?.remove?.('campaignLocalOverlay');
   if($('rewardClose'))$('rewardClose').hidden=true;
   if($('rewardPagination'))$('rewardPagination').hidden=true;
   if($('rewardTitle')&&phase==='reward')$('rewardTitle').textContent='Wave complete';
   if($('rewardConfirm')&&phase==='reward')$('rewardConfirm').textContent='Confirm';
   $('rewardScreen').hidden=phase!=='reward';if(phase==='reward')renderRewardScreen(me);else selectedRewardId=null;
-  shop.classList?.remove('campaignLocalOverlay');
+  shop.classList?.remove?.('campaignLocalOverlay');
   if($('shopClose'))$('shopClose').hidden=true;
   if($('shopTitle')&&phase==='shop')$('shopTitle').textContent='Wave complete';
   if($('shopReady')&&phase==='shop')$('shopReady').hidden=false;
@@ -2445,7 +2502,7 @@ function renderFlow(){if(!state)return;syncPerformanceLabAccess();if(state.phase
  const bag=$('upgradeBagToggle');bag.hidden=state.training||!['combat','shop'].includes(phase);
  if(bag.hidden)$('upgradeLedger').hidden=true;else if(!$('upgradeLedger').hidden)renderAcquiredUpgrades(me);
  start.hidden=phase!=='menu'||!$('lobby').hidden||!!$('pointControlSetup')&&!$('pointControlSetup').hidden;draft.hidden=phase!=='draft';intermission.hidden=phase!=='intermission';
- if(phase==='menu'){sessionMenuVisible=false;if($('sessionMenu'))$('sessionMenu').hidden=true;}
+ if(phase==='menu'){sessionMenuVisible=false;focusLossAutoPaused=false;if($('sessionMenu'))$('sessionMenu').hidden=true;}
  $('trainingPanel').hidden=!state.training;stage.classList.toggle('training-active',!!state.training);
  $('lobbyBtn').hidden=!!state.training||BUILD_MODE==='solo';
  $('notice').hidden=!!state.training;
@@ -2531,7 +2588,8 @@ $('shopReroll').onclick=()=>{
   if(campaignLocalOverlay.pendingPurchase)return;
   const nodeId=state.campaignNodeId||act1Campaign.activeNodeId;
   const roll=act1Campaign.shopByNodeByOwner?.[nodeId]?.[net.slot]?.rolls;
-  requestCampaignAction({op:'shop-action',purchase:{kind:'reroll',roll}});
+  const zoneKey=act1Campaign.channelsByOwner?.[net.slot]?.zoneKey||null;
+  requestCampaignAction({op:'shop-action',zoneKey,purchase:{kind:'reroll',roll}});
   return;
  }
  if(state.phase==='shop'&&!pendingShopPurchase)playerAction({type:'purchase',purchase:{kind:'reroll',roll:state.shopRolls?.[net.slot]}});
@@ -2561,8 +2619,9 @@ $('shopConfirmPurchase').onclick=localMutationHandler('local-shop-confirm',()=>{
  if(typeof isCampaignNormalMode==='function'&&isCampaignNormalMode()&&campaignLocalOverlay.openKind==='shop'){
   if(!campaignLocalOverlay.pendingPurchase)return;
   const p=campaignLocalOverlay.pendingPurchase;
+  const zoneKey=act1Campaign.channelsByOwner?.[net.slot]?.zoneKey||null;
   campaignLocalOverlay.pendingPurchase=null;
-  requestCampaignAction({op:'shop-action',purchase:{kind:p.kind,index:p.index,unitId:p.unitId,roll:p.roll}});
+  requestCampaignAction({op:'shop-action',zoneKey,purchase:{kind:p.kind,index:p.index,unitId:p.unitId,roll:p.roll}});
   renderCampaignLocalOverlays();
   return;
  }

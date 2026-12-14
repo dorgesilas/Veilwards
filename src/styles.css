@@ -961,6 +961,7 @@
  background:rgba(12,24,36,.88);backdrop-filter:blur(5px);color:var(--ink);
  display:grid;gap:6px;font-size:11px;box-shadow:0 6px 18px rgba(0,0,0,.35)
 }
+.hudPanels .campaignPanel[hidden]{display:none!important}
 .campHead{display:flex;align-items:center;justify-content:space-between;gap:6px}
 .campHead strong{font-size:11.5px;color:#f3d27a;letter-spacing:.03em}
 .campHead button{border:1px solid #5e7c8f;background:#173044;color:var(--ink);border-radius:5px;padding:1px 7px;cursor:pointer;font-size:11px}
@@ -1380,6 +1381,104 @@
  .rewardPagination button{min-height:42px;padding:6px 10px}
 }
 
+/* CAM-PROG-01-C02: Compact Top-Left Campaign HUD & Contextual Roster Action Bar */
+.hudLayout .topHud[hidden]{display:none!important}
+.campaignTopHud{
+ display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;max-width:100%;
+ pointer-events:auto
+}
+.campaignTopHud[hidden]{display:none!important}
+.campBrandBadge{
+ display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;
+ padding:4px 8px;border:1px solid var(--rim);border-radius:10px;background:var(--glass);
+ min-width:58px;line-height:1.05;flex-shrink:0
+}
+.campBrandLogo{font-size:17px;font-weight:900;color:#8ee8d1;line-height:1}
+.campBrandVersion{font-size:8.5px;font-weight:800;letter-spacing:.03em;color:#a9c7d3;white-space:nowrap}
+.campObjStrip,.campExitStrip{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.campFlagBtn{
+ position:relative;width:36px;height:36px;padding:0;border:0;border-radius:999px;
+ background:#102232eb;color:#f1f8fb;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;
+ font-size:11px;font-weight:900;box-shadow:0 2px 8px #0006;flex-shrink:0
+}
+.campFlagBtn:hover{filter:brightness(1.12)}
+.campFlagBtn svg{position:absolute;inset:0;width:100%;height:100%;transform:rotate(-90deg);pointer-events:none}
+.campFlagBtn .flagTrack{fill:none;stroke:#274052;stroke-width:3.2}
+.campFlagBtn.state-hostile .flagTrack{stroke:#eb576299}
+.campFlagBtn.state-locked .flagTrack{stroke:#9ab0be88;stroke-dasharray:4 3}
+.campFlagBtn .flagRing{fill:none;stroke-width:3.6;stroke-linecap:round;transition:stroke-dashoffset .14s linear}
+.campFlagBtn.state-hostile .flagRing{stroke:#eb5762}
+.campFlagBtn.state-capturing .flagRing{stroke:#f2c95a}
+.campFlagBtn.state-secured .flagRing{stroke:#5ee2a0}
+.campFlagBtn.state-locked .flagRing{stroke:#9ab0be;stroke-dasharray:4 3}
+.campFlagBtn.state-hostile{border:1px solid #d4525d88}
+.campFlagBtn.state-capturing{border:1px solid #f2c95aaa;box-shadow:0 0 10px #f2c95a44}
+.campFlagBtn.state-secured{border:1px solid #5ee2a0aa}
+.campFlagBtn.state-locked{border:1px dashed #9ab0be88;color:#b2c4cf}
+.campFlagLabel{position:relative;z-index:1;line-height:1}
+.campFlagGlyph{
+ position:absolute;right:-3px;bottom:-3px;z-index:2;min-width:14px;height:14px;padding:0 2px;
+ border-radius:999px;background:#0c1b29;border:1px solid #5f8093;font-size:8.5px;line-height:12px;
+ display:inline-flex;align-items:center;justify-content:center;color:#eef6f8
+}
+.campFlagBtn.state-secured .campFlagGlyph{background:#194635;border-color:#5ee2a0;color:#8ef4c0}
+.campFlagBtn.state-capturing .campFlagGlyph{background:#473816;border-color:#f2c95a;color:#ffe494}
+.campFlagBtn.state-locked .campFlagGlyph{background:#23313d;border-color:#9ab0be;color:#d0dde6}
+.campCrystalBox{
+ display:flex;flex-direction:column;gap:3px;min-width:132px;max-width:190px;
+ padding:5px 8px;border:1px solid var(--rim);border-radius:10px;background:var(--glass)
+}
+.campCrystalHead{display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:10px;font-weight:900;letter-spacing:.05em;color:#e9f5f9}
+.campCrystalBar{height:7px;border-radius:999px;background:#1a3040;overflow:hidden;border:1px solid #355468}
+.campCrystalFill{height:100%;background:linear-gradient(90deg,#6ce0c9,#4ca9eb);transition:width .15s linear}
+.campExitBtn{
+ border:1px solid #597c8f;border-radius:8px;background:#122739eb;color:#e6f3f8;
+ padding:5px 9px;min-height:32px;font-size:10.5px;font-weight:900;letter-spacing:.04em;
+ cursor:pointer;display:inline-flex;align-items:center;gap:4px;white-space:nowrap
+}
+.campExitBtn:hover{filter:brightness(1.12)}
+.campExitBtn.state-available{border-color:#68d8ac;background:#173b3aeb;color:#d8fff0}
+.campExitBtn.state-locked{border-color:#748999;background:#1a2733e0;color:#a9bcc7}
+.campExitBtn.state-unavailable{border-color:#6c4c53;background:#241920e0;color:#b89aa1;text-decoration:line-through}
+.campResPill{
+ display:inline-flex;align-items:center;gap:6px;padding:5px 8px;border:1px solid var(--rim);
+ border-radius:9px;background:var(--glass);font-size:11px;font-weight:800;color:#f4df9e;white-space:nowrap
+}
+.campResPill span.slots{color:#bfe0ea;font-weight:700}
 
-
-
+.campaignActionBar{
+ display:flex;align-items:center;justify-content:center;gap:6px;flex-wrap:wrap;
+ width:fit-content;max-width:100%;margin:0 auto 4px;padding:5px 8px;
+ border:1px solid #6396ab;border-radius:11px;background:#0e2030ee;
+ box-shadow:0 6px 18px #0007;pointer-events:auto
+}
+.campaignActionBar[hidden]{display:none!important}
+.campActBtn{
+ border:1px solid #72b0c4;border-radius:8px;background:#1a3a4d;color:#f1fafc;
+ padding:6px 11px;min-height:36px;font-size:11.5px;font-weight:800;cursor:pointer;
+ display:inline-flex;align-items:center;gap:5px;white-space:nowrap
+}
+.campActBtn.primary{background:linear-gradient(115deg,#9be5c8,#69bdba);color:#113238;border-color:#8ee8ce}
+.campActBtn.reward{background:linear-gradient(115deg,#f1d58c,#d8ab54);color:#2b1f09;border-color:#f6df9e}
+.campActBtn:disabled{opacity:.52;cursor:not-allowed;filter:grayscale(.25)}
+.campActHint{
+ font-size:11px;font-weight:700;color:#d3e7ef;padding:2px 6px;border-radius:7px;
+ background:#152c3d;border:1px solid #44687d;max-width:340px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis
+}
+.campActHint.ready{color:#9bf2c7;border-color:#539f81}
+@media(hover:none),(pointer:coarse){
+ .campFlagBtn{width:38px;height:38px;font-size:11px}
+ .campExitBtn{min-height:34px;padding:4px 8px;font-size:10px}
+ .campActBtn{min-height:40px;padding:6px 10px;font-size:11px}
+ .campaignActionBar{gap:5px;padding:4px 6px;margin-bottom:3px}
+}
+@container (max-width:900px) or (max-height:460px){
+ .campaignTopHud{gap:4px}
+ .campBrandBadge{padding:3px 6px;min-width:50px}
+ .campBrandLogo{font-size:14px}
+ .campBrandVersion{font-size:7.5px}
+ .campFlagBtn{width:32px;height:32px;font-size:10px}
+ .campExitBtn{min-height:28px;padding:3px 7px;font-size:9.5px}
+ .campResPill{padding:4px 6px;font-size:10px}
+ .campActHint{font-size:10px;max-width:210px}
+}
