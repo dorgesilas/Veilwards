@@ -262,6 +262,7 @@ window.__progProbe = {
   syncCampaignLocalOverlays();
   renderCampaignTopHud();
   renderCampaignActionBar();
+  updateCards();
   if (net.mode === 'host' && typeof sendSnapshot === 'function') sendSnapshot();
  },
  sendSandboxAttempt() {
@@ -415,7 +416,7 @@ test('1. Desktop Solo (1280x720): Top-Left HUD, Contextual Action Bar, Immediate
   assert.equal(postDraft.legacyHudHidden, true, 'Legacy top HUD hidden in normal Campaign');
   assert.equal(postDraft.objTrackerHidden, true, 'Legacy #objectiveTracker hidden in normal Campaign');
   assert.equal(postDraft.devPanelHidden, true, 'Legacy developer #campaignPanel hidden in normal Campaign');
-  assert.ok(postDraft.brandText.includes('◇') && postDraft.brandText.includes('CAM-PROG-01-C03'), `Expected ◇ + CAM-PROG-01-C03, got: ${postDraft.brandText}`);
+  assert.ok(postDraft.brandText.includes('◇') && postDraft.brandText.includes('HUD-STATE-01-C01'), `Expected ◇ + HUD-STATE-01-C01, got: ${postDraft.brandText}`);
   assert.ok(!postDraft.topHudText.toLowerCase().includes('beachhead'), `Top-left HUD must not display persistent battlefield name: ${postDraft.topHudText}`);
   assert.ok(postDraft.flagCount >= 1 && postDraft.exitCount >= 2, 'Data-driven circular flag and exit shortcuts rendered');
 
@@ -882,3 +883,234 @@ test('4. CAM-PROG-01-C03 Chromium Blob Worker Continuity & Resource Check (synth
   await soloCtx.close();
  }
 });
+
+test('5. HUD-STATE-01-C01 Desktop (1280x720) & Compact/Mobile (844x390) Army Card Status Indicators, Reduced Motion & Developer Mode Performance Log Export', async () => {
+ const desktopCtx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+ const mobileCtx = await browser.newContext({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true });
+ const reducedCtx = await browser.newContext({ viewport: { width: 1280, height: 720 }, reducedMotion: 'reduce' });
+ try {
+  const errors = [];
+  const dPage = await desktopCtx.newPage();
+  dPage.on('pageerror', e => errors.push('desktop:' + e));
+  await dPage.goto(baseUrl + '/index.html', { waitUntil: 'domcontentloaded' });
+  await dPage.waitForFunction(() => !!window.__progProbe);
+
+  // Normal mode (Developer Mode OFF): Export Performance Log MUST be hidden
+  const devOffHidden = await dPage.evaluate(() => document.getElementById('bgPerfLogExport')?.hidden === true);
+  assert.equal(devOffHidden, true, 'Normal gameplay UI must hide Export Performance Log when Developer Mode is OFF');
+
+  // Start ordinary Act I Campaign -> recruit Warband, Regiment, and Lone Hero
+  await dPage.click('#startSolo');
+  await dPage.waitForFunction(() => !document.getElementById('draftScreen').hidden);
+  await dPage.locator('#draftChoices .draftChoice').nth(1).click(); // Warband
+  await dPage.waitForFunction(() => window.__progProbe.getState().phase === 'combat');
+
+  // Recruit a Regiment and Lone Hero (using existing recruitment helper via state/shop so all 3 archetypes sit on the bar + 0 empty or test empty first)
+  const emptyStatusCount = await dPage.evaluate(() => document.querySelectorAll('.emptyCard .cardStateIndicator').length);
+  assert.equal(emptyStatusCount, 0, 'Empty deployment slots must never render status indicators');
+
+  // Record baseline desktop card height before indicator appears (no reflow/growth check)
+  const cardHeightBefore = await dPage.evaluate(() => {
+   const c = document.querySelector('.warbandCard');
+   return c ? Math.round(c.getBoundingClientRect().height) : 0;
+  });
+
+  // Recruit Regiment (1 slot) and Lone Hero (2 slots) via dev/test probe + step 3.2s idle then put Warband in combat & leave Regiment/Lone idle
+  await dPage.evaluate(() => {
+   const st = window.__VEILWARDS_DEV__.read();
+   // Step 3.3s so existing Warband becomes genuinely idle first, then recruit Regiment & Lone Hero
+   window.__progProbe.stepSim(3.4, 0.1);
+  });
+  await dPage.waitForFunction(() => document.querySelector('.warbandCard .cardStateIndicator')?.dataset?.armyStatus === 'idle');
+
+  const idleCheck = await dPage.evaluate(() => {
+   const card = document.querySelector('.warbandCard');
+   const ind = card.querySelector('.cardStateIndicator');
+   const cs = getComputedStyle(ind);
+   const portrait = card.querySelector('.desktopPortrait').getBoundingClientRect();
+   const soldier = card.querySelector('.soldierCount').getBoundingClientRect();
+   const form = card.querySelector('.desktopFormation').getBoundingClientRect();
+   const rect = ind.getBoundingClientRect();
+   return {
+    cardHeight: Math.round(card.getBoundingClientRect().height),
+    status: ind.dataset.armyStatus,
+    text: ind.querySelector('.cardStateText')?.textContent?.trim(),
+    ariaLabel: ind.getAttribute('aria-label'),
+    animName: cs.animationName,
+    animDuration: cs.animationDuration,
+    belowPortrait: rect.top >= portrait.bottom - 1,
+    aboveSoldier: rect.bottom <= soldier.top + 1,
+    leftOfFormation: rect.right <= form.left + 1,
+    insideCard: rect.left >= card.getBoundingClientRect().left && rect.right <= card.getBoundingClientRect().right,
+   };
+  });
+  assert.equal(idleCheck.status, 'idle');
+  assert.equal(idleCheck.text, 'IDLE');
+  assert.equal(idleCheck.ariaLabel, 'Idle');
+  assert.equal(idleCheck.cardHeight, cardHeightBefore, 'Idle indicator must not change desktop card height');
+  assert.equal(idleCheck.belowPortrait, true, 'Warband indicator sits beneath portrait');
+  assert.equal(idleCheck.aboveSoldier, true, 'Warband indicator sits above soldier count');
+  assert.equal(idleCheck.leftOfFormation, true, 'Warband indicator stays left of formation buttons');
+  assert.equal(idleCheck.insideCard, true, 'Warband indicator stays inside card bounds');
+  assert.equal(idleCheck.animDuration, '4s', 'Idle CSS opacity pulse is 4s');
+
+  // Switch Warband into active combat and check IN COMBAT placement & 2.5s pulse
+  await dPage.evaluate(() => {
+   const st = window.__VEILWARDS_DEV__.read();
+   const w = st.squads.find(s => s.owner === 0 && s.alive);
+   w.attackPulse = 0.25;
+   w.lastCombatAt = st.time;
+   window.__progProbe.stepSim(0.1, 0.05);
+  });
+  await dPage.waitForFunction(() => document.querySelector('.warbandCard .cardStateIndicator')?.dataset?.armyStatus === 'combat');
+  const combatCheck = await dPage.evaluate(() => {
+   const card = document.querySelector('.warbandCard');
+   const ind = card.querySelector('.cardStateIndicator');
+   const cs = getComputedStyle(ind);
+   const portrait = card.querySelector('.desktopPortrait').getBoundingClientRect();
+   const soldier = card.querySelector('.soldierCount').getBoundingClientRect();
+   const form = card.querySelector('.desktopFormation').getBoundingClientRect();
+   const rect = ind.getBoundingClientRect();
+   return {
+    cardHeight: Math.round(card.getBoundingClientRect().height),
+    status: ind.dataset.armyStatus,
+    text: ind.querySelector('.cardStateText')?.textContent?.trim(),
+    ariaLabel: ind.getAttribute('aria-label'),
+    animDuration: cs.animationDuration,
+    belowPortrait: rect.top >= portrait.bottom - 1,
+    aboveSoldier: rect.bottom <= soldier.top + 1,
+    leftOfFormation: rect.right <= form.left + 1,
+   };
+  });
+  assert.equal(combatCheck.status, 'combat');
+  assert.equal(combatCheck.text, 'IN COMBAT');
+  assert.equal(combatCheck.ariaLabel, 'In combat');
+  assert.equal(combatCheck.cardHeight, cardHeightBefore, 'Combat indicator must not change desktop card height');
+  assert.equal(combatCheck.belowPortrait && combatCheck.aboveSoldier && combatCheck.leftOfFormation, true, 'Combat indicator fits cleanly beneath portrait, above soldier count, left of formation buttons');
+  assert.equal(combatCheck.animDuration, '2.5s', 'Combat CSS opacity pulse is 2.5s');
+
+  if (screenshotDir) {
+   await dPage.screenshot({ path: join(screenshotDir, 'hud_state_desktop_cards.png') });
+  }
+
+  // Developer Mode ON -> Export Performance Log visible, no-sample export valid, post-background export valid
+  await dPage.click('#hudSettings summary');
+  assert.equal(await dPage.evaluate(() => document.getElementById('bgPerfLogExport').hidden), true, 'Hidden before Dev Mode enabled');
+  await dPage.click('#graphicsSettings0');
+  await dPage.check('#developerModeToggle');
+  await dPage.click('#graphicsDialog button[type="submit"]');
+  assert.equal(await dPage.evaluate(() => document.getElementById('bgPerfLogExport').hidden), false, 'Visible when Developer Mode is ON');
+
+  const noSampleLog = await dPage.evaluate(() => window.__VEILWARDS_DEV__.exportBackgroundPerformanceLog());
+  assert.equal(noSampleLog.hasSample, false);
+  assert.equal(noSampleLog.sampleStatus, 'no-sample');
+  assert.equal(noSampleLog.build.buildId, 'HUD-STATE-01-C01');
+
+  // Run real Worker background sample (synthetic visibilitychange in headless Chromium) and export log via UI button
+  await dPage.evaluate(() => window.__progProbe.setSyntheticHidden(true));
+  await dPage.waitForFunction(() => window.__progProbe.getState().bg.active === true, null, { polling: 50 });
+  await dPage.waitForTimeout(850);
+  await dPage.evaluate(() => window.__progProbe.setSyntheticHidden(false));
+  await dPage.waitForFunction(() => window.__progProbe.getState().bg.active === false, null, { polling: 50 });
+
+  await dPage.click('#hudSettings summary');
+  const [download] = await Promise.all([
+   dPage.waitForEvent('download'),
+   dPage.click('#bgPerfLogExport'),
+  ]);
+  assert.equal(download.suggestedFilename(), 'veilwards-bg-performance-log.json');
+  const dlPath = await download.path();
+  const downloadedJson = JSON.parse(await readFile(dlPath, 'utf8'));
+  assert.equal(downloadedJson.hasSample, true);
+  assert.equal(downloadedJson.sampleStatus, 'sampled');
+  assert.equal(downloadedJson.build.buildId, 'HUD-STATE-01-C01');
+  assert.equal(downloadedJson.scheduler.lastActiveMode, 'worker');
+  assert.ok(downloadedJson.timing.ticks >= 5, `Expected >= 5 background ticks, got ${downloadedJson.timing.ticks}`);
+  assert.ok(downloadedJson.timing.simTimeAdvancedSec > 0.4);
+  assert.equal(downloadedJson.unavailableMetrics.osCpuPercent, null);
+  console.log('HUD_STATE_PERF_LOG_SAMPLE ' + JSON.stringify(downloadedJson));
+  await dPage.close();
+
+  // Reduced-motion check: steady legible states with animationName === 'none'
+  const rPage = await reducedCtx.newPage();
+  rPage.on('pageerror', e => errors.push('reduced:' + e));
+  await rPage.goto(baseUrl + '/index.html', { waitUntil: 'domcontentloaded' });
+  await rPage.waitForFunction(() => !!window.__progProbe);
+  await rPage.click('#startSolo');
+  await rPage.waitForFunction(() => !document.getElementById('draftScreen').hidden);
+  await rPage.locator('#draftChoices .draftChoice').first().click(); // Lone Hero (2 slots)
+  await rPage.waitForFunction(() => window.__progProbe.getState().phase === 'combat');
+  await rPage.evaluate(() => {
+   for (let i = 0; i < 4; i++) {
+    window.__progProbe.stepSim(1.0, 0.1);
+   }
+  });
+  await rPage.waitForFunction(() => document.querySelector('.loneCard .cardStateIndicator')?.dataset?.armyStatus === 'idle');
+  const reducedInfo = await rPage.evaluate(() => {
+   const card = document.querySelector('.loneCard');
+   const ind = card.querySelector('.cardStateIndicator');
+   const cs = getComputedStyle(ind);
+   const portrait = card.querySelector('.desktopPortrait').getBoundingClientRect();
+   const rect = ind.getBoundingClientRect();
+   return {
+    animName: cs.animationName,
+    opacity: parseFloat(cs.opacity),
+    belowPortrait: rect.top >= portrait.bottom - 1,
+    insideCard: rect.left >= card.getBoundingClientRect().left && rect.bottom <= card.getBoundingClientRect().bottom + 1,
+   };
+  });
+  assert.equal(reducedInfo.animName, 'none', 'prefers-reduced-motion disables pulse animation');
+  assert.ok(reducedInfo.opacity >= 0.4, `Reduced-motion idle remains steady & legible (opacity=${reducedInfo.opacity})`);
+  assert.equal(reducedInfo.belowPortrait && reducedInfo.insideCard, true, 'Lone Hero indicator sits cleanly beneath portrait inside card');
+  await rPage.close();
+
+  // Compact / Mobile landscape (844x390 touch): icon-only display with accessible name/title and zero overlap
+  const mPage = await mobileCtx.newPage();
+  mPage.on('pageerror', e => errors.push('mobile:' + e));
+  await mPage.goto(baseUrl + '/index.html', { waitUntil: 'domcontentloaded' });
+  await mPage.waitForFunction(() => !!window.__progProbe);
+  await mPage.click('#startSolo');
+  await mPage.waitForFunction(() => !document.getElementById('draftScreen').hidden);
+  await mPage.locator('#draftChoices .draftChoice').nth(2).click(); // Regiment
+  await mPage.waitForFunction(() => window.__progProbe.getState().phase === 'combat');
+  await mPage.evaluate(() => {
+   const st = window.__VEILWARDS_DEV__.read();
+   const r0 = st.squads.find(s => s.owner === 0 && s.alive);
+   r0.attackPulse = 0.25;
+   r0.lastCombatAt = st.time;
+   window.__progProbe.stepSim(0.1, 0.05);
+  });
+  await mPage.waitForFunction(() => document.querySelector('.regimentCard .cardStateIndicator')?.dataset?.armyStatus === 'combat');
+  const mobileInfo = await mPage.evaluate(() => {
+   const card = document.querySelector('.regimentCard');
+   const ind = card.querySelector('.cardStateIndicator');
+   const txt = ind.querySelector('.cardStateText');
+   const halves = card.querySelector('.regimentHalves').getBoundingClientRect();
+   const rect = ind.getBoundingClientRect();
+   return {
+    status: ind.dataset.armyStatus,
+    textDisplay: getComputedStyle(txt).display,
+    ariaLabel: ind.getAttribute('aria-label'),
+    title: ind.title,
+    iconVisible: rect.width >= 10 && rect.height >= 10,
+    aboveHalves: rect.bottom <= halves.top + 1,
+    insideCard: rect.right <= card.getBoundingClientRect().right,
+   };
+  });
+  assert.equal(mobileInfo.status, 'combat');
+  assert.equal(mobileInfo.textDisplay, 'none', 'Compact/mobile displays icon-only');
+  assert.equal(mobileInfo.ariaLabel, 'In combat', 'Accessible name preserved on icon-only mobile');
+  assert.equal(mobileInfo.title, 'In combat');
+  assert.equal(mobileInfo.iconVisible && mobileInfo.aboveHalves && mobileInfo.insideCard, true, 'Regiment header indicator stays clean above detachment controls on mobile');
+
+  if (screenshotDir) {
+   await mPage.screenshot({ path: join(screenshotDir, 'hud_state_mobile_cards.png') });
+  }
+  assert.deepEqual(errors, [], 'Zero page errors during HUD-STATE-01-C01 browser pass');
+ } finally {
+  await reducedCtx.close();
+  await mobileCtx.close();
+  await desktopCtx.close();
+ }
+});
+

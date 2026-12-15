@@ -4527,6 +4527,7 @@ function cleanupAct1Campaign(){
  if(typeof invalidateNavigationCache==='function')invalidateNavigationCache();
  if(typeof clearNavSpatialGrid==='function')clearNavSpatialGrid();
  if(typeof clearWalkingVisuals==='function')clearWalkingVisuals();
+ if(typeof resetArmyStatusBookkeeping==='function')resetArmyStatusBookkeeping();
  const panel=$('campaignPanel');
  if(panel)panel.hidden=true;
  const dock=$('campaignInteractDock');
@@ -4720,7 +4721,7 @@ function renderCampaignTopHud(){
    hud.addEventListener?.(ev,stopEvt,{passive:ev==='touchstart'});
   }
  }
- const buildId=(typeof BENCHMARK_BUILD!=='undefined'&&BENCHMARK_BUILD?.buildId)?BENCHMARK_BUILD.buildId:'CAM-PROG-01-C03';
+ const buildId=(typeof BENCHMARK_BUILD!=='undefined'&&BENCHMARK_BUILD?.buildId)?BENCHMARK_BUILD.buildId:'HUD-STATE-01-C01';
  const pc=state.pointControl;
  const isCrystal=!pc?.objectives?.length||pc.objectiveType==='crystal';
  const objSnap=isCrystal

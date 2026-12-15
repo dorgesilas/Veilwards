@@ -142,7 +142,7 @@ function createHarness({ withNetwork = false, withLoop = false, failWorker = fal
   Worker: withLoop ? MockWorker : undefined,
   window, document, localStorage, screen: { orientation: { type: 'landscape-primary', addEventListener: noop } },
   navigator: { userAgent: 'node', maxTouchPoints: 0 },
-  BUILD_MODE: 'online', BENCHMARK_BUILD: { commit: 'cam-prog-test', dirty: false, buildId: 'CAM-PROG-01-C03' },
+  BUILD_MODE: 'online', BENCHMARK_BUILD: { commit: 'cam-prog-test', dirty: false, buildId: 'HUD-STATE-01-C01' },
   $, canvas: $('canvas'), stage: $('stage'), gameRoot: $('gameRoot'), fxCtx: null,
   playableView: { left: 0, top: 0, w: 1280, h: 720 }, viewportNeedsMeasure: false,
   toastEl: $('toast'), toastTimeout: 0,
@@ -633,7 +633,7 @@ test('CAM-PROG-01-C02 Top-Left HUD & Contextual Action Bar: logo/version, circul
  assert.equal(h.$('campaignTopHud').hidden, false);
  assert.equal(h.$('legacyTopHud').hidden, true);
  assert.equal(h.$('campaignPanel').hidden, true);
- assert.equal(h.$('campBrandVersion').textContent, 'CAM-PROG-01-C03');
+ assert.equal(h.$('campBrandVersion').textContent, 'HUD-STATE-01-C01');
 
  // Persistent battlefield name must NOT appear in normal top-left HUD
  const topHudText = collectNodeText(h.$('campaignTopHud'));
@@ -964,3 +964,248 @@ test('CAM-PROG-01-C03 Hidden Multiplayer Continuity: Host snapshots + real-time 
  guest.document.dispatchEvent({ type: 'visibilitychange' });
  assert.equal(wGuest.terminated, true);
 });
+
+test('HUD-STATE-01-C01 Army Card Status Indicators: Combat Precedence, 3s Genuine Idle, Purposeful Suppression, Regiment Aggregation, Guest Replicated State & Lifecycle Reset', () => {
+ const h = createHarness({ withNetwork: true });
+ // Protocol / Wire v10 unchanged
+ assert.equal(h.run('PROTOCOL'), 438);
+ assert.equal(h.run('packState().wireVersion'), 10);
+
+ // Start normal Act I Campaign with a Hero Warband, a Regiment (two detachments), and a Lone Hero (2 slots)
+ h.run(`
+  startAct1CampaignDraft([0]);
+  draftPick(0, 'hero');
+  act1Campaign.walletByOwner[0] = 200;
+  recruit(0, 'regiment', 'lancer');
+  recruit(0, 'lone', 'vanguard');
+  for (const s of state.squads) { s.x = 6; s.z = 10; s.route = []; s.lastCombatAt = -999; }
+  resetArmyStatusBookkeeping();
+ `);
+ const ids = h.plain(h.run('ownDeployments().map(s => ({ id: s.id, archetype: s.archetype, partner: partnerOf(s)?.id || null }))'));
+ const warband = ids.find(u => u.archetype === 'hero');
+ const regiment = ids.find(u => u.archetype === 'regiment');
+ const lone = ids.find(u => u.archetype === 'lone');
+ assert.ok(warband && regiment && regiment.partner && lone, 'Warband, Regiment (2 halves), and Lone Hero recruited');
+
+ // Helper to evaluate deployment card status without changing authority
+ const cardStatus = id => h.run(`(() => { const s = squadById(${id}); return evaluateArmyCardStatus(s.archetype === 'regiment' ? [s, partnerOf(s)].filter(Boolean) : [s]); })()`);
+
+ // 1) Initial motionless state at t=0: neither combat nor idle yet (< 3s grace)
+ assert.equal(cardStatus(warband.id), '');
+ assert.equal(cardStatus(regiment.id), '');
+ assert.equal(cardStatus(lone.id), '');
+
+ // Advance 2.5s active gameplay time -> still below 3s idle grace
+ h.run('state.time += 2.5;');
+ assert.equal(cardStatus(warband.id), '');
+ // Explicit pause must NOT accumulate idle grace
+ h.run('state.paused = true; state.time += 5.0;');
+ assert.equal(cardStatus(warband.id), '', 'Paused gameplay must not advance idle grace');
+ h.run('state.paused = false; state.time -= 5.0;');
+ // Advance +0.6s -> total 3.1s genuine inactivity -> IDLE!
+ h.run('state.time += 0.6;');
+ assert.equal(cardStatus(warband.id), 'idle');
+ assert.equal(cardStatus(regiment.id), 'idle');
+ assert.equal(cardStatus(lone.id), 'idle', 'Multi-slot Lone Hero receives one idle status');
+
+ // 2) Mere nearby enemy or selection or cooldown readiness must NOT trigger IN COMBAT
+ h.run(`{
+  const w = squadById(${warband.id});
+  state.enemies.push({ id: 9001, kind: 'raider', x: w.x + 2, z: w.z, hp: 50, maxHp: 50, damage: 5, speed: 1, rate: 1, attack: 1, route: [] });
+  setSelected(w.id);
+ }`);
+ assert.equal(cardStatus(warband.id), 'idle', 'Nearby enemy & selection alone must not trigger IN COMBAT');
+
+ // 3) Combat takes precedence over idle when actually engaged (attack/hit/lastCombatAt)
+ h.run(`{
+  const w = squadById(${warband.id});
+  w.lastCombatAt = state.time; w.attackPulse = 0.2;
+ }`);
+ assert.equal(cardStatus(warband.id), 'combat', 'Combat takes precedence over idle');
+ // Stays in combat within 2.2s engagement window, clears after window, then needs fresh 3s for idle
+ h.run(`{ const w = squadById(${warband.id}); w.attackPulse = 0; state.time += 1.5; }`);
+ assert.equal(cardStatus(warband.id), 'combat');
+ h.run('state.time += 1.0;');
+ assert.equal(cardStatus(warband.id), '', 'Clears IN COMBAT cleanly after engagement window');
+ h.run('state.time += 2.9;');
+ assert.equal(cardStatus(warband.id), '', 'Requires full 3s after combat ends before showing IDLE');
+ h.run('state.time += 0.2;');
+ assert.equal(cardStatus(warband.id), 'idle');
+
+ // 4) Purposeful activities suppress IDLE immediately
+ // 4a) Movement route
+ h.run(`squadById(${warband.id}).route = [{ x: 10, z: 10 }];`);
+ assert.equal(cardStatus(warband.id), '', 'Moving army is not idle');
+ h.run(`squadById(${warband.id}).route = [];`);
+ // 4b) Explicit Defensive Position (Hold ground)
+ h.run(`squadById(${warband.id}).tacticalMode = 'defend';`);
+ assert.equal(cardStatus(warband.id), '', 'Defensive Position suppresses idle');
+ h.run(`squadById(${warband.id}).tacticalMode = 'neutral';`);
+ // 4c) Queued order
+ h.run(`squadById(${warband.id}).orderQueue = [{ type: 'move', x: 10, z: 10 }];`);
+ assert.equal(cardStatus(warband.id), '', 'Queued order suppresses idle');
+ h.run(`squadById(${warband.id}).orderQueue = [];`);
+ // 4d) Coordinated marching (including temporary waiting without velocity)
+ h.run(`squadById(${warband.id}).marchGroup = { id: '0:1', kind: 'move' };`);
+ assert.equal(cardStatus(warband.id), '', 'Coordinated marching suppresses idle');
+ h.run(`delete squadById(${warband.id}).marchGroup;`);
+ // 4e) Point Control objective capture participation
+ h.run(`{
+  const w = squadById(${warband.id});
+  const obj = state.pointControl.objectives[0];
+  obj.cleared = false; obj.owner = 'enemy'; obj.progress = 2; obj.capacity = 20;
+  w.x = obj.x; w.z = obj.z;
+ }`);
+ assert.equal(cardStatus(warband.id), '', 'Active objective capture suppresses idle');
+ h.run(`{ const w = squadById(${warband.id}); w.x = 6; w.z = 10; }`);
+ // 4f) Actual Medical Camp healing suppresses idle ONLY while wounded or missing soldiers
+ h.run(`{
+  const w = squadById(${warband.id});
+  const med = act1Campaign.nodeContexts.get(state.campaignNodeId).camps.find(c => c.kind === 'medical');
+  w.x = med.x; w.z = med.z; w.hp = w.maxHp - 10;
+ }`);
+ assert.equal(cardStatus(warband.id), '', 'Active Medical Camp healing suppresses idle');
+ // Once healed to full HP & full soldiers at Medical Camp, army becomes idle after 3s!
+ h.run(`{ const w = squadById(${warband.id}); w.hp = w.maxHp; w.soldiers = w.soldiersMax; }`);
+ assert.equal(cardStatus(warband.id), '');
+ h.run('state.time += 1.0;'); cardStatus(warband.id);
+ h.run('state.time += 1.0;'); cardStatus(warband.id);
+ h.run('state.time += 1.1;');
+ assert.equal(cardStatus(warband.id), 'idle', 'Full-HP full-soldier army standing at Medical Camp becomes idle after 3s');
+ // 4g) Military Camp 20s timed recovery helper suppresses idle
+ h.run(`{
+  const ctx = act1Campaign.nodeContexts.get(state.campaignNodeId);
+  ctx.timedRecoveries.set(1, { targetOwner: 1, rescuerOwner: 0, campId: 'mil', helperSquadId: ${warband.id}, elapsed: 4, duration: 20 });
+ }`);
+ assert.equal(cardStatus(warband.id), '', 'Active timed camp recovery helper suppresses idle');
+ h.run(`act1Campaign.nodeContexts.get(state.campaignNodeId).timedRecoveries.clear();`);
+
+ // 5) Regiment aggregation: combat if EITHER available detachment in combat; idle ONLY if ALL available detachments idle
+ h.run(`{
+  const a = squadById(${regiment.id}), b = squadById(${regiment.partner});
+  a.route = []; b.route = []; a.attackPulse = 0; b.attackPulse = 0;
+  state.time += 1.0;
+ }`);
+ cardStatus(regiment.id);
+ h.run('state.time += 1.0;'); cardStatus(regiment.id);
+ h.run('state.time += 1.0;'); cardStatus(regiment.id);
+ h.run('state.time += 0.2;');
+ assert.equal(cardStatus(regiment.id), 'idle', 'Regiment is idle when both detachments are genuinely idle');
+ // One detachment moving -> Regiment NOT idle
+ h.run(`squadById(${regiment.partner}).route = [{ x: 12, z: 10 }];`);
+ assert.equal(cardStatus(regiment.id), '', 'Regiment suppresses idle while either detachment is tasked');
+ // One detachment in combat -> Regiment IN COMBAT (even while other is moving/idle)
+ h.run(`squadById(${regiment.id}).attackPulse = 0.2;`);
+ assert.equal(cardStatus(regiment.id), 'combat', 'Regiment shows IN COMBAT when either detachment is in combat');
+ // If one detachment is dead and the other is genuinely idle -> idle reflects available detachment
+ h.run(`{
+  const a = squadById(${regiment.id}), b = squadById(${regiment.partner});
+  a.alive = false; b.route = []; b.attackPulse = 0;
+ }`);
+ cardStatus(regiment.id);
+ h.run('state.time += 1.0;'); cardStatus(regiment.id);
+ h.run('state.time += 1.0;'); cardStatus(regiment.id);
+ h.run('state.time += 1.2;');
+ assert.equal(cardStatus(regiment.id), 'idle');
+ // Both dead/DBNO/suspended -> NO indicator!
+ h.run(`squadById(${regiment.partner}).alive = false;`);
+ assert.equal(cardStatus(regiment.id), '', 'Defeated army shows no status indicator');
+ h.run(`squadById(${warband.id}).lifecycle = 'dbno';`);
+ assert.equal(cardStatus(warband.id), '', 'DBNO army shows no status indicator');
+ h.run(`squadById(${warband.id}).lifecycle = 'active'; act1Campaign.standbyOwners.add(0);`);
+ assert.equal(cardStatus(warband.id), '', 'Standby/suspended army shows no status indicator');
+ h.run(`act1Campaign.standbyOwners.delete(0);`);
+
+ // 6) Foreground return after hidden background jump: does NOT falsely infer combat, resets idle grace if unit moved
+ h.run(`{
+  const l = squadById(${lone.id});
+  l.x = 6; l.z = 10; l.lastCombatAt = -999; l.attackPulse = 0;
+ }`);
+ assert.equal(cardStatus(lone.id), 'idle');
+ // Simulate hidden return where unit stayed put & undisturbed for 10s -> remains idle cleanly
+ h.run('state.time += 10;');
+ assert.equal(cardStatus(lone.id), 'idle');
+ // Simulate hidden return where unit moved while hidden -> does NOT falsely stay idle
+ h.run(`{ const l = squadById(${lone.id}); l.x = 14; state.time += 5; }`);
+ assert.equal(cardStatus(lone.id), '', 'Unit that moved while hidden restarts idle grace cleanly on foreground return');
+
+ // 7) Battlefield context change clears dwell bookkeeping (no stale indicators across node transitions)
+ h.run('act1Campaign.activationSeq += 1;');
+ assert.equal(cardStatus(lone.id), '', 'Context change clears stale dwell bookkeeping');
+
+ // 8) Guest local evaluation using ONLY replicated Wire v10 fields (attackPulse / flash / hp drop / route)
+ const g = createHarness({ withNetwork: true });
+ g.run(`
+  net.mode = 'host'; net.slot = 0;
+  startAct1CampaignDraft([0, 1], { allowHost: true });
+  draftPick(0, 'hero'); draftPick(1, 'hero');
+  for (const s of state.squads) { s.x = 6; s.z = 10; s.route = []; s.lastCombatAt = undefined; }
+  net.mode = 'guest'; net.slot = 1;
+  resetArmyStatusBookkeeping();
+ `);
+ const gId = g.run('ownDeployments()[0].id');
+ const gStatus = () => g.run(`evaluateArmyCardStatus([squadById(${gId})])`);
+ assert.equal(gStatus(), '');
+ g.run('state.time += 1.0;'); gStatus();
+ g.run('state.time += 1.0;'); gStatus();
+ g.run('state.time += 1.1;');
+ assert.equal(gStatus(), 'idle', 'Guest derives genuine idle from replicated fields');
+ // Replicated HP drop / flash triggers Guest IN COMBAT without needing host-only lastCombatAt
+ g.run(`{ const s = squadById(${gId}); s.hp -= 8; s.flash = 0.2; state.time += 0.26; }`);
+ assert.equal(gStatus(), 'combat', 'Guest derives IN COMBAT from replicated flash/HP drop');
+ // Dwell bridges 260ms snapshot interval cleanly, clears after window
+ g.run(`{ const s = squadById(${gId}); s.flash = 0; state.time += 1.0; }`);
+ assert.equal(gStatus(), 'combat');
+ g.run('state.time += 1.5;');
+ assert.equal(gStatus(), '', 'Guest clears IN COMBAT after dwell window');
+
+ // 9) Developer Mode Background Performance Log: no-sample, post-background sample, reset boundary, and Dev Mode gating
+ const perf = createHarness({ withLoop: true });
+ perf.run('setDeveloperModeEnabled(false);');
+ assert.equal(perf.$('bgPerfLogExport').hidden, true, 'Export Performance Log hidden when Developer Mode is OFF');
+ perf.run('setDeveloperModeEnabled(true);');
+ assert.equal(perf.$('bgPerfLogExport').hidden, false, 'Export Performance Log visible when Developer Mode is ON');
+
+ const noSample = perf.plain(perf.run('buildBackgroundPerformanceLog()'));
+ assert.equal(noSample.schema, 'veilwards-background-performance-log-v1');
+ assert.equal(noSample.build.buildId, 'HUD-STATE-01-C01');
+ assert.equal(noSample.build.protocol, 438);
+ assert.equal(noSample.build.wireVersion, 10);
+ assert.equal(noSample.hasSample, false);
+ assert.equal(noSample.sampleStatus, 'no-sample');
+ assert.equal(noSample.timing.ticks, 0);
+ assert.equal(noSample.unavailableMetrics.osCpuPercent, null);
+ assert.ok(noSample.unavailableMetrics.note.includes('NOT OS CPU'));
+
+ // Record real background sample (Host + 2x speed + route vote pause)
+ perf.run('net.mode="host"; net.lastSend=0; startAct1CampaignDraft([0, 1], { allowHost: true }); draftPick(0, "hero"); draftPick(1, "hero"); state.speed = 2;');
+ perf.document.hidden = true;
+ perf.document.dispatchEvent({ type: 'visibilitychange' });
+ const wPerf = perf.workers[0];
+ const pTok = wPerf.messages[0].token;
+ for (let i = 0; i < 8; i++) { perf.advanceNow(50); wPerf.deliver(pTok); }
+ perf.document.hidden = false;
+ perf.document.dispatchEvent({ type: 'visibilitychange' });
+
+ const sampled = perf.plain(perf.run('buildBackgroundPerformanceLog()'));
+ assert.equal(sampled.hasSample, true);
+ assert.equal(sampled.sampleStatus, 'sampled');
+ assert.equal(sampled.scheduler.active, false);
+ assert.equal(sampled.scheduler.activeMode, 'idle');
+ assert.equal(sampled.scheduler.lastActiveMode, 'worker');
+ assert.equal(sampled.scheduler.starts, 1);
+ assert.equal(sampled.scheduler.stops, 1);
+ assert.equal(sampled.timing.ticks, 8);
+ assert.ok(sampled.timing.sampleDurationSec >= 0.39);
+ assert.ok(sampled.timing.simTimeAdvancedSec > sampled.timing.sampleDurationSec * 1.5, '2x speed sim time > wall time recorded');
+ assert.ok(sampled.timing.speed2xWallSec >= 0.39);
+ assert.ok(sampled.timing.avgTickProcessingMs >= 0 && sampled.timing.peakTickProcessingMs >= sampled.timing.avgTickProcessingMs);
+ assert.ok(sampled.hostSnapshots.count >= 1 && sampled.hostSnapshots.hz > 0);
+
+ // reset() establishes clean new measurement boundary
+ perf.run('reset();');
+ const afterReset = perf.plain(perf.run('buildBackgroundPerformanceLog()'));
+ assert.equal(afterReset.hasSample, false, 'reset() clears previous session background performance sample');
+ assert.equal(afterReset.timing.ticks, 0);
+});
+

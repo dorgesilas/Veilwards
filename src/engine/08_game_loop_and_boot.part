@@ -208,6 +208,15 @@ const BG_SIM_FALLBACK_INTERVAL_MS=100;
 const BG_SIM_MAX_SUBSTEP_SEC=.05;
 const BG_SIM_MAX_CATCHUP_SEC=.25;
 const BG_SIM_WORKER_SOURCE='let t=null;self.onmessage=e=>{const m=e.data;if(m&&m.op==="arm"){if(t!==null){clearTimeout(t);t=null;}const ms=Math.max(16,m.ms||50),tok=m.token|0;t=setTimeout(()=>{t=null;self.postMessage(tok);},ms);}else if(m&&m.op==="disarm"){if(t!==null){clearTimeout(t);t=null;}}};';
+function newBackgroundPerformanceStats(){
+ return {
+  ticks:0,substeps:0,droppedSec:0,snapshots:0,fallbackActivations:0,starts:0,stops:0,
+  lastTickMs:0,peakTickMs:0,totalSimMs:0,
+  lastMode:'idle',wallSec:0,simAdvancedSec:0,pausedWallSec:0,routeVoteWallSec:0,networkOnlyWallSec:0,speed2xWallSec:0,
+  sessionStartedAt:null,sessionStartedIso:new Date().toISOString(),
+  firstSampleAtMs:null,lastSampleAtMs:null
+ };
+}
 const bgSim={
  active:false,
  mode:'idle', // 'idle' | 'worker' | 'fallback'
@@ -219,8 +228,75 @@ const bgSim={
  inFlight:false,
  lastTickAt:0,
  ranWhileHidden:false,
- stats:{ticks:0,substeps:0,droppedSec:0,snapshots:0,fallbackActivations:0,starts:0,stops:0,lastTickMs:0,totalSimMs:0}
+ stats:newBackgroundPerformanceStats()
 };
+function resetBackgroundPerformanceStats(){
+ bgSim.stats=newBackgroundPerformanceStats();
+}
+function bgPerfRound4(v){return Number.isFinite(v)?Math.round(v*10000)/10000:null;}
+function buildBackgroundPerformanceLog(){
+ const s=bgSim.stats;
+ const hasSample=s.ticks>0;
+ const wallSec=s.wallSec;
+ const isHost=net.mode==='host';
+ return {
+  schema:'veilwards-background-performance-log-v1',
+  exportedAt:new Date().toISOString(),
+  build:{
+   buildId:(typeof BENCHMARK_BUILD!=='undefined'&&BENCHMARK_BUILD?.buildId)?BENCHMARK_BUILD.buildId:'HUD-STATE-01-C01',
+   buildMode:BUILD_MODE,
+   protocol:typeof PROTOCOL==='number'?PROTOCOL:438,
+   wireVersion:10,
+   gitCommit:(typeof BENCHMARK_BUILD!=='undefined'&&(BENCHMARK_BUILD?.commit||BENCHMARK_BUILD?.gitCommit))||null
+  },
+  session:{
+   role:net.mode,
+   phase:state?.phase||null,
+   campaignNodeId:state?.campaignNodeId||null,
+   currentSpeedMultiplier:state?.speed||1,
+   measurementStartedAt:s.sessionStartedIso,
+   firstBackgroundTickOffsetMs:s.firstSampleAtMs===null?null:bgPerfRound4(s.firstSampleAtMs),
+   lastBackgroundTickOffsetMs:s.lastSampleAtMs===null?null:bgPerfRound4(s.lastSampleAtMs)
+  },
+  sampleStatus:hasSample?'sampled':'no-sample',
+  hasSample,
+  scheduler:{
+   active:bgSim.active,
+   activeMode:bgSim.mode,
+   lastActiveMode:s.lastMode,
+   workerFailed:bgSim.workerFailed,
+   starts:s.starts,
+   stops:s.stops,
+   fallbackActivations:s.fallbackActivations
+  },
+  timing:{
+   sampleDurationSec:bgPerfRound4(wallSec),
+   ticks:s.ticks,
+   substeps:s.substeps,
+   ticksPerSec:hasSample&&wallSec>0?bgPerfRound4(s.ticks/wallSec):null,
+   avgTickProcessingMs:hasSample?bgPerfRound4(s.totalSimMs/s.ticks):null,
+   peakTickProcessingMs:hasSample?bgPerfRound4(s.peakTickMs):null,
+   lastTickProcessingMs:hasSample?bgPerfRound4(s.lastTickMs):null,
+   totalTickProcessingMs:bgPerfRound4(s.totalSimMs),
+   simTimeAdvancedSec:bgPerfRound4(s.simAdvancedSec),
+   simToWallRatio:hasSample&&wallSec>0?bgPerfRound4(s.simAdvancedSec/wallSec):null,
+   pausedWallSec:bgPerfRound4(s.pausedWallSec),
+   routeVotePauseWallSec:bgPerfRound4(s.routeVoteWallSec),
+   networkOnlyWallSec:bgPerfRound4(s.networkOnlyWallSec),
+   speed2xWallSec:bgPerfRound4(s.speed2xWallSec),
+   discardedCatchupSec:bgPerfRound4(s.droppedSec)
+  },
+  hostSnapshots:isHost
+   ?{count:s.snapshots,hz:hasSample&&wallSec>0?bgPerfRound4(s.snapshots/wallSec):null}
+   :{count:s.snapshots,hz:null,note:'Host snapshot frequency applies to host role only.'},
+  unavailableMetrics:{
+   osCpuPercent:null,
+   gpuUtilizationPercent:null,
+   thermalState:null,
+   note:'Processing times measure main-thread JavaScript wall-clock duration (ms), NOT OS CPU utilization, GPU usage, or thermal state.'
+  }
+ };
+}
 
 function backgroundSimulationEligibility(){
  if(typeof document==='undefined'||!document.hidden)return {stepSim:false,stepNet:false,routePaused:false};
@@ -283,6 +359,7 @@ function activateBackgroundFallback(reason='worker-unavailable'){
  bgSim.workerFailed=true;
  teardownBackgroundWorker();
  bgSim.mode='fallback';
+ bgSim.stats.lastMode='fallback';
  bgSim.stats.fallbackActivations++;
  armBackgroundWake(bgSim.token);
 }
@@ -302,6 +379,7 @@ function startBackgroundSimulation(){
    bgSim.workerUrl=url;
    bgSim.worker=w;
    bgSim.mode='worker';
+   bgSim.stats.lastMode='worker';
    w.onmessage=ev=>{
     if(ev?.data===bgSim.token)runBackgroundTick(ev.data);
    };
@@ -317,6 +395,7 @@ function startBackgroundSimulation(){
   }
  }
  bgSim.mode='fallback';
+ bgSim.stats.lastMode='fallback';
  bgSim.stats.fallbackActivations++;
  armBackgroundWake(tok);
  return true;
@@ -355,6 +434,8 @@ function runBackgroundTick(expectedToken){
  bgSim.lastTickAt=startedAt;
  lastTime=startedAt;
  bgSim.ranWhileHidden=true;
+ const simBefore=Number.isFinite(state?.time)?state.time:0;
+ const tickSpeed=state?.speed||1;
  try{
   if(elig.stepSim){
    framePhase='authority-update';
@@ -379,10 +460,24 @@ function runBackgroundTick(expectedToken){
   if(elig.stepNet&&!net.frameFatal){
    tickNetworkFrame(performance.now());
   }
-  const elapsedMs=performance.now()-startedAt;
-  bgSim.stats.ticks++;
-  bgSim.stats.lastTickMs=elapsedMs;
-  bgSim.stats.totalSimMs+=elapsedMs;
+  const finishedAt=performance.now();
+  const elapsedMs=finishedAt-startedAt;
+  const st=bgSim.stats;
+  st.ticks++;
+  st.lastTickMs=elapsedMs;
+  if(elapsedMs>st.peakTickMs)st.peakTickMs=elapsedMs;
+  st.totalSimMs+=elapsedMs;
+  st.wallSec+=rawElapsedSec;
+  const simAfter=Number.isFinite(state?.time)?state.time:simBefore;
+  if(simAfter>simBefore)st.simAdvancedSec+=simAfter-simBefore;
+  if(elig.routePaused)st.routeVoteWallSec+=rawElapsedSec;
+  else if(state?.paused)st.pausedWallSec+=rawElapsedSec;
+  else if(!elig.stepSim&&elig.stepNet)st.networkOnlyWallSec+=rawElapsedSec;
+  else if(elig.stepSim&&tickSpeed>1.01)st.speed2xWallSec+=rawElapsedSec;
+  if(st.sessionStartedAt===null)st.sessionStartedAt=startedAt;
+  const offsetMs=Math.max(0,startedAt-st.sessionStartedAt);
+  if(st.firstSampleAtMs===null)st.firstSampleAtMs=offsetMs;
+  st.lastSampleAtMs=offsetMs;
  }catch(error){
   stopBackgroundSimulation('tick-error');
   if(!net.frameFatal){
@@ -606,6 +701,7 @@ window.__VEILWARDS_DEV__={read:()=>state,selection:()=>({ids:selectedCommandable
  individualAnimationMode:()=>individualAnimationMode,
  setIndividualAnimationMode:mode=>setIndividualAnimationMode(mode),
  backgroundScheduler:()=>({active:bgSim.active,mode:bgSim.mode,workerFailed:bgSim.workerFailed,stats:{...bgSim.stats}}),
+ exportBackgroundPerformanceLog:()=>buildBackgroundPerformanceLog(),
  benchmark:benchmarkDev};
 function blockStoppedSessionInput(event){
  if(!net.frameFatal)return;
@@ -634,6 +730,16 @@ if(typeof document!=='undefined'&&typeof document.addEventListener==='function')
  document.addEventListener('visibilitychange',syncBackgroundSimulationScheduler);
 }
 window.addEventListener('pagehide',()=>stopBackgroundSimulation('pagehide'));
+if($('bgPerfLogExport')){
+ $('bgPerfLogExport').onclick=()=>{
+  const report=buildBackgroundPerformanceLog();
+  const url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}));
+  const link=document.createElement('a');link.href=url;link.download='veilwards-bg-performance-log.json';
+  document.body?.appendChild?.(link);link.click();link.remove?.();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+  notify(report.hasSample?'Background performance log exported.':'Performance log exported (no background sample recorded yet).',2.2);
+ };
+}
 if(bootParams.get('focusTrace')==='1'){
  startFocusAttackTrace();
  const button=$('focusTraceExport');button.hidden=false;

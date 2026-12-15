@@ -177,6 +177,190 @@ if(typeof $('bar')?.addEventListener==='function'){
  },true);
  $('bar').addEventListener('dragstart',e=>{if(cardDrag)e.preventDefault();});
 }
+// HUD-STATE-01-C01: Viewer-local army card status indicators (combat / genuine idle).
+const ARMY_STATUS_COMBAT_WINDOW_SEC=2.2;
+const ARMY_STATUS_IDLE_GRACE_SEC=3.0;
+const ARMY_STATUS_SWORDS_SVG='<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M12.5 2L14 3.5L7.5 10L9 11.5L7.8 12.7L6.3 11.2L3.5 14L2 12.5L4.8 9.7L3.3 8.2L4.5 7L6 8.5L12.5 2Z" fill="currentColor"/><path d="M3.5 2L2 3.5L5.8 7.3L7.3 5.8L3.5 2ZM10.2 8.7L8.7 10.2L12.5 14L14 12.5L10.2 8.7Z" fill="currentColor" opacity=".82"/></svg>';
+const ARMY_STATUS_IDLE_SVG='<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-dasharray="2.4 2.1"/><circle cx="8" cy="8" r="1.6" fill="currentColor"/></svg>';
+const armyStatusDwell=new Map();
+let armyStatusContextKey='';
+
+function currentArmyStatusContextKey(){
+ if(!state)return '';
+ const expId=state.campaign?.expeditionId||(typeof act1Campaign!=='undefined'&&act1Campaign?.active?act1Campaign.expeditionId:'');
+ const nodeId=state.campaignNodeId||'';
+ const actSeq=state.campaign?.activationSeq??(typeof act1Campaign!=='undefined'&&act1Campaign?.active?act1Campaign.activationSeq:0);
+ return `${net.mode}:${state.phase}:${expId}:${nodeId}:${actSeq}`;
+}
+function resetArmyStatusBookkeeping(){
+ armyStatusDwell.clear();
+ armyStatusContextKey='';
+}
+function armyStatusGameplayPaused(){
+ if(!state||state.phase!=='combat'||state.ended||state.paused)return true;
+ if(typeof battlefieldRecoveryPaused==='function'&&battlefieldRecoveryPaused())return true;
+ if(typeof isCampaignRouteSelectionPaused==='function'&&isCampaignRouteSelectionPaused())return true;
+ return false;
+}
+function armyUnitBusyWithPurposefulTask(s){
+ if((s.route&&s.route.length>0)||(s.moveVelocity||0)>.05)return true;
+ if(net.mode==='guest'&&(net.pendingMoves?.has(s.id)||net.pendingTargets?.has(s.id)))return true;
+ if(s.tacticalOrder)return true;
+ if(typeof squadTacticalMode==='function'&&squadTacticalMode(s)==='defend')return true;
+ if(Array.isArray(s.orderQueue)&&s.orderQueue.length>0)return true;
+ if(s.marchGroup)return true;
+ if(typeof focusSessionFor==='function'&&focusSessionFor(s))return true;
+ if(s.assistTargetId!=null||s.pendingAssistTargetId!=null)return true;
+ // Point Control / Campaign objective capture participation
+ const objectives=state.pointControl?.objectives;
+ if(Array.isArray(objectives)){
+  for(const o of objectives){
+   if(!o||o.captureEnabled===false||o.cleared||o.locked)continue;
+   if(o.owner==='friendly'&&!o.contested&&(o.progress||0)>=(o.capacity||0)-1e-4)continue;
+   if((Array.isArray(o.friendlyOccupantIds)&&o.friendlyOccupantIds.includes(s.id))||
+      Math.hypot(s.x-o.x,s.z-o.z)<=(o.radius||0)+1e-4)return true;
+  }
+ }
+ // Campaign camp recovery (active 20s timed recovery helper or actual Medical Camp healing/restoration)
+ const campCtx=typeof act1Campaign!=='undefined'&&act1Campaign?.active&&state.campaignNodeId
+  ?act1Campaign.nodeContexts?.get(state.campaignNodeId):null;
+ if(campCtx){
+  if(campCtx.timedRecoveries?.size){
+   for(const ch of campCtx.timedRecoveries.values()){
+    if(ch&&ch.helperSquadId===s.id)return true;
+   }
+  }
+  if(Array.isArray(campCtx.camps)){
+   const medR=typeof ACT1_CAMPAIGN_CONFIG!=='undefined'?ACT1_CAMPAIGN_CONFIG.medicalHealRadius:3.8;
+   const limit=s.archetype==='lone'?0:(typeof allySoldierLimit==='function'?allySoldierLimit(s):(s.soldiersMax||s.soldiers||0));
+   const needsHeal=(s.hp<s.maxHp-.01)||(s.archetype!=='lone'&&s.soldiers<limit);
+   if(needsHeal&&campCtx.camps.some(c=>c.kind==='medical'&&Math.hypot(s.x-c.x,s.z-c.z)<=medR+.05))return true;
+  }
+ }else if(!state.pointControl&&!state.training&&typeof CRYSTAL_TILE!=='undefined'&&s.hp<s.maxHp-.01&&dist(s,CRYSTAL_TILE)<=2.05){
+  return true;
+ }
+ return false;
+}
+function evaluateArmyUnitStatus(s,simTime,paused){
+ if(!state||state.phase!=='combat'||state.ended||!s||!s.alive||s.retired)return '';
+ if(typeof armyLifecycle==='function'&&armyLifecycle(s)!=='active')return '';
+ if(typeof isCampaignOwnerSuspended==='function'&&isCampaignOwnerSuspended(s.owner))return '';
+ if(!commandableSquad(s))return '';
+ let rec=armyStatusDwell.get(s.id);
+ const isGuest=net.mode==='guest';
+ if(!rec||simTime<rec.lastSimTime-1e-4){
+  rec={
+   baselineCombatAt:Number.isFinite(s.lastCombatAt)?s.lastCombatAt:null,
+   guestCombatAt:null,
+   idleSince:null,
+   lastSimTime:simTime,
+   lastHp:s.hp,
+   x:s.x,
+   z:s.z,
+   status:''
+  };
+  armyStatusDwell.set(s.id,rec);
+ }
+ if(paused)return rec.status||'';
+ const deltaSim=Math.max(0,simTime-rec.lastSimTime);
+ const liveCue=(s.attackPulse||0)>.01||(s.flash||0)>.01||!!(s.skillCast||state.loneCasts?.[s.id])||
+  (Number.isFinite(s.combatFaceTime)&&s.combatFaceTime>.01)||
+  (s.tacticalOrder&&s.tacticalOrder.engagementTargetId!=null);
+ let inCombat=liveCue;
+ if(!isGuest){
+  if(!inCombat&&Number.isFinite(s.lastCombatAt)&&s.lastCombatAt>0&&simTime-s.lastCombatAt>=0&&simTime-s.lastCombatAt<=ARMY_STATUS_COMBAT_WINDOW_SEC){
+   const genuineCombat=s.lastCombatAt!==rec.baselineCombatAt||(s.hitCount||0)>0||(s.mainActionCount||0)>0||s.hp<s.maxHp-.01;
+   if(genuineCombat)inCombat=true;
+  }
+ }else{
+  const tookDamage=rec.lastHp!=null&&s.hp<rec.lastHp-.01;
+  if(liveCue||tookDamage)rec.guestCombatAt=simTime;
+  if(!inCombat&&rec.guestCombatAt!==null&&simTime-rec.guestCombatAt>=0&&simTime-rec.guestCombatAt<=ARMY_STATUS_COMBAT_WINDOW_SEC){
+   inCombat=true;
+  }
+ }
+ let status='';
+ if(inCombat){
+  rec.idleSince=null;
+  status='combat';
+ }else if(armyUnitBusyWithPurposefulTask(s)){
+  rec.idleSince=null;
+  status='';
+ }else{
+  if(deltaSim>1.5){
+   // Foreground return after background simulation: keep idle only if already idle, unmoved, and undisturbed.
+   const stayedPut=Math.hypot(s.x-rec.x,s.z-rec.z)<.15;
+   const foughtWhileHidden=!isGuest&&Number.isFinite(s.lastCombatAt)&&s.lastCombatAt>rec.lastSimTime;
+   if(rec.idleSince===null||!stayedPut||foughtWhileHidden)rec.idleSince=simTime;
+  }else if(rec.idleSince===null){
+   rec.idleSince=simTime;
+  }
+  status=(simTime-rec.idleSince>=ARMY_STATUS_IDLE_GRACE_SEC-1e-4)?'idle':'';
+ }
+ rec.lastSimTime=simTime;
+ rec.lastHp=s.hp;
+ rec.x=s.x;
+ rec.z=s.z;
+ rec.status=status;
+ return status;
+}
+function evaluateArmyCardStatus(family){
+ if(!state||state.phase!=='combat'||state.ended)return '';
+ const ctxKey=currentArmyStatusContextKey();
+ if(ctxKey!==armyStatusContextKey){
+  armyStatusDwell.clear();
+  armyStatusContextKey=ctxKey;
+ }
+ const simTime=Number.isFinite(state.time)?state.time:0;
+ const paused=armyStatusGameplayPaused();
+ const available=[];
+ for(const u of family){
+  if(!u||!u.alive||u.retired)continue;
+  if(typeof armyLifecycle==='function'&&armyLifecycle(u)!=='active')continue;
+  if(typeof isCampaignOwnerSuspended==='function'&&isCampaignOwnerSuspended(u.owner))continue;
+  if(!commandableSquad(u))continue;
+  available.push(u);
+ }
+ if(!available.length){
+  for(const u of family)if(u)armyStatusDwell.delete(u.id);
+  return '';
+ }
+ let anyCombat=false,allIdle=true;
+ for(const u of available){
+  const st=evaluateArmyUnitStatus(u,simTime,paused);
+  if(st==='combat')anyCombat=true;
+  if(st!=='idle')allIdle=false;
+ }
+ return anyCombat?'combat':allIdle?'idle':'';
+}
+function pruneArmyStatusBookkeeping(){
+ if(!armyStatusDwell.size)return;
+ const liveIds=new Set(ownSquads().filter(s=>s.alive&&!s.retired).map(s=>s.id));
+ for(const id of armyStatusDwell.keys()){
+  if(!liveIds.has(id))armyStatusDwell.delete(id);
+ }
+}
+function syncCardStateIndicator(card,family){
+ const el=card?.querySelector?.('.cardStateIndicator');
+ if(!el)return;
+ const next=evaluateArmyCardStatus(family);
+ if(el.dataset.armyStatus===next)return;
+ el.dataset.armyStatus=next;
+ el.hidden=!next;
+ if(!next){
+  el.removeAttribute?.('aria-label');
+  el.title='';
+  return;
+ }
+ const label=next==='combat'?'In combat':'Idle';
+ const text=next==='combat'?'IN COMBAT':'IDLE';
+ const icon=el.querySelector?.('.cardStateIcon');
+ const txt=el.querySelector?.('.cardStateText');
+ if(icon)icon.innerHTML=next==='combat'?ARMY_STATUS_SWORDS_SVG:ARMY_STATUS_IDLE_SVG;
+ if(txt)txt.textContent=text;
+ el.title=label;
+ el.setAttribute?.('aria-label',label);
+}
 function makeCards(){
  cancelCardDrag();
  if(hold)finishHold(null,false);
@@ -194,7 +378,8 @@ function makeCards(){
   const hp=`<span class="health"><span class="hpbar"><span class="hpfill"></span></span><b class="healthValue">${Math.ceil(s.hp)}/${s.maxHp}</b></span>`;
   const cap=deploymentCapacityRange(s),span=cap.start===cap.end?String(cap.start):`${cap.start}–${cap.end}`;
   const label=`Select ${s.name} · capacity ${span} · double-activate to center`;
-  const heading=`<div class="cardHeader"><button type="button" class="cardSelect" title="${label}" aria-label="${label}"><span class="slot"><b>${fieldSlotLabel(s)}</b></span><span class="name">${s.name}</span>${s.archetype==='regiment'?'':hp}</button>${s.archetype==='regiment'?'':selectionCheckbox(s)}</div>`;
+  const stateIndicator='<span class="cardStateIndicator" data-army-status="" role="status" hidden><span class="cardStateIcon" aria-hidden="true"></span><span class="cardStateText"></span></span>';
+  const heading=`<div class="cardHeader"><button type="button" class="cardSelect" title="${label}" aria-label="${label}"><span class="slot"><b>${fieldSlotLabel(s)}</b></span><span class="name">${s.name}</span>${s.archetype==='regiment'?'':hp}</button>${stateIndicator}${s.archetype==='regiment'?'':selectionCheckbox(s)}</div>`;
   const warbandStatus=s.archetype==='hero'?'<span class="cooldown" hidden></span>'+
    (s.type==='lancer'?'<span class="coordReady" hidden title="Coordinated Attack ready">✦</span>':''):'';
   const portrait=`<button type="button" class="desktopPortrait" aria-label="Select ${s.name}">${ceramicPortrait}${warbandStatus}</button>`;
@@ -386,10 +571,11 @@ function syncBattlefieldHUD(){if(!state||state.phase==='showcase')return;syncExp
  $('endOverlay').hidden=state.phase!=='ended';ensureCards();updateCards();renderFlow();}
 function updateCards(){if(!state)return;renderArmyRecoveryControls();
  if(cardDrag&&(state.phase!=='combat'||state.ended||viewerFocusSession()||(typeof hasBlockingOverlayForConfinement==='function'&&hasBlockingOverlayForConfinement())))cancelCardDrag();
- reconcileViewerControls();updateSelectionTools();syncHeroFocusHUD();
+ reconcileViewerControls();updateSelectionTools();syncHeroFocusHUD();pruneArmyStatusBookkeeping();
  for(const s of ownDeployments()){
   const card=$('card-'+s.id);if(card?.dataset.archetype!==s.archetype)continue;
   const family=s.archetype==='regiment'?[s,partnerOf(s)].filter(Boolean):[s];
+  syncCardStateIndicator(card,family);
   const isSel=family.some(t=>isSquadSelected(t.id));
   const isFoc=family.some(t=>t.id===selected);
   const anyDbno=family.some(t=>typeof armyLifecycle==='function'&&armyLifecycle(t)==='dbno');
@@ -2676,6 +2862,8 @@ function syncDeveloperModeUI(){
  if(toggle)toggle.checked=devOn;
  const devSec=$('devModesSection');
  if(devSec)devSec.hidden=!devOn;
+ const bgPerfBtn=$('bgPerfLogExport');
+ if(bgPerfBtn)bgPerfBtn.hidden=!devOn;
  // Gate advanced Training labs behind Developer Mode (or ?diagnostics=1 / ?benchmark=1 URL param).
  const showTrainingLabs=devOn||diagOn;
  for(const id of ['individualAnimationLab','trainingMovementLab']){
