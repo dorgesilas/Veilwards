@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Veilwards · Field specimens</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101b1c;color:#e8e6d8;font:14px system-ui,sans-serif;--gold:#e7bd78;--line:#334343;--muted:#a1b4af;--bg:#132021;color-scheme:dark}
+body{display:grid;height:100dvh;grid-template-rows:69px 1fr 37px;overflow:hidden}
+header,footer,.row,nav,.segments,.pair,.brand{display:flex;align-items:center}
+header,footer{background:#0d181a;padding:0 23px;justify-content:space-between;border-bottom:1px solid var(--line);gap:16px}
+.brand{font:21px Georgia;letter-spacing:4px;color:#f1dfb8;gap:12px}.brand svg{width:36px;height:44px}
+small,.caps,h3,footer,#tag,.num,.sub{font:600 10px/1.4 system-ui;letter-spacing:1.7px;text-transform:uppercase;color:var(--muted)}
+.sub{border-left:1px solid var(--line);padding-left:19px;margin-left:6px}
+button,select,input{font:inherit;color:inherit;cursor:pointer}button,select{background:transparent;border:1px solid transparent;border-radius:5px;min-height:36px;padding:6px 11px}button:hover,select:hover{background:#314342;color:white}button:focus-visible,select:focus-visible{outline:2px solid var(--gold)}
+button.active,.segments button.active{background:#354335;color:#ffdfa2;border-color:#756748}
+nav,.segments{background:#0c1718;border:1px solid var(--line);padding:3px;border-radius:7px;gap:3px}nav button,.segments button{font-size:13px;color:#c4d0c9}
+main{display:grid;grid-template-columns:clamp(214px,19vw,286px) minmax(0,1fr) clamp(236px,20vw,300px);min-height:0}
+aside{overflow:auto;scrollbar-width:thin;scrollbar-color:#425453 transparent;background:var(--bg);padding:22px 18px}
+#library{border-right:1px solid var(--line);padding:19px 12px}
+.row, .pair{justify-content:space-between;gap:7px}
+#library .row{margin:0 8px 18px}h2{font:22px Georgia;margin:0}#library small{color:var(--gold)}
+h3{margin:21px 0 7px;color:#b3c2b8}#library h3{margin-left:9px;color:#95aba4}
+.item{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:1px 8px;min-height:43px;color:#d7ded6;font-size:13px}
+.item.active{box-shadow:inset 2px 0 var(--gold)}
+.item svg{width:42px;height:38px;flex-shrink:0;filter:drop-shadow(0 3px 3px #0006)}
+.num{font:11px monospace;letter-spacing:0;margin-left:auto;color:#8aa19a}
+#stage{position:relative;overflow:hidden;isolation:isolate;background:radial-gradient(ellipse at 50% 51%,#405b52,#233a37 55%,#152827 100%)}
+canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab;outline:none}canvas:active{cursor:grabbing}
+#heading,#bottom,#labels{position:absolute;pointer-events:none;left:0;right:0;text-align:center}
+#heading{top:5%;text-shadow:0 2px 10px #091916}
+#tag{color:var(--gold);letter-spacing:2.6px}
+#tag:before,#tag:after{content:"";display:inline-block;width:30px;border-top:1px solid #c9a56688;margin:0 10px 3px}
+h1{margin:9px 0 6px;font:clamp(27px,3.2vw,53px)/1.05 Georgia;color:#fff0d3}
+#id{font:12px monospace;letter-spacing:1px;color:#c0d0c7}
+#bottom{bottom:4%;display:grid;justify-items:center;gap:12px}#bottom .segments{pointer-events:auto;padding:4px;background:#112321e8}
+#hint{color:#bccdc3;font-size:12px}
+#labels{top:67%;display:flex;justify-content:space-evenly;color:#ffe4b0;text-shadow:0 2px 5px #000}
+#labels span{background:#102220de;border:1px solid #596457;padding:5px 10px;border-radius:5px;font-size:12px}
+#settings{border-left:1px solid var(--line)}
+#settings .segments button{flex:1;padding:5px 3px}
+#settings .segments{width:100%}#settings h3{margin-top:17px}
+#palette button{border:1px solid #425252;display:flex;flex:1;align-items:center;justify-content:center;gap:5px;flex-direction:column;padding:7px 1px;font-size:12px}
+#palette button.active{border-color:#bd9e64}
+#palette i{display:inline-block;width:13px;height:13px;border-radius:2px}
+hr{border:none;border-top:1px solid var(--line);margin:18px 0}
+label,.metric{display:flex;align-items:center;justify-content:space-between;min-height:33px;gap:7px;color:#ccd7cf;font-size:13px}
+input[type=checkbox]{appearance:none;margin:0;background:#3c4c4d;border:1px solid #536666;border-radius:12px;width:33px;height:19px;padding:3px}
+input:before{display:block;content:'';width:11px;height:11px;border-radius:50%;background:#becdc5}
+input:checked{background:var(--gold);border-color:var(--gold)}input:checked:before{margin-left:auto;background:#263032}
+select{background:#1c2c2c;border:1px solid var(--line);width:100%;max-width:100%}
+#facts{font-size:13px;line-height:1.65;color:var(--muted)}#facts b{color:#f4ddb3;font-weight:500}
+#facts code{font:12px monospace;color:#dae5d7;overflow-wrap:anywhere}
+#stats{letter-spacing:.4px;font:12px monospace;color:#c0ccc3}footer{border-top:1px solid var(--line);letter-spacing:1px}footer small{color:#c8aa73}
+#mobile,.mobile{display:none}
+[hidden]{display:none!important}
+@media(max-width:980px){
+main{grid-template-columns:1fr}aside{position:absolute;z-index:5;top:60px;bottom:36px;width:min(315px,90vw);box-shadow:0 20px 55px #0009;display:none}
+aside.open{display:block}#settings{right:0}#library{left:0}.mobile{display:block;color:var(--gold);border-color:#536159}
+body{grid-template-rows:60px 1fr 36px}.sub,footer small,.brand{display:none}header,footer{padding:0 10px;gap:4px}header button,nav button{font-size:12px;padding:4px 7px}
+#bottom button{padding:5px 9px}#stats{font-size:11px;letter-spacing:0}#bottom{bottom:6%}#heading{top:7%}
+#labels span{padding:5px;font-size:11px}#labels{top:66%}h1{font-size:32px}
+label{min-height:44px}.row button{min-height:42px}
+}
+@media(max-width:480px){#hint{font-size:11px}#tag{font-size:9px}#bottom button{padding:5px 7px}footer{justify-content:center}#stats{font-size:10px}#heading{top:10%}}
+@media(max-height:540px){#heading{top:2%}#heading h1{font-size:24px;margin:4px}#hint,#id{display:none}#bottom{bottom:2%}#labels{top:70%}}
+</style>
+<header><div class="brand"><svg viewBox="0 0 48 52" fill="none" stroke="#dfb979" stroke-width="2"><path d="M4 11 24 47 44 11 32 16 24 5 16 16Z M12 16 24 36 36 16M24 5V1"/><path fill="#dfb979" d="m24 13 4 6-4 7-4-7Z"/></svg>VEILWARDS<span class="sub">Prop laboratory</span></div>
+<button id="browse" class="mobile">Library</button><nav id="mode"></nav><button id="tune" class="mobile">Settings</button></header>
+<main><aside id="library"><div class="row"><h2>Field library</h2><small>20 props</small></div><div id="items"></div></aside>
+<section id="stage"><canvas tabindex="0" aria-label="3D preview. Drag to orbit, scroll to zoom, use arrows to browse."></canvas>
+<div id="heading"><div id="tag"></div><h1></h1><div id="id"></div></div>
+<div id="labels"></div><div id="bottom"><div class="segments"><button id="prev" aria-label="Previous prop">‹</button><button id="closeup">Close</button><button id="rts">RTS</button><button id="reverse">Reverse</button><button id="reset">Reset</button><button id="next" aria-label="Next prop">›</button></div><div id="hint">Drag to orbit &nbsp; · &nbsp; Scroll or pinch to zoom &nbsp; · &nbsp; ← → to browse</div></div></section>
+<aside id="settings"><div class="row"><h2>Inspection</h2><button id="defaults" class="caps">Defaults</button></div>
+<div id="test" hidden><h3>Placed instances</h3><select id="count"><option value="0">Baseline · ground only</option><option value="20">20 · sparse</option><option>100</option><option selected>300</option><option>600</option></select><label>Half decoration<input id="thin" type="checkbox"></label></div>
+<div id="comparison" hidden><h3>Compare by</h3><select id="kind"><option>Tier</option><option>Palette</option><option>Two placements</option></select></div>
+<h3>Geometry</h3><div class="segments" id="tier"></div><h3>Palette</h3><div class="row" id="palette"></div>
+<hr><div id="toggles"></div><div id="scale"><h3>Scale reference</h3><select id="reference"><option>None</option><option>Soldier</option><option>Watchtower</option></select></div>
+<hr><div id="facts"></div>
+</aside></main>
+<footer><small>PROP-01 &nbsp;/&nbsp; P01 &nbsp; · &nbsp; C01 &nbsp; Experimental</small><span id="stats">Preparing geometry…</span></footer>
+<script>/*BUNDLE*/</script></html>
