@@ -273,8 +273,10 @@ test('CAM-PROG-01 Opening Draft: Solo (all 3 archetypes), Beachhead staging spaw
   const slotsUsed = h.run('usedSlots(0)');
   assert.equal(slotsUsed, expectedSlots, `${choice} must occupy ${expectedSlots} slot(s)`);
   assert.equal(squads[0].archetype, expectedArch);
-  // Deployed at Beachhead staging area (7,10), outside Landing Camp (4,10) 2.4-tile radius
-  assert.ok(Math.hypot(squads[0].x - 4, squads[0].z - 10) > 2.4, 'Opening spawn must not immediately trigger Landing Camp channel');
+  // Deployed inside authored first-10% strip, outside authored Landing Camp 2.4-tile radius
+  const bhMil = h.plain(h.run('ACT1_NODE_SPECS.beachhead.camps.find(c=>c.kind==="military")'));
+  assert.ok(squads[0].x + Math.hypot(0.41, 0.34) <= 3.6, 'Opening spawn full formation must remain inside first 10% strip');
+  assert.ok(Math.hypot(squads[0].x - bhMil.x, squads[0].z - bhMil.z) > 2.4, 'Opening spawn must not immediately trigger Landing Camp channel');
   h.step(3.0);
   assert.equal(h.run('campaignLocalOverlay.openKind'), null, 'No accidental t=0 overlay popup at spawn');
  }
@@ -309,14 +311,14 @@ test('CAM-PROG-01 Opening Draft: Solo (all 3 archetypes), Beachhead staging spaw
 test('CAM-PROG-01-C02 Immediate Physical Presence: zero 2s delay, co-located Beachhead extraction button-only, first-entry auto-open on standalone camp & reward, modal non-consumption, leave reset', () => {
  const h = createHarness();
  h.run('startAct1CampaignDraft([0]); draftPick(0, "hero");');
- // Add a second army on Beachhead co-located Landing Extraction / Landing Camp (4, 10) while taking combat damage
- h.run('act1Campaign.walletByOwner[0] = 30; recruit(0, "hero", "vanguard", { position: { x: 4, z: 10 } });');
- h.run('for (const s of state.squads) { s.x = 4; s.z = 10; s.lastCombatAt = state.time; s.hp = Math.max(1, s.hp - 10); }');
+ // Add a second army on Beachhead co-located Landing Extraction / Landing Camp (6, 10) while taking combat damage
+ h.run('act1Campaign.walletByOwner[0] = 30; recruit(0, "hero", "vanguard", { position: { x: 6, z: 10 } });');
+ h.run('for (const s of state.squads) { s.x = 6; s.z = 10; s.lastCombatAt = state.time; s.hp = Math.max(1, s.hp - 10); }');
 
  // Single tiny tick (0.05s) — NO 2.0s channel!
  h.step(0.05);
  const extZone = h.plain(h.run('act1Campaign.channelsByOwner[0]'));
- assert.equal(extZone.kind, 'extraction', 'Co-located Beachhead (4, 10) uses extraction button-only precedence');
+ assert.equal(extZone.kind, 'extraction', 'Co-located Beachhead (6, 10) uses extraction button-only precedence');
  assert.equal(extZone.zoneId, 'bh-west-extract');
  assert.equal(extZone.overlapsCamp, true);
  assert.equal(extZone.completed, true, 'Eligibility is immediate (no 2s delay)');
@@ -391,8 +393,8 @@ test('CAM-PROG-01 Tiered Non-Gold Rewards: categories, cap honesty, persisted of
  assert.equal(h.run('act1Campaign.walletByOwner[0]'), 5, 'Unlocking reward site must not auto-grant gold before player confirms');
  assert.equal(h.run('act1Campaign.walletByOwner[1]'), 5);
 
- // Move P0 onto Beachhead Landing Extraction (4, 10) -> immediately exposes Rewards (2) contextual button (NO auto-open!)
- h.run('for (const s of state.squads.filter(u=>u.owner===0)) { s.x = 4; s.z = 10; }');
+ // Move P0 onto Beachhead Landing Extraction (6, 10) -> immediately exposes Rewards (2) contextual button (NO auto-open!)
+ h.run('for (const s of state.squads.filter(u=>u.owner===0)) { s.x = 6; s.z = 10; }');
  h.step(0.05);
  assert.equal(h.run('campaignLocalOverlay.openKind'), null, 'Extraction point must stay button-only even with pending rewards');
  assert.ok(collectNodeText(h.$('campaignActionBar')).includes('Rewards (2)'));
@@ -433,7 +435,7 @@ test('CAM-PROG-01 Tiered Non-Gold Rewards: categories, cap honesty, persisted of
  const capInfo = h.plain(h.run('formatCampaignRewardEffectText(1, { atk: 3 })'));
  assert.ok(capInfo.text.includes('+1 ATK') && capInfo.text.includes('cap 10/10'), `Cap-honest display expected, got: ${JSON.stringify(capInfo)}`);
  // Move P1 into extraction zone (immediate eligibility!), claim Exceptional -> clamped cleanly at cap 10
- h.run('for (const s of state.squads.filter(u=>u.owner===1)) { s.x = 4; s.z = 10; }');
+ h.run('for (const s of state.squads.filter(u=>u.owner===1)) { s.x = 6; s.z = 10; }');
  h.step(0.05);
  const p1Claim = h.plain(h.run('claimCampaignRewardChoice(1, "act1:beachhead:cache", 2)'));
  assert.equal(p1Claim.ok, true);
@@ -454,12 +456,13 @@ test('CAM-PROG-01 Persistent Per-Battlefield Camp-First Shop: unlock rules, dist
  h.run('net.mode="host"; startAct1CampaignDraft([0], { allowHost: true }); draftPick(0, "lone");');
  h.run('act1Campaign.walletByOwner[0] = 60; campaignSyncSharedWalletsToNode();');
 
- // Unlock Wilderness A via route vote and travel via East Trail extraction (37, 10)
+ // Unlock Wilderness A via route vote and travel via East Trail extraction
  h.run(`
   openCampaignRouteSelection('beachhead', campaignNodeSpec('beachhead').outgoingRoutes);
   submitCampaignRouteVote(0, 'wilderness_a');
   act1Campaign.completedNodes.add('beachhead');
-  for (const s of state.squads) { s.x = 37; s.z = 10; s.lastCombatAt = -99; }
+  const ex = ACT1_NODE_SPECS.beachhead.extractions.find(e => e.id === 'bh-east-extract');
+  for (const s of state.squads) { s.x = ex.x; s.z = ex.z; s.lastCombatAt = -99; }
  `);
  const tr = h.plain(h.run('travelCampaignParty(0, "wilderness_a")'));
  assert.equal(tr.ok, true, `Travel to wilderness_a failed: ${JSON.stringify(tr)}`);
@@ -558,7 +561,7 @@ test('CAM-PROG-01 Persistent Per-Battlefield Camp-First Shop: unlock rules, dist
  assert.equal(h.plain(h.run('travelCampaignParty(0, "beachhead")')).ok, true);
  assert.equal(h.run('isCampaignMilitaryCampUnlocked("beachhead", 0)'), false, 'Beachhead shop unlock state is independent of Wilderness A');
  h.step(1.6);
- h.run('for (const s of state.squads) { s.x = 37; s.z = 10; s.lastCombatAt = -99; }');
+ h.run('for (const s of state.squads) { s.x = 35; s.z = 11; s.lastCombatAt = -99; }');
  const trBack = h.plain(h.run('travelCampaignParty(0, "wilderness_a")'));
  assert.equal(trBack.ok, true, `Backtrack return to wilderness_a failed: ${JSON.stringify(trBack)}`);
  assert.equal(h.run('isCampaignMilitaryCampUnlocked("wilderness_a", 0)'), true, 'Backtracking preserves Wilderness A unlock');
@@ -675,7 +678,7 @@ test('CAM-PROG-01-C02 Top-Left HUD & Contextual Action Bar: logo/version, circul
  assert.equal(exitBtns[1].dataset.campExitState, 'locked');
  exitBtns[1].click();
  assert.equal(h.cameraFocusCalls.length, 2);
- assert.deepEqual(h.cameraFocusCalls[1], { x: 37, z: 10 });
+ assert.deepEqual(h.cameraFocusCalls[1], { x: 35, z: 11 });
  assert.equal(h.run('act1Campaign.activeNodeId'), 'beachhead', 'Exit shortcut must NEVER trigger travel');
 
  // Crystal-objective alternative renders authoritative CRYSTAL bar
@@ -687,7 +690,7 @@ test('CAM-PROG-01-C02 Top-Left HUD & Contextual Action Bar: logo/version, circul
  h.run(`
   state.pointControl.objectiveType = 'flags';
   act1Campaign.unlockedNodes.push('wilderness_a');
-  for (const s of state.squads) { s.x = 37; s.z = 10; s.lastCombatAt = -99; }
+  for (const s of state.squads) { s.x = 35; s.z = 11; s.lastCombatAt = -99; }
  `);
  h.step(0.05);
  const hostBarText = collectNodeText(h.$('campaignActionBar'));
@@ -708,7 +711,7 @@ test('CAM-PROG-01-C02 Guest Reward Pagination Reconciliation & Strict Host Reque
   draftPick(0, 'hero'); draftPick(1, 'hero');
   ensureCampaignEntitlement('act1:beachhead:cache');
   ensureCampaignEntitlement('act1:wilderness_a:hollow-stash');
-  for (const s of state.squads.filter(u => u.owner === 1)) { s.x = 4; s.z = 10; }
+  for (const s of state.squads.filter(u => u.owner === 1)) { s.x = 6; s.z = 10; }
  `);
  g.step(0.05);
  g.run('net.mode = "guest"; net.slot = 1;');
@@ -742,7 +745,7 @@ test('CAM-PROG-01-C02 Guest Reward Pagination Reconciliation & Strict Host Reque
   draftPick(0, 'hero'); draftPick(1, 'hero');
   ensureCampaignEntitlement('act1:beachhead:cache');
   act1Campaign.walletByOwner[1] = 30;
-  for (const s of state.squads.filter(u => u.owner === 1)) { s.x = 4; s.z = 10; }
+  for (const s of state.squads.filter(u => u.owner === 1)) { s.x = 6; s.z = 10; }
  `);
  h.step(0.05);
  const curZoneKey = h.run('act1Campaign.channelsByOwner[1].zoneKey');
@@ -765,23 +768,23 @@ test('CAM-PROG-01-C02 Guest Reward Pagination Reconciliation & Strict Host Reque
  assert.equal(h.plain(h.run(`handleCampaignPlayerAction(1, { op: "shop-action", purchase: { kind: "reroll", roll: ${curRoll} }, nodeId: "beachhead", activationSeq: ${curActSeq}, zoneKey: ${JSON.stringify(curZoneKey)} }, { remotePeer: true })`)).ok, true);
 });
 
-test('CAM-PROG-01-C02 Multiplayer Compatibility: CAMPAIGN_PROG_VERSION = 2 enforced in normal Campaign (rejects legacy & C01 peers), Legacy Outpost 07 preserved', () => {
+test('CAM-PROG-01-C02 Multiplayer Compatibility: CAMPAIGN_PROG_VERSION = 3 enforced in normal Campaign (rejects legacy, C01 & C02 peers), Legacy Outpost 07 preserved', () => {
  const h = createHarness({ withNetwork: true });
  h.run('net.mode="host"; net.localPeer="host-peer"; net.members=[{slot:0,name:"Host",peerId:"host-peer",campaignProgVersion:CAMPAIGN_PROG_VERSION}]; state.phase="lobby";');
 
- // Legacy client (no campaignProgVersion) and old C01 client (campaignProgVersion: 1) CAN join lobby (for Legacy Outpost 07)
+ // Legacy client (no campaignProgVersion) and old C01/C02 clients CAN join lobby (for Legacy Outpost 07)
  h.run('registerHostPeer("legacy-peer", { protocol: PROTOCOL, name: "LegacyGuest", campaignRouteVersion: 1 });');
  assert.ok(h.sent.some(m => m.key === 'welcome' && m.target === 'legacy-peer'), 'Legacy client admitted to lobby for Outpost 07');
  // Host launching normal Act I Campaign with an incompatible lobby guest is blocked cleanly
- assert.equal(h.run('startOnlineCampaignNormal()'), false, 'Normal Campaign must refuse start if a lobby guest lacks CAMPAIGN_PROG_VERSION = 2');
+ assert.equal(h.run('startOnlineCampaignNormal()'), false, 'Normal Campaign must refuse start if a lobby guest lacks CAMPAIGN_PROG_VERSION = 3');
 
- // Start solo/compatible normal Campaign -> incompatible mid-session join/reconnect (both legacy and C01) is explicitly rejected
+ // Start solo/compatible normal Campaign -> incompatible mid-session join/reconnect (legacy, C01, C02) is explicitly rejected
  h.sent.length = 0;
  h.run('net.members=[{slot:0,name:"Host",peerId:"host-peer",campaignProgVersion:CAMPAIGN_PROG_VERSION}]; net.peers.clear();');
  assert.equal(h.run('startAct1CampaignDraft([0], { allowHost: true })'), true);
  h.run('registerHostPeer("c01-peer", { protocol: PROTOCOL, name: "C01Client", campaignRouteVersion: 1, campaignProgVersion: 1 });');
  const rej = h.sent.find(m => m.key === 'reject' && m.target === 'c01-peer');
- assert.ok(rej && rej.data.reason.includes('CAM-PROG-01-C02'), 'Host in normal Campaign must reject C01/legacy peer with clear CAM-PROG-01-C02 message');
+ assert.ok(rej && rej.data.reason.includes('ENV-INT-01-P01'), 'Host in normal Campaign must reject C01/C02/legacy peer with clear ENV-INT-01-P01 message');
 });
 
 test('CAM-PROG-01-C03 Hidden-Window Scheduler (Solo): lazy worker, zero hidden render, bounded catch-up, pause/menu/lab gating, stale tokens, teardown & CSP fallback', () => {

@@ -508,7 +508,7 @@ test('CAM-ARCH-01-C01 Test 4 (CA-05, CA-06 & Edge Cases): disconnect/reconnect, 
  assert.equal(runInContext("withCampaignNodeContext('beachhead',()=>state.squads.length)",host.ctx),0,'no armies left behind on Beachhead');
 
  // Authenticated reconnect of P1 via registerHostPeer -> redeploys at Wilderness starting flag (NOT Beachhead!) with NO free healing/resurrection/duplication!
- runInContext("registerHostPeer('p1',{protocol:PROTOCOL,name:'Guest1',focusVersion:HERO_FOCUS_VERSION,campaignRouteVersion:CAMPAIGN_ROUTE_VERSION});",host.ctx);
+ runInContext("registerHostPeer('p1',{protocol:PROTOCOL,name:'Guest1',focusVersion:HERO_FOCUS_VERSION,campaignRouteVersion:CAMPAIGN_ROUTE_VERSION,campaignProgVersion:CAMPAIGN_PROG_VERSION});",host.ctx);
  assert.equal(runInContext('act1Campaign.disconnectedOwners.has(1)',host.ctx),false,'P1 reconnected');
  assert.equal(runInContext('act1Campaign.suspendedSquadsByOwner.has(1)',host.ctx),false,'storage cleared on redeploy');
  const p1After=host.plain(runInContext(`({
@@ -551,7 +551,7 @@ test('CAM-ARCH-01-C01 Test 4 (CA-05, CA-06 & Edge Cases): disconnect/reconnect, 
  runInContext("__fakeRoom.onPeerLeave('p2');",host.ctx);
  assert.equal(runInContext('act1Campaign.disconnectedOwners.has(2)&&act1Campaign.standbyOwners.has(2)',host.ctx),true);
  assert.equal(runInContext('act1Campaign.suspendedSquadsByOwner.get(2).length',host.ctx),2,'standby->disconnect keeps exact 2 stored armies');
- runInContext("registerHostPeer('p2',{protocol:PROTOCOL,name:'Guest2',focusVersion:HERO_FOCUS_VERSION,campaignRouteVersion:CAMPAIGN_ROUTE_VERSION});",host.ctx);
+ runInContext("registerHostPeer('p2',{protocol:PROTOCOL,name:'Guest2',focusVersion:HERO_FOCUS_VERSION,campaignRouteVersion:CAMPAIGN_ROUTE_VERSION,campaignProgVersion:CAMPAIGN_PROG_VERSION});",host.ctx);
  assert.equal(runInContext('act1Campaign.disconnectedOwners.has(2)',host.ctx),false);
  assert.equal(runInContext('act1Campaign.standbyOwners.has(2)',host.ctx),true,'remains in standby until explicit Resume Playing');
  assert.equal(runInContext('state.squads.filter(s=>s.owner===2).length',host.ctx),0,'armies remain stored until Resume Playing');
@@ -588,8 +588,8 @@ test('CAM-ARCH-01-C01 Test 4 (CA-05, CA-06 & Edge Cases): disconnect/reconnect, 
  assert.equal(runInContext('act1Campaign.wipedOwners.has(1)',host.ctx),true,'wiped status preserved while disconnected');
  // Simultaneous disconnect + simultaneous reconnect of P1 & P2 -> distinct non-overlapping arrival spots & P1 still wiped!
  runInContext("__fakeRoom.onPeerLeave('p2');",host.ctx);
- runInContext("registerHostPeer('p1',{protocol:PROTOCOL,name:'Guest1',focusVersion:HERO_FOCUS_VERSION,campaignRouteVersion:CAMPAIGN_ROUTE_VERSION});",host.ctx);
- runInContext("registerHostPeer('p2',{protocol:PROTOCOL,name:'Guest2',focusVersion:HERO_FOCUS_VERSION,campaignRouteVersion:CAMPAIGN_ROUTE_VERSION});",host.ctx);
+ runInContext("registerHostPeer('p1',{protocol:PROTOCOL,name:'Guest1',focusVersion:HERO_FOCUS_VERSION,campaignRouteVersion:CAMPAIGN_ROUTE_VERSION,campaignProgVersion:CAMPAIGN_PROG_VERSION});",host.ctx);
+ runInContext("registerHostPeer('p2',{protocol:PROTOCOL,name:'Guest2',focusVersion:HERO_FOCUS_VERSION,campaignRouteVersion:CAMPAIGN_ROUTE_VERSION,campaignProgVersion:CAMPAIGN_PROG_VERSION});",host.ctx);
  assert.equal(runInContext('act1Campaign.wipedOwners.has(1)',host.ctx),true,'wiped P1 remains wiped upon reconnect');
  assert.equal(runInContext('state.squads.filter(s=>s.owner===1).every(s=>!s.alive)',host.ctx),true,'no free resurrection for wiped P1 on reconnect');
  const p2Spots=host.plain(runInContext('state.squads.filter(s=>s.owner===2).map(s=>({x:s.x,z:s.z}))',host.ctx));

@@ -7,7 +7,7 @@
 // ============================================================================
 
 const CAMPAIGN_ROUTE_VERSION=1;
-const CAMPAIGN_PROG_VERSION=2;
+const CAMPAIGN_PROG_VERSION=3;
 
 const ACT1_CAMPAIGN_CONFIG=Object.freeze({
  actId:'act-1',
@@ -76,18 +76,971 @@ const ACT1_CAMPAIGN_CONFIG=Object.freeze({
 
 const ACT1_NODE_ORDER=Object.freeze(['beachhead','wilderness_a','wilderness_b','eastern_front']);
 
+// ============================================================================
+// ENV-INT-01-P01: Reusable Authored Environment Geometry, Placement Schema &
+// Deterministic Validator (populated for Beachhead only).
+// Provenance (byte-identical between ENV-01-P05-C02 0485a5b9 and ENV-01-V01-C01 7c519aec):
+// - fields.js (blob 8f717f12984db62c7a266a82232a57ee83f067f7): Beachhead rises, cliffs, sites, nature groups
+// - assemblies.js (blob 650044cef20463a9fe87edb8bd0a3ed59605ae98): compose() & sizes
+// - kit.js (blob 72b585b0de5cc0e5638bbaf7c7d602350da92f99): high-tier XZ module bounds for reservation envelopes
+// - footprints.part (blob ec8bed14833a63622be211f2dec19b1560e618b6): structureShapes, crosses, indexFootprints
+// - nature.part (blob e77f5c11ebccb96f24df912092afbf2f43ce738a): placements(), LCG seed 12 surveyPlants
+// ============================================================================
+const AUTHORED_LAYOUT_SCHEMA_VERSION=1;
+const ENV_STATIC_BODY_MARGIN=0.13;
+const ENV_ARCH_SIZES=Object.freeze({
+ wall:Object.freeze({length:[1,5],rise:[0,2]}),
+ tower:Object.freeze({floors:[0,3]}),
+ gate:Object.freeze({wide:[0,1]}),
+ home:Object.freeze({bays:[2,4],wide:[0,1]}),
+ bridge:Object.freeze({length:[1,5]}),
+ ruin:Object.freeze({})
+});
+// Exact per-module [minX, maxX, minZ, maxZ] from kit.js high tier (no Three.js needed headlessly).
+const ENV_ARCH_MODULE_BOUNDS=Object.freeze({
+ curtain:[-0.5,0.5,-0.2475,0.2475],course:[-0.5,0.5,-0.245,0.245],plinth:[-0.3,0.3,-0.3,0.3],
+ merlons:[-0.5,0.5,-0.265,0.265],terminal:[-0.285,0.285,-0.285,0.285],elbow:[-0.34,0.34,-0.34,0.34],
+ pier:[-0.31,0.31,-0.31,0.31],breach:[-0.5,0.5,-0.255,0.255],'tower-foot':[-0.635,0.635,-0.635,0.755],
+ 'tower-floor':[-0.5775,0.5775,-0.5775,0.5775],'stone-crown':[-0.69,0.69,-0.69,0.69],
+ lookout:[-0.775,0.775,-0.775,0.775],arch:[-0.77,0.77,-0.295,0.295],'wide-arch':[-0.995,0.995,-0.295,0.295],
+ 'gate-flank':[-0.29,0.29,-0.3875,0.3875],'gate-stump':[-0.28,0.35,-0.32,0.32],
+ 'bay-small':[-0.4,0.4,-0.665,0.665],'roof-small':[-0.4,0.4,-0.7182,0.7182],
+ 'bay-large':[-0.4,0.4,-0.915,0.915],'roof-large':[-0.4,0.4,-1.0032,1.0032],
+ post:[-0.062,0.062,-0.062,0.062],door:[-0.225,0.225,-0.04,0.185],window:[-0.1705,0.1705,-0.0425,0.0425],
+ flue:[-0.1305,0.1305,-0.135,0.135],footing:[-0.4,0.4,-0.13,0.13],'broken-post':[-0.285,0.285,-0.285,0.285],
+ fall:[-0.42,0.39,-0.305,0.331],plank:[-0.5,0.5,-0.578,0.578],'timber-bent':[-0.09,0.09,-0.615,0.615],
+ 'timber-end':[-0.39,0.39,-0.586,0.586],span:[-0.5,0.5,-0.5855,0.5855],
+ abutment:[-0.09,0.09,-0.615,0.615],'stone-end':[-0.39,0.39,-0.586,0.586]
+});
+
+function envComposeArchitecture(s){
+ const parts=[],emit=(id,x=0,y=0,z=0,turn=0,tone=1)=>parts.push({id,x,y,z,turn,tone});
+ const {kind,length:n,wide}=s;
+ function section(x,z,turn,broken=false){
+  for(let j=0;j<s.rise;j++)emit('course',x,.32*j,z,turn);
+  const h=.32*s.rise;
+  emit(broken?'breach':'curtain',x,h,z,turn);
+  if(!broken)emit('merlons',x,h+.96,z,turn);
+ }
+ function joint(id,x,z){
+  for(let i=0;i<s.rise;i++)emit('plinth',x,i*.32,z);
+  emit(id,x,s.rise*.32,z);
+ }
+ if(s.type==='wall'){
+  if(kind!=='return')joint(kind==='broken'?'broken-post':'terminal',0,0);
+  for(let i=0;i<n;i++)section(i+.5,0,0,kind==='broken'&&i%2===0);
+  if(n>=4&&kind!=='broken')joint('pier',2,0);
+  if(kind==='return'||kind==='corner'){
+   joint('elbow',n,0);
+   const sign=s.bend??-1;
+   section(n,sign*.5,90);joint('terminal',n,sign);
+  }else if(kind==='broken'){
+   joint('broken-post',n,0);emit('fall',.62,0,.35,18);emit('fall',n-.48,0,-.38,124);
+  }else joint('terminal',n,0);
+ }
+ if(s.type==='tower'){
+  emit('tower-foot');
+  for(let i=0;i<s.floors;i++)emit('tower-floor',0,1.05+.68*i);
+  emit(kind==='watch'?'lookout':'stone-crown',0,1.05+.68*s.floors);
+ }
+ if(s.type==='gate'){
+  const w=wide?.995:.77;
+  if(kind!=='broken')emit(wide?'wide-arch':'arch');
+  for(const side of [-1,1]){
+   if(kind==='fortified'){
+    emit('gate-flank',side*(w+.075));
+    emit('stone-crown',side*(w+.075),1.54,0,0,.96);
+    if(s.wings){
+     emit('curtain',side*(w+.77));emit('merlons',side*(w+.77),.96);
+     emit('pier',side*2.12);
+    }
+   }else if(kind==='broken'){
+    emit(side>0?'broken-post':'gate-stump',side*w);
+    emit('fall',side*(w+.38),0,.19,side*33);
+   }
+  }
+ }
+ if(s.type==='home'){
+  const size=wide?'large':'small',half=wide?.88:.63,l=s.bays*.4;
+  for(let i=0;i<s.bays;i++){
+   const x=-l+i*.8+.4;
+   emit('bay-'+size,x);emit('roof-'+size,x,1,0,0,kind==='shed'?.77:kind==='store'?.9:1);
+   if(i===Math.floor((s.bays-1)/2))emit('door',x,0,half+.012);
+   else emit('window',x,.433,half);
+   if(kind!=='shed')emit('window',x,.433,-half,180);
+  }
+  for(const sign of [-1,1]){
+   for(let i=0;i<=s.bays;i++)emit('post',-l+.8*i,0,sign*half);
+   if(kind!=='shed')emit('window',sign*l,.49,0,sign*90);
+   if(kind==='store')emit('window',sign*l,1.03,0,sign*90);
+  }
+  if(kind!=='shed')emit('flue',l-.337,wide?1.35:1.19,-.204);
+ }
+ if(s.type==='bridge'){
+  const wood=kind==='timber';
+  for(let i=0;i<n;i++)emit(wood?'plank':'span',i+.5-n/2);
+  for(let i=0;i<=n;i++)emit(wood?'timber-bent':'abutment',i-n/2);
+  for(const sign of [-1,1])emit(wood?'timber-end':'stone-end',sign*(n/2+.39),0,0,sign===1?0:180);
+ }
+ if(s.type==='ruin'){
+  if(kind==='shell'){
+   for(const x of [-.8,0,.8])emit('footing',x,0,-.8);
+   for(const z of [-.4,.4])emit('footing',-1.2,0,z,90);
+   emit('footing',1.2,0,-.4,90);emit('footing',-.8,0,.8);
+   emit('gate-stump',-1.2,0,-.8);emit('broken-post',1.2,0,-.8);
+   emit('breach',.67,0,.8);emit('fall',.92,0,.48,44);
+  }
+  if(kind==='pillars')for(const x of [-.68,.68])emit('broken-post',x,0,0,x*90);
+  emit('fall',-.24,0,.12,11);emit('fall',.42,0,-.19,157);
+ }
+ return parts;
+}
+
+function envArchReservations(sites,center){
+ const rad=Math.PI/180;
+ return sites.map(s=>{
+  let opts=[s];
+  for(const [k,[min,max]] of Object.entries(ENV_ARCH_SIZES[s.type]||{})){
+   opts=opts.flatMap(a=>Array.from({length:max-min+1},(_,i)=>({...a,[k]:min+i})));
+  }
+  let minX=Infinity,maxX=-Infinity,minZ=Infinity,maxZ=-Infinity;
+  const c0=Math.cos(s.angle*rad),s0=Math.sin(s.angle*rad);
+  for(const t of opts){
+   for(const r of envComposeArchitecture(t)){
+    const b=ENV_ARCH_MODULE_BOUNDS[r.id];
+    if(!b)continue;
+    const c1=Math.cos(r.turn*rad),s1=Math.sin(r.turn*rad);
+    for(const bx of [b[0],b[1]]){
+     for(const bz of [b[2],b[3]]){
+      const lx=c1*bx+s1*bz+r.x,lz=-s1*bx+c1*bz+r.z;
+      const wx=s.x-center.x+s.scale*(c0*lx+s0*lz);
+      const wz=s.z-center.z+s.scale*(-s0*lx+c0*lz);
+      if(wx<minX)minX=wx;if(wx>maxX)maxX=wx;
+      if(wz<minZ)minZ=wz;if(wz>maxZ)maxZ=wz;
+     }
+    }
+   }
+  }
+  return {minX,maxX,minZ,maxZ};
+ });
+}
+
+function envBuildStructureShapes(s,index){
+ const shapes=[],yaw=s.angle*Math.PI/180,c=Math.cos(yaw),d=Math.sin(yaw);
+ function box(p,w,h,shift=0){
+  const t=yaw+p.turn*Math.PI/180;
+  shapes.push({
+   kind:p.id,site:index,label:s.label,
+   x:s.x+s.scale*(c*p.x+d*p.z+shift*Math.cos(t)),
+   z:s.z+s.scale*(-d*p.x+c*p.z-shift*Math.sin(t)),
+   c:Math.cos(t),d:Math.sin(t),a:w*s.scale/2,b:h*s.scale/2
+  });
+ }
+ // Project only solid foundations. Bridges remain cosmetic and never grant water traversal.
+ if(s.type==='bridge')return shapes;
+ for(const p of envComposeArchitecture(s)){
+  switch(p.id){
+   case 'bay-large':box(p,.8,1.83);break;
+   case 'bay-small':box(p,.8,1.33);break;
+   case 'tower-foot':box(p,1.27,1.27);break;
+   case 'curtain':case 'breach':box(p,1,.50);break;
+   case 'terminal':case 'broken-post':box(p,.57,.57);break;
+   case 'elbow':box(p,.68,.68);break;
+   case 'pier':box(p,.62,.62);break;
+   case 'gate-stump':box(p,.56,.64);break;
+   case 'gate-flank':box(p,.58,.775);break;
+   case 'arch':case 'wide-arch':
+    for(const side of [-1,1])box(p,.22,.59,side*(p.id==='arch'?.66:.885));
+    break;
+  }
+ }
+ return shapes;
+}
+
+function envSurveyPlants(field,overrides=null){
+ const rockNames=['rock0','rock1','rock2'];
+ const spots=[];
+ const put=(key,x,z,size,propId)=>{
+  if(x>=0&&z>=0&&x<=field.w-1&&z<=field.h-1)spots.push({propId,key,x,z,size});
+ };
+ const grove=[[0,0,1],[1.19,.39,.74],[-1.02,.92,.86],[-.88,-.83,.7],[.43,-1.27,.94],[.41,1.68,.63]];
+ (field.trees||[]).forEach(([x,z,s,n],gi)=>{
+  const flip=x%3<1?-1:1;
+  grove.slice(0,n).forEach(([dx,dz,size],mi)=>put('tree',x+flip*dx*s,z+dz*s,s*size,`tree-${gi}-${mi}`));
+  put('bush',x-.48*s,z+.46*s,.72*s,`tbushA-${gi}`);
+  if(n>=3)put('bush',x+1.23*s,z-.51*s,.94*s,`tbushB-${gi}`);
+ });
+ let ri=0;
+ (field.stones||[]).forEach(([x,z,s],si)=>{
+  [[0,0,1],[.54,.22,.58],[-.39,.36,.42]].forEach(([dx,dz,size],mi)=>{
+   put(rockNames[ri++%rockNames.length],x+dx*s,z+dz*s,s*size,`stone-${si}-${mi}`);
+  });
+ });
+ (field.scrub||[]).forEach(([x,z],bi)=>{
+  put('bush',x,z,.8,`scrub-${bi}-0`);
+  put('bush',x+.41,z+.19,.56,`scrub-${bi}-1`);
+ });
+ let seed=(field.natureSeed??12)>>>0;
+ const next=()=>{seed=(Math.imul(1664525,seed)+1013904223)>>>0;return seed/4294967296;};
+ const overrideById=new Map((overrides||[]).map(o=>[o.propId,o]));
+ return spots.map(p=>{
+  const priority=next(),r=next()*6.283,dx=next()*.16-.08,dz=next()*.16-.08;
+  const s=p.size*(.91+.18*next()),tone=.85+.27*next();
+  const ov=overrideById.get(p.propId);
+  const wx=ov?ov.x:p.x+dx,wz=ov?ov.z:p.z+dz;
+  return {...p,priority,r,dx,dz,s,tone,wx,wz,overridden:!!ov,canonicalX:p.x+dx,canonicalZ:p.z+dz};
+ });
+}
+
+function envCrosses(o,x,z,dx,dz,pad){
+ const u=x-o.x,v=z-o.z;
+ if(o.r){
+  const t=clamp(-(u*dx+v*dz)/(dx*dx+dz*dz||1),0,1);
+  return (u+dx*t)**2+(v+dz*t)**2<=(o.r+pad)**2;
+ }
+ const a=o.a+pad,b=o.b+pad;
+ const X=o.c*u-o.d*v,Z=o.d*u+o.c*v,U=o.c*dx-o.d*dz,V=o.d*dx+o.c*dz;
+ return Math.abs(2*X+U)<=2*a+Math.abs(U)&&Math.abs(2*Z+V)<=2*b+Math.abs(V)&&
+  Math.abs(X*V-Z*U)<=a*Math.abs(V)+b*Math.abs(U);
+}
+
+function envBenchHeight(rises,x,z){
+ let h=0;
+ const ease=t=>{const p=clamp(t,0,1);return p*p*(3-2*p);};
+ for(const [axis,start,end,rise] of rises||[]){
+  h+=rise*ease(((axis==='x'?x:z)-start)/(end-start));
+ }
+ return h;
+}
+
+function buildAuthoredEnvMap(field,options=null){
+ const w=field.w,h=field.h,center={x:(w-1)/2,z:(h-1)/2};
+ const bodyMargin=Number.isFinite(field.bodyMargin)?field.bodyMargin:ENV_STATIC_BODY_MARGIN;
+ const cliffs=typeof ObstacleSet==='function'?new ObstacleSet():new Set();
+ const cliffCells=[];
+ const heightsGrid=Array.from({length:h},(_,z)=>Array.from({length:w},(_,x)=>envBenchHeight(field.rises,x,z)));
+ for(const [row,top,...spans] of field.cliffs||[]){
+  for(let j=0;j<spans.length;j++){
+   const [left,right]=spans[j],z=row+j;
+   for(let x=left;x<=right;x++){
+    const key=`${x},${z}`;
+    if(x<0||x>=w||z<0||z>=h||cliffs.has(key))throw Error(`Invalid authored cliff cell ${key}`);
+    cliffs.add(key);
+    cliffCells.push([x,z]);
+    heightsGrid[z][x]=top+.13*((x*3+z*7)%4);
+   }
+  }
+ }
+ const waterSet=new Set();
+ for(const wc of field.waterCells||[]){
+  const key=typeof wc==='string'?wc:`${wc.x},${wc.z}`;
+  waterSet.add(key);
+ }
+ const cut=(x,z)=>cliffs.has(`${x},${z}`);
+ const water=(x,z)=>waterSet.has(`${x},${z}`);
+ const reservations=envArchReservations(field.sites||[],center);
+ const reserved=(x,z,p)=>{
+  const radius=p.s*(p.key==='tree'?.49:p.key==='bush'?.22:.36);
+  const X=x-center.x,Z=z-center.z;
+  return reservations.some(b=>X>=b.minX-radius&&X<=b.maxX+radius&&Z>=b.minZ-radius&&Z<=b.maxZ+radius);
+ };
+ const surveyedPlants=envSurveyPlants(field,options?.naturalPropOverrides??field.naturalPropOverrides);
+ const plantShapes=[];
+ const decorativeProps=[];
+ for(const p of surveyedPlants){
+  const isTrunk=p.key==='tree';
+  const isBoulder=p.key.startsWith('rock')&&p.size>=.67;
+  const rx=Math.round(p.wx),rz=Math.round(p.wz);
+  const clipped=cut(rx,rz)||water(rx,rz)||reserved(p.wx,p.wz,p);
+  if(clipped)continue;
+  if(isTrunk||isBoulder){
+   plantShapes.push({
+    propId:p.propId,kind:isTrunk?'trunk':'boulder',key:p.key,
+    x:p.wx,z:p.wz,r:(isTrunk?.115:.36)*p.s,size:p.size,s:p.s,overridden:p.overridden
+   });
+  }else{
+   decorativeProps.push({propId:p.propId,key:p.key,x:p.wx,z:p.wz,size:p.size,s:p.s,overridden:p.overridden});
+  }
+ }
+ const siteShapes=(field.sites||[]).map((s,i)=>envBuildStructureShapes(s,i));
+ const shapes=plantShapes.concat(...siteShapes);
+ const buckets=Array.from({length:w*h},()=>[]);
+ const maxExtraPad=0.60;
+ for(const o of shapes){
+  const reach=(o.r||Math.hypot(o.a,o.b))+bodyMargin+maxExtraPad;
+  const z0=Math.max(0,Math.ceil(o.z-reach-.5)),z1=Math.min(h-1,Math.floor(o.z+reach+.5));
+  const x0=Math.max(0,Math.ceil(o.x-reach-.5)),x1=Math.min(w-1,Math.floor(o.x+reach+.5));
+  for(let z=z0;z<=z1;z++)for(let x=x0;x<=x1;x++)buckets[z*w+x].push(o);
+ }
+ function hit(x,z,u=x,v=z,pad=bodyMargin){
+  const l=Math.max(0,Math.round(Math.min(x,u))),r=Math.min(w-1,Math.round(Math.max(x,u)));
+  const top=Math.max(0,Math.round(Math.min(z,v))),bottom=Math.min(h-1,Math.round(Math.max(z,v)));
+  for(let j=top;j<=bottom;j++){
+   const row=j*w;
+   for(let i=l;i<=r;i++){
+    const cell=buckets[row+i];
+    for(let k=0;k<cell.length;k++){
+     if(envCrosses(cell[k],x,z,u-x,v-z,pad))return cell[k];
+    }
+   }
+  }
+  return null;
+ }
+ const steps=typeof NAVIGATION_STEPS!=='undefined'?NAVIGATION_STEPS:
+  [[0,1,1],[1,0,1],[-1,0,1],[0,-1,1],[1,1,Math.SQRT2],[-1,1,Math.SQRT2],[-1,-1,Math.SQRT2],[1,-1,Math.SQRT2]];
+ const nodes=typeof ObstacleSet==='function'?new ObstacleSet():new Set();
+ const edges=new Uint8Array(w*h);
+ for(let z=0;z<h;z++)for(let x=0;x<w;x++){
+  if(hit(x,z)){nodes.add(`${x},${z}`);continue;}
+  for(let i=0;i<steps.length;i++){
+   const [dx,dz]=steps[i];
+   if(hit(x,z,x+dx,z+dz))edges[z*w+x]|=1<<i;
+  }
+ }
+ const free=(x,z)=>x>=0&&x<w&&z>=0&&z<h&&!cut(x,z)&&!water(x,z)&&!nodes.has(`${x},${z}`);
+ const keyOf=(x,z)=>Math.round(z)*w+Math.round(x);
+ // Seed connectivity from the verified authored deployment anchor, NOT arbitrary map center.
+ const seedPt=options?.connectivitySeed||field.connectivitySeed||center;
+ const seedX=Math.round(seedPt.x),seedZ=Math.round(seedPt.z);
+ const connected=new Set();
+ if(free(seedX,seedZ)){
+  const queue=[{x:seedX,z:seedZ}];
+  connected.add(keyOf(seedX,seedZ));
+  for(let qi=0;qi<queue.length;qi++){
+   const {x,z}=queue[qi],cellId=keyOf(x,z),mask=edges[cellId];
+   for(let i=0;i<steps.length;i++){
+    if(mask&(1<<i))continue;
+    const [dx,dz]=steps[i],X=x+dx,Z=z+dz,nid=keyOf(X,Z);
+    if(connected.has(nid)||!free(X,Z))continue;
+    if(dx&&dz&&(!free(X,z)||!free(x,Z)))continue;
+    connected.add(nid);
+    queue.push({x:X,z:Z});
+   }
+  }
+ }
+ const pockets=[];
+ for(let z=0;z<h;z++)for(let x=0;x<w;x++){
+  if(free(x,z)&&!connected.has(keyOf(x,z))){
+   pockets.push([x,z]);
+   nodes.add(`${x},${z}`);
+  }
+ }
+ const envFootprints={
+  w,h,bodyMargin,shapes,sites:siteShapes,plants:plantShapes,
+  nodes,edges,hit,pockets,connected,seed:{x:seedX,z:seedZ}
+ };
+ const envData={
+  id:field.id||field.title||'authored-env',
+  title:field.title||'Authored Battlefield',
+  w,h,rises:field.rises||[],cliffs:cliffCells,sites:field.sites||[],
+  coastalWaterBand:field.coastalWaterBand||null,
+  waterCells:waterSet,
+  decorativeProps,
+  surveyedPlants
+ };
+ return {w,h,center,cliffs,heights:heightsGrid,waterCells:waterSet,envFootprints,envData};
+}
+
+// Authoritative P05/V01 Beachhead geometry (frozen source, never edited in place).
+const ENV_BEACHHEAD_FIELD_DEF=(()=>{
+ const wall=(label,x,z,angle,length,kind='intact',scale=.82,rise=0)=>Object.freeze({label,x,z,angle,type:'wall',kind,scale,length,rise});
+ const tower=(label,x,z,floors,kind='watch',scale=.79,angle=0)=>Object.freeze({label,x,z,angle,type:'tower',kind,scale,floors});
+ const gate=(label,x,z,angle,kind,scale=.8,wide=1)=>Object.freeze({label,x,z,angle,type:'gate',kind,scale,wide});
+ const home=(label,x,z,angle,bays,wide,kind='cottage',scale=.82)=>Object.freeze({label,x,z,angle,type:'home',kind,scale,bays,wide});
+ return Object.freeze({
+  id:'beachhead-env-p05-v01',
+  title:'Beachhead',
+  w:41,h:21,
+  natureSeed:12,
+  bodyMargin:ENV_STATIC_BODY_MARGIN,
+  connectivitySeed:Object.freeze({x:2,z:10}),
+  coastalWaterBand:Object.freeze({side:'west',xMin:-4.0,xMax:-0.5,label:'Coastal Surf (non-walkable)'}),
+  waterCells:Object.freeze([]),
+  rises:Object.freeze([Object.freeze(['x',5,10,.26]),Object.freeze(['x',23,30,.64])]),
+  cliffs:Object.freeze([
+   [2,2.3,[7,9],[6,10],[7,10],[9,10]],
+   [0,2.45,[17,20],[16,20],[18,21]],
+   [2,2.86,[31,34],[30,35],[30,34],[31,32]],
+   [14,2.4,[34,35],[33,36],[32,36],[33,35]],
+   [18,1.94,[19,21],[18,22],[21,22]],
+   [15,1.6,[5,6],[4,7],[5,7]]
+  ]),
+  sites:Object.freeze([
+   tower('Signal tower',12.5,6.56,2,'watch',.88,-42),
+   wall('Dune breastwork',12.5,6.56,4,3,'intact',.8),
+   home('Quartermaster',14.28,5.2,-8,2,0,'shed',.78),
+   tower('South lookout',11.8,16.5,0,'watch',.74,-52),
+   wall('Beach return',11.8,16.5,-7,3,'broken',.74),
+   home('Beach stores',8.8,13.9,-72,2,0,'store',.68),
+   gate('Inland marker',36.8,11,-90,'simple',.91),
+   home('Road house',38.1,8.9,7,3,0,'cottage',.84)
+  ]),
+  trees:Object.freeze([[9,3,.84,1],[15,1.6,.8,2],[13,18,.8,2],[32,3,.89,2],[34,17,.82,2],[37.8,5,1,3],[38.6,18.3,.82,3],[26,1.4,.72,2],[25.7,18.4,.8,1]]),
+  stones:Object.freeze([[1,1,.64],[2,2,.45],[5.3,5.1,.53],[2,18,.74],[3,18.6,.53],[5,16,.86],[7,16,.65],[8,3,.98],[10,4,.65],[12,1.8,.71],[19,1,.87],[20,2,.64],[13.4,12.8,.38],[17.5,17,.65],[20,19,.9],[27,3,.58],[31,3,1],[33,4,.88],[35,15,.95],[33,17,1],[38,13,.58],[38.8,2.5,.78],[28,17,.56]]),
+  scrub:Object.freeze([[3,2],[4,17],[6,14],[6,3],[9,6],[8,18],[10,17],[14,2],[15,7],[16,18],[17,3],[20,3],[22,18],[24,18],[25,3],[28,6],[29,15],[31,17],[33,6],[34,2],[36,5],[36,18],[38,16],[39,6],[39,12.4]])
+ });
+})();
+
+// Reusable authored battlefield layout definition (populated for Beachhead only in P01).
+// Normalized longitudinal coordinate convention for Beachhead (west->east):
+//   Playable bounds: x in [-0.5, 40.5], z in [-0.5, 20.5] (tile centers 0..40, 0..20)
+//   p(x, z) = (x + 0.5) / 41
+//   First 10% initial deployment strip: x in [-0.5, 3.6]
+//   First 20% starting facilities anchor band: x in [-0.5, 7.7]
+//   Final 20% forward extraction anchor band: x in [32.3, 40.5]
+const AUTHORED_BEACHHEAD_LAYOUT=Object.freeze({
+ schemaVersion:AUTHORED_LAYOUT_SCHEMA_VERSION,
+ layoutId:'beachhead-env-p05-v01',
+ mapId:'act1-beachhead-41x21',
+ nodeId:'beachhead',
+ revision:1,
+ provenance:Object.freeze({
+  p05Commit:'0485a5b9f54d8ce12fb2b5ace47968ce9bed8d30',
+  v01Commit:'7c519aec9fb9e0bd3cfa339c1d411c99e2c886ca',
+  fieldsBlob:'8f717f12984db62c7a266a82232a57ee83f067f7',
+  assembliesBlob:'650044cef20463a9fe87edb8bd0a3ed59605ae98',
+  kitBlob:'72b585b0de5cc0e5638bbaf7c7d602350da92f99',
+  footprintsBlob:'ec8bed14833a63622be211f2dec19b1560e618b6',
+  natureBlob:'e77f5c11ebccb96f24df912092afbf2f43ce738a',
+  natureSeed:12
+ }),
+ bounds:Object.freeze({width:41,height:21,minX:-0.5,maxX:40.5,minZ:-0.5,maxZ:20.5}),
+ advancement:Object.freeze({axis:'x',sign:1,label:'west-to-east'}),
+ bands:Object.freeze({initialDeploymentMaxP:0.10,startingFacilitiesMaxP:0.20,forwardExtractionMinP:0.80}),
+ field:ENV_BEACHHEAD_FIELD_DEF,
+ naturalPropOverrides:Object.freeze([]),
+ deployment:Object.freeze({
+  anchor:Object.freeze({x:2,z:10}),
+  // 16 distinct non-overlapping dry-land slots strictly inside x in [1, 2] (full footprint + visual
+  // formation corner radius 0.533 contained inside [-0.5, 3.6]). Ordered as 4 owner pairs (Alpha/Bravo)
+  // for 4P full-regiment (8 simultaneous detachment bodies) + 8 secondary in-strip overflow slots.
+  slots:Object.freeze([
+   Object.freeze({id:'bh-deploy-p1-a',ownerSlot:0,detachment:0,x:2,z:10}),
+   Object.freeze({id:'bh-deploy-p1-b',ownerSlot:0,detachment:1,x:1,z:10}),
+   Object.freeze({id:'bh-deploy-p2-a',ownerSlot:1,detachment:0,x:2,z:8}),
+   Object.freeze({id:'bh-deploy-p2-b',ownerSlot:1,detachment:1,x:1,z:8}),
+   Object.freeze({id:'bh-deploy-p3-a',ownerSlot:2,detachment:0,x:2,z:12}),
+   Object.freeze({id:'bh-deploy-p3-b',ownerSlot:2,detachment:1,x:1,z:12}),
+   Object.freeze({id:'bh-deploy-p4-a',ownerSlot:3,detachment:0,x:2,z:6}),
+   Object.freeze({id:'bh-deploy-p4-b',ownerSlot:3,detachment:1,x:1,z:6}),
+   Object.freeze({id:'bh-deploy-ex-1',x:2,z:9}),
+   Object.freeze({id:'bh-deploy-ex-2',x:1,z:9}),
+   Object.freeze({id:'bh-deploy-ex-3',x:2,z:11}),
+   Object.freeze({id:'bh-deploy-ex-4',x:1,z:11}),
+   Object.freeze({id:'bh-deploy-ex-5',x:2,z:7}),
+   Object.freeze({id:'bh-deploy-ex-6',x:1,z:7}),
+   Object.freeze({id:'bh-deploy-ex-7',x:2,z:13}),
+   Object.freeze({id:'bh-deploy-ex-8',x:1,z:13})
+  ])
+ }),
+ facilities:Object.freeze({
+  startingFlag:Object.freeze({id:'bh-start-flag',x:6,z:10}),
+  camps:Object.freeze([
+   Object.freeze({id:'bh-med',kind:'medical',label:'Field Aid Tent',x:6,z:7,radius:ACT1_CAMPAIGN_CONFIG.medicalHealRadius}),
+   Object.freeze({id:'bh-mil',kind:'military',label:'Landing Camp',x:6,z:10,radius:ACT1_CAMPAIGN_CONFIG.campInteractRadius,physicalRadius:ACT1_CAMPAIGN_CONFIG.physicalInteractRadius})
+  ])
+ }),
+ extractions:Object.freeze([
+  Object.freeze({id:'bh-west-extract',label:'Landing Extraction',x:6,z:10,stagingPos:Object.freeze({x:6,z:10}),kind:'hub',innerRadius:ACT1_CAMPAIGN_CONFIG.innerExtractionRadius,rallyRadius:ACT1_CAMPAIGN_CONFIG.rallyExtractionRadius,links:Object.freeze(['wilderness_a','wilderness_b'])}),
+  Object.freeze({id:'bh-east-extract',label:'East Trail → Wilderness',x:35,z:11,stagingPos:Object.freeze({x:32,z:11}),kind:'forward',innerRadius:ACT1_CAMPAIGN_CONFIG.innerExtractionRadius,rallyRadius:ACT1_CAMPAIGN_CONFIG.rallyExtractionRadius,links:Object.freeze(['wilderness_a','wilderness_b'])})
+ ]),
+ recovery:Object.freeze({
+  reconnectAnchor:Object.freeze({x:6,z:10}),
+  returnStagingAnchor:Object.freeze({x:32,z:11})
+ }),
+ objectives:Object.freeze([
+  Object.freeze({
+   id:'bh-ridge',label:'R',name:'Landing Ridge',x:21,z:10,role:'mandatory',required:true,
+   capacity:18,radius:3,activationRadius:6,rewardId:'act1:beachhead:ridge',
+   defenders:Object.freeze([
+    Object.freeze({key:'bh-ridge-1',kind:'wisp',x:21,z:9,pcRole:'defender',pcObjectiveId:'bh-ridge'}),
+    Object.freeze({key:'bh-ridge-2',kind:'wisp',x:22,z:10,pcRole:'defender',pcObjectiveId:'bh-ridge'}),
+    Object.freeze({key:'bh-ridge-3',kind:'swift',x:21,z:11,pcRole:'defender',pcObjectiveId:'bh-ridge'})
+   ])
+  })
+ ]),
+ sites:Object.freeze([
+  Object.freeze({
+   id:'bh-cache',objectiveId:'bh-cache',label:'T',name:'Sunken Cache (Opt)',
+   x:27,z:16,required:false,kind:'treasure',completionMode:'eliminate-only',
+   detectionRadius:6,pursuitLimit:9,pickupRadius:ACT1_CAMPAIGN_CONFIG.treasurePickupRadius,
+   rewardId:'act1:beachhead:cache',
+   defenders:Object.freeze([
+    Object.freeze({key:'bh-cache-1',kind:'wisp',x:26,z:16}),
+    Object.freeze({key:'bh-cache-2',kind:'wisp',x:28,z:16}),
+    Object.freeze({key:'bh-cache-3',kind:'brute',x:27,z:15})
+   ])
+  })
+ ])
+});
+
+const AUTHORED_BATTLEFIELD_LAYOUTS=Object.freeze({
+ beachhead:AUTHORED_BEACHHEAD_LAYOUT
+});
+
+function envNormalizedDepth(layout,x,z){
+ const b=layout.bounds,adv=layout.advancement||{axis:'x',sign:1};
+ if(adv.axis==='z'){
+  const span=b.maxZ-b.minZ;
+  return adv.sign<0?(b.maxZ-z)/span:(z-b.minZ)/span;
+ }
+ const span=b.maxX-b.minX;
+ return adv.sign<0?(b.maxX-x)/span:(x-b.minX)/span;
+}
+
+function envFootprintBandSpan(layout,x,z,radius){
+ const b=layout.bounds,adv=layout.advancement||{axis:'x',sign:1};
+ const span=adv.axis==='z'?(b.maxZ-b.minZ):(b.maxX-b.minX);
+ const pCenter=envNormalizedDepth(layout,x,z);
+ const dp=radius/span;
+ return {pCenter,pMin:pCenter-dp,pMax:pCenter+dp};
+}
+
+// Reusable deterministic validator enforcing D01-D12 and Section 7 checks.
+// Invoked during build/test verification and lightweight startup identity checks.
+function validateAuthoredBattlefieldLayout(layout,options=null){
+ const blocking=[],warnings=[];
+ const layoutId=layout?.layoutId||'unknown';
+ const mapId=layout?.mapId||'unknown';
+ const addIssue=(severity,code,elementId,coord,constraint,detail,evidence=null)=>{
+  const rec={severity,code,layoutId,mapId,elementId,coord,constraint,detail,evidence};
+  if(severity==='blocking')blocking.push(rec);else warnings.push(rec);
+ };
+ if(!layout||layout.schemaVersion!==AUTHORED_LAYOUT_SCHEMA_VERSION){
+  addIssue('blocking','SCHEMA_VERSION',layoutId,null,'schemaVersion===1',`Expected schemaVersion ${AUTHORED_LAYOUT_SCHEMA_VERSION}`);
+  return {ok:false,layoutId,mapId,blocking,warnings,metrics:null};
+ }
+ if(!layout.field||!layout.bounds||!layout.deployment||!layout.facilities||!layout.extractions){
+  addIssue('blocking','SCHEMA_MISSING_FIELDS',layoutId,null,'required-top-level-fields','Layout is missing required top-level geometry or placement sections.');
+  return {ok:false,layoutId,mapId,blocking,warnings,metrics:null};
+ }
+ const b=layout.bounds;
+ if(b.width!==layout.field.w||b.height!==layout.field.h){
+  addIssue('blocking','BOUNDS_MISMATCH',layoutId,null,'bounds===field.dimensions',`Bounds ${b.width}x${b.height} != field ${layout.field.w}x${layout.field.h}`);
+ }
+ // 7. Validate natural prop overrides against canonical survey BEFORE building footprints.
+ const canonicalPlants=envSurveyPlants(layout.field,null);
+ const canonicalById=new Map(canonicalPlants.map(p=>[p.propId,p]));
+ const overrides=Array.isArray(layout.naturalPropOverrides)?layout.naturalPropOverrides:[];
+ const seenOverrideIds=new Set();
+ for(const ov of overrides){
+  if(!ov?.propId||!canonicalById.has(ov.propId)){
+   addIssue('blocking','PROP_OVERRIDE_UNKNOWN_ID',ov?.propId||'missing',ov?{x:ov.x,z:ov.z}:null,'canonical-prop-id','Natural prop override does not match a canonical surveyed prop.');
+   continue;
+  }
+  if(seenOverrideIds.has(ov.propId)){
+   addIssue('blocking','PROP_OVERRIDE_DUPLICATE',ov.propId,{x:ov.x,z:ov.z},'unique-override-id','Duplicate natural prop override ID.');
+  }
+  seenOverrideIds.add(ov.propId);
+  const orig=canonicalById.get(ov.propId);
+  if(ov.key&&ov.key!==orig.key){
+   addIssue('blocking','PROP_OVERRIDE_TYPE_CHANGED',ov.propId,{x:ov.x,z:ov.z},'preserve-prop-type',`Prop type changed from ${orig.key} to ${ov.key}.`);
+  }
+  if(!Number.isFinite(ov.x)||!Number.isFinite(ov.z)||ov.x<0||ov.x>b.width-1||ov.z<0||ov.z>b.height-1){
+   addIssue('blocking','PROP_OVERRIDE_OOB',ov.propId,{x:ov.x,z:ov.z},'in-bounds','Prop override is outside map bounds.');
+  }else{
+   const shift=Math.hypot(ov.x-orig.canonicalX,ov.z-orig.canonicalZ);
+   if(shift>3.5){
+    addIssue('warning','PROP_OVERRIDE_LARGE_SHIFT',ov.propId,{x:ov.x,z:ov.z},'minor-relocation',`Prop moved ${shift.toFixed(2)} tiles from canonical (${orig.canonicalX.toFixed(2)},${orig.canonicalZ.toFixed(2)}).`,{shift});
+   }
+  }
+ }
+ let built;
+ try{
+  built=options?.builtEnv||buildAuthoredEnvMap(layout.field,{
+   connectivitySeed:layout.deployment.anchor,
+   naturalPropOverrides:overrides
+  });
+ }catch(err){
+  addIssue('blocking','ENV_BUILD_ERROR',layoutId,null,'valid-authored-field',String(err?.message||err));
+  return {ok:false,layoutId,mapId,blocking,warnings,metrics:null};
+ }
+ const {w,h,cliffs,waterCells,envFootprints,envData}=built;
+ const steps=typeof NAVIGATION_STEPS!=='undefined'?NAVIGATION_STEPS:
+  [[0,1,1],[1,0,1],[-1,0,1],[0,-1,1],[1,1,Math.SQRT2],[-1,1,Math.SQRT2],[-1,-1,Math.SQRT2],[1,-1,Math.SQRT2]];
+ const keyOf=(x,z)=>Math.round(z)*w+Math.round(x);
+ const isDryTile=(x,z)=>Number.isInteger(x)&&Number.isInteger(z)&&x>=0&&x<w&&z>=0&&z<h&&!cliffs.has(`${x},${z}`)&&!waterCells.has(`${x},${z}`)&&!envFootprints.nodes.has(`${x},${z}`);
+ const isConnectedTile=(x,z)=>isDryTile(x,z)&&envFootprints.connected.has(keyOf(x,z));
+
+ // Runtime-derived physical & visual extents (never hardcoded assumptions).
+ const radii=(typeof NAV_OCCUPANCY_DEFAULTS!=='undefined'&&NAV_OCCUPANCY_DEFAULTS.radii)?NAV_OCCUPANCY_DEFAULTS.radii:
+  {regiment:.44,hero:.40,lone:.28,enemyDefault:.32,enemySwift:.28,enemyBrute:.40};
+ const regPhysicalR=radii.regiment; // 0.44
+ const regFormationCornerR=Math.hypot(.41,.34); // ~0.5326 from formationLayout regiment corners
+ const maxStartingBodies4P=8; // 4 owners * max 2 detachments (all picking Regiment, or direct 2 Heroes each)
+ const maxFullRosterBodies4P=32; // 4 owners * 4 slots * 2 detachments per Regiment
+
+ // Helper: edge-masked, segment-checked BFS path on the exact static navigation graph.
+ function findStaticPath(from,to){
+  const sx=Math.round(from.x),sz=Math.round(from.z),tx=Math.round(to.x),tz=Math.round(to.z);
+  if(!isConnectedTile(sx,sz)||!isConnectedTile(tx,tz))return null;
+  if(sx===tx&&sz===tz)return [{x:sx,z:sz}];
+  const start=keyOf(sx,sz),goal=keyOf(tx,tz);
+  const parent=new Int32Array(w*h).fill(-1);
+  const visited=new Uint8Array(w*h);
+  const q=[start];visited[start]=1;
+  for(let qi=0;qi<q.length;qi++){
+   const id=q[qi];
+   if(id===goal){
+    const path=[];
+    for(let at=goal;at!==-1;at=parent[at])path.push({x:at%w,z:(at/w)|0});
+    return path.reverse();
+   }
+   const cx=id%w,cz=(id/w)|0,mask=envFootprints.edges[id];
+   for(let i=0;i<steps.length;i++){
+    if(mask&(1<<i))continue;
+    const [dx,dz]=steps[i],nx=cx+dx,nz=cz+dz;
+    if(!isDryTile(nx,nz))continue;
+    if(dx&&dz&&(!isDryTile(nx,cz)||!isDryTile(cx,nz)))continue;
+    if(envFootprints.hit(cx,cz,nx,nz))continue;
+    const nid=keyOf(nx,nz);
+    if(visited[nid])continue;
+    visited[nid]=1;parent[nid]=id;q.push(nid);
+   }
+  }
+  return null;
+ }
+
+ function countClearTilesInRadius(cx,cz,radius,bodyR=regPhysicalR,avoidPoint=null,avoidRadius=0){
+  let totalConnected=0,clearForBody=0;
+  for(let z=0;z<h;z++)for(let x=0;x<w;x++){
+   if(Math.hypot(x-cx,z-cz)>radius+1e-9)continue;
+   if(avoidPoint&&Math.hypot(x-avoidPoint.x,z-avoidPoint.z)<=avoidRadius+1e-9)continue;
+   if(!isConnectedTile(x,z))continue;
+   totalConnected++;
+   if(!envFootprints.hit(x,z,x,z,bodyR))clearForBody++;
+  }
+  return {totalConnected,clearForBody};
+ }
+
+ // Check unique IDs across all gameplay elements.
+ const uniqueIds=new Set();
+ const checkUnique=(id,coord)=>{
+  if(!id||typeof id!=='string'){addIssue('blocking','MISSING_ID','<empty>',coord,'unique-id','Element missing string ID.');return;}
+  if(uniqueIds.has(id))addIssue('blocking','DUPLICATE_ID',id,coord,'unique-id',`Duplicate element ID '${id}'.`);
+  uniqueIds.add(id);
+ };
+
+ // 1 & 2. Validate Initial Deployment strip (first 10%, full footprints, 4P capacity, exits, no t=0 popup/combat/capture).
+ const maxDeployP=layout.bands?.initialDeploymentMaxP??0.10;
+ const maxFacilityP=layout.bands?.startingFacilitiesMaxP??0.20;
+ const minExtractP=layout.bands?.forwardExtractionMinP??0.80;
+ const deployAnchor=layout.deployment.anchor;
+ if(!deployAnchor||!isConnectedTile(Math.round(deployAnchor.x),Math.round(deployAnchor.z))){
+  addIssue('blocking','DEPLOY_ANCHOR_INVALID','deployment.anchor',deployAnchor,'connected-dry-land','Deployment anchor is blocked, water, or disconnected.');
+ }
+ const slots=Array.isArray(layout.deployment.slots)?layout.deployment.slots:[];
+ if(slots.length<maxStartingBodies4P){
+  addIssue('blocking','DEPLOY_INSUFFICIENT_SLOTS','deployment.slots',null,`slots>=${maxStartingBodies4P}`,`Only ${slots.length} deployment slots; 4P full-regiment start requires at least ${maxStartingBodies4P} distinct body slots.`,{slots:slots.length,required:maxStartingBodies4P});
+ }
+ const validDeploySlots=[];
+ for(let i=0;i<slots.length;i++){
+  const sl=slots[i];
+  checkUnique(sl.id,{x:sl.x,z:sl.z});
+  const rx=Math.round(sl.x),rz=Math.round(sl.z);
+  const inPlayableBounds=sl.x-regFormationCornerR>=b.minX-1e-9&&sl.x+regFormationCornerR<=b.maxX+1e-9&&
+   sl.z-regFormationCornerR>=b.minZ-1e-9&&sl.z+regFormationCornerR<=b.maxZ+1e-9;
+  if(!inPlayableBounds){
+   addIssue('blocking','DEPLOY_FOOTPRINT_OOB',sl.id,{x:sl.x,z:sl.z},'full-footprint-in-playable-bounds',`Full formation footprint (r=${regFormationCornerR.toFixed(3)}) extends past playable dry bounds.`);
+  }
+  const span=envFootprintBandSpan(layout,sl.x,sl.z,regFormationCornerR);
+  if(span.pMin<-1e-9||span.pMax>maxDeployP+1e-9){
+   addIssue('blocking','DEPLOY_OUT_OF_BAND',sl.id,{x:sl.x,z:sl.z},`p in [0, ${maxDeployP}]`,`Full footprint longitudinal span [${(span.pMin*100).toFixed(2)}%, ${(span.pMax*100).toFixed(2)}%] exceeds first ${(maxDeployP*100).toFixed(0)}% deployment strip.`,span);
+  }
+  if(waterCells.has(`${rx},${rz}`)){
+   addIssue('blocking','DEPLOY_ON_WATER',sl.id,{x:sl.x,z:sl.z},'dry-land-only','Deployment slot falls on water.');
+  }
+  if(cliffs.has(`${rx},${rz}`)){
+   addIssue('blocking','DEPLOY_ON_CLIFF',sl.id,{x:sl.x,z:sl.z},'dry-land-only','Deployment slot falls on cliff.');
+  }
+  const solidHit=envFootprints.hit(sl.x,sl.z,sl.x,sl.z,regPhysicalR);
+  if(solidHit){
+   addIssue('blocking','DEPLOY_SOLID_OVERLAP',sl.id,{x:sl.x,z:sl.z},`clearance>=${regPhysicalR}`,`Deployment slot overlaps solid footprint (${solidHit.kind}).`,{solid:solidHit.kind});
+  }
+  if(!isConnectedTile(rx,rz)){
+   addIssue('blocking','DEPLOY_DISCONNECTED',sl.id,{x:sl.x,z:sl.z},'connected-component','Deployment slot is not in the connected dry playable component.');
+  }
+  // Check usable exits out of deployment slot.
+  let exitCount=0;
+  const cid=keyOf(rx,rz);
+  if(rx>=0&&rx<w&&rz>=0&&rz<h){
+   const mask=envFootprints.edges[cid];
+   for(let si=0;si<steps.length;si++){
+    if(mask&(1<<si))continue;
+    const [dx,dz]=steps[si],nx=rx+dx,nz=rz+dz;
+    if(!isConnectedTile(nx,nz))continue;
+    if(dx&&dz&&(!isDryTile(nx,rz)||!isDryTile(rx,nz)))continue;
+    if(!envFootprints.hit(sl.x,sl.z,nx,nz))exitCount++;
+   }
+  }
+  if(exitCount<2){
+   addIssue('blocking','DEPLOY_NO_USABLE_EXIT',sl.id,{x:sl.x,z:sl.z},'exitCount>=2',`Deployment slot has only ${exitCount} unobstructed exit step(s).`,{exitCount});
+  }
+  // Check pairwise separation among deployment slots (must fit simultaneous Regiment detachments without overlap).
+  for(let j=0;j<i;j++){
+   const prev=slots[j],d=Math.hypot(sl.x-prev.x,sl.z-prev.z);
+   if(d<regPhysicalR*2-1e-6){
+    addIssue('blocking','DEPLOY_SLOT_OVERLAP',sl.id,{x:sl.x,z:sl.z},`sep>=${(regPhysicalR*2).toFixed(2)}`,`Slot ${sl.id} is only ${d.toFixed(2)} tiles from ${prev.id}.`,{otherId:prev.id,dist:d});
+   }
+  }
+  validDeploySlots.push(sl);
+ }
+
+ // 3. Starting facilities (first 20%), Forward extraction (final 20%), radii, capacity, no t=0 popup.
+ const flag=layout.facilities.startingFlag;
+ if(flag){
+  checkUnique(flag.id,{x:flag.x,z:flag.z});
+  const p=envNormalizedDepth(layout,flag.x,flag.z);
+  if(p<-1e-9||p>maxFacilityP+1e-9)addIssue('blocking','FACILITY_OUT_OF_BAND',flag.id,{x:flag.x,z:flag.z},`p<=${maxFacilityP}`,`Starting flag p=${(p*100).toFixed(2)}% exceeds first 20%.`,{p});
+  if(!isConnectedTile(Math.round(flag.x),Math.round(flag.z)))addIssue('blocking','FACILITY_BLOCKED',flag.id,{x:flag.x,z:flag.z},'connected-dry-land','Starting flag is not on connected dry land.');
+ }
+ const campMetrics={};
+ for(const camp of layout.facilities.camps||[]){
+  checkUnique(camp.id,{x:camp.x,z:camp.z});
+  const p=envNormalizedDepth(layout,camp.x,camp.z);
+  if(p<-1e-9||p>maxFacilityP+1e-9){
+   addIssue('blocking','FACILITY_OUT_OF_BAND',camp.id,{x:camp.x,z:camp.z},`p<=${maxFacilityP}`,`Camp ${camp.id} center p=${(p*100).toFixed(2)}% exceeds first 20%.`,{p});
+  }
+  if(!isConnectedTile(Math.round(camp.x),Math.round(camp.z))||envFootprints.hit(camp.x,camp.z,camp.x,camp.z,regPhysicalR)){
+   addIssue('blocking','FACILITY_BLOCKED',camp.id,{x:camp.x,z:camp.z},'connected-dry-land',`Camp ${camp.id} anchor is obstructed or disconnected.`);
+  }
+  const path=findStaticPath(deployAnchor,camp);
+  if(!path)addIssue('blocking','FACILITY_UNREACHABLE',camp.id,{x:camp.x,z:camp.z},'reachable-from-deployment',`Camp ${camp.id} is unreachable from deployment anchor.`);
+  const expectedR=camp.kind==='medical'?ACT1_CAMPAIGN_CONFIG.medicalHealRadius:ACT1_CAMPAIGN_CONFIG.campInteractRadius;
+  if(Math.abs((camp.radius??expectedR)-expectedR)>1e-6){
+   addIssue('blocking','RADIUS_CHANGED',camp.id,{x:camp.x,z:camp.z},`radius===${expectedR}`,`Camp ${camp.id} radius ${camp.radius} differs from contract ${expectedR}.`);
+  }
+  const cap=countClearTilesInRadius(camp.x,camp.z,expectedR);
+  campMetrics[camp.id]={p,pathLen:path?.length||0,...cap};
+  if(cap.clearForBody<16){
+   addIssue('blocking','FACILITY_INSUFFICIENT_CAPACITY',camp.id,{x:camp.x,z:camp.z},'clearTiles>=16',`Camp ${camp.id} has only ${cap.clearForBody} clear tiles in radius ${expectedR}.`,cap);
+  }
+  // No unintended t=0 popup at military camp from initial deployment slots.
+  if(camp.kind==='military'){
+   const popR=ACT1_CAMPAIGN_CONFIG.physicalInteractRadius;
+   for(const sl of validDeploySlots){
+    const d=Math.hypot(sl.x-camp.x,sl.z-camp.z);
+    if(d<=popR+1e-6){
+     addIssue('blocking','DEPLOY_TRIGGERS_POPUP',sl.id,{x:sl.x,z:sl.z},`dist(camp)>${popR}`,`Deployment slot ${sl.id} is within ${d.toFixed(2)}<= ${popR} of military camp ${camp.id}, causing t=0 popup.`,{campId:camp.id,dist:d});
+    }
+   }
+  }
+ }
+
+ const extractMetrics={};
+ for(const ex of layout.extractions||[]){
+  checkUnique(ex.id,{x:ex.x,z:ex.z});
+  const p=envNormalizedDepth(layout,ex.x,ex.z);
+  if(ex.kind==='hub'){
+   if(p<-1e-9||p>maxFacilityP+1e-9)addIssue('blocking','HUB_EXTRACT_OUT_OF_BAND',ex.id,{x:ex.x,z:ex.z},`p<=${maxFacilityP}`,`Hub extraction p=${(p*100).toFixed(2)}% exceeds first 20%.`,{p});
+   const popR=ACT1_CAMPAIGN_CONFIG.physicalInteractRadius;
+   for(const sl of validDeploySlots){
+    const d=Math.hypot(sl.x-ex.x,sl.z-ex.z);
+    if(d<=popR+1e-6){
+     addIssue('blocking','DEPLOY_TRIGGERS_POPUP',sl.id,{x:sl.x,z:sl.z},`dist(extract)>${popR}`,`Deployment slot ${sl.id} is within ${d.toFixed(2)}<=${popR} of hub extraction ${ex.id}.`,{extractId:ex.id,dist:d});
+    }
+   }
+  }else if(ex.kind==='forward'){
+   if(p<minExtractP-1e-9||p>1+1e-9){
+    addIssue('blocking','FORWARD_EXTRACT_OUT_OF_BAND',ex.id,{x:ex.x,z:ex.z},`p>=${minExtractP}`,`Forward extraction ${ex.id} p=${(p*100).toFixed(2)}% is outside final 20%.`,{p});
+   }
+  }
+  if(!isConnectedTile(Math.round(ex.x),Math.round(ex.z))||envFootprints.hit(ex.x,ex.z,ex.x,ex.z,regPhysicalR)){
+   addIssue('blocking','EXTRACT_BLOCKED',ex.id,{x:ex.x,z:ex.z},'connected-dry-land',`Extraction ${ex.id} anchor is obstructed or disconnected.`);
+  }
+  const path=findStaticPath(deployAnchor,ex);
+  if(!path)addIssue('blocking','EXTRACT_UNREACHABLE',ex.id,{x:ex.x,z:ex.z},'reachable-from-deployment',`Extraction ${ex.id} is unreachable from deployment.`);
+  const innerR=ex.innerRadius??ACT1_CAMPAIGN_CONFIG.innerExtractionRadius;
+  const rallyR=ex.rallyRadius??ACT1_CAMPAIGN_CONFIG.rallyExtractionRadius;
+  if(Math.abs(innerR-ACT1_CAMPAIGN_CONFIG.innerExtractionRadius)>1e-6||Math.abs(rallyR-ACT1_CAMPAIGN_CONFIG.rallyExtractionRadius)>1e-6){
+   addIssue('blocking','EXTRACT_RADIUS_CHANGED',ex.id,{x:ex.x,z:ex.z},'preserve-extraction-radii','Extraction inner/rally radii must remain unchanged.');
+  }
+  const innerCap=countClearTilesInRadius(ex.x,ex.z,innerR);
+  const rallyCap=countClearTilesInRadius(ex.x,ex.z,rallyR);
+  extractMetrics[ex.id]={p,pathLen:path?.length||0,innerClear:innerCap.clearForBody,rallyClear:rallyCap.clearForBody};
+  if(innerCap.clearForBody<4){
+   addIssue('blocking','EXTRACT_INNER_CAPACITY',ex.id,{x:ex.x,z:ex.z},'innerClear>=4',`Extraction ${ex.id} inner ring has only ${innerCap.clearForBody} clear tiles (4P requires >=4).`,innerCap);
+  }
+  if(rallyCap.clearForBody<maxFullRosterBodies4P){
+   addIssue('blocking','EXTRACT_RALLY_CAPACITY',ex.id,{x:ex.x,z:ex.z},`rallyClear>=${maxFullRosterBodies4P}`,`Extraction ${ex.id} rally ring has only ${rallyCap.clearForBody} clear tiles (4P max roster needs >=${maxFullRosterBodies4P}).`,rallyCap);
+  }
+  if(ex.stagingPos){
+   const sp=ex.stagingPos;
+   if(!isConnectedTile(Math.round(sp.x),Math.round(sp.z))||envFootprints.hit(sp.x,sp.z,sp.x,sp.z,regPhysicalR)){
+    addIssue('blocking','STAGING_BLOCKED',ex.id+'.stagingPos',sp,'connected-dry-land',`Staging anchor for ${ex.id} is blocked or disconnected.`);
+   }
+   if(ex.kind==='forward'){
+    const minSep=ACT1_CAMPAIGN_CONFIG.innerExtractionRadius+0.25;
+    const dStage=Math.hypot(sp.x-ex.x,sp.z-ex.z);
+    if(dStage<=minSep){
+     addIssue('blocking','RETURN_STAGING_TOO_CLOSE',ex.id+'.stagingPos',sp,`dist>${minSep}`,`Return staging is ${dStage.toFixed(2)}<=${minSep} from forward extraction ${ex.id}.`);
+    }
+    const stageCap=countClearTilesInRadius(sp.x,sp.z,5.5,regPhysicalR,ex,minSep);
+    extractMetrics[ex.id].returnStagingClear=stageCap.clearForBody;
+    if(stageCap.clearForBody<maxFullRosterBodies4P){
+     addIssue('blocking','RETURN_STAGING_CAPACITY',ex.id+'.stagingPos',sp,`clear>=${maxFullRosterBodies4P}`,`Return staging has only ${stageCap.clearForBody} clear arrival tiles outside extraction inner ring.`,stageCap);
+    }
+   }
+  }
+ }
+
+ // Validate recovery/reconnect anchor capacity (32 bodies for 4P max roster).
+ const reconn=layout.recovery?.reconnectAnchor;
+ let reconnectClear=0;
+ if(reconn){
+  if(!isConnectedTile(Math.round(reconn.x),Math.round(reconn.z))||envFootprints.hit(reconn.x,reconn.z,reconn.x,reconn.z,regPhysicalR)){
+   addIssue('blocking','RECONNECT_BLOCKED','recovery.reconnectAnchor',reconn,'connected-dry-land','Reconnect anchor is obstructed or disconnected.');
+  }
+  const cap=countClearTilesInRadius(reconn.x,reconn.z,4.5);
+  reconnectClear=cap.clearForBody;
+  if(cap.clearForBody<maxFullRosterBodies4P){
+   addIssue('blocking','RECONNECT_CAPACITY','recovery.reconnectAnchor',reconn,`clear>=${maxFullRosterBodies4P}`,`Reconnect anchor has only ${cap.clearForBody} clear tiles.`,cap);
+  }
+ }
+
+ // 4 & 5. Mandatory objectives, optional sites, defenders, pickups, no immediate completion or aggro.
+ const enemyRadiusFor=kind=>kind==='brute'?radii.enemyBrute:kind==='swift'?radii.enemySwift:radii.enemyDefault;
+ const objectiveMetrics={};
+ for(const obj of layout.objectives||[]){
+  checkUnique(obj.id,{x:obj.x,z:obj.z});
+  if(!isConnectedTile(Math.round(obj.x),Math.round(obj.z))||envFootprints.hit(obj.x,obj.z,obj.x,obj.z,regPhysicalR)){
+   addIssue('blocking','OBJECTIVE_BLOCKED',obj.id,{x:obj.x,z:obj.z},'connected-dry-land',`Objective ${obj.id} is obstructed or disconnected.`);
+  }
+  const path=findStaticPath(deployAnchor,obj);
+  if(!path)addIssue('blocking','OBJECTIVE_UNREACHABLE',obj.id,{x:obj.x,z:obj.z},'reachable-from-deployment',`Objective ${obj.id} is unreachable from deployment.`);
+  const capR=obj.radius??3;
+  const actR=obj.activationRadius??6;
+  for(const sl of validDeploySlots){
+   const d=Math.hypot(sl.x-obj.x,sl.z-obj.z);
+   if(d<=capR+1e-6)addIssue('blocking','DEPLOY_COMPLETES_OBJECTIVE',sl.id,{x:sl.x,z:sl.z},`dist(obj)>${capR}`,`Deployment slot ${sl.id} lies inside mandatory objective ${obj.id} capture radius.`);
+   if(d<=actR+1e-6)addIssue('blocking','DEPLOY_ACTIVATES_OBJECTIVE',sl.id,{x:sl.x,z:sl.z},`dist(obj)>${actR}`,`Deployment slot ${sl.id} lies inside objective ${obj.id} activation radius.`);
+  }
+  const cap=countClearTilesInRadius(obj.x,obj.z,capR);
+  objectiveMetrics[obj.id]={pathLen:path?.length||0,...cap};
+  if(cap.clearForBody<12){
+   addIssue('blocking','OBJECTIVE_INSUFFICIENT_AREA',obj.id,{x:obj.x,z:obj.z},'clearTiles>=12',`Objective ${obj.id} has only ${cap.clearForBody} clear tiles inside radius ${capR}.`,cap);
+  }
+  for(const def of obj.defenders||[]){
+   checkUnique(def.key,{x:def.x,z:def.z});
+   const er=enemyRadiusFor(def.kind);
+   if(!isConnectedTile(Math.round(def.x),Math.round(def.z))||envFootprints.hit(def.x,def.z,def.x,def.z,er)){
+    addIssue('blocking','DEFENDER_BLOCKED',def.key,{x:def.x,z:def.z},'connected-dry-land',`Defender ${def.key} is obstructed or disconnected.`);
+   }
+   if(!findStaticPath(def,obj))addIssue('blocking','DEFENDER_DISCONNECTED_FROM_OBJ',def.key,{x:def.x,z:def.z},'reachable-to-objective',`Defender ${def.key} cannot reach objective ${obj.id}.`);
+   for(const sl of validDeploySlots){
+    if(Math.hypot(sl.x-def.x,sl.z-def.z)<=actR+1e-6){
+     addIssue('blocking','DEPLOY_AGGROS_DEFENDER',sl.id,{x:sl.x,z:sl.z},`dist(defender)>${actR}`,`Deployment slot ${sl.id} triggers immediate combat with ${def.key}.`);
+    }
+   }
+  }
+ }
+
+ const siteMetrics={};
+ for(const site of layout.sites||[]){
+  checkUnique(site.id,{x:site.x,z:site.z});
+  if(!isConnectedTile(Math.round(site.x),Math.round(site.z))||envFootprints.hit(site.x,site.z,site.x,site.z,regPhysicalR)){
+   addIssue('blocking','SITE_BLOCKED',site.id,{x:site.x,z:site.z},'connected-dry-land',`Optional site ${site.id} is obstructed or disconnected.`);
+  }
+  const path=findStaticPath(deployAnchor,site);
+  if(!path)addIssue('blocking','SITE_UNREACHABLE',site.id,{x:site.x,z:site.z},'reachable-from-deployment',`Optional site ${site.id} is unreachable from deployment.`);
+  const pickR=site.pickupRadius??ACT1_CAMPAIGN_CONFIG.treasurePickupRadius;
+  const detR=site.detectionRadius??6;
+  const cap=countClearTilesInRadius(site.x,site.z,pickR);
+  siteMetrics[site.id]={pathLen:path?.length||0,...cap};
+  if(cap.clearForBody<8){
+   addIssue('blocking','SITE_INSUFFICIENT_AREA',site.id,{x:site.x,z:site.z},'clearTiles>=8',`Optional site ${site.id} has only ${cap.clearForBody} clear tiles inside pickup radius ${pickR}.`,cap);
+  }
+  // Check non-solid decorative prop readability directly on site anchor.
+  const overlappingDeco=(envData.decorativeProps||[]).find(p=>Math.hypot(p.x-site.x,p.z-site.z)<0.65);
+  if(overlappingDeco){
+   addIssue('warning','DECORATIVE_PROP_OVERLAP',site.id,{x:site.x,z:site.z},'readability-clearance',`Site ${site.id} overlaps non-solid decorative prop ${overlappingDeco.propId} (${overlappingDeco.key}).`,overlappingDeco);
+  }
+  for(const def of site.defenders||[]){
+   checkUnique(def.key,{x:def.x,z:def.z});
+   const er=enemyRadiusFor(def.kind);
+   if(!isConnectedTile(Math.round(def.x),Math.round(def.z))||envFootprints.hit(def.x,def.z,def.x,def.z,er)){
+    addIssue('blocking','DEFENDER_BLOCKED',def.key,{x:def.x,z:def.z},'connected-dry-land',`Site defender ${def.key} is obstructed or disconnected.`);
+   }
+   if(!findStaticPath(def,site))addIssue('blocking','DEFENDER_DISCONNECTED_FROM_SITE',def.key,{x:def.x,z:def.z},'reachable-to-site',`Defender ${def.key} cannot reach site ${site.id}.`);
+   for(const sl of validDeploySlots){
+    if(Math.hypot(sl.x-def.x,sl.z-def.z)<=detR+1e-6){
+     addIssue('blocking','DEPLOY_AGGROS_DEFENDER',sl.id,{x:sl.x,z:sl.z},`dist(defender)>${detR}`,`Deployment slot ${sl.id} triggers immediate combat with site defender ${def.key}.`);
+    }
+   }
+  }
+ }
+
+ // 6. Validate gate openings are genuinely passable and gate jambs remain solid.
+ const gateChecks=[];
+ for(const s of layout.field.sites||[]){
+  if(s.type!=='gate')continue;
+  const gx=Math.round(s.x),gz=Math.round(s.z);
+  const yaw=s.angle*Math.PI/180;
+  // Pass-through axis is perpendicular to the gate span (local Z axis rotated by yaw).
+  const dirX=Math.sin(yaw),dirZ=Math.cos(yaw);
+  const ax=Math.round(s.x-dirX*1.5),az=Math.round(s.z-dirZ*1.5);
+  const bx=Math.round(s.x+dirX*1.5),bz=Math.round(s.z+dirZ*1.5);
+  const throughPath=findStaticPath({x:ax,z:az},{x:bx,z:bz});
+  const centerClear=!envFootprints.hit(s.x,s.z,s.x,s.z);
+  gateChecks.push({label:s.label,center:{x:s.x,z:s.z},centerClear,throughPathLen:throughPath?.length||0});
+  if(!centerClear||!throughPath){
+   addIssue('blocking','GATE_IMPASSABLE',s.label,{x:s.x,z:s.z},'passable-gate-opening',`Gate '${s.label}' opening is obstructed or impassable.`);
+  }else if(throughPath.length<=4){
+   // Check if gate is a single-tile tactical choke (informational warning only, never blocking if passable).
+   const flankBlocked=envFootprints.hit(s.x+Math.cos(yaw)*0.8,s.z-Math.sin(yaw)*0.8)&&envFootprints.hit(s.x-Math.cos(yaw)*0.8,s.z+Math.sin(yaw)*0.8);
+   if(flankBlocked){
+    addIssue('warning','NARROW_GATE_CHOKE',s.label,{x:s.x,z:s.z},'tactical-corridor-note',`Gate '${s.label}' is a single-lane tactical opening (passable; jambs solid).`,{gx,gz});
+   }
+  }
+ }
+
+ return {
+  ok:blocking.length===0,
+  layoutId,mapId,blocking,warnings,
+  metrics:{
+   dimensions:{w,h},
+   cliffCount:cliffs.size,
+   waterCount:waterCells.size,
+   solidNodeCount:envFootprints.nodes.size,
+   pocketCount:envFootprints.pockets.length,
+   connectedOpenCount:envFootprints.connected.size,
+   solidShapeCount:envFootprints.shapes.length,
+   trunkCount:envFootprints.plants.filter(p=>p.kind==='trunk').length,
+   boulderCount:envFootprints.plants.filter(p=>p.kind==='boulder').length,
+   archBoxCount:envFootprints.sites.reduce((a,b)=>a+b.length,0),
+   deploymentSlots:slots.length,
+   reconnectClear,
+   camps:campMetrics,
+   extractions:extractMetrics,
+   objectives:objectiveMetrics,
+   sites:siteMetrics,
+   gates:gateChecks
+  }
+ };
+}
+
+const BUILT_BEACHHEAD_ENV=buildAuthoredEnvMap(AUTHORED_BEACHHEAD_LAYOUT.field,{
+ connectivitySeed:AUTHORED_BEACHHEAD_LAYOUT.deployment.anchor,
+ naturalPropOverrides:AUTHORED_BEACHHEAD_LAYOUT.naturalPropOverrides
+});
+// Lightweight startup integrity check (no runtime placement search).
+if(BUILT_BEACHHEAD_ENV.w!==41||BUILT_BEACHHEAD_ENV.h!==21||!BUILT_BEACHHEAD_ENV.envFootprints.connected.has(AUTHORED_BEACHHEAD_LAYOUT.deployment.anchor.z*41+AUTHORED_BEACHHEAD_LAYOUT.deployment.anchor.x)){
+ throw Error('Beachhead authored environment integrity check failed.');
+}
+
 // Register dedicated Act I campaign battlefield maps via reusable 07a helper.
 if(typeof registerPointControlMap==='function'){
  registerPointControlMap({
   id:'act1-beachhead-41x21',
-  width:41,
-  height:21,
-  crystalTile:{x:4,z:10},
-  obstacles:['12,7','12,13','16,4','16,16','26,7','26,12','32,6','32,15'],
-  flatZones:[
-   {x:4,z:10,radius:4.5},{x:6,z:7,radius:3.5},{x:21,z:10,radius:4},
-   {x:28,z:17,radius:3.5},{x:37,z:10,radius:4.5}
-  ]
+  width:BUILT_BEACHHEAD_ENV.w,
+  height:BUILT_BEACHHEAD_ENV.h,
+  crystalTile:{...AUTHORED_BEACHHEAD_LAYOUT.facilities.startingFlag},
+  obstacles:BUILT_BEACHHEAD_ENV.cliffs,
+  heights:BUILT_BEACHHEAD_ENV.heights,
+  waterCells:BUILT_BEACHHEAD_ENV.waterCells,
+  envFootprints:BUILT_BEACHHEAD_ENV.envFootprints,
+  envData:BUILT_BEACHHEAD_ENV.envData,
+  envRevision:AUTHORED_BEACHHEAD_LAYOUT.revision
  });
  registerPointControlMap({
   id:'act1-wilderness-55x25',
@@ -240,7 +1193,9 @@ const ACT1_NODE_SPECS=Object.freeze({
   name:'Beachhead',
   subtitle:'Landing & Coastal Ridge',
   template:'beachhead',
-  mapId:'act1-beachhead-41x21',
+  mapId:AUTHORED_BEACHHEAD_LAYOUT.mapId,
+  layoutId:AUTHORED_BEACHHEAD_LAYOUT.layoutId,
+  authoredLayout:AUTHORED_BEACHHEAD_LAYOUT,
   stageIndex:1,
   graphPos:Object.freeze({col:0,row:1}),
   unlockCondition:'start',
@@ -250,43 +1205,31 @@ const ACT1_NODE_SPECS=Object.freeze({
    Object.freeze({nodeId:'wilderness_b',slot:'right',directionLabel:'RIGHT'})
   ]),
   lootPreview:null,
-  defaultArrival:{x:4,z:10},
-  extractions:Object.freeze([
-   Object.freeze({id:'bh-west-extract',label:'Landing Extraction',x:4,z:10,stagingPos:{x:7,z:10},kind:'hub',links:['wilderness_a','wilderness_b']}),
-   Object.freeze({id:'bh-east-extract',label:'East Trail → Wilderness',x:37,z:10,stagingPos:{x:34,z:10},kind:'forward',links:['wilderness_a','wilderness_b']})
-  ]),
-  camps:Object.freeze([
-   Object.freeze({id:'bh-med',kind:'medical',label:'Field Aid Tent',x:6,z:7}),
-   Object.freeze({id:'bh-mil',kind:'military',label:'Landing Camp',x:4,z:10})
-  ]),
+  defaultArrival:{...AUTHORED_BEACHHEAD_LAYOUT.deployment.anchor},
+  extractions:Object.freeze(AUTHORED_BEACHHEAD_LAYOUT.extractions.map(e=>Object.freeze({
+   id:e.id,label:e.label,x:e.x,z:e.z,stagingPos:{...e.stagingPos},kind:e.kind,links:[...e.links]
+  }))),
+  camps:Object.freeze(AUTHORED_BEACHHEAD_LAYOUT.facilities.camps.map(c=>Object.freeze({
+   id:c.id,kind:c.kind,label:c.label,x:c.x,z:c.z
+  }))),
   battlefieldSpec:Object.freeze({
    id:'act1-beachhead',
    title:'Act I — Beachhead',
-   mapId:'act1-beachhead-41x21',
-   crystalTile:{x:4,z:10},
+   mapId:AUTHORED_BEACHHEAD_LAYOUT.mapId,
+   crystalTile:{...AUTHORED_BEACHHEAD_LAYOUT.facilities.startingFlag},
    mode:'mixed',
    autoEndOnComplete:false,
    config:{captureRadius:3,mandatoryCapacity:18,friendlyCap:3,enemyCaptureRate:1,activationRadius:6,pursuitLimit:9,dormancyDelay:2},
-   objectives:[
-    {id:'bh-ridge',label:'R',name:'Landing Ridge',x:21,z:10,role:'mandatory',required:true,capacity:18,radius:3,rewardId:'act1:beachhead:ridge'}
-   ],
-   enemies:[
-    {key:'bh-ridge-1',kind:'wisp',x:21,z:9,pcRole:'defender',pcObjectiveId:'bh-ridge'},
-    {key:'bh-ridge-2',kind:'wisp',x:22,z:10,pcRole:'defender',pcObjectiveId:'bh-ridge'},
-    {key:'bh-ridge-3',kind:'swift',x:21,z:11,pcRole:'defender',pcObjectiveId:'bh-ridge'}
-   ],
-   sites:[
-    {
-     id:'bh-cache',objectiveId:'bh-cache',label:'T',name:'Sunken Cache (Opt)',
-     x:28,z:17,required:false,kind:'treasure',completionMode:'eliminate-only',
-     detectionRadius:6,pursuitLimit:9,rewardId:'act1:beachhead:cache',
-     defenders:[
-      {key:'bh-cache-1',kind:'wisp',x:27,z:17},
-      {key:'bh-cache-2',kind:'wisp',x:29,z:17},
-      {key:'bh-cache-3',kind:'brute',x:28,z:16}
-     ]
-    }
-   ]
+   objectives:AUTHORED_BEACHHEAD_LAYOUT.objectives.map(o=>({
+    id:o.id,label:o.label,name:o.name,x:o.x,z:o.z,role:o.role,required:o.required,capacity:o.capacity,radius:o.radius,rewardId:o.rewardId
+   })),
+   enemies:AUTHORED_BEACHHEAD_LAYOUT.objectives.flatMap(o=>o.defenders.map(d=>({...d}))),
+   sites:AUTHORED_BEACHHEAD_LAYOUT.sites.map(s=>({
+    id:s.id,objectiveId:s.objectiveId,label:s.label,name:s.name,
+    x:s.x,z:s.z,required:s.required,kind:s.kind,completionMode:s.completionMode,
+    detectionRadius:s.detectionRadius,pursuitLimit:s.pursuitLimit,rewardId:s.rewardId,
+    defenders:s.defenders.map(d=>({...d}))
+   }))
   })
  }),
  wilderness_a:buildWildernessNodeSpec({
@@ -548,6 +1491,10 @@ function campaignCaptureSimGlobals(ctx){
  ctx.CRYSTAL_TILE=CRYSTAL_TILE;
  ctx.obstacles=obstacles;
  ctx.heights=heights;
+ if(typeof activeEnvFootprints!=='undefined')ctx.activeEnvFootprints=activeEnvFootprints;
+ if(typeof activeEnvData!=='undefined')ctx.activeEnvData=activeEnvData;
+ if(typeof activeWaterCells!=='undefined')ctx.activeWaterCells=activeWaterCells;
+ if(typeof envFootprintVersion!=='undefined')ctx.envFootprintVersion=envFootprintVersion;
  ctx.heroFocusSessions=heroFocusSessions;
  if(typeof captureNavigationCacheState==='function')ctx.navCache=captureNavigationCacheState();
 }
@@ -561,6 +1508,10 @@ function campaignInstallSimGlobals(ctx){
  CRYSTAL_TILE=ctx.CRYSTAL_TILE;
  obstacles=ctx.obstacles;
  heights=ctx.heights;
+ if(typeof activeEnvFootprints!=='undefined')activeEnvFootprints=ctx.activeEnvFootprints||null;
+ if(typeof activeEnvData!=='undefined')activeEnvData=ctx.activeEnvData||null;
+ if(typeof activeWaterCells!=='undefined')activeWaterCells=ctx.activeWaterCells||null;
+ if(typeof envFootprintVersion!=='undefined')envFootprintVersion=ctx.envFootprintVersion||0;
  heroFocusSessions=ctx.heroFocusSessions;
  if(typeof installNavigationCacheState==='function'){
   if(!ctx.navCache&&typeof createNavigationCacheState==='function')ctx.navCache=createNavigationCacheState();
@@ -603,6 +1554,10 @@ function campaignApplyHeadlessMap(mapId){
  CRYSTAL_TILE=map.crystalTile;
  obstacles=map.obstacles;
  heights=map.heights;
+ if(typeof activeEnvFootprints!=='undefined')activeEnvFootprints=map.envFootprints||null;
+ if(typeof activeEnvData!=='undefined')activeEnvData=map.envData||null;
+ if(typeof activeWaterCells!=='undefined')activeWaterCells=map.waterCells||null;
+ if(typeof envFootprintVersion!=='undefined')envFootprintVersion=map.envRevision||0;
  return map;
 }
 
@@ -628,7 +1583,7 @@ function ensureCampaignNodeContext(nodeId){
   state.paused=!!act1Campaign.paused;
   state.speed=act1Campaign.speed||1;
   state.expeditionRecovery=act1Campaign.expeditionRecovery;
-  state.campaign={actId:act1Campaign.actId,expeditionId:act1Campaign.expeditionId,nodeId,nodeName:spec.name,activationSeq:act1Campaign.activationSeq||1};
+  state.campaign={actId:act1Campaign.actId,expeditionId:act1Campaign.expeditionId,nodeId,nodeName:spec.name,layoutId:spec.layoutId||null,activationSeq:act1Campaign.activationSeq||1};
   state.campaignNodeId=nodeId;
   for(const owner of act1Campaign.players){
    state.wallet[owner]=act1Campaign.walletByOwner[owner]||0;
@@ -639,6 +1594,7 @@ function ensureCampaignNodeContext(nodeId){
   const ctx={
    nodeId,
    mapId:spec.mapId,
+   layoutId:spec.layoutId||null,
    spec,
    state,
    activeMapId,
@@ -648,6 +1604,10 @@ function ensureCampaignNodeContext(nodeId){
    CRYSTAL_TILE,
    obstacles,
    heights,
+   activeEnvFootprints:typeof activeEnvFootprints!=='undefined'?activeEnvFootprints:null,
+   activeEnvData:typeof activeEnvData!=='undefined'?activeEnvData:null,
+   activeWaterCells:typeof activeWaterCells!=='undefined'?activeWaterCells:null,
+   envFootprintVersion:typeof envFootprintVersion!=='undefined'?envFootprintVersion:0,
    heroFocusSessions,
    navCache:nodeNavCache,
    extractions:spec.extractions.map(e=>({...e})),
@@ -1367,7 +2327,7 @@ function redeployCampaignOwner(owner,reason='reconnect'){
   withCampaignNodeContext(targetNodeId,ctx=>{
    const existingIds=new Set(state.squads.map(u=>u.id));
    const occupied=state.squads.filter(u=>!u.retired&&u.alive).map(u=>({x:u.x,z:u.z}));
-   const startFlag=(isCampaignNormalMode()&&targetNodeId==='beachhead'&&ctx.spec.extractions?.[0]?.stagingPos)||ctx.spec.defaultArrival||CRYSTAL_TILE;
+   const startFlag=ctx.spec.authoredLayout?.recovery?.reconnectAnchor||(isCampaignNormalMode()&&targetNodeId==='beachhead'&&ctx.spec.extractions?.[0]?.stagingPos)||ctx.spec.defaultArrival||CRYSTAL_TILE;
    for(let i=0;i<stored.length;i++){
     const s=stored[i];
     if(existingIds.has(s.id))continue;
@@ -2687,21 +3647,58 @@ const CAMPAIGN_ARRIVAL_OFFSETS=(()=>{
  return Object.freeze(list.map(p=>Object.freeze(p)));
 })();
 
-function findCampaignArrivalSpot(origin,index,occupied,avoidExtraction=null){
+function findCampaignArrivalSpot(origin,index,occupied,avoidExtraction=null,regionFilter=null){
  const minDistFromExtract=avoidExtraction?ACT1_CAMPAIGN_CONFIG.innerExtractionRadius+.25:0;
  const offsets=CAMPAIGN_ARRIVAL_OFFSETS;
+ const env=typeof activeEnvFootprints!=='undefined'&&!(typeof isFlatBattlefield==='function'&&isFlatBattlefield())?activeEnvFootprints:null;
+ const regR=typeof NAV_OCCUPANCY_DEFAULTS!=='undefined'?NAV_OCCUPANCY_DEFAULTS.radii.regiment:.44;
+ const legalSpot=(x,z)=>{
+  if(blocked(x,z))return false;
+  if(regionFilter&&!regionFilter(x,z))return false;
+  if(env){
+   if(!env.connected.has(z*W+x))return false;
+   if(env.hit(x,z,x,z,regR))return false;
+  }
+  return true;
+ };
  for(let pass=0;pass<2;pass++){
   for(let k=0;k<offsets.length;k++){
    const [dx,dz]=offsets[(index+k)%offsets.length];
    const x=clamp(Math.round(origin.x+dx),1,W-2);
    const z=clamp(Math.round(origin.z+dz),1,H-2);
-   if(blocked(x,z))continue;
+   if(!legalSpot(x,z))continue;
    if(pass===0&&avoidExtraction&&Math.hypot(x-avoidExtraction.x,z-avoidExtraction.z)<=minDistFromExtract)continue;
    if(occupied.some(p=>Math.hypot(p.x-x,p.z-z)<.65))continue;
    return {x,z};
   }
  }
- return {x:clamp(Math.round(origin.x),1,W-2),z:clamp(Math.round(origin.z),1,H-2)};
+ // Bounded fallback: if origin itself is legal use it; never silently fall back into water/solid/out-of-region.
+ const ox=clamp(Math.round(origin.x),1,W-2),oz=clamp(Math.round(origin.z),1,H-2);
+ if(legalSpot(ox,oz))return {x:ox,z:oz};
+ for(let k=0;k<offsets.length;k++){
+  const [dx,dz]=offsets[k];
+  const x=clamp(Math.round(origin.x+dx),1,W-2),z=clamp(Math.round(origin.z+dz),1,H-2);
+  if(legalSpot(x,z))return {x,z};
+ }
+ return {x:ox,z:oz};
+}
+
+function allocateAuthoredDeploymentSpots(layout,ownerSlot,isRegiment,occupied){
+ const slots=layout?.deployment?.slots;
+ if(!Array.isArray(slots)||!slots.length)return null;
+ const isFree=sl=>!blocked(sl.x,sl.z)&&!occupied.some(p=>Math.hypot(p.x-sl.x,p.z-sl.z)<.88);
+ const ownerAlpha=slots.find(sl=>sl.ownerSlot===ownerSlot&&sl.detachment===0&&isFree(sl));
+ const first=ownerAlpha||slots.find(isFree);
+ if(!first)return null;
+ const firstPos={x:first.x,z:first.z};
+ occupied.push(firstPos);
+ if(!isRegiment)return {position:firstPos,secondPosition:null};
+ const ownerBravo=slots.find(sl=>sl.ownerSlot===ownerSlot&&sl.detachment===1&&isFree(sl));
+ const second=ownerBravo||slots.find(isFree);
+ if(!second)return {position:firstPos,secondPosition:null};
+ const secondPos={x:second.x,z:second.z};
+ occupied.push(secondPos);
+ return {position:firstPos,secondPosition:secondPos};
 }
 
 function activateViewerCampaignNode(nodeId,owner=net.slot,options=null){
@@ -2721,6 +3718,10 @@ function activateViewerCampaignNode(nodeId,owner=net.slot,options=null){
  ctx.activeMapId=activeMapId;
  ctx.W=W;ctx.H=H;ctx.MAP_CENTER=MAP_CENTER;ctx.CRYSTAL_TILE=CRYSTAL_TILE;
  ctx.obstacles=obstacles;ctx.heights=heights;
+ if(typeof activeEnvFootprints!=='undefined')ctx.activeEnvFootprints=activeEnvFootprints;
+ if(typeof activeEnvData!=='undefined')ctx.activeEnvData=activeEnvData;
+ if(typeof activeWaterCells!=='undefined')ctx.activeWaterCells=activeWaterCells;
+ if(typeof envFootprintVersion!=='undefined')ctx.envFootprintVersion=envFootprintVersion;
  // Cancel transient gestures/orders cleanly without wiping persistent control groups.
  stopViewerFocus(false,false,'campaign-node-change');
  if(typeof cancelSessionInput==='function')cancelSessionInput();
@@ -3031,8 +4032,9 @@ function campaignRecruit(owner,catalogKey){
   if(wallet<item.cost){result={ok:false,reason:'insufficient-gold'};return;}
   const occupied=state.squads.filter(s=>!s.retired).map(s=>({x:s.x,z:s.z}));
   const spot=findCampaignArrivalSpot(camp,0,occupied);
+  const secondPosition=item.archetype==='regiment'?findCampaignArrivalSpot(camp,1,[...occupied,spot]):null;
   const beforeLen=state.squads.length;
-  if(!recruit(owner,item.archetype,item.type,{position:spot})){result={ok:false,reason:'recruit-rejected'};return;}
+  if(!recruit(owner,item.archetype,item.type,{position:spot,secondPosition})){result={ok:false,reason:'recruit-rejected'};return;}
   for(let i=beforeLen;i<state.squads.length;i++){
    state.squads[i].lastCombatAt=-999;
   }
@@ -3684,8 +4686,9 @@ function processCampaignShopAction(owner,shopAction,meta=null){
    if(offer.kind==='hero'||offer.kind==='regiment'){
     const occupied=state.squads.filter(s=>!s.retired).map(s=>({x:s.x,z:s.z}));
     const spot=findCampaignArrivalSpot({x:ch.x,z:ch.z},0,occupied);
+    const secondPosition=offer.kind==='regiment'?findCampaignArrivalSpot({x:ch.x,z:ch.z},1,[...occupied,spot]):null;
     const beforeLen=state.squads.length;
-    if(!recruit(owner,offer.kind,offer.type,{position:spot})){result={ok:false,reason:'recruit-rejected'};return;}
+    if(!recruit(owner,offer.kind,offer.type,{position:spot,secondPosition})){result={ok:false,reason:'recruit-rejected'};return;}
     for(let i=beforeLen;i<state.squads.length;i++)state.squads[i].lastCombatAt=-999;
     act1Campaign.walletByOwner[owner]=wallet-price;
     inv.used[shopAction.index]=true;
@@ -3874,17 +4877,31 @@ function completeAct1CampaignDraft(){
  if(!act1Campaign?.active||!act1Campaign.draftPending||act1Campaign.isGuestMirror)return false;
  const startNodeId=act1Campaign.activeNodeId||'beachhead';
  const bh=ensureCampaignNodeContext(startNodeId);
- // Deploy at Beachhead landing staging area (3.0 tiles east of Landing Camp) so starting army never triggers an accidental t=0 popup.
- const deployOrigin=bh.spec.extractions?.[0]?.stagingPos||bh.spec.defaultArrival;
+ // Deploy inside the authored first-10% landing strip (decoupled from legacy stagingPos)
+ // so full army footprints fit on dry land with zero unintended t=0 popups.
+ const layout=bh.spec.authoredLayout||null;
+ const deployOrigin=layout?.deployment?.anchor||bh.spec.extractions?.[0]?.stagingPos||bh.spec.defaultArrival;
  withCampaignNodeContext(startNodeId,()=>{
   const occupied=[];
   for(const owner of act1Campaign.players){
    const pick=act1Campaign.draftChoices[owner];
    if(!pick)continue;
-   const spot=findCampaignArrivalSpot(deployOrigin,occupied.length,occupied);
-   occupied.push(spot);
+   const isReg=pick.archetype==='regiment';
+   let spot,secondPosition=null;
+   const authored=layout?allocateAuthoredDeploymentSpots(layout,owner,isReg,occupied):null;
+   if(authored){
+    spot=authored.position;
+    secondPosition=authored.secondPosition;
+   }else{
+    spot=findCampaignArrivalSpot(deployOrigin,occupied.length,occupied);
+    occupied.push(spot);
+    if(isReg){
+     secondPosition=findCampaignArrivalSpot(deployOrigin,occupied.length,occupied);
+     occupied.push(secondPosition);
+    }
+   }
    const before=state.squads.length;
-   recruit(owner,pick.archetype,pick.type,{position:spot,select:owner===net.slot});
+   recruit(owner,pick.archetype,pick.type,{position:spot,secondPosition,select:owner===net.slot});
    for(let j=before;j<state.squads.length;j++){
     state.squads[j].lastCombatAt=-999;
    }
@@ -4486,16 +5503,29 @@ function startAct1Campaign(options=null){
 
  const bh=ensureCampaignNodeContext(startNodeId);
  bh.visitCount=1;
+ const layout=bh.spec.authoredLayout||null;
  const roster=Array.isArray(options?.roster)&&options.roster.length?options.roster:ACT1_CAMPAIGN_CONFIG.startingRoster;
  withCampaignNodeContext(startNodeId,()=>{
   const occupied=[];
   for(const owner of playersList){
    for(let i=0;i<roster.length;i++){
     const u=roster[i];
-    const spot=findCampaignArrivalSpot(bh.spec.defaultArrival,occupied.length,occupied);
-    occupied.push(spot);
+    const isReg=u.archetype==='regiment';
+    let spot,secondPosition=null;
+    const authored=layout?allocateAuthoredDeploymentSpots(layout,owner,isReg,occupied):null;
+    if(authored){
+     spot=authored.position;
+     secondPosition=authored.secondPosition;
+    }else{
+     spot=findCampaignArrivalSpot(bh.spec.defaultArrival,occupied.length,occupied);
+     occupied.push(spot);
+     if(isReg){
+      secondPosition=findCampaignArrivalSpot(bh.spec.defaultArrival,occupied.length,occupied);
+      occupied.push(secondPosition);
+     }
+    }
     const before=state.squads.length;
-    recruit(owner,u.archetype,u.type,{position:spot,select:owner===net.slot&&i===0});
+    recruit(owner,u.archetype,u.type,{position:spot,secondPosition,select:owner===net.slot&&i===0});
     for(let j=before;j<state.squads.length;j++){
      state.squads[j].lastCombatAt=-999; // Safe deployment starts disengaged
     }
@@ -4523,6 +5553,13 @@ function cleanupAct1Campaign(){
  if(campaignLocalOverlay.seenIntroKeys?.clear)campaignLocalOverlay.seenIntroKeys.clear();
  resetCampaignLocalOverlay();
  if(typeof clearAlliedPathPreviews==='function')clearAlliedPathPreviews();
+ if(typeof restoreDefaultStageMap==='function'&&typeof activeMapId!=='undefined'&&activeMapId!=='outpost-07')restoreDefaultStageMap();
+ else{
+  if(typeof activeEnvFootprints!=='undefined')activeEnvFootprints=null;
+  if(typeof activeEnvData!=='undefined')activeEnvData=null;
+  if(typeof activeWaterCells!=='undefined')activeWaterCells=null;
+  if(typeof envFootprintVersion!=='undefined')envFootprintVersion=0;
+ }
  if(typeof installNavigationCacheState==='function')installNavigationCacheState();
  if(typeof invalidateNavigationCache==='function')invalidateNavigationCache();
  if(typeof clearNavSpatialGrid==='function')clearNavSpatialGrid();
@@ -4673,6 +5710,70 @@ function drawAct1CampaignOverlay(scale=1){
   drawCampaignGroundRing(p.x,p.z,ACT1_CAMPAIGN_CONFIG.treasurePickupRadius,'#ffd86b',.88,.12,false);
   drawCampaignLabel(p.x,p.z,1.15,isCampaignNormalMode()?`✦ ${p.title}`:`✦ ${p.title} (COLLECT)`,'#ffe184',scale);
  }
+ drawAct1EnvDebugOverlay(ctx,scale);
+}
+
+let envDebugOverlay=(()=>{try{return typeof location!=='undefined'&&new URLSearchParams(location.search).get('envDebug')==='1';}catch{return false;}})();
+function setEnvDebugOverlay(on){envDebugOverlay=!!on;dirty=true;}
+function drawAct1EnvDebugOverlay(ctx,scale=1){
+ if(!fxCtx||!ctx?.spec?.authoredLayout)return;
+ const layout=ctx.spec.authoredLayout;
+ const showDetailed=!!envDebugOverlay||(typeof window!=='undefined'&&!!window.VEILWARDS_ENV_DEBUG);
+ const drawBandLine=(xVal,color,label)=>{
+  fxCtx.save();
+  fxCtx.beginPath();
+  for(let z=0;z<=H-1;z++){
+   const p=project(xVal,terrain(clamp(xVal,0,W-1),z)+.08,z);
+   if(z===0)fxCtx.moveTo(p.x,p.y);else fxCtx.lineTo(p.x,p.y);
+  }
+  fxCtx.strokeStyle=color;
+  fxCtx.globalAlpha=showDetailed?.72:.28;
+  fxCtx.lineWidth=showDetailed?1.8:1.1;
+  fxCtx.setLineDash([6,5]);
+  fxCtx.stroke();
+  fxCtx.restore();
+  if(showDetailed&&label)drawCampaignLabel(xVal,1.2,.45,label,color,scale*.9);
+ };
+ const b=layout.bounds,span=b.maxX-b.minX;
+ const x10=b.minX+span*(layout.bands?.initialDeploymentMaxP??0.10);
+ const x20=b.minX+span*(layout.bands?.startingFacilitiesMaxP??0.20);
+ const x80=b.minX+span*(layout.bands?.forwardExtractionMinP??0.80);
+ // Always show subtle 10% deployment edge cue on Beachhead P01; show full bands/edges/slots when envDebugOverlay is on.
+ drawBandLine(x10,'#6fd6f0','10% Deploy');
+ if(!showDetailed)return;
+ drawBandLine(x20,'#f0ba67','20% Facilities');
+ drawBandLine(x80,'#6df2a7','80% Extraction');
+ for(const sl of layout.deployment?.slots||[]){
+  drawCampaignGroundRing(sl.x,sl.z,.44,'#6fd6f0',.55,.08,false);
+ }
+ if(layout.recovery?.returnStagingAnchor){
+  const rs=layout.recovery.returnStagingAnchor;
+  drawCampaignGroundRing(rs.x,rs.z,1.2,'#b89cff',.7,.08,true);
+  drawCampaignLabel(rs.x,rs.z,.95,'Return Staging','#cbb6ff',scale*.9);
+ }
+ if(typeof activeEnvFootprints!=='undefined'&&activeEnvFootprints?.edges){
+  const steps=NAVIGATION_STEPS,edges=activeEnvFootprints.edges;
+  fxCtx.save();
+  fxCtx.strokeStyle='#ff6b6b';
+  fxCtx.globalAlpha=.42;
+  fxCtx.lineWidth=1.2;
+  for(let z=0;z<H;z++)for(let x=0;x<W;x++){
+   const mask=edges[z*W+x];
+   if(!mask)continue;
+   const p0=project(x,terrain(x,z)+.08,z);
+   for(let i=0;i<steps.length;i++){
+    if(!(mask&(1<<i)))continue;
+    const nx=x+steps[i][0],nz=z+steps[i][1];
+    if(nx<0||nz<0||nx>=W||nz>=H)continue;
+    const p1=project((x+nx)/2,terrain(x,z)+.08,(z+nz)/2);
+    fxCtx.beginPath();fxCtx.moveTo(p0.x,p0.y);fxCtx.lineTo(p1.x,p1.y);fxCtx.stroke();
+   }
+  }
+  fxCtx.restore();
+ }
+ for(const s of layout.field?.sites||[]){
+  if(s.type==='gate')drawCampaignLabel(s.x,s.z,1.6,`⇢ ${s.label} (OPEN)`,'#d8c7a3',scale*.88);
+ }
 }
 
 // ============================================================================
@@ -4721,7 +5822,7 @@ function renderCampaignTopHud(){
    hud.addEventListener?.(ev,stopEvt,{passive:ev==='touchstart'});
   }
  }
- const buildId=(typeof BENCHMARK_BUILD!=='undefined'&&BENCHMARK_BUILD?.buildId)?BENCHMARK_BUILD.buildId:'HUD-STATE-01-C01';
+ const buildId=(typeof BENCHMARK_BUILD!=='undefined'&&BENCHMARK_BUILD?.buildId)?BENCHMARK_BUILD.buildId:'ENV-INT-01-P01-C01';
  const pc=state.pointControl;
  const isCrystal=!pc?.objectives?.length||pc.objectiveType==='crystal';
  const objSnap=isCrystal

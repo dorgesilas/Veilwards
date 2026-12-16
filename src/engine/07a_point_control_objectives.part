@@ -35,6 +35,7 @@ function registerPointControlMap(spec){
  const flatCenters=[...(spec.flatZones||[])];
  if(spec.crystalTile)flatCenters.push({x:spec.crystalTile.x,z:spec.crystalTile.z,radius:3.5});
  const mapHeights=spec.heights||buildStageHeights(spec.width,spec.height,obstacleSet,flatCenters);
+ const waterSet=spec.waterCells?(spec.waterCells instanceof Set?spec.waterCells:new Set(spec.waterCells)):null;
  const entry=Object.freeze({
   id:spec.id,
   width:spec.width,
@@ -42,7 +43,11 @@ function registerPointControlMap(spec){
   center:Object.freeze({x:(spec.width-1)/2,z:(spec.height-1)/2}),
   crystalTile:Object.freeze({...(spec.crystalTile||{x:Math.floor(spec.width/2),z:Math.floor(spec.height/2)})}),
   obstacles:obstacleSet,
-  heights:mapHeights
+  heights:mapHeights,
+  envFootprints:spec.envFootprints||null,
+  envData:spec.envData||null,
+  waterCells:waterSet,
+  envRevision:Number.isInteger(spec.envRevision)?spec.envRevision:0
  });
  POINT_CONTROL_MAPS[spec.id]=entry;
  return entry;
@@ -212,6 +217,10 @@ function applyStageMap(mapId){
  CRYSTAL_TILE={x:map.crystalTile.x,z:map.crystalTile.z};
  obstacles=map.obstacles;
  heights=map.heights;
+ if(typeof activeEnvFootprints!=='undefined')activeEnvFootprints=map.envFootprints||null;
+ if(typeof activeEnvData!=='undefined')activeEnvData=map.envData||null;
+ if(typeof activeWaterCells!=='undefined')activeWaterCells=map.waterCells||null;
+ if(typeof envFootprintVersion!=='undefined')envFootprintVersion=map.envRevision||0;
  if(typeof occluderOpacity!=='undefined')occluderOpacity.clear();
  if(typeof occluderTargets!=='undefined')occluderTargets=new Set();
  syncPointControlSunShadow();
@@ -225,6 +234,10 @@ function restoreDefaultStageMap(){
  CRYSTAL_TILE={x:OUTPOST_07_CRYSTAL_TILE.x,z:OUTPOST_07_CRYSTAL_TILE.z};
  obstacles=OUTPOST_07_OBSTACLES;
  heights=OUTPOST_07_HEIGHTS;
+ if(typeof activeEnvFootprints!=='undefined')activeEnvFootprints=null;
+ if(typeof activeEnvData!=='undefined')activeEnvData=null;
+ if(typeof activeWaterCells!=='undefined')activeWaterCells=null;
+ if(typeof envFootprintVersion!=='undefined')envFootprintVersion=0;
  if(typeof occluderOpacity!=='undefined')occluderOpacity.clear();
  if(typeof occluderTargets!=='undefined')occluderTargets=new Set();
  syncPointControlSunShadow();

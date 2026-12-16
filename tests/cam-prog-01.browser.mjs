@@ -416,7 +416,7 @@ test('1. Desktop Solo (1280x720): Top-Left HUD, Contextual Action Bar, Immediate
   assert.equal(postDraft.legacyHudHidden, true, 'Legacy top HUD hidden in normal Campaign');
   assert.equal(postDraft.objTrackerHidden, true, 'Legacy #objectiveTracker hidden in normal Campaign');
   assert.equal(postDraft.devPanelHidden, true, 'Legacy developer #campaignPanel hidden in normal Campaign');
-  assert.ok(postDraft.brandText.includes('◇') && postDraft.brandText.includes('HUD-STATE-01-C01'), `Expected ◇ + HUD-STATE-01-C01, got: ${postDraft.brandText}`);
+  assert.ok(postDraft.brandText.includes('◇') && postDraft.brandText.includes('ENV-INT-01-P01-C01'), `Expected ◇ + ENV-INT-01-P01-C01, got: ${postDraft.brandText}`);
   assert.ok(!postDraft.topHudText.toLowerCase().includes('beachhead'), `Top-left HUD must not display persistent battlefield name: ${postDraft.topHudText}`);
   assert.ok(postDraft.flagCount >= 1 && postDraft.exitCount >= 2, 'Data-driven circular flag and exit shortcuts rendered');
 
@@ -444,12 +444,12 @@ test('1. Desktop Solo (1280x720): Top-Left HUD, Contextual Action Bar, Immediate
   await page.click('#sessionMenuResume');
   assert.equal(await page.evaluate(() => document.getElementById('sessionMenu').hidden), true);
 
-  // Move army to Beachhead co-located Landing Extraction/Camp (4, 10) with rewards & unlocked route -> IMMEDIATE button-only (zero 2s delay, zero auto-open flash!)
+  // Move army to Beachhead co-located Landing Extraction/Camp (6, 10) with rewards & unlocked route -> IMMEDIATE button-only (zero 2s delay, zero auto-open flash!)
   await page.evaluate(() => {
    window.__progProbe.giveGold(0, 40);
    window.__progProbe.unlockTwoRewards();
    window.__progProbe.unlockWildernessRoute();
-   window.__progProbe.placeOwnedAt(0, 4, 10);
+   window.__progProbe.placeOwnedAt(0, 6, 10);
    window.__progProbe.stepSim(0.05);
   });
   await page.waitForFunction(() => !document.getElementById('campaignActionBar').hidden);
@@ -495,9 +495,9 @@ test('1. Desktop Solo (1280x720): Top-Left HUD, Contextual Action Bar, Immediate
   });
   assert.equal(await page.evaluate(() => document.getElementById('rewardScreen').hidden), true, 'Subsequent entry to reward pickup must be button-only');
   assert.equal(await page.evaluate(() => document.getElementById('campaignActionBar').hidden), false);
-  // Return to Beachhead extraction (4, 10) -> open paginated multi-reward overlay (PAGE 1 / 2), confirm Strong (+2 ATK) -> auto-advance to Page 2 / 2
+  // Return to Beachhead extraction (6, 10) -> open paginated multi-reward overlay (PAGE 1 / 2), confirm Strong (+2 ATK) -> auto-advance to Page 2 / 2
   await page.evaluate(() => {
-   window.__progProbe.placeOwnedAt(0, 4, 10);
+   window.__progProbe.placeOwnedAt(0, 6, 10);
    window.__progProbe.stepSim(0.05);
   });
   await page.locator('#campaignActionBar button', { hasText: 'Rewards (2)' }).click();
@@ -603,12 +603,12 @@ test('2. Desktop Host + Guest Real Local WebRTC Co-op: Action Bar Host-Only Trav
   await hostPage.waitForTimeout(250);
   assert.equal(await guestPage.evaluate(() => window.__progProbe.getState().atk), 0, 'Host must reject Guest sandbox & stale identity requests');
 
-  // Move both players to Beachhead extraction (4, 10) with 2 unlocked rewards + Wilderness A unlocked -> immediate action bar (no auto-open!)
+  // Move both players to Beachhead extraction (6, 10) with 2 unlocked rewards + Wilderness A unlocked -> immediate action bar (no auto-open!)
   await hostPage.evaluate(() => {
    window.__progProbe.unlockTwoRewards();
    window.__progProbe.unlockWildernessRoute();
-   window.__progProbe.placeOwnedAt(0, 4, 10);
-   window.__progProbe.placeOwnedAt(1, 4, 10);
+   window.__progProbe.placeOwnedAt(0, 6, 10);
+   window.__progProbe.placeOwnedAt(1, 6, 10);
    window.__progProbe.stepSim(0.05);
   });
   await Promise.all([
@@ -665,11 +665,11 @@ test('3. Mobile Touch Landscape (844x390): Non-overlapping Top-Left HUD & Action
   await page.locator('#draftChoices .draftChoice').nth(1).click();
   await page.waitForFunction(() => window.__progProbe.getState().phase === 'combat');
 
-  // Place on Beachhead (4, 10) with 2 rewards + Wilderness route -> all 3 contextual actions visible above roster without overlap!
+  // Place on Beachhead (6, 10) with 2 rewards + Wilderness route -> all 3 contextual actions visible above roster without overlap!
   await page.evaluate(() => {
    window.__progProbe.unlockTwoRewards();
    window.__progProbe.unlockWildernessRoute();
-   window.__progProbe.placeOwnedAt(0, 4, 10);
+   window.__progProbe.placeOwnedAt(0, 6, 10);
    window.__progProbe.stepSim(0.05);
   });
   await page.waitForFunction(() => !document.getElementById('campaignActionBar').hidden);
@@ -1004,7 +1004,7 @@ test('5. HUD-STATE-01-C01 Desktop (1280x720) & Compact/Mobile (844x390) Army Car
   const noSampleLog = await dPage.evaluate(() => window.__VEILWARDS_DEV__.exportBackgroundPerformanceLog());
   assert.equal(noSampleLog.hasSample, false);
   assert.equal(noSampleLog.sampleStatus, 'no-sample');
-  assert.equal(noSampleLog.build.buildId, 'HUD-STATE-01-C01');
+  assert.equal(noSampleLog.build.buildId, 'ENV-INT-01-P01-C01');
 
   // Run real Worker background sample (synthetic visibilitychange in headless Chromium) and export log via UI button
   await dPage.evaluate(() => window.__progProbe.setSyntheticHidden(true));
@@ -1023,7 +1023,7 @@ test('5. HUD-STATE-01-C01 Desktop (1280x720) & Compact/Mobile (844x390) Army Car
   const downloadedJson = JSON.parse(await readFile(dlPath, 'utf8'));
   assert.equal(downloadedJson.hasSample, true);
   assert.equal(downloadedJson.sampleStatus, 'sampled');
-  assert.equal(downloadedJson.build.buildId, 'HUD-STATE-01-C01');
+  assert.equal(downloadedJson.build.buildId, 'ENV-INT-01-P01-C01');
   assert.equal(downloadedJson.scheduler.lastActiveMode, 'worker');
   assert.ok(downloadedJson.timing.ticks >= 5, `Expected >= 5 background ticks, got ${downloadedJson.timing.ticks}`);
   assert.ok(downloadedJson.timing.simTimeAdvancedSec > 0.4);

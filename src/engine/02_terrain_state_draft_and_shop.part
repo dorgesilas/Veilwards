@@ -16,12 +16,16 @@ let activeMapId='outpost-07',W=OUTPOST_07_W,H=OUTPOST_07_H;
 let MAP_CENTER={x:OUTPOST_07_MAP_CENTER.x,z:OUTPOST_07_MAP_CENTER.z};
 let CRYSTAL_TILE={x:OUTPOST_07_CRYSTAL_TILE.x,z:OUTPOST_07_CRYSTAL_TILE.z};
 let obstacles=OUTPOST_07_OBSTACLES,heights=OUTPOST_07_HEIGHTS;
+// ENV-INT-01-P01: Keep static environment footprints and water cells separate from cliff
+// obstacles so trees, boulders, and foundations never render or behave as raised terrain cliffs.
+let activeEnvFootprints=null,activeEnvData=null,activeWaterCells=null,envFootprintVersion=0;
 // Training Ground overrides ONLY the presentation/navigation terrain. The normal map
 // remains unchanged and instantly returns when a regular run begins.
 function isTrainingGround(){return !!state?.training;}
 function isFlatBattlefield(){return (isTrainingGround()&&!state?.trainingCustomObstacles)||state?.phase==='showcase'&&state.flatTerrain;}
 const terrain=(x,z)=>isFlatBattlefield()?0:heights[Math.max(0,Math.min(H-1,Math.round(z)))][Math.max(0,Math.min(W-1,Math.round(x)))];
-const blocked=(x,z)=>x<0||z<0||x>=W||z>=H||(!isFlatBattlefield()&&obstacles.has(`${x},${z}`));
+const isWaterCell=(x,z)=>!isFlatBattlefield()&&!!activeWaterCells&&activeWaterCells.has(`${x},${z}`);
+const blocked=(x,z)=>x<0||z<0||x>=W||z>=H||(!isFlatBattlefield()&&(obstacles.has(`${x},${z}`)||(!!activeWaterCells&&activeWaterCells.has(`${x},${z}`))||(!!activeEnvFootprints&&activeEnvFootprints.nodes.has(`${x},${z}`))));
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const form={
@@ -452,7 +456,7 @@ function recruit(owner,archetype,type,options=null){const cost=archetype==='lone
  const s={...base,lastCombatAt:state.time,regenTicksPaid:0,regenActive:false,id:squadId,owner,archetype,cost,type,name,x:point.x,z:point.z,role:lone?'2-slot • two skills':army?'Two detachments · banner visual only':'Hero + soldiers',hp:maxHp,maxHp,cadenceStatVersion:1,attackSpeedBonus:0,ordinaryScheduledInterval:2,damage:lone?compensateAlliedBaseATK(49,.83):army?compensateAlliedBaseATK(type==='knight'?19:17,1.08):base.damage,range:army?(type==='archer'?3.4:type==='lancer'?1.9:1.45):base.range,rate:2,speed:lone?2.7:base.speed,cd:lone?8:base.cd,ability:lone?'Wide Slash':army?'Aura (passive)':base.ability,formation:'balanced',tacticalMode:'neutral',stanceFrom:null,stanceStart:null,stanceProgress:1,stanceDuration:.54,soldiers:lone?0:army?5:4,soldiersMax:lone?0:army?5:4,alive:true,retired:false,level:0,mutation:null,cooldown:0,cooldown2:0,cooldown3:0,cooldown4:0,attack:.15,heal:1,heading:0,bodyHeading:0,turnFrom:0,turnTo:0,turnProgress:1,turnDuration:.3,moveVelocity:0,combatFaceTime:0,aimHeading:0,route:[],motion:0,flash:0,attackPulse:0,strikeDir:{x:0,z:1},hitCount:0,mainActionCount:0,groupId:army?squadId:null,regimentHalf:army?0:null};
  state.squads.push(s);
  if(army){
-  const second=options?.position?{x:point.x<W-1?point.x+1:point.x-1,z:point.z}:spawnPoint(owner,ownDeployments(owner).length);
+  const second=options?.secondPosition?{x:options.secondPosition.x,z:options.secondPosition.z}:(options?.position?{x:point.x<W-1?point.x+1:point.x-1,z:point.z}:spawnPoint(owner,ownDeployments(owner).length));
   const secondId=nextSquadId();
   state.squads.push({...s,id:secondId,cost:0,regimentHalf:1,x:second.x,z:second.z,
    hp:s.maxHp,maxHp:s.maxHp,route:[],strikeDir:{x:0,z:1},name:s.name+' · Bravo'});

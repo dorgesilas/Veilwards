@@ -388,17 +388,28 @@ function stepFocusMovement(s,dt,input,stats=s){
  const steps=Math.ceil(distance/(useOcc?navOccupancyConfig.substepMax:.24));
  const dx=input.dx/length*distance/steps,dz=input.dz/length*distance/steps;
  let hostileBlocked=false;
+ const hasEnv=!(typeof isFlatBattlefield==='function'&&isFlatBattlefield())&&typeof activeEnvFootprints!=='undefined'&&!!activeEnvFootprints;
  for(let i=0;i<steps;i++){
   const x=Math.round(s.x),z=Math.round(s.z),nx=Math.round(s.x+dx),nz=Math.round(s.z+dz);
   let candX=s.x,candZ=s.z;
-  if(!blocked(nx,nz)&&!blocked(nx,z)&&!blocked(x,nz)){candX=s.x+dx;candZ=s.z+dz;}
-  // Slide along a clear edge without crossing a blocked diagonal corner.
-  else if(nx!==x&&!blocked(nx,z)){candX=s.x+dx;}
-  else if(nz!==z&&!blocked(x,nz)){candZ=s.z+dz;}
-  else{
-   if(nx===x&&!blocked(x,z))candX=s.x+dx;
-   if(nz===z&&!blocked(x,z))candZ=s.z+dz;
+  if(!hasEnv){
+   if(!blocked(nx,nz)&&!blocked(nx,z)&&!blocked(x,nz)){candX=s.x+dx;candZ=s.z+dz;}
+   // Slide along a clear edge without crossing a blocked diagonal corner.
+   else if(nx!==x&&!blocked(nx,z)){candX=s.x+dx;}
+   else if(nz!==z&&!blocked(x,nz)){candZ=s.z+dz;}
+   else{
+    if(nx===x&&!blocked(x,z))candX=s.x+dx;
+    if(nz===z&&!blocked(x,z))candZ=s.z+dz;
+   }
+  }else{
+   // Enforce continuous static footprint collision on direct moves and axis slides,
+   // including when dynamic occupancy is disabled.
+   const diagCornerClear=(nx===x||nz===z)||(!blocked(nx,z)&&!blocked(x,nz));
+   if(diagCornerClear&&navTerrainStepValid(s.x,s.z,s.x+dx,s.z+dz)){candX=s.x+dx;candZ=s.z+dz;}
+   else if(Math.abs(dx)>1e-9&&navTerrainStepValid(s.x,s.z,s.x+dx,s.z)){candX=s.x+dx;}
+   else if(Math.abs(dz)>1e-9&&navTerrainStepValid(s.x,s.z,s.x,s.z+dz)){candZ=s.z+dz;}
   }
+  if(candX===s.x&&candZ===s.z)continue;
   if(!useOcc){s.x=candX;s.z=candZ;continue;}
   const res=navResolvePhysicalStep(stats,s.x,s.z,candX,candZ,stats.id,'ally');
   s.x=res.x;s.z=res.z;

@@ -32,7 +32,7 @@ function createNavigationCacheState(){
  return {
   routeCache:new Map(),
   sharedGoals:new Map(),
-  terrainCache:{grid:null,w:0,h:0,flat:false,obstaclesRef:null,obstaclesSize:-1,version:-1,mapId:null,serial:0}
+  terrainCache:{grid:null,w:0,h:0,flat:false,obstaclesRef:null,obstaclesSize:-1,version:-1,envRef:null,envVer:-1,waterRef:null,waterSize:-1,mapId:null,serial:0}
  };
 }
 const navDefaultCacheState=createNavigationCacheState();
@@ -68,10 +68,16 @@ function syncNavTerrainGrid(){
  const obsRef=typeof obstacles!=='undefined'?obstacles:null;
  const obsSize=obsRef?obsRef.size:-1;
  const ver=typeof navTerrainVersion!=='undefined'?navTerrainVersion:0;
+ const envRef=typeof activeEnvFootprints!=='undefined'?activeEnvFootprints:null;
+ const envVer=typeof envFootprintVersion!=='undefined'?envFootprintVersion:0;
+ const waterRef=typeof activeWaterCells!=='undefined'?activeWaterCells:null;
+ const waterSize=waterRef?waterRef.size:-1;
  const mapId=typeof activeMapId!=='undefined'?activeMapId:'';
  if(navTerrainCache.grid&&navTerrainCache.w===W&&navTerrainCache.h===H&&navTerrainCache.flat===flat&&
     navTerrainCache.obstaclesRef===obsRef&&navTerrainCache.obstaclesSize===obsSize&&
-    navTerrainCache.version===ver&&navTerrainCache.mapId===mapId){
+    navTerrainCache.version===ver&&navTerrainCache.envRef===envRef&&navTerrainCache.envVer===envVer&&
+    navTerrainCache.waterRef===waterRef&&navTerrainCache.waterSize===waterSize&&
+    navTerrainCache.mapId===mapId){
   return navTerrainCache.grid;
  }
  const count=W*H;
@@ -82,7 +88,9 @@ function syncNavTerrainGrid(){
  }
  navTerrainCache.grid=grid;navTerrainCache.w=W;navTerrainCache.h=H;navTerrainCache.flat=flat;
  navTerrainCache.obstaclesRef=obsRef;navTerrainCache.obstaclesSize=obsSize;
- navTerrainCache.version=ver;navTerrainCache.mapId=mapId;navTerrainCache.serial++;
+ navTerrainCache.version=ver;navTerrainCache.envRef=envRef;navTerrainCache.envVer=envVer;
+ navTerrainCache.waterRef=waterRef;navTerrainCache.waterSize=waterSize;
+ navTerrainCache.mapId=mapId;navTerrainCache.serial++;
  navRouteCache.clear();
  navSharedGoals.clear();
  return grid;
@@ -215,6 +223,7 @@ function findPathLegacy(from,target,allowed,diagonal){
  const sx=clamp(Math.round(from.x),0,W-1),sz=clamp(Math.round(from.z),0,H-1),tx=Math.round(target.x),tz=Math.round(target.z);
  const passable=(x,z)=>!blocked(x,z)&&(!allowed||allowed(x,z));
  if(!passable(tx,tz))return [];
+ const envEdges=!(typeof isFlatBattlefield==='function'&&isFlatBattlefield())&&typeof activeEnvFootprints!=='undefined'&&activeEnvFootprints?activeEnvFootprints.edges:null;
  const start=sz*W+sx,goal=tz*W+tx,count=W*H;
  const costs=new Float64Array(count).fill(Infinity),parent=new Int16Array(count).fill(-1),status=new Uint8Array(count),open=[start];
  const heuristic=id=>{const x=Math.abs(id%W-tx),z=Math.abs(Math.floor(id/W)-tz);return diagonal?Math.max(x,z)+NAV_SQRT2_M1*Math.min(x,z):x+z;};
@@ -233,9 +242,10 @@ function findPathLegacy(from,target,allowed,diagonal){
    return route.reverse();
   }
   status[id]=2;const x=id%W,z=Math.floor(id/W);
+  const edgeMask=envEdges?envEdges[id]:0;
   for(let i=0;i<(diagonal?8:4);i++){
    const [dx,dz,cost]=NAVIGATION_STEPS[i],nx=x+dx,nz=z+dz;
-   if(!passable(nx,nz)||(dx&&dz&&(!passable(x+dx,z)||!passable(x,z+dz))))continue;
+   if((edgeMask&(1<<i))||!passable(nx,nz)||(dx&&dz&&(!passable(x+dx,z)||!passable(x,z+dz))))continue;
    const next=nz*W+nx;if(status[next]===2)continue;
    const candidate=costs[id]+cost;if(candidate>=costs[next]-1e-9)continue;
    parent[next]=id;costs[next]=candidate;
@@ -250,6 +260,7 @@ function findPathOptimized(from,target,allowed,diagonal){
  if(tx<0||tz<0||tx>=W||tz>=H)return [];
  const sx=clamp(Math.round(from.x),0,W-1),sz=clamp(Math.round(from.z),0,H-1);
  const grid=syncNavTerrainGrid();
+ const envEdges=!navTerrainCache.flat&&navTerrainCache.envRef?navTerrainCache.envRef.edges:null;
  const start=sz*W+sx,goal=tz*W+tx;
  if(grid[goal]||(allowed&&!allowed(tx,tz)))return [];
  if(start===goal)return [];
@@ -302,11 +313,12 @@ function findPathOptimized(from,target,allowed,diagonal){
    }
    status[id]=2;
    const x=id%W,z=(id/W)|0,baseG=g[id];
+   const edgeMask=envEdges?envEdges[id]:0;
    for(let i=0;i<steps;i++){
     const step=NAVIGATION_STEPS[i],dx=step[0],dz=step[1],nx=x+dx,nz=z+dz;
     if(nx<0||nz<0||nx>=W||nz>=H)continue;
     const next=nz*W+nx;
-    if(grid[next])continue;
+    if(grid[next]||(edgeMask&(1<<i)))continue;
     if(dx&&dz){
      if(grid[z*W+nx]||grid[nz*W+x])continue;
      if(allowed&&(!allowed(nx,z)||!allowed(x,nz)))continue;
@@ -339,13 +351,27 @@ function findPathOptimized(from,target,allowed,diagonal){
   navReleaseSearchBuffer();
  }
 }
+// The path cache is keyed by integer nodes. When an entity starts off-center
+// on an authored environment map, rejoin the rounded node before taking a turn
+// that would cut across a thin static footprint.
+function joinEnvSurveyRoute(from,route){
+ if(!route||!route.length||!from||typeof activeEnvFootprints==='undefined'||!activeEnvFootprints||(typeof isFlatBattlefield==='function'&&isFlatBattlefield()))return route;
+ const p=route[0];
+ if(p&&activeEnvFootprints.hit(from.x,from.z,p.x,p.z)){
+  const x=clamp(Math.round(from.x),0,W-1),z=clamp(Math.round(from.z),0,H-1);
+  if(blocked(x,z)||activeEnvFootprints.hit(from.x,from.z,x,z))return [];
+  if(x!==p.x||z!==p.z)route.unshift({x,z});
+ }
+ return route;
+}
 function findPath(from,target,allowed,diagonal){
- return navOptimizationEnabled?findPathOptimized(from,target,allowed,diagonal):findPathLegacy(from,target,allowed,diagonal);
+ const route=navOptimizationEnabled?findPathOptimized(from,target,allowed,diagonal):findPathLegacy(from,target,allowed,diagonal);
+ return joinEnvSurveyRoute(from,route);
 }
 function move(s,x,z,ignoreMarchGroupKey=null){
  if(!s||!s.alive||blocked(x,z))return false;
  const path=navOccupancyEnabled?findOccupancyRoute(s,{x,z},null,undefined,ignoreMarchGroupKey):pf(s,{x,z});
- if(!path.length&&dist(s,{x,z})>.65){notify('Cannot reach that tile.',1);return false;}
+ if(!path.length&&(dist(s,{x,z})>.65||!navTerrainStepValid(s.x,s.z,x,z))){notify('Cannot reach that tile.',1);return false;}
  s.route=path;s.navBlockedTime=0;s.navRepathStrikes=0;dirty=true;return true;
 }
 // -------- NAV-01B: Physical Occupancy & Local Navigation Awareness --------
@@ -747,6 +773,7 @@ function navTerrainStepValid(fromX,fromZ,toX,toZ){
  const fx=Math.round(fromX),fz=Math.round(fromZ),tx=Math.round(toX),tz=Math.round(toZ);
  if(blocked(tx,tz))return false;
  if(tx!==fx&&tz!==fz&&(blocked(tx,fz)||blocked(fx,tz)))return false;
+ if(!(typeof isFlatBattlefield==='function'&&isFlatBattlefield())&&typeof activeEnvFootprints!=='undefined'&&activeEnvFootprints&&activeEnvFootprints.hit(fromX,fromZ,toX,toZ))return false;
  return true;
 }
 // Layer 3: Final substepped physical movement enforcement.
@@ -758,9 +785,13 @@ function navResolvePhysicalStep(entity,fromX,fromZ,toX,toZ,selfId=entity.id,side
  const rSelf=navFootprintRadius(entity,side);
  const steps=Math.max(1,Math.ceil(totalDist/navOccupancyConfig.substepMax));
  const sdx=dx/steps,sdz=dz/steps;
+ const hasEnv=!(typeof isFlatBattlefield==='function'&&isFlatBattlefield())&&typeof activeEnvFootprints!=='undefined'&&!!activeEnvFootprints;
  let cx=fromX,cz=fromZ,wasBlocked=false,slid=false;
  for(let step=0;step<steps;step++){
   const candX=cx+sdx,candZ=cz+sdz;
+  if(hasEnv&&!navTerrainStepValid(cx,cz,candX,candZ)){
+   wasBlocked=true;break;
+  }
   const hit=navPointHostileBlocker(candX,candZ,cx,cz,rSelf,side);
   if(!hit){
    cx=candX;cz=candZ;continue;
@@ -784,7 +815,7 @@ function navResolvePhysicalStep(entity,fromX,fromZ,toX,toZ,selfId=entity.id,side
    const stepLen=Math.hypot(sdx,sdz);
    const frac=clamp(gap/stepLen,0,1);
    const stopX=cx+sdx*frac,stopZ=cz+sdz*frac;
-   if(!navPointHostileBlocker(stopX,stopZ,cx,cz,rSelf,side)){cx=stopX;cz=stopZ;}
+   if((!hasEnv||navTerrainStepValid(cx,cz,stopX,stopZ))&&!navPointHostileBlocker(stopX,stopZ,cx,cz,rSelf,side)){cx=stopX;cz=stopZ;}
   }
   break;
  }
@@ -865,6 +896,7 @@ function findLocalOccupancyPath(entity,target,allowed,diagonal,side,rSelf,allyCo
  const tx=Math.round(target.x),tz=Math.round(target.z);
  if(tx<0||tz<0||tx>=W||tz>=H)return null;
  const grid=syncNavTerrainGrid();
+ const envEdges=!navTerrainCache.flat&&navTerrainCache.envRef?navTerrainCache.envRef.edges:null;
  const start=sz*W+sx,goal=tz*W+tx;
  if(grid[goal]||(allowed&&!allowed(tx,tz))||start===goal)return null;
  const margin=navOccupancyConfig.localDetourRadius;
@@ -890,12 +922,13 @@ function findLocalOccupancyPath(entity,target,allowed,diagonal,side,rSelf,allyCo
    }
    status[id]=2;
    const x=id%W,z=(id/W)|0,baseG=g[id];
+   const edgeMask=envEdges?envEdges[id]:0;
    const pid=parent[id],pdx=pid>=0?x-(pid%W):0,pdz=pid>=0?z-((pid/W)|0):0;
    for(let i=0;i<steps;i++){
     const step=NAVIGATION_STEPS[i],dx=step[0],dz=step[1],nx=x+dx,nz=z+dz;
     if(nx<minX||nz<minZ||nx>maxX||nz>maxZ)continue;
     const next=nz*W+nx;
-    if(grid[next])continue;
+    if(grid[next]||(edgeMask&(1<<i)))continue;
     if(dx&&dz){
      if(grid[z*W+nx]||grid[nz*W+x])continue;
      if(allowed&&(!allowed(nx,z)||!allowed(x,nz)))continue;
@@ -947,10 +980,13 @@ function findOccupancyRoute(entity,target,allowed=null,diagonal=net.mode!=='gues
  const turnBias=clamp((profile?.turn||.35)*1.2,.25,.85);
  const detour=findLocalOccupancyPath(entity,target,allowed,diagonal,side,rSelf,allyCostMult,true,turnBias,effectiveIgnore);
  if(detour){
-  if(hitsHostile)return detour.route;
-  const baseTime=navEstimateRouteTime(entity,base,side,rSelf,penalty,maxSpeed,profile,effectiveIgnore);
-  const detourTime=navEstimateRouteTime(entity,detour.route,side,rSelf,penalty,maxSpeed,profile,effectiveIgnore);
-  if(detourTime<baseTime-.15)return detour.route;
+  const safeDetour=joinEnvSurveyRoute(entity,detour.route);
+  if(safeDetour.length){
+   if(hitsHostile)return safeDetour;
+   const baseTime=navEstimateRouteTime(entity,base,side,rSelf,penalty,maxSpeed,profile,effectiveIgnore);
+   const detourTime=navEstimateRouteTime(entity,safeDetour,side,rSelf,penalty,maxSpeed,profile,effectiveIgnore);
+   if(detourTime<baseTime-.15)return safeDetour;
+  }
  }
  return base;
 }
@@ -975,9 +1011,10 @@ function navHandleHostileBlock(s,dt){
  navTelemetry.controlledRepaths++;
  const detour=findLocalOccupancyPath(s,finalGoal,allowed,net.mode!=='guest'||net.navigationVersion>=2,side,rSelf,1/Math.max(.05,1-navAlliedPenalty(s,side)),true);
  if(detour&&detour.route.length){
-  const cur=s.route[0],alt=detour.route[0];
-  if(!cur||alt.x!==cur.x||alt.z!==cur.z){
-   s.route=detour.route;
+  const safeDetour=joinEnvSurveyRoute(s,detour.route);
+  const cur=s.route[0],alt=safeDetour[0];
+  if(alt&&(!cur||alt.x!==cur.x||alt.z!==cur.z)){
+   s.route=safeDetour;
    s.navBlockedTime=0;
   }
  }
@@ -1009,7 +1046,7 @@ function stepMarchRoute(s,dt,profile,maxSpeed,rollingEnd=false){
   return;
  }
  const distance=Math.hypot(next.x-s.x,next.z-s.z);
- if(distance<.025){s.x=next.x;s.z=next.z;s.route.shift();if(!s.route.length&&s.marchGroup?.kind==='move')clearSquadMarchGroup(s);s.navBlockedTime=0;s.navRepathStrikes=0;return;}
+ if(distance<.025&&navTerrainStepValid(s.x,s.z,next.x,next.z)){s.x=next.x;s.z=next.z;s.route.shift();if(!s.route.length&&s.marchGroup?.kind==='move')clearSquadMarchGroup(s);s.navBlockedTime=0;s.navRepathStrikes=0;return;}
  const desired=Math.atan2(next.x-s.x,next.z-s.z);
  // Start a new maneuver only for an actual tile-direction change.
  if(Math.abs(angleDelta(s.turnTo??s.heading??0,desired))>.34){
@@ -1044,6 +1081,7 @@ function stepMarchRoute(s,dt,profile,maxSpeed,rollingEnd=false){
  const targetX=reached?next.x:s.x+(next.x-s.x)/distance*step;
  const targetZ=reached?next.z:s.z+(next.z-s.z)/distance*step;
  if(!navOccupancyEnabled){
+  if(!navTerrainStepValid(s.x,s.z,targetX,targetZ)){s.moveVelocity=0;return;}
   if(reached){s.x=next.x;s.z=next.z;s.route.shift();if(!s.route.length&&s.marchGroup?.kind==='move')clearSquadMarchGroup(s);}
   else{s.x=targetX;s.z=targetZ;}
   return;
@@ -1060,7 +1098,7 @@ function stepMarchRoute(s,dt,profile,maxSpeed,rollingEnd=false){
    // If sliding carried the unit past an intermediate waypoint, advance smoothly.
    if(s.route.length>1){
     const after=s.route[1];
-    if(Math.hypot(after.x-s.x,after.z-s.z)<Math.hypot(after.x-next.x,after.z-next.z))s.route.shift();
+    if(navTerrainStepValid(s.x,s.z,after.x,after.z)&&Math.hypot(after.x-s.x,after.z-s.z)<Math.hypot(after.x-next.x,after.z-next.z))s.route.shift();
    }
    s.navBlockedTime=Math.max(0,(s.navBlockedTime||0)-dt*.5);
   }else{

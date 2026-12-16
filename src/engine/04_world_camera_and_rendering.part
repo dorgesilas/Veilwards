@@ -657,24 +657,76 @@ function pickTile(p){let best=null,minY=-Infinity;for(let z=0;z<H;z++)for(let x=
 // eligible tile descriptors and derives capacity from their actual material groups.
 const terrainRenderLayouts=new Map();
 let terrainBatches=null,terrainBatchLayout=null,terrainBatchingEnabled=true;
-function buildTerrainRenderLayout({width,height,heightAt,isRaised,positionAt,training}){
+function buildTerrainRenderLayout({width,height,heightAt,isRaised,positionAt,training,envData,waterCells}){
  const tiles=[];
  for(let z=0;z<height;z++)for(let x=0;x<width;x++){
   const top=heightAt(x,z),high=!training&&isRaised(x,z);
-  const color=high?['#6e8290','#607784','#79909d'][(x*3+z)%3]:GROUND_TILE_COLORS[(x+z)%2];
+  const water=!training&&!!waterCells&&waterCells.has(`${x},${z}`);
+  let color;
+  if(high)color=['#6e8290','#607784','#79909d'][(x*3+z)%3];
+  else if(water)color=['#3d768e','#366b82'][(x+z)%2];
+  else if(envData&&!training){
+   // Simplified P01 debug ground distinguishing sandy foreshore, middle terrace, and inland upland.
+   if(x<=6)color=['#cbb686','#d6c192'][(x+z)%2];
+   else if(x<=22)color=['#a4ad7c','#9ba573'][(x+z)%2];
+   else color=['#8a9b6e','#819366'][(x+z)%2];
+  }else color=GROUND_TILE_COLORS[(x+z)%2];
   const [px,,pz]=positionAt(x,0,z);
-  tiles.push({x,z,px,pz,top,high,color,detail:!training&&(x*4+z*9)%13===4,
-   batchable:!high&&top+1.2>0&&top+1.2<=TERRAIN_SHADOW_CASTER_HEIGHT});
+  tiles.push({x,z,px,pz,top,high,water,color,detail:!training&&!water&&!envData&&(x*4+z*9)%13===4,
+   batchable:!high&&!water&&top+1.2>0&&top+1.2<=TERRAIN_SHADOW_CASTER_HEIGHT});
  }
  return {tiles,ordinary:tiles.filter(tile=>tile.batchable),details:tiles.filter(tile=>!tile.batchable||tile.detail)};
 }
 function terrainRenderLayout(training){
- const key=`${activeMapId}:${training?1:0}`;
+ const envId=typeof activeEnvData!=='undefined'&&activeEnvData?`${activeEnvData.id}:${typeof envFootprintVersion!=='undefined'?envFootprintVersion:0}`:'0';
+ const key=`${activeMapId}:${training?1:0}:${envId}`;
  if(!terrainRenderLayouts.has(key)){
   terrainRenderLayouts.set(key,buildTerrainRenderLayout({width:W,height:H,heightAt:terrain,
-   isRaised:(x,z)=>obstacles.has(`${x},${z}`),positionAt:world,training}));
+   isRaised:(x,z)=>obstacles.has(`${x},${z}`),positionAt:world,training,
+   envData:typeof activeEnvData!=='undefined'?activeEnvData:null,
+   waterCells:typeof activeWaterCells!=='undefined'?activeWaterCells:null}));
  }
  return terrainRenderLayouts.get(key);
+}
+function drawAuthoredEnvDebugSolids(){
+ if(isFlatBattlefield()||typeof activeEnvFootprints==='undefined'||!activeEnvFootprints)return;
+ const env=activeEnvFootprints,data=typeof activeEnvData!=='undefined'?activeEnvData:null;
+ // Non-walkable coastal surf band outside playable west boundary (unpickable cosmetic water boundary).
+ if(data?.coastalWaterBand&&data.coastalWaterBand.side==='west'){
+  const [cx,,cz]=world(-2.25,0,(H-1)/2);
+  draw(cube,cx,-0.68,cz,3.5,1.18,H+.6,'#3d768e');
+  const [sx,,sz]=world(-0.72,0,(H-1)/2);
+  draw(cube,sx,-0.07,sz,.44,.04,H+.4,'#8fc5b4');
+ }
+ // Solid architectural foundations drawn directly from the authoritative rotated boxes (passable gate gaps stay open).
+ for(const siteShapes of env.sites||[]){
+  for(const o of siteShapes){
+   const [wx,,wz]=world(o.x,0,o.z);
+   const gy=terrain(o.x,o.z);
+   const rot=Math.atan2(o.d,o.c);
+   const isTower=o.kind==='tower-foot';
+   const isGate=o.kind==='arch'||o.kind==='wide-arch'||o.kind==='gate-flank'||o.kind==='gate-stump';
+   const isWall=o.kind==='curtain'||o.kind==='breach'||o.kind==='terminal'||o.kind==='broken-post'||o.kind==='elbow'||o.kind==='pier';
+   const h=isTower?1.65:isGate?1.35:isWall?.95:1.15;
+   const col=isTower?'#7b7772':isGate?'#b59e78':isWall?'#8b8982':'#a48766';
+   draw(cube,wx,gy+h/2,wz,o.a*2,h,o.b*2,col,rot);
+   draw(cube,wx,gy+h+.025,wz,o.a*2.04,.05,o.b*2.04,isGate?'#d8c7a3':'#c3baab',rot);
+  }
+ }
+ // Solid natural footprints (trunks & boulders) drawn directly from authoritative circles — always visible at all quality tiers.
+ for(const p of env.plants||[]){
+  const [wx,,wz]=world(p.x,0,p.z);
+  const gy=terrain(p.x,p.z);
+  if(p.kind==='trunk'){
+   const d=Math.max(.18,p.r*2);
+   draw(cube,wx,gy+.62,wz,d*.88,1.24,d*.88,'#69472c',(p.x*1.1+p.z*.7)%3.14);
+   // Small elevated canopy indicator so trunks are immediately legible as trees without hiding the true collision circle.
+   draw(cone,wx,gy+1.52,wz,Math.max(.55,p.s*.72),.95,Math.max(.55,p.s*.72),'#4d7849');
+  }else{
+   const d=Math.max(.36,p.r*1.9);
+   draw(ball,wx,gy+d*.38,wz,d,d*.76,d,'#7e8583',(p.x*1.7+p.z*.9)%3.14);
+  }
+ }
 }
 function createOrdinaryTerrainBatches(tiles){
  const byColor=new Map(),batches=[],matrix=new THREE.Matrix4();
@@ -749,7 +801,7 @@ function drawTerrain(shadowVariant,layout=terrainRenderLayout(isFlatBattlefield(
  if(building)terrainBatches=createOrdinaryTerrainBatches(layout.ordinary);
  const receivers=shadowsEnabled&&shadowVariant!=='receiver-overlays-off';
  const updated=terrainBatches?.update(batched,receivers,state.terrainImpacts?.length?tileCompressionAt:null)??0;
- for(const {x,z,px,pz,top,high,color,detail,batchable} of batched?layout.details:layout.tiles){
+ for(const {x,z,px,pz,top,high,water,color,detail,batchable} of batched?layout.details:layout.tiles){
   const opacity=high?terrainViewOpacity(x,z):1;
   // Only the visual top compresses. The column bottom and collision height stay fixed.
   const visualTop=top-(high?0:tileCompressionAt(x,z));
@@ -763,6 +815,7 @@ function drawTerrain(shadowVariant,layout=terrainRenderLayout(isFlatBattlefield(
    draw(cube,px-.24,visualTop+.024,pz+.22,.15,.045,.11,'#6a8a81');
   }
  }
+ drawAuthoredEnvDebugSolids();
  ordinaryTerrainFrame.tiles=layout.ordinary.length;
  ordinaryTerrainFrame.instances=batched?terrainBatches.count:0;
  ordinaryTerrainFrame.capacity=terrainBatches?.count??0;

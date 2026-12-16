@@ -439,13 +439,13 @@ test('CAM-ARCH-01-C01 Chromium WebRTC Co-op: shared battlefield party travel, Gu
  ]);
 
  // 5) CA-02 Shared Party Extraction: Guest alone inside inner circle while Host is away -> Host sees blocker "P1", travel disabled on BOTH!
- await hostPage.evaluate(() => window.__coopProbe.hostPositionOwnerAt(1, 'beachhead', 37, 10));
+ await hostPage.evaluate(() => window.__coopProbe.hostPositionOwnerAt(1, 'beachhead', 35, 11));
  await hostPage.waitForFunction(() => document.getElementById('campaignPanel')?.textContent?.includes('Waiting on: P1'), null, { timeout: 10000 });
  assert.equal(await hostPage.evaluate(() => document.querySelector('#campaignPanel button[data-travel-target="wilderness_a"]')?.disabled), true, 'Host travel blocked while Host armies outside rally');
  assert.equal(await guestPage.evaluate(() => document.querySelector('#campaignPanel button[data-travel-target="wilderness_a"]')?.disabled), true, 'Guest travel always disabled (host-only)');
 
- // Host moves into outer rally zone (33.5, 10 — outside inner circle 2.2, inside rally 5.5) while Guest stays in inner circle -> Host travel enables!
- await hostPage.evaluate(() => window.__coopProbe.hostPositionOwnerAt(0, 'beachhead', 33.5, 10));
+ // Host moves into outer rally zone (31.5, 11 — outside inner circle 2.2, inside rally 5.5) while Guest stays in inner circle -> Host travel enables!
+ await hostPage.evaluate(() => window.__coopProbe.hostPositionOwnerAt(0, 'beachhead', 31.5, 11));
  await hostPage.waitForFunction(() => {
   const btn = document.querySelector('#campaignPanel button[data-travel-target="wilderness_a"]');
   return btn && !btn.disabled;
