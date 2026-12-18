@@ -416,7 +416,7 @@ test('1. Desktop Solo (1280x720): Top-Left HUD, Contextual Action Bar, Immediate
   assert.equal(postDraft.legacyHudHidden, true, 'Legacy top HUD hidden in normal Campaign');
   assert.equal(postDraft.objTrackerHidden, true, 'Legacy #objectiveTracker hidden in normal Campaign');
   assert.equal(postDraft.devPanelHidden, true, 'Legacy developer #campaignPanel hidden in normal Campaign');
-  assert.ok(postDraft.brandText.includes('◇') && postDraft.brandText.includes('ENV-INT-01-P01-C01'), `Expected ◇ + ENV-INT-01-P01-C01, got: ${postDraft.brandText}`);
+  assert.ok(postDraft.brandText.includes('◇') && postDraft.brandText.includes('ENV-INT-01-P02-C01'), `Expected ◇ + ENV-INT-01-P02-C01, got: ${postDraft.brandText}`);
   assert.ok(!postDraft.topHudText.toLowerCase().includes('beachhead'), `Top-left HUD must not display persistent battlefield name: ${postDraft.topHudText}`);
   assert.ok(postDraft.flagCount >= 1 && postDraft.exitCount >= 2, 'Data-driven circular flag and exit shortcuts rendered');
 
@@ -1004,7 +1004,7 @@ test('5. HUD-STATE-01-C01 Desktop (1280x720) & Compact/Mobile (844x390) Army Car
   const noSampleLog = await dPage.evaluate(() => window.__VEILWARDS_DEV__.exportBackgroundPerformanceLog());
   assert.equal(noSampleLog.hasSample, false);
   assert.equal(noSampleLog.sampleStatus, 'no-sample');
-  assert.equal(noSampleLog.build.buildId, 'ENV-INT-01-P01-C01');
+  assert.equal(noSampleLog.build.buildId, 'ENV-INT-01-P02-C01');
 
   // Run real Worker background sample (synthetic visibilitychange in headless Chromium) and export log via UI button
   await dPage.evaluate(() => window.__progProbe.setSyntheticHidden(true));
@@ -1023,7 +1023,7 @@ test('5. HUD-STATE-01-C01 Desktop (1280x720) & Compact/Mobile (844x390) Army Car
   const downloadedJson = JSON.parse(await readFile(dlPath, 'utf8'));
   assert.equal(downloadedJson.hasSample, true);
   assert.equal(downloadedJson.sampleStatus, 'sampled');
-  assert.equal(downloadedJson.build.buildId, 'ENV-INT-01-P01-C01');
+  assert.equal(downloadedJson.build.buildId, 'ENV-INT-01-P02-C01');
   assert.equal(downloadedJson.scheduler.lastActiveMode, 'worker');
   assert.ok(downloadedJson.timing.ticks >= 5, `Expected >= 5 background ticks, got ${downloadedJson.timing.ticks}`);
   assert.ok(downloadedJson.timing.simTimeAdvancedSec > 0.4);

@@ -1,19 +1,22 @@
 """Build the current Veilwards Solo and multiplayer distributions."""
 
+import hashlib
 import io
 import json
 import os
 from pathlib import Path
 import re
+import struct
 import subprocess
 import sys
+from base64 import b64encode
 from tempfile import TemporaryDirectory
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 
 ROOT = Path(__file__).resolve().parent
 BUILD_ID = "v4.49"
-EXPERIMENTAL_BUILD_ID = "ENV-INT-01-P01-C01"
+EXPERIMENTAL_BUILD_ID = "ENV-INT-01-P02-C01"
 ENGINE_ORDER = (
     "01_scene_assets_and_unit_meshes.part",
     "02_terrain_state_draft_and_shop.part",
@@ -36,6 +39,44 @@ ENGINE_ORDER = (
     "08_game_loop_and_boot.part",
 )
 ZIP_TIMESTAMP = (2026, 11, 12, 0, 0, 0)
+BEACHHEAD_NATURE_MODELS = ("grove", "rock0", "rock1", "rock2", "bush")
+BEACHHEAD_NATURE_TIERS = ("low", "medium", "high")
+
+
+def pack_beachhead_nature(source):
+    """Pack ONLY the SHA-256-verified production Beachhead nature GLBs (low/medium/high)."""
+    library = source / "env" / "beachhead" / "nature"
+    manifest_path = library / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    buffers = {}
+    for name in BEACHHEAD_NATURE_MODELS:
+        levels = manifest.get("variants", {}).get(name)
+        if not levels:
+            raise ValueError(f"Missing Beachhead nature variant {name!r} in {manifest_path}")
+        buffers[name] = {}
+        for tier in BEACHHEAD_NATURE_TIERS:
+            meta = levels.get(tier)
+            if not meta:
+                raise ValueError(f"Missing tier {tier!r} for Beachhead nature variant {name!r}")
+            raw = (library / meta["file"]).read_bytes()
+            if hashlib.sha256(raw).hexdigest() != meta["sha256"]:
+                raise ValueError(f"SHA-256 mismatch for Beachhead nature asset {meta['file']}")
+            length = struct.unpack_from("<I", raw, 12)[0]
+            doc = json.loads(raw[20 : 20 + length])
+            data = raw[28 + length :]
+            count = doc["accessors"][0]["count"]
+            if count != meta["triangles"] * 3 or len(data) != count * 40 or doc.get("textures"):
+                raise ValueError(f"Unexpected GLB buffer layout in {meta['file']}")
+            if name.startswith("bush") and count > 850 * 3:
+                raise ValueError(f"Unsimplified bush geometry forbidden in {meta['file']}")
+            start = doc["bufferViews"][2]["byteOffset"]
+            colors = bytes(
+                round(min(max(x, 0.0), 1.0) * 255)
+                for j in range(0, count, 3)
+                for x in struct.unpack_from("<fff", data, start + j * 16)
+            )
+            buffers[name][tier] = [b64encode(data[: count * 12]).decode("ascii"), b64encode(colors).decode("ascii")]
+    return "const ENV_BEACHHEAD_NATURE_PACK=" + json.dumps(buffers, separators=(",", ":")) + ";\n"
 
 
 def source_revision(root):
@@ -68,7 +109,13 @@ def render(source):
             f"Unexpected: {sorted(actual - expected)}."
         )
     js = "".join((engine / name).read_text(encoding="utf-8") for name in ENGINE_ORDER)
-    js = "const BENCHMARK_BUILD=" + json.dumps(source_revision(source.parent), separators=(",", ":")) + ";\n" + js
+    js = (
+        "const BENCHMARK_BUILD="
+        + json.dumps(source_revision(source.parent), separators=(",", ":"))
+        + ";\n"
+        + pack_beachhead_nature(source)
+        + js
+    )
     template = (source / "index.template.html").read_text(encoding="utf-8")
     if template.count("{{INLINE_CSS}}") != 1:
         raise ValueError("Expected one {{INLINE_CSS}} insertion point in index.template.html.")

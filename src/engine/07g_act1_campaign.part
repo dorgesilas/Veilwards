@@ -5560,6 +5560,7 @@ function cleanupAct1Campaign(){
   if(typeof activeWaterCells!=='undefined')activeWaterCells=null;
   if(typeof envFootprintVersion!=='undefined')envFootprintVersion=0;
  }
+ if(typeof disposeEnvPresentation==='function')disposeEnvPresentation();
  if(typeof installNavigationCacheState==='function')installNavigationCacheState();
  if(typeof invalidateNavigationCache==='function')invalidateNavigationCache();
  if(typeof clearNavSpatialGrid==='function')clearNavSpatialGrid();
@@ -5589,13 +5590,14 @@ function drawAct1CampaignMeshes(){
  const ctx=act1Campaign.nodeContexts.get(state.campaignNodeId);
  if(!ctx)return;
  const t=state.time||0;
+ const campSurfaceY=(x,z)=>typeof visibleHeight==='function'?visibleHeight(x,z):terrain(x,z);
  // Extraction beacon pylons
  for(const ex of ctx.extractions){
   const isDeparture=ex.kind==='act-departure';
   const locked=isDeparture&&!act1Campaign.actComplete;
   const col=locked?'#7a828f':isDeparture?'#f4d274':'#6fd6f0';
   const [wx,,wz]=world(ex.x,0,ex.z);
-  const gy=terrain(ex.x,ex.z);
+  const gy=campSurfaceY(ex.x,ex.z);
   draw(cube,wx-.65,gy+.42,wz,.16,.84,.16,col);
   draw(cube,wx+.65,gy+.42,wz,.16,.84,.16,col);
   draw(cube,wx,gy+.88,wz,1.45,.12,.14,col);
@@ -5603,7 +5605,7 @@ function drawAct1CampaignMeshes(){
  // Field Medical & Military Camps
  for(const c of ctx.camps){
   const [wx,,wz]=world(c.x,0,c.z);
-  const gy=terrain(c.x,c.z);
+  const gy=campSurfaceY(c.x,c.z);
   if(c.kind==='medical'){
    draw(cube,wx,gy+.28,wz,.78,.52,.64,'#e4f2eb');
    draw(cube,wx,gy+.58,wz,.42,.08,.12,'#58cf93');
@@ -5620,7 +5622,7 @@ function drawAct1CampaignMeshes(){
   const visibleLocal=isCampaignNormalMode()?(!!entry&&!entry.claimedBy.has(net.slot)):!p.collected;
   if(!visibleLocal)continue;
   const [wx,,wz]=world(p.x,0,p.z);
-  const gy=terrain(p.x,p.z);
+  const gy=campSurfaceY(p.x,p.z);
   const bob=Math.sin(t*3.2)*.08;
   draw(cube,wx,gy+.34+bob,wz,.58,.44,.44,'#f0c455');
   draw(cube,wx,gy+.58+bob,wz,.62,.10,.48,'#fff0b5');
@@ -5629,13 +5631,14 @@ function drawAct1CampaignMeshes(){
 
 function drawCampaignGroundRing(cx,cz,radius,color,strokeAlpha,fillAlpha,dashed=false){
  if(!fxCtx)return;
+ const campSurfaceY=(x,z)=>typeof visibleHeight==='function'?visibleHeight(x,z):terrain(x,z);
  const segs=36;
  fxCtx.save();
  fxCtx.beginPath();
  for(let i=0;i<=segs;i++){
   const a=(i/segs)*Math.PI*2;
   const gx=cx+Math.cos(a)*radius,gz=cz+Math.sin(a)*radius;
-  const p=project(gx,terrain(gx,gz)+.06,gz);
+  const p=project(gx,campSurfaceY(gx,gz)+.06,gz);
   if(i===0)fxCtx.moveTo(p.x,p.y);else fxCtx.lineTo(p.x,p.y);
  }
  fxCtx.closePath();
@@ -5650,7 +5653,8 @@ function drawCampaignGroundRing(cx,cz,radius,color,strokeAlpha,fillAlpha,dashed=
 
 function drawCampaignLabel(x,z,yOff,text,color,scale=1){
  if(!fxCtx)return;
- const p=project(x,terrain(x,z)+yOff,z);
+ const campSurfaceY=(vx,vz)=>typeof visibleHeight==='function'?visibleHeight(vx,vz):terrain(vx,vz);
+ const p=project(x,campSurfaceY(x,z)+yOff,z);
  fxCtx.save();
  fxCtx.font=`700 ${Math.round(11*scale)}px system-ui,sans-serif`;
  fxCtx.textAlign='center';
@@ -5717,59 +5721,81 @@ let envDebugOverlay=(()=>{try{return typeof location!=='undefined'&&new URLSearc
 function setEnvDebugOverlay(on){envDebugOverlay=!!on;dirty=true;}
 function drawAct1EnvDebugOverlay(ctx,scale=1){
  if(!fxCtx||!ctx?.spec?.authoredLayout)return;
- const layout=ctx.spec.authoredLayout;
  const showDetailed=!!envDebugOverlay||(typeof window!=='undefined'&&!!window.VEILWARDS_ENV_DEBUG);
+ // Strictly opt-in in P02: normal gameplay renders finished ENV visuals without debug band lines or solids.
+ if(!showDetailed)return;
+ const layout=ctx.spec.authoredLayout;
+ const campSurfaceY=(x,z)=>typeof visibleHeight==='function'?visibleHeight(x,z):terrain(x,z);
  const drawBandLine=(xVal,color,label)=>{
   fxCtx.save();
   fxCtx.beginPath();
   for(let z=0;z<=H-1;z++){
-   const p=project(xVal,terrain(clamp(xVal,0,W-1),z)+.08,z);
+   const p=project(xVal,campSurfaceY(clamp(xVal,0,W-1),z)+.08,z);
    if(z===0)fxCtx.moveTo(p.x,p.y);else fxCtx.lineTo(p.x,p.y);
   }
   fxCtx.strokeStyle=color;
-  fxCtx.globalAlpha=showDetailed?.72:.28;
-  fxCtx.lineWidth=showDetailed?1.8:1.1;
+  fxCtx.globalAlpha=.78;
+  fxCtx.lineWidth=1.8;
   fxCtx.setLineDash([6,5]);
   fxCtx.stroke();
   fxCtx.restore();
-  if(showDetailed&&label)drawCampaignLabel(xVal,1.2,.45,label,color,scale*.9);
+  if(label)drawCampaignLabel(xVal,1.2,.45,label,color,scale*.9);
  };
  const b=layout.bounds,span=b.maxX-b.minX;
  const x10=b.minX+span*(layout.bands?.initialDeploymentMaxP??0.10);
  const x20=b.minX+span*(layout.bands?.startingFacilitiesMaxP??0.20);
  const x80=b.minX+span*(layout.bands?.forwardExtractionMinP??0.80);
- // Always show subtle 10% deployment edge cue on Beachhead P01; show full bands/edges/slots when envDebugOverlay is on.
  drawBandLine(x10,'#6fd6f0','10% Deploy');
- if(!showDetailed)return;
  drawBandLine(x20,'#f0ba67','20% Facilities');
  drawBandLine(x80,'#6df2a7','80% Extraction');
  for(const sl of layout.deployment?.slots||[]){
-  drawCampaignGroundRing(sl.x,sl.z,.44,'#6fd6f0',.55,.08,false);
+  drawCampaignGroundRing(sl.x,sl.z,.44,'#6fd6f0',.6,.10,false);
  }
  if(layout.recovery?.returnStagingAnchor){
   const rs=layout.recovery.returnStagingAnchor;
-  drawCampaignGroundRing(rs.x,rs.z,1.2,'#b89cff',.7,.08,true);
+  drawCampaignGroundRing(rs.x,rs.z,1.2,'#b89cff',.72,.08,true);
   drawCampaignLabel(rs.x,rs.z,.95,'Return Staging','#cbb6ff',scale*.9);
  }
- if(typeof activeEnvFootprints!=='undefined'&&activeEnvFootprints?.edges){
-  const steps=NAVIGATION_STEPS,edges=activeEnvFootprints.edges;
+ if(typeof activeEnvFootprints!=='undefined'&&activeEnvFootprints){
+  // Solid architectural footprint outlines (21 rotated boxes) & natural footprint circles (13 trunks + 3 boulders)
   fxCtx.save();
-  fxCtx.strokeStyle='#ff6b6b';
-  fxCtx.globalAlpha=.42;
-  fxCtx.lineWidth=1.2;
-  for(let z=0;z<H;z++)for(let x=0;x<W;x++){
-   const mask=edges[z*W+x];
-   if(!mask)continue;
-   const p0=project(x,terrain(x,z)+.08,z);
-   for(let i=0;i<steps.length;i++){
-    if(!(mask&(1<<i)))continue;
-    const nx=x+steps[i][0],nz=z+steps[i][1];
-    if(nx<0||nz<0||nx>=W||nz>=H)continue;
-    const p1=project((x+nx)/2,terrain(x,z)+.08,(z+nz)/2);
-    fxCtx.beginPath();fxCtx.moveTo(p0.x,p0.y);fxCtx.lineTo(p1.x,p1.y);fxCtx.stroke();
+  for(const siteShapes of activeEnvFootprints.sites||[]){
+   for(const o of siteShapes){
+    const corners=[[-o.a,-o.b],[o.a,-o.b],[o.a,o.b],[-o.a,o.b]].map(([lx,lz])=>{
+     const wx=o.x+o.c*lx+o.d*lz,wz=o.z-o.d*lx+o.c*lz;
+     return project(wx,campSurfaceY(clamp(wx,0,W-1),clamp(wz,0,H-1))+.09,wz);
+    });
+    fxCtx.beginPath();
+    corners.forEach((pt,idx)=>idx?fxCtx.lineTo(pt.x,pt.y):fxCtx.moveTo(pt.x,pt.y));
+    fxCtx.closePath();
+    fxCtx.fillStyle='rgba(255,168,76,0.20)';fxCtx.fill();
+    fxCtx.strokeStyle='rgba(255,186,92,0.88)';fxCtx.lineWidth=1.5;fxCtx.stroke();
    }
   }
+  for(const p of activeEnvFootprints.plants||[]){
+   drawCampaignGroundRing(p.x,p.z,p.r,p.kind==='trunk'?'#7df58a':'#d4dce0',.85,.18,false);
+  }
   fxCtx.restore();
+  if(activeEnvFootprints.edges){
+   const steps=NAVIGATION_STEPS,edges=activeEnvFootprints.edges;
+   fxCtx.save();
+   fxCtx.strokeStyle='#ff6b6b';
+   fxCtx.globalAlpha=.46;
+   fxCtx.lineWidth=1.2;
+   for(let z=0;z<H;z++)for(let x=0;x<W;x++){
+    const mask=edges[z*W+x];
+    if(!mask)continue;
+    const p0=project(x,campSurfaceY(x,z)+.08,z);
+    for(let i=0;i<steps.length;i++){
+     if(!(mask&(1<<i)))continue;
+     const nx=x+steps[i][0],nz=z+steps[i][1];
+     if(nx<0||nz<0||nx>=W||nz>=H)continue;
+     const p1=project((x+nx)/2,campSurfaceY(x,z)+.08,(z+nz)/2);
+     fxCtx.beginPath();fxCtx.moveTo(p0.x,p0.y);fxCtx.lineTo(p1.x,p1.y);fxCtx.stroke();
+    }
+   }
+   fxCtx.restore();
+  }
  }
  for(const s of layout.field?.sites||[]){
   if(s.type==='gate')drawCampaignLabel(s.x,s.z,1.6,`⇢ ${s.label} (OPEN)`,'#d8c7a3',scale*.88);
@@ -5822,7 +5848,7 @@ function renderCampaignTopHud(){
    hud.addEventListener?.(ev,stopEvt,{passive:ev==='touchstart'});
   }
  }
- const buildId=(typeof BENCHMARK_BUILD!=='undefined'&&BENCHMARK_BUILD?.buildId)?BENCHMARK_BUILD.buildId:'ENV-INT-01-P01-C01';
+ const buildId=(typeof BENCHMARK_BUILD!=='undefined'&&BENCHMARK_BUILD?.buildId)?BENCHMARK_BUILD.buildId:'ENV-INT-01-P02-C01';
  const pc=state.pointControl;
  const isCrystal=!pc?.objectives?.length||pc.objectiveType==='crystal';
  const objSnap=isCrystal

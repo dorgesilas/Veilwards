@@ -243,7 +243,7 @@ function buildBackgroundPerformanceLog(){
   schema:'veilwards-background-performance-log-v1',
   exportedAt:new Date().toISOString(),
   build:{
-   buildId:(typeof BENCHMARK_BUILD!=='undefined'&&BENCHMARK_BUILD?.buildId)?BENCHMARK_BUILD.buildId:'ENV-INT-01-P01-C01',
+   buildId:(typeof BENCHMARK_BUILD!=='undefined'&&BENCHMARK_BUILD?.buildId)?BENCHMARK_BUILD.buildId:'ENV-INT-01-P02-C01',
    buildMode:BUILD_MODE,
    protocol:typeof PROTOCOL==='number'?PROTOCOL:438,
    wireVersion:10,
@@ -702,6 +702,8 @@ window.__VEILWARDS_DEV__={read:()=>state,selection:()=>({ids:selectedCommandable
  setIndividualAnimationMode:mode=>setIndividualAnimationMode(mode),
  backgroundScheduler:()=>({active:bgSim.active,mode:bgSim.mode,workerFailed:bgSim.workerFailed,stats:{...bgSim.stats}}),
  exportBackgroundPerformanceLog:()=>buildBackgroundPerformanceLog(),
+ envPresentation:()=>typeof envPresentationStats==='function'?envPresentationStats():null,
+ setEnvDebugOverlay:on=>typeof setEnvDebugOverlay==='function'?setEnvDebugOverlay(on):undefined,
  benchmark:benchmarkDev};
 function blockStoppedSessionInput(event){
  if(!net.frameFatal)return;

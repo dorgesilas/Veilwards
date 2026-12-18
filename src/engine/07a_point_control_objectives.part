@@ -1668,11 +1668,12 @@ function pointControlSiteForPoint(pc,point){
 function drawPointControlMeshes(){
  const pc=state?.pointControl;
  if(!pc||!pc.objectives?.length||typeof draw!=='function'||typeof cube==='undefined')return;
+ const pcSurfaceY=(x,z)=>typeof visibleHeight==='function'?visibleHeight(x,z):terrain(x,z);
  for(const o of pc.objectives){
   const site=pointControlSiteForPoint(pc,o);
   const pal=pointControlVisualPalette(o,site);
   const [px,,pz]=world(o.x,0,o.z);
-  const y=terrain(o.x,o.z);
+  const y=pcSurfaceY(o.x,o.z);
   const poleH=o.role==='mandatory'?1.65:1.28;
   draw(cube,px,y+.06,pz,.72,.12,.72,'#5d717c');
   draw(cube,px,y+poleH/2+.08,pz,.08,poleH,.08,'#d7d2c6');
@@ -1713,6 +1714,7 @@ function pcClampEdgeIndicator(pt,w,h,padX,minY,maxY){
 function drawPointControlOverlay(scale=1){
  const pc=state?.pointControl;
  if(!pc||!pc.objectives?.length||typeof fxCtx==='undefined')return;
+ const pcSurfaceY=(x,z)=>typeof visibleHeight==='function'?visibleHeight(x,z):terrain(x,z);
  const segments=40;
  for(const o of pc.objectives){
   const site=pointControlSiteForPoint(pc,o);
@@ -1730,7 +1732,7 @@ function drawPointControlOverlay(scale=1){
    for(let i=0;i<=actSegs;i++){
     const ang=i/actSegs*Math.PI*2;
     const gx=sx+Math.cos(ang)*actR,gz=sz+Math.sin(ang)*actR;
-    const pt=project(gx,terrain(gx,gz)+.05,gz);
+    const pt=project(gx,pcSurfaceY(gx,gz)+.05,gz);
     if(i===0)fxCtx.moveTo(pt.x,pt.y);else fxCtx.lineTo(pt.x,pt.y);
    }
    fxCtx.closePath();
@@ -1747,7 +1749,7 @@ function drawPointControlOverlay(scale=1){
   for(let i=0;i<=segments;i++){
    const ang=i/segments*Math.PI*2;
    const gx=o.x+Math.cos(ang)*r,gz=o.z+Math.sin(ang)*r;
-   const pt=project(gx,terrain(gx,gz)+.08,gz);
+   const pt=project(gx,pcSurfaceY(gx,gz)+.08,gz);
    if(i===0)fxCtx.moveTo(pt.x,pt.y);else fxCtx.lineTo(pt.x,pt.y);
   }
   fxCtx.closePath();
@@ -1770,7 +1772,7 @@ function drawPointControlOverlay(scale=1){
    for(let i=0;i<=arcSegs;i++){
     const ang=-Math.PI/2+(i/arcSegs)*ratio*Math.PI*2;
     const gx=o.x+Math.cos(ang)*innerR,gz=o.z+Math.sin(ang)*innerR;
-    const pt=project(gx,terrain(gx,gz)+.10,gz);
+    const pt=project(gx,pcSurfaceY(gx,gz)+.10,gz);
     if(i===0)fxCtx.moveTo(pt.x,pt.y);else fxCtx.lineTo(pt.x,pt.y);
    }
    fxCtx.strokeStyle=o.contested?'#ffd166':'#7cf5d4';
@@ -1782,7 +1784,7 @@ function drawPointControlOverlay(scale=1){
   }
 
   // 3. Contextual label pill above pylon
-  const anchorY=terrain(o.x,o.z)+(o.role==='mandatory'?2.15:1.78);
+  const anchorY=pcSurfaceY(o.x,o.z)+(o.role==='mandatory'?2.15:1.78);
   const at=project(o.x,anchorY,o.z);
   const pct=Math.round(ratio*100);
   const parts=[o.role==='mandatory'?`${o.label} ★`:(site?.kind||o.kind)==='treasure'?`${o.label} ◇`:o.label];
@@ -1818,7 +1820,7 @@ function drawPointControlOverlay(scale=1){
  const padX=22*scale,minY=62*scale,maxY=Math.max(minY+40,viewH-118*scale);
  for(const e of state.enemies||[]){
   if(e.hp<=0)continue;
-  const pt=project(e.x,terrain(e.x,e.z)+.45,e.z);
+  const pt=project(e.x,pcSurfaceY(e.x,e.z)+.45,e.z);
   if(pt.x>=10&&pt.x<=viewW-10&&pt.y>=10&&pt.y<=viewH-10)continue;
   const edge=pcClampEdgeIndicator(pt,viewW,viewH,padX,minY,maxY);
   const sz=6.5*scale,ca=Math.cos(edge.ang),sa=Math.sin(edge.ang);
@@ -1837,7 +1839,7 @@ function drawPointControlOverlay(scale=1){
  }
  for(const o of pc.objectives){
   if(o.cleared||o.owner==='friendly')continue;
-  const pt=project(o.x,terrain(o.x,o.z)+.5,o.z);
+  const pt=project(o.x,pcSurfaceY(o.x,o.z)+.5,o.z);
   if(pt.x>=10&&pt.x<=viewW-10&&pt.y>=10&&pt.y<=viewH-10)continue;
   const site=pointControlSiteForPoint(pc,o);
   const pal=pointControlVisualPalette(o,site);

@@ -504,6 +504,7 @@ function releaseLostRenderResources(){
  sun.shadow.dispose();
  selectedOutlineMaskTarget.dispose();
  for(const batch of figureSilhouetteBatches.values())batch.userData.allocateInstanceBuffers=true;
+ if(typeof releaseEnvPresentationResources==='function')releaseEnvPresentationResources();
 }
 function resetSelectedOutline(useInstances=false){
  selectedOutlineParts=0;selectedOutlinePooledParts=0;instanceSelectedOutline=useInstances;

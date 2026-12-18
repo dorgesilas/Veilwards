@@ -475,7 +475,7 @@ function project(x,y,z){const [wx,wy,wz]=world(x,y,z);
  return {x:(_projectV.x+1)*playableView.w/2,y:(1-_projectV.y)*playableView.h/2};
 }
 const SUN={dir:[-.48,-1,1.05],yaw:Math.atan2(-.48,1.05)}; // light originates from the upper-right of the isometric view
-function groundAtWorld(wx,wz){return terrain(wx+MAP_CENTER.x,wz+(H-1)/2)}
+function groundAtWorld(wx,wz){return visibleHeight(wx+MAP_CENTER.x,wz+(H-1)/2)}
 function projectShadowPoint(wx,wy,wz){
  // Follow a ray downhill in exactly the same direction as every static cast shadow.
  // Never place the mark on a taller tile: clamp the contact to the reached surface.
@@ -486,7 +486,7 @@ function projectShadowPoint(wx,wy,wz){
   px+=SUN.dir[0]*step; py+=SUN.dir[1]*step; pz+=SUN.dir[2]*step;
   const rx=Math.round(px),rz=Math.round(pz);
   if(rx<0||rz<0||rx>=W||rz>=H)break;
-  const ground=terrain(px,pz)+(obstacles.has(`${rx},${rz}`)?.105:.019);
+  const ground=visibleHeight(px,pz)+(obstacles.has(`${rx},${rz}`)?.105:.019);
   if(py<=ground){hit=[px-MAP_CENTER.x,ground+.018,pz-(H-1)/2];break;}
   hit=[px-MAP_CENTER.x,ground+.018,pz-(H-1)/2];
  }
@@ -605,13 +605,13 @@ function occlusionSamples(){
  const samples=[];
  for(const s of state.squads){
   if(!s.alive||s.retired)continue;
-  const h=terrain(s.x,s.z),layout=formationLayout(s);
+  const h=visibleHeight(s.x,s.z),layout=formationLayout(s);
   const occupation=usesOccupationAnimation()?individualVisuals.get(s.id):null;
   for(let index=0;index<s.soldiers;index++){
    const i=occupation?occupation.slots[index]:index;
    const pose=individualSoldierPose(s,i),off=pose?.off??formationMemberOffset(s,layout.soldiers[i%layout.soldiers.length],i,false);
    const gx=s.x+off.x+(pose?.x||0),gz=s.z+off.z+(pose?.z||0);
-   const y=pose?.gesture?terrain(gx,gz):h+turnHopHeight(s,i,false);
+   const y=pose?.gesture?visibleHeight(gx,gz):h+turnHopHeight(s,i,false);
    samples.push([gx-MAP_CENTER.x,y+.43,gz-(H-1)/2]);
   }
   if(s.archetype!=='regiment'){
@@ -619,7 +619,7 @@ function occlusionSamples(){
    samples.push([s.x+off.x-MAP_CENTER.x,h+.63+turnHopHeight(s,4,true),s.z+off.z-(H-1)/2]);
   }
  }
- for(const e of state.enemies)if(e.hp>0)samples.push([e.x-MAP_CENTER.x,terrain(e.x,e.z)+.62,e.z-(H-1)/2]);
+ for(const e of state.enemies)if(e.hp>0)samples.push([e.x-MAP_CENTER.x,visibleHeight(e.x,e.z)+.62,e.z-(H-1)/2]);
  return samples;
 }
 function occlusionTargetsFor(samples,dir){
@@ -650,9 +650,809 @@ function updateTerrainOcclusion(){
  }
 }
 function terrainViewOpacity(x,z){return occluderOpacity.get(`${x},${z}`)??1}
+// ============================================================================
+// ENV-INT-01-P02: AUTHORED BEACHHEAD PRESENTATION ADAPTER (VIEWER-LOCAL ONLY)
+// Consumes P01 authoritative activeEnvData / activeEnvFootprints directly.
+// Keeps terrain(), blocked(), NAV-01, and non-Beachhead maps 100% untouched.
+// ============================================================================
+const ENV_DEFAULT_SKY='#273847';
+const ENV_PRESENTATION_SPECS=Object.freeze({
+ 'beachhead-env-p05-v01':Object.freeze({
+  palette:'vale',season:'spring',sky:'#395363',ground:'#a0aa79',
+  patches:Object.freeze([
+   ['#929e71','M15 -1H42V22H28Q35 16 28 14T26 4Q20 4 15 -1'],
+   ['#849469','M26 -1H42V6Q33 8 29 4Z M42 11Q31 13 29 22H42Z'],
+   ['#b3b27d','M-1 -1H18Q19 4 14 6T16 14Q21 15 17 22H-1Z'],
+   ['#cbb686','M-1 -1H12Q16 3 11 7T15 15Q17 19 12 22H-1Z'],
+   ['#ddc69c','M-1 -1H7C6 4 8 7 11 9S7 13 8 17L10 22H-1Z'],
+   ['#c8af86','M-1 -1H2Q.4 4 2 8T2 14Q1 18 3 22H-1Z'],
+   ['#f0d9ad','M4 6Q7 8 9 9Q7 9 4 6 M3 16Q6 13 8 13Q6 14 3 16']
+  ]),
+  roads:Object.freeze([
+   ['dirt',1.25,[-1,10.6],[7,9,12,9,17,10],[23,11,24,9,29,9]],
+   ['dirt',.84,[3,3],[4,8,8,8,12,9.4]],
+   ['dirt',.85,[8,9.3],[12,11,10,15,16,15],[23,15,28,11,33,11]],
+   ['dirt',.72,[12,9.5],[16,9,16,5,17,4],[22,3,24,6,26,9.3]],
+   ['stone',1.26,[27,9.25],[31,8,32,11,35,11],[42,11]]
+  ]),
+  cliffs:Object.freeze([
+   [2,2.3,[7,9],[6,10],[7,10],[9,10]],
+   [0,2.45,[17,20],[16,20],[18,21]],
+   [2,2.86,[31,34],[30,35],[30,34],[31,32]],
+   [14,2.4,[34,35],[33,36],[32,36],[33,35]],
+   [18,1.94,[19,21],[18,22],[21,22]],
+   [15,1.6,[5,6],[4,7],[5,7]]
+  ])
+ })
+});
+const ENV_NATURE_SEASON_TINTS=Object.freeze({
+ summer:[[1,1,1],[1,1,1],[1,1,1]],
+ spring:[[1.21,1.22,.85],[1.08,1.13,.91],[1.26,1.22,.78]],
+ dusk:[[.70,.87,1.08],[.88,.96,1.12],[.81,.87,1.14]],
+ autumn:[[1.95,.72,.37],[1.06,.97,.91],[1.48,.85,.5]]
+});
+let envPresentation=null;
+let envRoadAtlasRgba=null;
+let envKitCache=null;
+let envSunSkyApplied=false;
+const _envPickRay=typeof THREE!=='undefined'&&THREE.Raycaster?new THREE.Raycaster():null;
+
+function envPresentationSpecForActive(){
+ if(isFlatBattlefield()||typeof activeEnvData==='undefined'||!activeEnvData)return null;
+ return ENV_PRESENTATION_SPECS[activeEnvData.id]||null;
+}
+function isEnvPresentationActive(){
+ return !!envPresentationSpecForActive();
+}
+function envPresentationLodTier(){
+ const mode=typeof activeRenderResolution==='function'?activeRenderResolution():'auto';
+ if(mode==='performance')return 'low';
+ if(mode==='high'||mode==='balanced-high')return 'high';
+ return 'medium';
+}
+// Exact NW-SE barycentric evaluation matching P05 terrain.part surface(x,z).
+// Purely viewer-local: authoritative terrain(x,z) remains untouched.
+function envSurfaceHeight(x,z,risesOverride=null){
+ const rises=risesOverride||(typeof activeEnvData!=='undefined'&&activeEnvData?.rises);
+ if(!rises||!rises.length||typeof envBenchHeight!=='function')return terrain(x,z);
+ const cx=clamp(x,0,W-1),cz=clamp(z,0,H-1);
+ const i=Math.floor(cx),j=Math.floor(cz),a=cx-i,b=cz-j;
+ const i1=Math.min(W-1,i+1),j1=Math.min(H-1,j+1);
+ const h=envBenchHeight(rises,i,j),k=envBenchHeight(rises,i1,j1);
+ return (1-Math.max(a,b))*h+Math.min(a,b)*k+Math.abs(a-b)*(a>b?envBenchHeight(rises,i1,j):envBenchHeight(rises,i,j1));
+}
+visibleHeightHook=(x,z)=>isEnvPresentationActive()?envSurfaceHeight(x,z):terrain(x,z);
+// Viewer-local soldier root clipping on authored footprints (matches P05 supportedRoot).
+// Never mutates authoritative u.x or u.z.
+function envSupportedRoot(u,x,z){
+ if(!isEnvPresentationActive()||typeof activeEnvFootprints==='undefined'||!activeEnvFootprints)return {x,z};
+ const clear=(X,Z)=>!obstacles.has(`${Math.round(X)},${Math.round(Z)}`)&&X>=-.49&&X<W-.51&&Z>=-.49&&Z<H-.51&&!activeEnvFootprints.hit(u.x,u.z,X,Z);
+ if(clear(x,z))return {x,z};
+ let a=0,b=1;
+ for(let i=0;i<10;i++){
+  const m=(a+b)/2;
+  if(clear(u.x+(x-u.x)*m,u.z+(z-u.z)*m))a=m;else b=m;
+ }
+ return {x:u.x+(x-u.x)*a,z:u.z+(z-u.z)*a};
+}
+function envSyncLightingAndSky(active,spec,w,h){
+ if(typeof scene==='undefined'||typeof sun==='undefined')return;
+ if(active&&spec){
+  if(scene.background?.set)scene.background.set(spec.sky||'#395363');
+  const r=Math.ceil((.75*w+.76*h)/2+1);
+  if(sun.position?.set)sun.position.set(18,30,-20);
+  if(sun.shadow?.camera){
+   Object.assign(sun.shadow.camera,{left:-r,right:r,top:r,bottom:-r,far:85});
+   sun.shadow.camera.updateProjectionMatrix?.();
+  }
+  envSunSkyApplied=true;
+ }else if(envSunSkyApplied){
+  if(scene.background?.set)scene.background.set(ENV_DEFAULT_SKY);
+  if(sun.position?.set)sun.position.set(9,15,-10);
+  if(sun.shadow?.camera){
+   Object.assign(sun.shadow.camera,{left:-17.5,right:17.5,top:17.5,bottom:-17.5,far:65});
+   sun.shadow.camera.updateProjectionMatrix?.();
+  }
+  envSunSkyApplied=false;
+ }
+}
+// Deterministic 512x512 procedural road atlas (exact P05 atlas.part).
+function envBuildRoadAtlasRgba(){
+ if(envRoadAtlasRgba)return envRoadAtlasRgba;
+ const sheet=document.createElement('canvas');
+ sheet.width=sheet.height=512;
+ const g=sheet.getContext('2d',{willReadFrequently:true}),tau=Math.PI*2;
+ const banks=[39452,3046978055],shoulders=[3862965127,4093138575];
+ let seed;
+ function next(){seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;}
+ function polygon(points,color){
+  g.fillStyle=color;g.beginPath();
+  for(const [x,y] of points)g.lineTo(x,y);
+  g.closePath();g.fill();
+ }
+ function fleck(x,y,w,h,color){
+  const pts=[[-.9,-.3],[.24,-1],[1,.1],[.52,.86],[-.42,.64]].map(([a,b])=>[x+a*w,y+b*h]);
+  polygon(pts,color);
+  if(y-h<0||y+h>512)polygon(pts.map(([a,b])=>[a,b+(y<256?512:-512)]),color);
+ }
+ function bank(side,y){
+  const a=y*tau/512;
+  return 128+side*(84+5*Math.sin(3*a)+4*Math.sin(7*a+side)+2.5*Math.sin(17*a+2*side))+5*Math.cos(4*a);
+ }
+ for(const paved of [false,true]){
+  seed=banks[Number(paved)];
+  g.save();g.translate(paved?256:0,0);
+  g.beginPath();g.rect(0,0,256,512);g.clip();
+  for(const [extra,color] of [[21,'#aa945435'],[13,'#ad916a73'],[5,'#ad8a66aa'],[-2,paved?'#837a67':'#b59670']]){
+   const ring=[];
+   for(const side of [-1,1])for(let i=0;i<=128;i++){
+    const y=side<0?4*i:512-4*i;
+    ring.push([bank(side,y)+side*(extra+next()*8-4),y]);
+   }
+   polygon(ring,color);
+  }
+  if(!paved){
+   for(const x of [80,127,174]){
+    const path=new Path2D();
+    for(let i=0;i<=64;i++)path.lineTo(x+4*Math.sin(i*tau/32)+3*Math.cos(i*tau/16+x),8*i);
+    g.strokeStyle=x===127?'#87694215':'#f6ce9119';g.lineWidth=25;g.stroke(path);
+   }
+   for(let i=0;i<30;i++)fleck(75+next()*106,next()*512,10+next()*14,7+next()*11,next()<.45?'#875e3c12':'#f5d09716');
+  }
+  seed=shoulders[Number(paved)];
+  for(let i=0;i<330;i++){
+   const y=next()*512,side=next()<.5?1:-1;
+   const x=bank(side,y)+(next()-.44)*side*52;
+   const h=1+next()**2*7;
+   fleck(x,y,h*1.23,h,['#c7ac7ca8','#866d4c97','#8d975edb','#718250c2','#9eaa72b8'][i%5]);
+  }
+  if(!paved)for(let i=0;i<12;i++)fleck(60+next()*136,next()*512,2+next()*3,2+next()*2,i%3?'#815e4226':'#ecc4923a');
+  if(paved){
+   g.fillStyle='#8d8b80';g.fillRect(47,0,162,512);
+   const joints=[0,64,121,190,251,321,380,446,512];
+   const bed=(i,x)=>joints[i]+(i===0||i===joints.length-1?0:4*Math.sin(i*7.2+x*.034)+2*Math.sin(x*.08+i));
+   for(let i=0;i<joints.length-1;i++){
+    const x0=39+next()*9,x1=211+next()*8;
+    const cuts=[x0,(i%2?143:112)+next()*12-6,x1];
+    for(let j=1;j<cuts.length;j++){
+     const l=cuts[j-1]+1.95,r=cuts[j]-1.95;
+     const a=bed(i,l)+1.9,b=bed(i,r)+1.9,c=bed(i+1,r)-1.9,d=bed(i+1,l)-1.9;
+     const k=i===5&&j===1?20:4+next()**2*7;
+     const pts=[[l+k,a],[r-6,b],[r,b+6],[r-1,c-5],[r-7,c],[l+6,d],[l,d-7],[l+1,a+k]];
+     polygon(pts.map(([x,y])=>[x+.5,y+1]),'#828277');
+     polygon(pts,['#a7a89e','#a5a599','#ababa0','#a0a49a','#a5a69c','#a9a99f'][Math.floor(next()*6)]);
+     polygon([pts[7],pts[0],pts[1],[r-9,b+3],[l+k+2,a+4]],'#eee7c837');
+     polygon([pts[3],pts[4],pts[5],[r-10,c-4]],'#515b5928');
+     if(next()<.22)fleck(l+15,a+14,8,5,'#7c807c26');
+    }
+   }
+  }
+  g.restore();
+ }
+ envRoadAtlasRgba=g.getImageData(0,0,512,512).data;
+ return envRoadAtlasRgba;
+}
+function envRoadSamples([width,start,...parts],texels){
+ const path=[{x:start[0],z:start[1],s:0}];
+ for(const points of parts){
+  const {x,z}=path.at(-1),p=[x,z,...points];
+  for(let i=1;i<=80;i++){
+   const u=i/80,a=p.slice();
+   for(let end=a.length-2;end>0;end-=2)for(let j=0;j<end;j++)a[j]+=u*(a[j+2]-a[j]);
+   const prev=path.at(-1);
+   path.push({x:a[0],z:a[1],s:prev.s+Math.hypot(prev.x-a[0],prev.z-a[1])});
+  }
+ }
+ let i=1;
+ const rows=[];
+ for(let s=0;s<path.at(-1).s;s+=.12){
+  while(path[i].s<s)i++;
+  const a=path[i-1],b=path[i],t=(s-a.s)/(b.s-a.s),dx=(b.x-a.x)/(b.s-a.s),dz=(b.z-a.z)/(b.s-a.s);
+  const w=width*.74*(1+.065*Math.sin(2.34*s)+.044*Math.sin(4.1*s+width));
+  rows.push([(a.x+t*(b.x-a.x)+.5)*texels,(a.z+t*(b.z-a.z)+.5)*texels,-dz*w*texels,dx*w*texels,s]);
+ }
+ return rows;
+}
+function envSandCoverage(data,w,h,texels){
+ const out=new Uint8Array(w*h),tone=new Uint8Array(w*h),weights=new Float32Array(w*h),r=texels;
+ const ease=t=>{const p=clamp(t,0,1);return p*p*(3-2*p);};
+ for(let y=0;y<h;y++){
+  const row=y*w;
+  const mask=x=>data[(row+clamp(x,0,w-1))*4]>=193?1:0;
+  let n=0;for(let x=-r;x<=r;x++)n+=mask(x);
+  for(let x=0;x<w;x++){out[row+x]=n;n+=mask(x+r+1)-mask(x-r);}
+ }
+ for(let x=0;x<w;x++){
+  const at=y=>out[clamp(y,0,h-1)*w+x];
+  let n=0;for(let y=-r;y<=r;y++)n+=at(y);
+  for(let y=0;y<h;y++){
+   const i=x+y*w;
+   tone[i]=clamp(data[4*i]-18,182,203);
+   weights[i]=ease(n/((2*r+1)**2)*2.2);
+   if(data[4*i]>=193)weights[i]=1;
+   n+=at(y+r+1)-at(y-r);
+  }
+ }
+ return {weights,tone};
+}
+function envBakeRoads(g,roads,texels,isBeach){
+ const rgba=envBuildRoadAtlasRgba();
+ const paths=roads.map(([,...path])=>envRoadSamples(path,texels));
+ const {width,height}=g.canvas;
+ const base=g.getImageData(0,0,width,height),data=base.data;
+ const shore=isBeach?envSandCoverage(data,width,height,texels):null;
+ function drawTri(a,b,c,offset){
+  const x0=Math.max(0,Math.floor(Math.min(a[0],b[0],c[0]))),x1=Math.min(width-1,Math.ceil(Math.max(a[0],b[0],c[0])));
+  const y0=Math.max(0,Math.floor(Math.min(a[1],b[1],c[1]))),y1=Math.min(height-1,Math.ceil(Math.max(a[1],b[1],c[1])));
+  const bx=b[0]-a[0],by=b[1]-a[1],cx=c[0]-a[0],cy=c[1]-a[1],det=bx*cy-by*cx;
+  if(Math.abs(det)<1e-8)return;
+  const inv=1/det;
+  for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){
+   const dx=x-a[0],dy=y-a[1],v=(dx*cy-dy*cx)*inv,w=(dy*bx-dx*by)*inv;
+   if(v<0||w<0||v+w>1)continue;
+   const u=a[2]+v*(b[2]-a[2])+w*(c[2]-a[2]),t=a[3]+v*(b[3]-a[3])+w*(c[3]-a[3]);
+   const pixel=4*(x+y*width),src=4*(offset+(u|0)+512*((t|0)&511)),alpha=rgba[src+3]/255;
+   const sand=shore&&!offset?shore.weights[pixel/4]:0;
+   if(sand){
+    const grain=clamp((rgba[src]-181)*.13,-5,4);
+    const compact=shore.tone[pixel/4]+grain;
+    for(let k=0;k<3;k++){
+     const pigment=compact-(k===0?0:k===1?22:56);
+     data[pixel+k]+=(rgba[src+k]*(1-sand)+pigment*sand-data[pixel+k])*alpha;
+    }
+   }else for(let k=0;k<3;k++)data[pixel+k]+=(rgba[src+k]-data[pixel+k])*alpha;
+  }
+ }
+ for(const [i,path] of paths.entries()){
+  const offset=roads[i][0]==='stone'?256:0;
+  let a,b;
+  for(const [x,y,dx,dy,s] of path){
+   const v=i*113+s*(offset?91:104);
+   const c=[x-dx,y-dy,0,v],d=[x+dx,y+dy,255,v];
+   if(a){drawTri(a,b,c,offset);drawTri(d,c,b,offset);}
+   a=c;b=d;
+  }
+ }
+ g.putImageData(base,0,0);
+}
+// Exact P05 outcrop.part faceted coastal cliff geometry.
+function envBuildOutcrop(cells,tri,rises){
+ const columns=new Map();
+ const wave=(x,z,s)=>Math.sin(17.31*x+4.71*z+s)*.61+Math.sin(5.7*z-2.33*x+s*3)*.39;
+ const light=new THREE.Vector3(-.46,.76,-.42).normalize();
+ const normal=new THREE.Vector3(),ab=new THREE.Vector3(),ac=new THREE.Vector3(),base=new THREE.Vector3();
+ const cut=(x,z)=>obstacles.has(`${x},${z}`);
+ function face(a,b,c,pigment,weather){
+  base.fromArray(a);
+  normal.crossVectors(ab.fromArray(b).sub(base),ac.fromArray(c).sub(base)).normalize();
+  const exposure=.77+.34*normal.dot(light)+.065*normal.y;
+  tri(a,b,c,pigment,Math.max(.38,exposure*weather));
+ }
+ function column(u,v,nx,nz,top){
+  const key=u+','+v;
+  if(columns.has(key))return columns.get(key);
+  const h=envSurfaceHeight(u,v,rises),a=wave(u,v,1),b=wave(u,v,2),c=wave(u,v,6);
+  const rim=top-.102+.192*b;
+  const band=h+(rim-h)*(.39+.185*a);
+  const step=.19+.10*c;
+  const point=(y,inset,offset)=>[u+nx*inset-nz*offset,y,v+nz*inset+nx*offset];
+  const col=[
+   point(h-.36,0,0),
+   point(band,.076+.068*b,.079*c),
+   point(band+.08+.045*b,.176+.092*b,.075*c),
+   point(rim-step,.184+.108*c,.092*a),
+   point(rim,.298+.093*a,.062*a)
+  ];
+  columns.set(key,col);return col;
+ }
+ function wall(a,b){
+  const x=a[0][0],z=a[0][2],r=wave(x,z,3);
+  const strata=[r>0?'#777c70':'#717870','#63685e',r<0?'#969687':'#888e82','#a7a893'];
+  for(let j=0;j<4;j++){
+   const shade=1+.11*r;
+   if(wave(x,z,j)>0){
+    face(a[j],a[j+1],b[j],strata[j],shade);
+    face(b[j],a[j+1],b[j+1],strata[j],shade*.97);
+   }else{
+    face(a[j],a[j+1],b[j+1],strata[j],shade);
+    face(a[j],b[j+1],b[j],strata[j],shade*.93);
+   }
+  }
+ }
+ const directions=[[0,-1],[1,0],[0,1],[-1,0]];
+ for(const [x,z] of cells){
+  const ring=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([dx,dz],k)=>{
+   const u=x+dx*.5,v=z+dz*.5;
+   const touching=cells.filter(([i,j])=>Math.abs(i-u)===.5&&Math.abs(j-v)===.5);
+   const top=touching.reduce((sum,[i,j])=>sum+heights[j][i],0)/touching.length;
+   if(touching.length===1){
+    const trim=axis=>{
+     const t=.345+.103*wave(u,v,axis);
+     const du=axis===0?-dx*t:0,dv=axis===1?-dz*t:0;
+     return column(u+du,v+dv,dx*(axis===0?-.32:-.92),dz*(axis===1?-.32:-.92),top);
+    };
+    return [trim((k+1)%2),trim(k%2)];
+   }
+   const nx=touching.reduce((sum,[i])=>sum+i-u,0),nz=touching.reduce((sum,[,j])=>sum+j-v,0);
+   return [column(u,v,nx,nz,top)];
+  });
+  const center=[x,heights[z][x],z];
+  function cap(a,b){
+   const c=wave(a[0][0],a[0][2],4);
+   face(center,b[4],a[4],c>.25?'#aaa995':'#a1a38e',.97+.051*c);
+  }
+  for(const [k,[dx,dz]] of directions.entries()){
+   const corner=ring[k];
+   if(corner.length===2){wall(...corner);cap(...corner);}
+   const a=corner.at(-1),b=ring[(k+1)%4][0];
+   if(!cut(x+dx,z+dz))wall(a,b);
+   cap(a,b);
+  }
+ }
+}
+// Exact P05 survey.part painted coastal surf outside playable west boundary (unpickable).
+function envBuildShore(h){
+ const pos=[],rgb=[];
+ const mark=(x,z,color)=>{pos.push(...world(x,-.055,z));rgb.push(...new THREE.Color(color).toArray());};
+ const bands=[[-.5,0,'#ede8c9'],[-.72,.08,'#8fc5b4'],[-1.38,.24,'#65ada8'],
+  [-2.15,.19,'#5797a1'],[-3.26,.27,'#437f92'],[-4,0,'#35657e']];
+ const edge=(i,j)=>{const [x,amp]=bands[i];return x+amp*(Math.sin(j*.43)+Math.cos(j*.82)*.62);};
+ const quad=(a,b,c,d,color)=>{for(const p of [a,b,c,a,c,d])mark(...p,color);};
+ for(let j=0;j<2*h;j++){
+  const z=(j-1)/2;
+  for(let i=0;i<bands.length-1;i++)
+   quad([edge(i,j),z],[edge(i,j+1),z+.5],[edge(i+1,j+1),z+.5],[edge(i+1,j),z],bands[i][2]);
+ }
+ for(const [i,last] of [[0,0],[2*h,h]]){
+  const z=last-.5;
+  for(let k=0;k<5;k++)for(const [x,y] of [[k,0],[k+1,0],[k,1],[k+1,0],[k+1,1],[k,1]]){
+   pos.push(...world(edge(x,i),y?-1.2:-.055,z));rgb.push(.058,.15,.19);
+  }
+ }
+ for(const z of [-.5,h-.5,h-.5,-.5,h-.5,-.5]){
+  const k=(pos.length/3)%6;
+  pos.push(...world(-4,[2,4,5].includes(k)?-1.2:-.055,z));rgb.push(.044,.12,.17);
+ }
+ const geo=new THREE.BufferGeometry();
+ geo.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
+ geo.setAttribute('color',new THREE.Float32BufferAttribute(rgb,3));
+ const mesh=new THREE.Mesh(geo,new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide}));
+ mesh.name='ENV · coastal surf';
+ return mesh;
+}
+// Exact P05/V01 modular architecture geometry kit (pure procedural JS, blob 72b585b0).
+function envFieldKit(){
+ if(envKitCache)return envKitCache;
+ const palettes={
+  vale:['898a80','aaa99a','72756d','c6b798','725747','926f50','9a5e48','b07957','494841','a58b59','737f80'],
+  slate:['808781','aaaa9e','686f6c','bfbba7','604f43','876c52','586e78','73868a','40494a','ad945c','8b7160'],
+  heath:['9f907a','b9a88c','807463','cbb78d','69513e','967651','717a61','89906d','4c493e','b28b52','8d6650']
+ };
+ const [stone,cap,base,plaster,beam,oak,roof,ridge,shade,brass,slate]=palettes.vale.map((_,i)=>i);
+ const catalog={},tiers=['low','medium','high'];
+ let v,ink,level;
+ function part(id,family,rule,ports,build,footprint='solid'){
+  const item=catalog[id]={family,rule,ports,footprint,tiers:{}};
+  for(level=0;level<3;level++){
+   v=[];ink=[];build();
+   item.tiers[tiers[level]]={v:new Float32Array(v),ink:new Uint8Array(ink)};
+  }
+ }
+ const run=(length,y=0)=>({left:[-length/2,y,0],right:[length/2,y,0]});
+ const stack=h=>({bottom:[0,0,0],top:[0,h,0]});
+ function solid(points,faces,color){
+  const center=[0,1,2].map(j=>points.reduce((n,p)=>n+p[j],0)/points.length);
+  for(const face of faces){
+   const [a,b,c]=face.map(i=>points[i]);
+   const [x,y,z]=b.map((n,i)=>n-a[i]),[u,w,t]=c.map((n,i)=>n-a[i]);
+   const flip=(y*t-z*w)*(a[0]-center[0])+(z*u-x*t)*(a[1]-center[1])+(x*w-y*u)*(a[2]-center[2])<0;
+   for(let i=2;i<face.length;i++){
+    const l=points[face[i-1]],r=points[face[i]];
+    v.push(...a,...(flip?r:l),...(flip?l:r));ink.push(color);
+   }
+  }
+ }
+ function loft(a,b,color){
+  const n=a.length,k=a.map((_,i)=>i);
+  solid([...a,...b],[k,k.map(i=>i+n),...k.map(i=>[i,(i+1)%n,(i+1)%n+n,i+n])],color);
+ }
+ function block(x,y,z,w,h,d,color,top=1,dx=0,dz=0){
+  const ring=(y,s,u,v)=>[[-1,-1],[1,-1],[1,1],[-1,1]].map(([i,j])=>[u+i*w*s/2,y,v+j*d*s/2]);
+  loft(ring(y,1,x,z),ring(y+h,top,x+dx,z+dz),color);
+ }
+ function prism(points,z,d,color){
+  loft(...[-1,1].map(sign=>points.map(([x,y])=>[x,y,z+sign*d/2])),color);
+ }
+ function pane(x,y,z,w,h){
+  block(x,y,z,w,h,.042,shade);
+  if(level)block(x,y-.032,z,w+.085,.045,.076,oak);
+  if(level===2){block(x,y,z,.03,h-.006,.058,beam);block(x,y+h*.54,z,w-.012,.027,.061,beam);}
+ }
+ function door(x,y,z){
+  block(x,y,z,.335,.627,.08,beam);
+  if(level){block(x,y,z+.031,.258,.544,.045,oak);block(x,y+.567,z+.004,.388,.06,.08,beam);}
+  if(level===2){block(x+.074,y+.234,z+.055,.04,.035,.03,brass);for(const h of [.11,.41])block(x-.078,y+h,z+.055,.11,.035,.016,beam);}
+ }
+ function masonry(width,height,depth,band=false){
+  const top=level?height-.13:height;
+  if(band&&level){block(0,.16,0,width,.46,depth,stone);block(0,.62,0,width,.08,.76,base);block(0,.70,0,width,top-.70,depth,stone);}
+  else block(0,.16,0,width,top-.16,depth,stone);
+  block(0,0,0,width,.16,depth+.075,base);
+  if(level)block(0,height-.13,0,width,.13,depth+.068,cap);
+  if(level===2)for(const sign of [-1,1])for(const x of [-.27,.16])block(x*width,x<0?.29:.62,sign*depth/2,.23,.117,.021,x<0?base:cap);
+ }
+ part('curtain','walls','',{...run(1),crest:[0,.96,0]},()=>masonry(1,.96,.42));
+ part('course','walls','',{...run(1),...stack(.32)},()=>{block(0,0,0,1,level?.23:.32,level===2?.482:.49,base);if(level)block(0,.23,0,1,.09,.49,stone);if(level===2)block(.15,.05,0,.37,.14,.486,stone);});
+ part('plinth','walls','',stack(.32),()=>{block(0,0,0,.6,.32,.6,base);});
+ part('merlons','walls','',{...run(1),...stack(.33)},()=>{block(0,0,0,1,.093,.53,cap);for(const x of [-.25,.25]){block(x,.093,0,.265,level?.183:.237,.45,stone);if(level)block(x,.276,0,.296,.054,.483,cap);if(level===2)block(x,.1,0,.276,.034,.467,base);}});
+ for(const [name,w,h,ports] of [['terminal',.57,1.36,{in:[0,0,0]}],['elbow',.68,1.43,{west:[0,0,0],south:[0,0,0]}],['pier',.62,1.39,{west:[0,0,0],east:[0,0,0],branch:[0,0,0]}]])
+  part(name,'walls','',ports,()=>{block(0,0,0,w*.82,h-.09,w*.82,stone);block(0,0,0,w,.22,w,base);block(0,h-.12,0,w,.12,w,cap);if(level)block(0,h-.2,0,w*.9,.08,w*.9,base);if(level===2)block(0,.22,0,w*.89,.08,w*.89,cap);});
+ part('breach','walls','',run(1),()=>{block(0,0,0,1,.28,.51,base);prism([[-.5,.28],[-.06,.28],[-.16,.61],[-.5,.92]],0,.42,stone);prism([[.03,.28],[.5,.28],[.5,.61],[.24,.54]],0,.42,stone);if(level)block(-.39,.81,0,.21,.11,.45,cap);if(level===2)block(.32,.49,.02,.18,.11,.41,cap);});
+ part('tower-foot','towers','',stack(1.05),()=>{block(0,0,0,1.27,.32,1.27,base,.86);block(0,.32,0,1.08,level?.60:.73,1.08,stone);door(0,.12,.575);block(0,0,.63,.46,.12,.25,base);if(level)block(0,.92,0,1.155,.13,1.155,cap);if(level===2)for(const x of [-.44,.44])block(x,.32,.54,.155,.57,.048,cap);});
+ part('tower-floor','towers','',stack(.68),()=>{block(0,0,0,1.08,.596,1.08,stone);block(0,.596,0,1.155,.084,1.155,cap);for(const s of [-1,1]){block(0,.21,s*.54,.093,.244,.026,shade);if(level)block(s*.54,.21,0,.026,.244,.093,shade);if(level===2)block(0,.17,s*.54,.2,.04,.052,cap);}});
+ part('stone-crown','towers','',stack(.62),()=>{block(0,0,0,1.08,.18,1.08,base,1.24);block(0,.18,0,1.38,.17,1.38,cap);block(0,.35,0,.98,.018,.98,base);for(const x of [-.54,0,.54])for(const z of [-.54,0,.54])if(x||z){block(x,.35,z,.282,level?.207:.27,.282,stone);if(level)block(x,.557,z,.3,.063,.3,cap);if(level===2)block(x,.377,z,.291,.036,.291,base);}});
+ part('lookout','towers','',stack(1.52),()=>{block(0,0,0,1.41,.16,1.41,beam);block(0,.16,0,1.31,.227,1.31,oak);for(const x of [-.56,.56])for(const z of [-.56,.56])block(x,.38,z,.108,.48,.108,beam);if(level)block(0,.354,0,1.38,.055,1.38,beam);block(0,.83,0,1.53,.08,1.53,beam);const rise=level===2?.56:.61;block(0,.91,0,1.55,rise,1.55,roof,1-.855*rise/.61);if(level===2)block(0,1.47,0,.28,.05,.28,ridge);});
+ for(const width of [1.1,1.55]){
+  const r=width/2,w=r+.22;
+  part(width===1.1?'arch':'wide-arch','gates','',{left:[-w,0,0],right:[w,0,0],keystone:[0,1.54,0]},()=>{
+   for(const s of [-1,1]){block(s*(r+.11),.18,0,.22,level?.5:.61,.49,stone);block(s*(r+.11),0,0,.22,.18,.59,base);if(level)block(s*(r+.11),.68,0,.22,.11,.59,cap);}
+   const count=[6,10,14][level],p=i=>[r*Math.cos(i*Math.PI/count),.79+.565*Math.sin(i*Math.PI/count)];
+   for(let i=0;i<count;i++){
+    const a=p(i),b=p(i+1),back=([x,y])=>level?[x*1.015+.004,.79+(y-.79)*1.03]:[x,y],l=back(a),q=back(b);
+    prism([l,q,[q[0],1.48],[l[0],1.48]],0,.49,stone);
+    if(level){const outer=([x,y])=>[x*(1+.13/r),.79+(y-.79)*1.2];prism([a,b,outer(b),outer(a)],0,.545,i%3?cap:stone);}
+   }
+   for(const s of [-1,1])block(s*(r+.11),.79,0,.22,.69,.49,stone);
+   block(0,1.48,0,w*2,.06,.59,cap);
+  },'portal, open below arch');
+ }
+ part('gate-flank','gates','',stack(1.54),()=>{masonry(.58,1.54,.7,true);pane(0,.85,.349,.098,.281);});
+ part('gate-stump','gates','',{base:[0,0,0]},()=>{block(0,0,0,.45,.84,.56,stone);block(0,0,0,.56,.2,.64,base);prism([[-.22,.84],[.22,.84],[.35,1.21],[-.06,1.14]],0,.5,cap);if(level)block(.02,.72,0,.48,.118,.61,base);if(level===2)block(-.14,.26,.28,.14,.11,.025,cap);});
+ for(const [key,width] of [['small',1.26],['large',1.76]]){
+  const z=width/2,h=width*.392;
+  part('bay-'+key,'buildings','',{...run(.8),eaves:[0,1,0]},()=>{if(level===2){block(0,0,0,.8,.088,width+.064,base);block(0,.146,0,.8,.088,width+.064,base);}else block(0,0,0,.8,.234,width+.07,base);block(0,level?.309:.234,0,.8,level?.691:.766,width,plaster);if(level)block(0,.234,0,.8,.075,width+.045,beam);if(level===2)block(0,.088,0,.8,.058,width+.07,stone);});
+  part('roof-'+key,'buildings','',run(.8),()=>{const end=x=>[[x,0,-z*1.14],[x,0,z*1.14],[x,h*1.14,0]];loft(end(-.4),end(.4),plaster);const slope=(x,s,t0,t1)=>[t0,t1].map(t=>[x,h*(1.14-t),s*z*t]).concat([t1,t0].map(t=>[x,h*(1.14-t)+.088,s*z*t]));for(const s of [-1,1]){const n=level===2?3:1;for(let i=0;i<n;i++)loft(slope(-.4,s,i*1.14/n,(i+1)*1.14/n),slope(.4,s,i*1.14/n,(i+1)*1.14/n),i===2?ridge:roof);if(level)block(0,0,s*(z+.032),.79,.068,.07,beam);}block(0,h*1.14+.038,0,.79,.103,.12,ridge);});
+ }
+ part('post','buildings','',stack(.998),()=>{block(0,0,0,.106,.998,.106,beam);block(0,0,0,.124,.24,.124,stone);if(level===2)block(0,.85,0,.121,.064,.121,oak);},'detail');
+ part('door','buildings','',{sill:[0,0,0]},()=>{door(0,.13,0);block(0,0,.075,.45,.13,.22,stone);},'detail');
+ part('window','buildings','',{sill:[0,0,0]},()=>{pane(0,.04,0,.227,.289);block(0,0,0,.341,.048,.085,beam);if(level===2)for(const x of [-.146,.146])block(x,.048,0,.049,.267,.051,oak);},'detail');
+ part('flue','buildings','',stack(.72),()=>{block(0,0,0,.202,level?.59:.649,.21,stone);block(0,.649,0,.261,level===2?.056:.071,.27,cap);if(level)block(0,.59,0,.226,.059,.24,base);if(level===2)block(0,.705,0,.146,.015,.15,shade);},'detail');
+ part('footing','ruins','',run(.8),()=>{block(0,0,0,.8,.183,.26,base);block(-.13,.183,0,.54,level===2?.108:.115,.23,stone);if(level)block(.26,.183,0,.21,.064,.2,stone);if(level===2)block(-.217,.298-.022,0,.19,.022,.25,cap);});
+ part('broken-post','ruins','',{base:[0,0,0]},()=>{block(0,0,0,.57,.22,.57,base);prism([[-.18,.22],[.18,.22],[.18,.73],[-.18,1.05]],0,.36,stone);if(level)block(0,.25,0,.451,.088,.45,cap);if(level===2)block(-.132,.57,0,.13,.16,.369,cap);});
+ part('fall','ruins','',{base:[0,0,0]},()=>{block(-.16,0,.03,.52,.305,.46,stone,.67,.04,-.07);block(.21,0,-.1,.36,.209,.41,base,.64,-.06,.018);block(.18,0,.226,.26,.161,.21,cap,.74);if(level)block(-.034,.191,.075,.244,.103,.23,cap,.75,.04);if(level===2)block(-.28,0,.263,.17,.094,.098,stone,.49);},'debris');
+ envKitCache={palettes,catalog,tiers};
+ return envKitCache;
+}
+function envBuildPresentation(envData,spec){
+ const t0=performance.now();
+ const w=envData.w,h=envData.h,rises=envData.rises||[];
+ const texels=Math.floor(Math.min(2304,renderer?.capabilities?.maxTextureSize||2048)/Math.max(w,h));
+ const root=new THREE.Group();root.name='ENV · '+envData.id;
+ const lod=envPresentationLodTier();
+
+ // 1. Continuous painted terrain + baked toned-down roads + shadow receiver
+ const groundGeo=new THREE.BufferGeometry();
+ const positions=[],uv=[],indices=[],colors=[];
+ const xs=[-.5,...Array.from({length:w},(_,i)=>i),w-.5],zs=[-.5,...Array.from({length:h},(_,i)=>i),h-.5];
+ for(const [j,z] of zs.entries())for(const [i,x] of xs.entries()){
+  const sy=envSurfaceHeight(x,z,rises),idx=positions.length/3;
+  positions.push(...world(x,sy,z));uv.push((x+.5)/w,1-(z+.5)/h);
+  const light=1+.10*sy-.68*(envSurfaceHeight(x+.5,z,rises)-envSurfaceHeight(x-.5,z,rises))+.64*(envSurfaceHeight(x,z+.5,rises)-envSurfaceHeight(x,z-.5,rises));
+  colors.push(light,light,light);
+  if(i&&j){const a=idx-xs.length-1;indices.push(a,idx-1,idx,a,idx,idx-xs.length);}
+ }
+ groundGeo.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+ groundGeo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+ groundGeo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+ groundGeo.setIndex(indices);groundGeo.computeVertexNormals();
+
+ const bakeT0=performance.now();
+ const mapCanvas=document.createElement('canvas');
+ const g=mapCanvas.getContext('2d',{willReadFrequently:true});
+ mapCanvas.width=w*texels;mapCanvas.height=h*texels;
+ g.scale(texels,texels);g.translate(.5,.5);
+ g.fillStyle=spec.ground;g.fillRect(-1,-1,w+2,h+2);
+ for(const [color,path] of spec.patches){g.fillStyle=color;g.fill(new Path2D(path));}
+ envBakeRoads(g,spec.roads,texels,envData.id==='beachhead-env-p05-v01');
+ const mapTex=new THREE.CanvasTexture(mapCanvas);
+ mapTex.colorSpace=THREE.SRGBColorSpace;
+ mapTex.anisotropy=Math.min(4,renderer?.capabilities?.getMaxAnisotropy?.()||1);
+ const bakeMs=performance.now()-bakeT0;
+
+ const groundMat=new THREE.MeshBasicMaterial({map:mapTex,vertexColors:true});
+ const ground=new THREE.Mesh(groundGeo,groundMat);ground.name='ENV · painted ground';
+ const receiver=new THREE.Mesh(groundGeo,shadowInk);receiver.name='ENV · ground shadow receiver';
+ receiver.receiveShadow=true;receiver.renderOrder=6;receiver.visible=!!shadowsEnabled;
+ root.add(ground,receiver);
+
+ // 2. Edge skirt + faceted coastal cliff outcrops (one mesh per crag for local occlusion fade)
+ const stoneMat=new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide});
+ const rocks=[];
+ function buildRockGeo(cells,edge){
+  const vertices=[],paint=[];
+  const tri=(a,b,c,color,factor=1)=>{
+   const rgb=new THREE.Color(color).multiplyScalar(factor);
+   for(const v of [a,b,c]){vertices.push(...world(...v));paint.push(rgb.r,rgb.g,rgb.b);}
+  };
+  if(edge){
+   const join=(a,b,k)=>{
+    const facing=[1.13,.96,.74,.58][k];
+    for(let j=0;j<3;j++){
+     const color=['#60675b','#737c65','#82916d'][j];
+     tri(a[j],a[j+1],b[j],color,facing);tri(b[j],a[j+1],b[j+1],color,facing);
+    }
+   };
+   const profile=(x,z)=>{const sy=envSurfaceHeight(x,z,rises);return [[x,-1.2,z],[x,sy-.23,z],[x,sy-.08,z],[x,sy,z]];};
+   for(let i=1;i<xs.length;i++){join(profile(xs[i-1],-.5),profile(xs[i],-.5),0);join(profile(xs[i],h-.5),profile(xs[i-1],h-.5),2);}
+   for(let j=1;j<zs.length;j++){join(profile(w-.5,zs[j-1]),profile(w-.5,zs[j]),1);join(profile(-.5,zs[j]),profile(-.5,zs[j-1]),3);}
+  }else envBuildOutcrop(cells,tri,rises);
+  const geo=new THREE.BufferGeometry();
+  geo.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));
+  geo.setAttribute('color',new THREE.Float32BufferAttribute(paint,3));
+  geo.computeVertexNormals();
+  return geo;
+ }
+ const skirtMesh=new THREE.Mesh(buildRockGeo([],true),stoneMat);skirtMesh.name='ENV · edge skirt';
+ root.add(skirtMesh);
+ const cragGroups=(spec.cliffs||[]).map(([row,_top,...spans])=>{
+  const cells=[];
+  for(let j=0;j<spans.length;j++)for(let x=spans[j][0];x<=spans[j][1];x++)cells.push([x,row+j]);
+  return cells;
+ });
+ for(const cells of cragGroups){
+  const geo=buildRockGeo(cells,false);
+  const mesh=new THREE.Mesh(geo,stoneMat);mesh.name='ENV · coastal outcrop';
+  mesh.castShadow=!!shadowsEnabled;
+  const overlay=new THREE.Mesh(geo,shadowInk);overlay.receiveShadow=true;overlay.renderOrder=6;overlay.visible=!!shadowsEnabled;
+  mesh.add(overlay);root.add(mesh);
+  rocks.push({mesh,overlay,cells,fade:null});
+ }
+ // 3. Unpickable west coastal surf
+ const shoreMesh=envData.coastalWaterBand?.side==='west'?envBuildShore(h):null;
+ if(shoreMesh)root.add(shoreMesh);
+
+ // 4. Modular architecture (instanced per part id, exact P05 kit.js + assemblies.js)
+ const archGroup=new THREE.Group();archGroup.name='ENV · architecture';
+ const archMatShadow=new THREE.MeshLambertMaterial({vertexColors:true,toneMapped:false});
+ archMatShadow.name='ENV · painted stone and timber (shadow)';
+ archMatShadow.onBeforeCompile=shader=>{
+  shader.fragmentShader=shader.fragmentShader
+   .replace('#include <shadowmap_pars_fragment>','#include <shadowmap_pars_fragment>\n#include <shadowmask_pars_fragment>')
+   .replace('#include <opaque_fragment>','#ifdef USE_SHADOWMAP\noutgoingLight=diffuseColor.rgb*mix(.76,1.,getShadowMask());\n#else\noutgoingLight=diffuseColor.rgb;\n#endif\n#include <opaque_fragment>');
+  shader.vertexShader=shader.vertexShader.replace('#include <color_vertex>',`
+   #include <color_vertex>
+   vec3 faceDir=normalize(mat3(instanceMatrix)*normal);
+   float key=dot(faceDir,normalize(vec3(9.,15.,-10.)));
+   vColor.rgb *= .77 + .29 * key + .14 * faceDir.y;
+  `);
+ };
+ const archMatNoShadow=new THREE.MeshBasicMaterial({vertexColors:true,toneMapped:false});
+ archMatNoShadow.name='ENV · painted stone and timber (unlit)';
+ archMatNoShadow.onBeforeCompile=shader=>{
+  shader.vertexShader=shader.vertexShader.replace('#include <color_vertex>',`
+   #include <color_vertex>
+   vec3 faceDir=normalize(mat3(instanceMatrix)*normal);
+   float key=dot(faceDir,normalize(vec3(9.,15.,-10.)));
+   vColor.rgb *= .77 + .29 * key + .14 * faceDir.y;
+  `);
+ };
+ const archBatches=new Map(),archGeos={};
+ const kit=envFieldKit();
+ const swatches=(kit.palettes[spec.palette]||kit.palettes.vale).map(hex=>new THREE.Color('#'+hex).toArray().map(x=>Math.round(x*255)));
+ const rad=Math.PI/180,byPart=new Map(),tmpCol=new THREE.Color();
+ for(const s of envData.sites||[]){
+  const anchor=new THREE.Matrix4().makeRotationY(s.angle*rad).scale(new THREE.Vector3().setScalar(s.scale))
+   .setPosition(s.x-MAP_CENTER.x,envSurfaceHeight(s.x,s.z,rises)-.025,s.z-(h-1)/2);
+  const parts=typeof envComposeArchitecture==='function'?envComposeArchitecture(s):[];
+  for(const r of parts){
+   const m=new THREE.Matrix4().makeRotationY(r.turn*rad).setPosition(r.x,r.y,r.z).premultiply(anchor);
+   if(!byPart.has(r.id))byPart.set(r.id,[]);
+   byPart.get(r.id).push({matrix:m,tone:r.tone});
+  }
+ }
+ let archModules=0;
+ for(const [id,records] of byPart.entries()){
+  const def=kit.catalog[id];
+  if(!def)continue;
+  archGeos[id]={};
+  for(const tier of kit.tiers){
+   const {v,ink}=def.tiers[tier];
+   const geo=new THREE.BufferGeometry();geo.name='ENV arch · '+id+'/'+tier;
+   geo.setAttribute('position',new THREE.BufferAttribute(v,3));
+   const rgb=new Uint8Array(v.length);
+   for(let i=0;i<ink.length;i++){const c=swatches[ink[i]];for(let k=0;k<3;k++)rgb.set(c,i*9+3*k);}
+   geo.setAttribute('color',new THREE.BufferAttribute(rgb,3,true));
+   geo.computeVertexNormals();geo.computeBoundingSphere();
+   archGeos[id][tier]=geo;
+  }
+  const mesh=new THREE.InstancedMesh(archGeos[id][lod],shadowsEnabled?archMatShadow:archMatNoShadow,records.length);
+  mesh.name='ENV kit · '+id;mesh.frustumCulled=false;
+  mesh.castShadow=false;mesh.receiveShadow=!!shadowsEnabled;
+  for(let i=0;i<records.length;i++){
+   mesh.setMatrixAt(i,records[i].matrix);
+   mesh.setColorAt(i,tmpCol.setScalar(records[i].tone));
+  }
+  mesh.count=records.length;mesh.instanceMatrix.needsUpdate=true;mesh.instanceColor.needsUpdate=true;
+  archGroup.add(mesh);archBatches.set(id,mesh);archModules+=records.length;
+ }
+ root.add(archGroup);
+
+ // 5. Natural environment (instanced trees/rocks/bushes from packed P05 production GLBs, exact P01 survey coordinates)
+ const natureGroup=new THREE.Group();natureGroup.name='ENV · nature';
+ const natureMat=new THREE.MeshBasicMaterial({vertexColors:true,toneMapped:false});
+ natureMat.name='ENV · foliage and stone';
+ natureMat.onBeforeCompile=shader=>{
+  shader.vertexShader=shader.vertexShader.replace('#include <color_vertex>',`
+   #include <color_vertex>
+   mat3 basis = mat3(instanceMatrix);
+   vec3 n = normalize(basis * (normal / vec3(dot(basis[0],basis[0]),dot(basis[1],basis[1]),dot(basis[2],basis[2]))));
+   float key = dot(n,normalize(vec3(9.,15.,-10.)));
+   vColor.rgb *= .76 + .27 * key + .16 * n.y;
+  `);
+ };
+ const natureLevels={},natureBatches=new Map();
+ let natureInstances=0;
+ if(typeof ENV_BEACHHEAD_NATURE_PACK!=='undefined'&&ENV_BEACHHEAD_NATURE_PACK){
+  const decode=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+  for(const [name,tiers] of Object.entries(ENV_BEACHHEAD_NATURE_PACK)){
+   natureLevels[name]={};
+   for(const [tier,[ptsB64,colB64]] of Object.entries(tiers)){
+    const v=new Float32Array(decode(ptsB64).buffer),c=decode(colB64),rgb=new Uint8Array(v.length);
+    for(let i=0;i<v.length;i++)rgb[i]=c[3*Math.floor(i/9)+i%3];
+    const geo=new THREE.BufferGeometry();geo.name='ENV nature · '+name+'/'+tier;
+    geo.setAttribute('position',new THREE.BufferAttribute(v,3));
+    geo.setAttribute('color',new THREE.BufferAttribute(rgb,3,true));
+    geo.computeVertexNormals();geo.computeBoundingSphere();
+    natureLevels[name][tier]=geo;
+   }
+  }
+  const reservations=typeof envArchReservations==='function'?envArchReservations(envData.sites||[],{x:MAP_CENTER.x,z:(h-1)/2}):[];
+  const archOverlaps=(px,pz,p)=>{
+   const radius=p.s*(p.key==='tree'?.49:p.key==='bush'?.22:.36);
+   const X=px-MAP_CENTER.x,Z=pz-(h-1)/2;
+   return reservations.some(b=>X>=b.minX-radius&&X<=b.maxX+radius&&Z>=b.minZ-radius&&Z<=b.maxZ+radius);
+  };
+  const activePlants=(envData.surveyedPlants||[]).filter(p=>!archOverlaps(p.wx,p.wz,p));
+  const grouped=new Map();
+  for(const p of activePlants){
+   const asset=p.key==='tree'?'grove':p.key;
+   if(!natureLevels[asset])continue;
+   if(!grouped.has(asset))grouped.set(asset,[]);
+   grouped.get(asset).push(p);
+  }
+  const seasonTints=ENV_NATURE_SEASON_TINTS[spec.season]||ENV_NATURE_SEASON_TINTS.spring;
+  const mat4=new THREE.Matrix4(),sc=new THREE.Vector3(),pt=new THREE.Vector3(),axis=new THREE.Vector3(0,1,0),quat=new THREE.Quaternion();
+  for(const [asset,list] of grouped.entries()){
+   const batch=new THREE.InstancedMesh(natureLevels[asset][lod]||natureLevels[asset].medium,natureMat,list.length);
+   batch.name='ENV · '+asset;batch.frustumCulled=false;batch.castShadow=!!shadowsEnabled;
+   const catIdx=asset==='grove'?0:asset==='bush'?2:1;
+   const tint=seasonTints[catIdx];
+   for(let i=0;i<list.length;i++){
+    const p=list[i],rx=Math.round(p.wx),rz=Math.round(p.wz);
+    const isCliff=rx>=0&&rx<w&&rz>=0&&rz<h&&obstacles.has(`${rx},${rz}`);
+    const top=isCliff?heights[rz][rx]:envSurfaceHeight(p.wx,p.wz,rises);
+    sc.setScalar(p.s);
+    pt.set(p.wx-MAP_CENTER.x,top-(catIdx===1?.105:.055)*p.s,p.wz-(h-1)/2);
+    batch.setMatrixAt(i,mat4.compose(pt,quat.setFromAxisAngle(axis,p.r),sc));
+    batch.setColorAt(i,tmpCol.fromArray(tint).multiplyScalar(p.tone));
+   }
+   batch.count=list.length;batch.instanceMatrix.needsUpdate=true;batch.instanceColor.needsUpdate=true;
+   natureGroup.add(batch);natureBatches.set(asset,batch);natureInstances+=list.length;
+  }
+ }
+ root.add(natureGroup);
+ scene.add(root);
+ const buildMs=performance.now()-t0;
+
+ return {
+  key:`${envData.id}:${typeof envFootprintVersion!=='undefined'?envFootprintVersion:0}`,
+  envId:envData.id,w,h,texels,spec,group:root,ground,receiver,rocks,shoreMesh,
+  archGroup,archBatches,archGeos,archMatShadow,archMatNoShadow,
+  natureGroup,natureBatches,natureLevels,natureMat,stoneMat,mapTex,
+  lod,shadows:!!shadowsEnabled,buildMs,bakeMs,archModules,natureInstances,
+  update(receiversOn){
+   const nextLod=envPresentationLodTier();
+   const shOn=!!shadowsEnabled;
+   receiver.visible=!!receiversOn;
+   for(const rock of rocks){
+    const opacity=Math.min(...rock.cells.map(([x,z])=>terrainViewOpacity(x,z)));
+    rock.mesh.castShadow=shOn;
+    rock.overlay.visible=!!receiversOn&&opacity>=.995;
+    if(opacity<.995){
+     if(!rock.fade)rock.fade=Object.assign(stoneMat.clone(),{transparent:true,depthWrite:false,forceSinglePass:true});
+     rock.fade.opacity=opacity;rock.mesh.material=rock.fade;
+    }else rock.mesh.material=stoneMat;
+   }
+   if(nextLod!==this.lod||shOn!==this.shadows){
+    for(const [id,mesh] of archBatches.entries()){
+     if(archGeos[id]?.[nextLod])mesh.geometry=archGeos[id][nextLod];
+     mesh.material=shOn?archMatShadow:archMatNoShadow;
+     mesh.castShadow=false;mesh.receiveShadow=shOn;
+    }
+    for(const [asset,batch] of natureBatches.entries()){
+     if(natureLevels[asset]?.[nextLod])batch.geometry=natureLevels[asset][nextLod];
+     batch.castShadow=shOn;
+    }
+    this.lod=nextLod;this.shadows=shOn;
+   }
+  },
+  dispose(){
+   scene.remove(root);
+   const geos=new Set(),mats=new Set([stoneMat,archMatShadow,archMatNoShadow,natureMat,groundMat]);
+   for(const r of rocks)if(r.fade)mats.add(r.fade);
+   for(const levels of Object.values(archGeos))for(const geo of Object.values(levels))geos.add(geo);
+   for(const levels of Object.values(natureLevels))for(const geo of Object.values(levels))geos.add(geo);
+   root.traverse(o=>{
+    if(o.isInstancedMesh)o.dispose?.();
+    if(o.geometry)geos.add(o.geometry);
+    if(o.material&&o.material!==shadowInk)mats.add(o.material);
+   });
+   geos.forEach(geo=>geo.dispose?.());
+   mats.forEach(mat=>mat.dispose?.());
+   mapTex.dispose?.();
+  }
+ };
+}
+function disposeEnvPresentation(){
+ if(envPresentation){envPresentation.dispose();envPresentation=null;}
+ envSyncLightingAndSky(false,null,0,0);
+}
+function releaseEnvPresentationResources(){
+ // WebGL context loss already disposed scene objects in releaseLostRenderResources();
+ // clear our reference so the next visible restored frame cleanly rebuilds GPU assets.
+ if(envPresentation){
+  try{scene.remove(envPresentation.group);}catch{}
+  envPresentation=null;
+ }
+ envSunSkyApplied=false;
+}
+function syncEnvPresentation(receiversOn){
+ const spec=envPresentationSpecForActive();
+ if(!spec||typeof THREE==='undefined'||typeof scene==='undefined'||typeof document==='undefined'||document.hidden){
+  if(envPresentation)envPresentation.group.visible=false;
+  if(!spec)envSyncLightingAndSky(false,null,0,0);
+  return false;
+ }
+ const wantedKey=`${activeEnvData.id}:${typeof envFootprintVersion!=='undefined'?envFootprintVersion:0}`;
+ if(envPresentation&&envPresentation.key!==wantedKey)disposeEnvPresentation();
+ if(!envPresentation)envPresentation=envBuildPresentation(activeEnvData,spec);
+ envPresentation.group.visible=true;
+ envSyncLightingAndSky(true,spec,activeEnvData.w,activeEnvData.h);
+ envPresentation.update(receiversOn);
+ return true;
+}
+function envPresentationStats(){
+ if(!envPresentation)return {mounted:false,visible:false};
+ let archTris=0,natureTris=0;
+ for(const mesh of envPresentation.archBatches.values())archTris+=(mesh.geometry.attributes.position.count/3)*mesh.count;
+ for(const batch of envPresentation.natureBatches.values())natureTris+=(batch.geometry.attributes.position.count/3)*batch.count;
+ return {
+  mounted:true,visible:envPresentation.group.visible,envId:envPresentation.envId,
+  lod:envPresentation.lod,shadows:envPresentation.shadows,texels:envPresentation.texels,
+  textureSize:[envPresentation.w*envPresentation.texels,envPresentation.h*envPresentation.texels],
+  buildMs:+envPresentation.buildMs.toFixed(2),bakeMs:+envPresentation.bakeMs.toFixed(2),
+  archModules:envPresentation.archModules,archDraws:envPresentation.archBatches.size,archTris:Math.round(archTris),
+  natureInstances:envPresentation.natureInstances,natureDraws:envPresentation.natureBatches.size,natureTris:Math.round(natureTris),
+  cliffGroups:envPresentation.rocks.length,hasShore:!!envPresentation.shoreMesh
+ };
+}
+
 // All object outlines and cast/received shadows now belong to Three.js.
 function pointTri(p,a,b,c){let sign=(q,r,s)=>(q.x-s.x)*(r.y-s.y)-(r.x-s.x)*(q.y-s.y);let d1=sign(p,a,b),d2=sign(p,b,c),d3=sign(p,c,a);return !((d1<0||d2<0||d3<0)&&(d1>0||d2>0||d3>0))}
-function pickTile(p){let best=null,minY=-Infinity;for(let z=0;z<H;z++)for(let x=0;x<W;x++){let y=terrain(x,z)+.025,tl=project(x-.49,y,z-.49),tr=project(x+.49,y,z-.49),br=project(x+.49,y,z+.49),bl=project(x-.49,y,z+.49);if(pointTri(p,tl,tr,br)||pointTri(p,tl,br,bl)){if(y>minY){best={x,z};minY=y}}}return best}
+function pickTile(p){
+ if(isEnvPresentationActive()&&envPresentation?.group?.visible&&envPresentation.ground&&_envPickRay&&typeof camera!=='undefined'&&playableView.w>0&&playableView.h>0){
+  _envPickRay.setFromCamera({x:p.x/playableView.w*2-1,y:1-p.y/playableView.h*2},camera);
+  const groundHit=_envPickRay.intersectObject(envPresentation.ground,false)[0];
+  if(!groundHit)return null;
+  for(const {mesh:o} of envPresentation.rocks){
+   if(!o.material?.transparent&&_envPickRay.intersectObject(o,false)[0]?.distance<groundHit.distance)return null;
+  }
+  const tx=Math.round(groundHit.point.x+MAP_CENTER.x),tz=Math.round(groundHit.point.z+(H-1)/2);
+  if(tx<0||tx>=W||tz<0||tz>=H)return null;
+  return {x:tx,z:tz};
+ }
+ let best=null,minY=-Infinity;for(let z=0;z<H;z++)for(let x=0;x<W;x++){let y=terrain(x,z)+.025,tl=project(x-.49,y,z-.49),tr=project(x+.49,y,z-.49),br=project(x+.49,y,z+.49),bl=project(x-.49,y,z+.49);if(pointTri(p,tl,tr,br)||pointTri(p,tl,br,bl)){if(y>minY){best={x,z};minY=y}}}return best;
+}
 // The layout adapter describes the current arena. The batch builder only consumes
 // eligible tile descriptors and derives capacity from their actual material groups.
 const terrainRenderLayouts=new Map();
@@ -666,7 +1466,7 @@ function buildTerrainRenderLayout({width,height,heightAt,isRaised,positionAt,tra
   if(high)color=['#6e8290','#607784','#79909d'][(x*3+z)%3];
   else if(water)color=['#3d768e','#366b82'][(x+z)%2];
   else if(envData&&!training){
-   // Simplified P01 debug ground distinguishing sandy foreshore, middle terrace, and inland upland.
+   // Fallback P01 debug ground palette (used only when P02 presentation is unavailable).
    if(x<=6)color=['#cbb686','#d6c192'][(x+z)%2];
    else if(x<=22)color=['#a4ad7c','#9ba573'][(x+z)%2];
    else color=['#8a9b6e','#819366'][(x+z)%2];
@@ -691,14 +1491,12 @@ function terrainRenderLayout(training){
 function drawAuthoredEnvDebugSolids(){
  if(isFlatBattlefield()||typeof activeEnvFootprints==='undefined'||!activeEnvFootprints)return;
  const env=activeEnvFootprints,data=typeof activeEnvData!=='undefined'?activeEnvData:null;
- // Non-walkable coastal surf band outside playable west boundary (unpickable cosmetic water boundary).
  if(data?.coastalWaterBand&&data.coastalWaterBand.side==='west'){
   const [cx,,cz]=world(-2.25,0,(H-1)/2);
   draw(cube,cx,-0.68,cz,3.5,1.18,H+.6,'#3d768e');
   const [sx,,sz]=world(-0.72,0,(H-1)/2);
   draw(cube,sx,-0.07,sz,.44,.04,H+.4,'#8fc5b4');
  }
- // Solid architectural foundations drawn directly from the authoritative rotated boxes (passable gate gaps stay open).
  for(const siteShapes of env.sites||[]){
   for(const o of siteShapes){
    const [wx,,wz]=world(o.x,0,o.z);
@@ -713,14 +1511,12 @@ function drawAuthoredEnvDebugSolids(){
    draw(cube,wx,gy+h+.025,wz,o.a*2.04,.05,o.b*2.04,isGate?'#d8c7a3':'#c3baab',rot);
   }
  }
- // Solid natural footprints (trunks & boulders) drawn directly from authoritative circles — always visible at all quality tiers.
  for(const p of env.plants||[]){
   const [wx,,wz]=world(p.x,0,p.z);
   const gy=terrain(p.x,p.z);
   if(p.kind==='trunk'){
    const d=Math.max(.18,p.r*2);
    draw(cube,wx,gy+.62,wz,d*.88,1.24,d*.88,'#69472c',(p.x*1.1+p.z*.7)%3.14);
-   // Small elevated canopy indicator so trunks are immediately legible as trees without hiding the true collision circle.
    draw(cone,wx,gy+1.52,wz,Math.max(.55,p.s*.72),.95,Math.max(.55,p.s*.72),'#4d7849');
   }else{
    const d=Math.max(.36,p.r*1.9);
@@ -792,38 +1588,49 @@ function createOrdinaryTerrainBatches(tiles){
  };
 }
 function drawTerrain(shadowVariant,layout=terrainRenderLayout(isFlatBattlefield())){
- const batched=activeTerrainMode()==='batched';
- if(terrainBatchLayout!==layout){
-  terrainBatches?.dispose();
-  terrainBatches=null;terrainBatchLayout=layout;
- }
- const building=batched&&!terrainBatches;
- if(building)terrainBatches=createOrdinaryTerrainBatches(layout.ordinary);
  const receivers=shadowsEnabled&&shadowVariant!=='receiver-overlays-off';
- const updated=terrainBatches?.update(batched,receivers,state.terrainImpacts?.length?tileCompressionAt:null)??0;
- for(const {x,z,px,pz,top,high,water,color,detail,batchable} of batched?layout.details:layout.tiles){
-  const opacity=high?terrainViewOpacity(x,z):1;
-  // Only the visual top compresses. The column bottom and collision height stay fixed.
-  const visualTop=top-(high?0:tileCompressionAt(x,z));
-  if(!batched||!batchable)draw(cube,px,(visualTop-1.2)/2,pz,.985,visualTop+1.2,.985,color,0,false,opacity);
-  if(high){
-   draw(cube,px,top+.045,pz,.90,.09,.90,'#8e9a96',0,false,opacity);
-   draw(cube,px+.19,top+.094,pz-.21,.30,.014,.035,'#efe1bc',0,false,opacity);
-   draw(cube,px-.19,top+.094,pz-.21,.09,.018,.045,'#ddd4ad',0,false,opacity);
-   if((x+z)%2)draw(cube,px,top+.14,pz,.12,.14,.67,'#c6d7ca',0,false,opacity);
-  }else if(detail){
-   draw(cube,px-.24,visualTop+.024,pz+.22,.15,.045,.11,'#6a8a81');
+ const envPresented=syncEnvPresentation(receivers);
+ if(envPresented){
+  // Prevent double rendering of P01 tile cubes beneath the continuous P02 Beachhead presentation.
+  if(terrainBatches){terrainBatches.update(false,false,null);}
+  ordinaryTerrainFrame.tiles=0;
+  ordinaryTerrainFrame.instances=0;
+  ordinaryTerrainFrame.capacity=terrainBatches?.count??0;
+  ordinaryTerrainFrame.receiverInstances=0;
+  ordinaryTerrainFrame.matrixWrites=0;
+ }else{
+  const batched=activeTerrainMode()==='batched';
+  if(terrainBatchLayout!==layout){
+   terrainBatches?.dispose();
+   terrainBatches=null;terrainBatchLayout=layout;
   }
+  const building=batched&&!terrainBatches;
+  if(building)terrainBatches=createOrdinaryTerrainBatches(layout.ordinary);
+  const updated=terrainBatches?.update(batched,receivers,state.terrainImpacts?.length?tileCompressionAt:null)??0;
+  for(const {x,z,px,pz,top,high,water,color,detail,batchable} of batched?layout.details:layout.tiles){
+   const opacity=high?terrainViewOpacity(x,z):1;
+   // Only the visual top compresses. The column bottom and collision height stay fixed.
+   const visualTop=top-(high?0:tileCompressionAt(x,z));
+   if(!batched||!batchable)draw(cube,px,(visualTop-1.2)/2,pz,.985,visualTop+1.2,.985,color,0,false,opacity);
+   if(high){
+    draw(cube,px,top+.045,pz,.90,.09,.90,'#8e9a96',0,false,opacity);
+    draw(cube,px+.19,top+.094,pz-.21,.30,.014,.035,'#efe1bc',0,false,opacity);
+    draw(cube,px-.19,top+.094,pz-.21,.09,.018,.045,'#ddd4ad',0,false,opacity);
+    if((x+z)%2)draw(cube,px,top+.14,pz,.12,.14,.67,'#c6d7ca',0,false,opacity);
+   }else if(detail){
+    draw(cube,px-.24,visualTop+.024,pz+.22,.15,.045,.11,'#6a8a81');
+   }
+  }
+  drawAuthoredEnvDebugSolids();
+  ordinaryTerrainFrame.tiles=layout.ordinary.length;
+  ordinaryTerrainFrame.instances=batched?terrainBatches.count:0;
+  ordinaryTerrainFrame.capacity=terrainBatches?.count??0;
+  ordinaryTerrainFrame.receiverInstances=receivers?ordinaryTerrainFrame.instances:0;
+  ordinaryTerrainFrame.matrixWrites=(building?terrainBatches.count:0)+updated;
  }
- drawAuthoredEnvDebugSolids();
- ordinaryTerrainFrame.tiles=layout.ordinary.length;
- ordinaryTerrainFrame.instances=batched?terrainBatches.count:0;
- ordinaryTerrainFrame.capacity=terrainBatches?.count??0;
- ordinaryTerrainFrame.receiverInstances=receivers?ordinaryTerrainFrame.instances:0;
- ordinaryTerrainFrame.matrixWrites=(building?terrainBatches.count:0)+updated;
  if(isTrainingGround()||state.phase==='showcase'){if(crystalGlow)crystalGlow.visible=false;return;}
  if(crystalGlow)crystalGlow.visible=true;
- const [bx,,bz]=world(CRYSTAL_TILE.x,0,CRYSTAL_TILE.z);let y=terrain(CRYSTAL_TILE.x,CRYSTAL_TILE.z);
+ const [bx,,bz]=world(CRYSTAL_TILE.x,0,CRYSTAL_TILE.z);let y=visibleHeight(CRYSTAL_TILE.x,CRYSTAL_TILE.z);
  // v3.4: switch the objective to a hovering Sims / FF-style crystal.
  // It floats, slowly spins, and stays bright so it remains the visual focal point.
  const crystalBob=Math.sin(state.time*1.45)*.08;
@@ -852,7 +1659,7 @@ function drawTerrain(shadowVariant,layout=terrainRenderLayout(isFlatBattlefield(
  if(state?.campaign&&typeof drawAct1CampaignMeshes==='function')drawAct1CampaignMeshes();
  if(hover && Number.isFinite(hover.x) && Number.isFinite(hover.z) && !blocked(hover.x,hover.z)){
   let [x,,z]=world(hover.x,0,hover.z);
-  draw(cube,x,terrain(hover.x,hover.z)+.065,z,.9,.04,.9,'#d8d1ae');
+  draw(cube,x,visibleHeight(hover.x,hover.z)+.065,z,.9,.04,.9,'#d8d1ae');
  }
 }
 // Original ceramic figure concept adapted to actual 3D game meshes.
@@ -2258,7 +3065,7 @@ function loneCastFigurePose(cast,extraSpin=false){
 }
 const DOWNED_MARKER_SIZE=.48,DOWNED_MARKER_HEIGHT=.04;
 function drawSquad(s,t){
- if(s.retired)return;const baseY=terrain(s.x,s.z),co=s.type==='knight'?'#91b9b3':colors[s.type],allyTint=otherAllyColor(s.owner);
+ if(s.retired)return;const envP=isEnvPresentationActive(),baseY=visibleHeight(s.x,s.z),co=s.type==='knight'?'#91b9b3':colors[s.type],allyTint=otherAllyColor(s.owner);
  const occupation=usesOccupationAnimation()?individualVisuals.get(s.id):null;
  const layout=occupation?.layout??formationLayout(s),soldiers=layout.soldiers,hero=layout.hero;
  const [x,,z]=world(s.x,0,s.z),vd=s.strikeDir||{x:0,z:0};if(!s.alive){draw(cube,x,baseY+DOWNED_MARKER_HEIGHT,z,DOWNED_MARKER_SIZE,.07,DOWNED_MARKER_SIZE,'#4b5558');return}
@@ -2284,15 +3091,21 @@ function drawSquad(s,t){
   const banner=!independent&&i===0&&(s.archetype==='regiment'?true:s.archetype==='hero'&&(!showcase||appearance?.warbandEnabled)?'warband':false);
   const off=individual?.off??formationMemberOffset(s,soldiers[i%soldiers.length],i,false),lunge=individual?individual.lunge:lungeWave(s.attackPulse||0,i*.04,.15,.34);
   const dx=individual?.x||0,dz=individual?.z||0,gesture=individual?.gesture;
-  const gx=s.x+off.x+dx,gz=s.z+off.z+dz,stationY=gesture?terrain(gx,gz):baseY;
+  const gx=s.x+off.x+dx,gz=s.z+off.z+dz;
+  const root=envP?envSupportedRoot(s,gx+vd.x*lunge,gz+vd.z*lunge):null;
+  const drawX=root?root.x-MAP_CENTER.x:x+off.x+dx+vd.x*lunge;
+  const drawZ=root?root.z-(H-1)/2:z+off.z+dz+vd.z*lunge;
+  const drawY=root?visibleHeight(root.x,root.z):(gesture?visibleHeight(gx,gz):baseY)-.85*tileCompressionAt(Math.round(gx),Math.round(gz),t);
   const motion=continuousGait?(individual.gait??0):continuousMarch&&!individual.isBanner?individual.localMoving:moving||!!individual?.localMoving;
   const phase=(continuousGait||continuousMarch?0:walk.phase)+i*1.1+(individual?.localPhase||0);
-  soldier(x+off.x+dx+vd.x*lunge,stationY-.85*tileCompressionAt(Math.round(gx),Math.round(gz),t),z+off.z+dz+vd.z*lunge,s.flash>0?'#f2ebd6':isArcher?colors.archer:co,individual?.heading??body,false,type,t,motion,false,s.archetype==='regiment'&&i===0?1.09:1,selectedHere,banner,allyTint,gesture?0:turnHopHeight(s,i,false),phase,appearance,s.id,s.archetype,s.flash>0,null,0,0,gesture);
+  soldier(drawX,drawY,drawZ,s.flash>0?'#f2ebd6':isArcher?colors.archer:co,individual?.heading??body,false,type,t,motion,false,s.archetype==='regiment'&&i===0?1.09:1,selectedHere,banner,allyTint,gesture?0:turnHopHeight(s,i,false),phase,appearance,s.id,s.archetype,s.flash>0,null,0,0,gesture);
   if(independent&&!occupation){bannerX+=off.x;bannerZ+=off.z;}
  }
  if(independent&&shown.length&&s.archetype!=='lone'){
   const flag=occupation?.banner;
-  drawIndependentBanner(s,x+(flag?.x??bannerX/shown.length),baseY,z+(flag?.z??bannerZ/shown.length),co,allyTint,appearance);
+  const bOffX=flag?.x??bannerX/shown.length,bOffZ=flag?.z??bannerZ/shown.length;
+  const bY=envP?visibleHeight(s.x+bOffX,s.z+bOffZ):baseY;
+  drawIndependentBanner(s,x+bOffX,bY,z+bOffZ,co,allyTint,appearance);
  }
  if(s.archetype!=='regiment'){
   const off=occupation?.hero??formationMemberOffset(s,hero,5,true),lunge=lungeWave(s.attackPulse||0,.12,.11,.34);
@@ -2301,16 +3114,19 @@ function drawSquad(s,t){
   const pose=cast&&(cast.which===0||cast.which===1)?loneCastFigurePose(cast,cast.extraSpin):null;
   const heading=pose?cast.heading:body;
   const unifiedWarband=independent&&s.archetype==='hero';
-  const y=(unifiedWarband?terrain(s.x+off.x,s.z+off.z):baseY)-.85*tileCompressionAt(Math.round(s.x+off.x),Math.round(s.z+off.z),t);
+  const planted=!cast&&s.archetype==='lone'&&s.ordinaryBusyRemaining>0&&
+   !!(net.mode==='guest'?state.focusById?.[s.id]||focusView.session?.squad===s&&focusView.session.ordinaryCommitted:focusSessionFor(s));
+  const shift=planted||cast?.which===1?0:lunge,plant=planted?1:pose?.plant||0;
+  const hRoot=envP?envSupportedRoot(s,s.x+off.x+vd.x*shift,s.z+off.z+vd.z*shift):null;
+  const hx=hRoot?hRoot.x-MAP_CENTER.x:x+off.x+vd.x*shift;
+  const hz=hRoot?hRoot.z-(H-1)/2:z+off.z+vd.z*shift;
+  const y=hRoot?visibleHeight(hRoot.x,hRoot.z):(unifiedWarband?visibleHeight(s.x+off.x,s.z+off.z):baseY)-.85*tileCompressionAt(Math.round(s.x+off.x),Math.round(s.z+off.z),t);
   if(cast?.which===0&&pose?.plant>0){
    // Keep the lead foot on the same patch of ground while the torso loads and swings.
    const foot=localOff(-.10,.225,heading),size=pose.plant;
    draw(ball,x+off.x+foot.x,y+.055*size,z+off.z+foot.z,.077*size,.055*size,.13*size,'#6a5a50',heading,true);
   }
-  const planted=!cast&&s.archetype==='lone'&&s.ordinaryBusyRemaining>0&&
-   !!(net.mode==='guest'?state.focusById?.[s.id]||focusView.session?.squad===s&&focusView.session.ordinaryCommitted:focusSessionFor(s));
-  const shift=planted||cast?.which===1?0:lunge,plant=planted?1:pose?.plant||0;
-  soldier(x+off.x+vd.x*shift,y,z+off.z+vd.z*shift,s.flash>0?'#ffffff':co,heading,true,s.type,t,!(pose||planted)&&moving,false,s.archetype==='lone'?1.22:1,isSquadSelected(s.id)&&owns(s.id)?.82:0,false,allyTint,turnHopHeight(s,4,true,!unifiedWarband)*(1-plant),walk.phase+5.5,appearance,s.id,s.archetype,s.flash>0,pose,plant,planted?lunge*1.85:0);
+  soldier(hx,y,hz,s.flash>0?'#ffffff':co,heading,true,s.type,t,!(pose||planted)&&moving,false,s.archetype==='lone'?1.22:1,isSquadSelected(s.id)&&owns(s.id)?.82:0,false,allyTint,turnHopHeight(s,4,true,!unifiedWarband)*(1-plant),walk.phase+5.5,appearance,s.id,s.archetype,s.flash>0,pose,plant,planted?lunge*1.85:0);
  }
  // Regiment detachments no longer receive an always-on glowing ground disk.
  // The selected owner gets a low-opacity circular ring in renderVectorFX().
@@ -2321,9 +3137,10 @@ function drawEnemy(e,t){
  // Defeated Training records remain available to Reset Combat, not rendering.
  if(e.hp<=0)return;
  const walk=walkingVisual(e,true);
- let [x,,z]=world(e.x,0,e.z),y=terrain(e.x,e.z),sc=e.kind==='brute'?1.28:e.kind==='swift'?.90:1;
+ let [x,,z]=world(e.x,0,e.z),y=visibleHeight(e.x,e.z),sc=e.kind==='brute'?1.28:e.kind==='swift'?.90:1;
  const dir=e.strikeDir||{x:0,z:0},pulse=(e.attackPulse||0)/.23,lunge=pulse>0?Math.sin((1-pulse)*Math.PI)*.12:0;
- soldier(x+dir.x*lunge,y-.85*tileCompressionAt(Math.round(e.x),Math.round(e.z),t),z+dir.z*lunge,e.flash>0?'#f5adb0':e.trainingPatrol?'#dbb068':'#ca5668',e.heading||0,false,'lancer',t,walk.moving,true,sc,0,false,null,0,walk.phase);
+ const ey=isEnvPresentationActive()?visibleHeight(e.x+dir.x*lunge,e.z+dir.z*lunge):y-.85*tileCompressionAt(Math.round(e.x),Math.round(e.z),t);
+ soldier(x+dir.x*lunge,ey,z+dir.z*lunge,e.flash>0?'#f5adb0':e.trainingPatrol?'#dbb068':'#ca5668',e.heading||0,false,'lancer',t,walk.moving,true,sc,0,false,null,0,walk.phase);
  const hp=clamp(e.hp/e.maxHp,0,1);
  draw(cube,x,y+(.74*sc),z,.44,.036,.06,'#743e4a');
  if(hp>.001)draw(cube,x-(1-hp)*.22,y+.74*sc+.008,z,.44*hp,.045,.065,'#ed8794');
@@ -2332,7 +3149,7 @@ function drawGroundShadows(){
  // The terrain mesh handles the tall tower silhouettes. Here we only project
  // moving unit and rook details with the same common upper-right sun.
  const sunCasts=(gx,gz,heading,hero,type,sc=1)=>{
-  const [wx,,wz]=world(gx,0,gz),baseY=terrain(gx,gz);
+  const [wx,,wz]=world(gx,0,gz),baseY=visibleHeight(gx,gz);
   const weapon=type==='vanguard'?'blade':type==='lancer'?'spear':type==='archer'?'bow':'staff';
   stampUnitShadow(wx,wz,(hero?1.0:.70)*sc,hero,weapon,heading,'#536a6d','#3e5558');
  };
@@ -2350,7 +3167,7 @@ function drawGroundShadows(){
 function bowArcPoint(f,progress){
  const t=clamp(progress,0,1),range=Math.hypot(f.tx-f.x,f.tz-f.z);
  const rise=Math.min(1.65,.44+range*.25);
- const startY=terrain(f.x,f.z)+.73,endY=terrain(f.tx,f.tz)+.37;
+ const startY=visibleHeight(f.x,f.z)+.73,endY=visibleHeight(f.tx,f.tz)+.37;
  return {x:f.x+(f.tx-f.x)*t,z:f.z+(f.tz-f.z)*t,y:startY+(endY-startY)*t+4*rise*t*(1-t)};
 }
 function drawCoordinatedStations(){
@@ -2360,7 +3177,7 @@ function drawCoordinatedStations(){
  for(const m of group.members.values()){
   const x=squad.x+m.off.x,z=squad.z+m.off.z;
   const gx=squad.x+m.goalX,gz=squad.z+m.goalZ;
-  const from=project(x,terrain(x,z)+.08,z),to=project(gx,terrain(gx,gz)+.08,gz);
+  const from=project(x,visibleHeight(x,z)+.08,z),to=project(gx,visibleHeight(gx,gz)+.08,gz);
   fxCtx.strokeStyle=m.isBanner?'#ffe1a5':'#aff5e8';
   fxCtx.lineWidth=1.3;fxCtx.beginPath();
   fxCtx.moveTo(from.x,from.y);fxCtx.lineTo(to.x,to.y);
@@ -2385,27 +3202,27 @@ function drawOccupationArrows(scale){
 }
 function drawStrike(f){
  const a=world(f.x,0,f.z),b=world(f.tx,0,f.tz),t=1-f.life/f.max;
- const dx=b[0]-a[0],dz=b[2]-a[2],distance=Math.hypot(dx,dz)||1,y=terrain(f.tx,f.tz)+.30;
+ const dx=b[0]-a[0],dz=b[2]-a[2],distance=Math.hypot(dx,dz)||1,y=visibleHeight(f.tx,f.tz)+.30;
  const yaw=Math.atan2(dx,dz);
  if(f.kind==='slash'){
   draw(slashArc,b[0],y-.12,b[2],.88*(.6+.4*t),1.0,.88,'#fff3d4',yaw);
   draw(slashArc,b[0]-.11,y-.18,b[2]-.06,.65,.78,.65,'#efaf8d',yaw);
  } else if(f.kind==='stab'){
   const ex=a[0]+dx*Math.min(.82,distance*.65),ez=a[2]+dz*Math.min(.82,distance*.65),midX=(a[0]+ex)/2,midZ=(a[2]+ez)/2;
-  draw(cube,midX,terrain(f.x,f.z)+.54,midZ,.060,.045,Math.max(.08,Math.hypot(ex-a[0],ez-a[2])),'#f8e8c5',yaw);
-  draw(cube,midX+.07,terrain(f.x,f.z)+.45,midZ+.04,.023,.025,Math.max(.04,Math.hypot(ex-a[0],ez-a[2])*.73),'#d6e9da',yaw);
+  draw(cube,midX,visibleHeight(f.x,f.z)+.54,midZ,.060,.045,Math.max(.08,Math.hypot(ex-a[0],ez-a[2])),'#f8e8c5',yaw);
+  draw(cube,midX+.07,visibleHeight(f.x,f.z)+.45,midZ+.04,.023,.025,Math.max(.04,Math.hypot(ex-a[0],ez-a[2])*.73),'#d6e9da',yaw);
  } else if(f.kind==='bow'||f.kind==='piercing'){
   const p=bowArcPoint(f,t),px=p.x-MAP_CENTER.x,pz=p.z-(H-1)/2;
   draw(cube,px,p.y,pz,.024,.022,.32,'#fff4d2',yaw);
   draw(cube,px-dx/distance*.10,p.y-.025,pz-dz/distance*.10,.018,.019,.17,'#f2c57d',yaw);
  } else if(f.kind==='heal'){
-  draw(shadowDisk,b[0],terrain(f.tx,f.tz)+.70,b[2],.18+t*.28,1,.18+t*.28,'#c0fae4');
+  draw(shadowDisk,b[0],visibleHeight(f.tx,f.tz)+.70,b[2],.18+t*.28,1,.18+t*.28,'#c0fae4');
  }
 }
 // Small, world-aligned 2D floor tints: one color per destination, one for the crystal's healing zone.
 // Rendered only on the local canvas. Neither tile tints nor routes are sent over P2P.
 function tintGroundTile(x,z,color,fillAlpha,edgeAlpha){
- const y=terrain(x,z)+.06,r=.47;
+ const y=visibleHeight(x,z)+.06,r=.47;
  const corners=[[x-r,z-r],[x+r,z-r],[x+r,z+r],[x-r,z+r]].map(([gx,gz])=>project(gx,y,gz));
  fxCtx.save();fxCtx.fillStyle=color;fxCtx.strokeStyle=color;
  fxCtx.beginPath();fxCtx.moveTo(corners[0].x,corners[0].y);
@@ -2429,7 +3246,7 @@ function drawDefensiveCircle(area,preview=false,inner=false){
  fxCtx.save();fxCtx.beginPath();
  for(let i=0;i<DEFENSIVE_CIRCLE_SAMPLES.length;i++){
   const sample=DEFENSIVE_CIRCLE_SAMPLES[i],x=area.anchor.x+sample.x*area.radius,z=area.anchor.z+sample.z*area.radius;
-  const point=project(x,terrain(x,z)+.075,z);
+  const point=project(x,visibleHeight(x,z)+.075,z);
   if(i===0)fxCtx.moveTo(point.x,point.y);else fxCtx.lineTo(point.x,point.y);
  }
  fxCtx.closePath();fxCtx.fillStyle='#80b9d1';fxCtx.strokeStyle='#80b9d1';
@@ -2449,7 +3266,7 @@ function drawTargetRingAt(point,color,alpha,lineWidth=1.4,dashed=false,radius=.3
  if(dashed)fxCtx.setLineDash([4,3]);
  fxCtx.beginPath();
  for(let i=0;i<=24;i++){
-  const angle=i*Math.PI*2/24,p=project(point.x+Math.cos(angle)*radius,terrain(point.x,point.z)+.10,point.z+Math.sin(angle)*radius);
+  const angle=i*Math.PI*2/24,p=project(point.x+Math.cos(angle)*radius,visibleHeight(point.x,point.z)+.10,point.z+Math.sin(angle)*radius);
   if(i===0)fxCtx.moveTo(p.x,p.y);else fxCtx.lineTo(p.x,p.y);
  }
  fxCtx.closePath();fxCtx.stroke();fxCtx.restore();
@@ -2610,7 +3427,7 @@ function pushGroundRingQuad(layer,ax,ay,az,bx,by,bz,cx,cy,cz,dx,dy,dz,r,g,b,a){
 }
 function groundRingWalkableY(px,pz,yCenter){
  const tx=Math.round(px),tz=Math.round(pz);
- const y=terrain(px,pz)-tileCompressionAt(tx,tz);
+ const y=visibleHeight(px,pz)-tileCompressionAt(tx,tz);
  // Do not climb onto adjacent tall blocked walls/cliffs; let wall depth naturally occlude any touching edge.
  if(typeof blocked==='function'&&blocked(tx,tz)&&y-yCenter>.55)return yCenter;
  return y;
@@ -2681,7 +3498,7 @@ function pushGroundRingRibbon(layer,cx,cz,yCenter,radius,halfW,cosArr,sinArr,seg
 }
 function pushSelectionGroundRing3D(s,isFocused,multi,px){
  const gr=groundRingRenderer;
- const yCenter=terrain(s.x,s.z)-tileCompressionAt(Math.round(s.x),Math.round(s.z));
+ const yCenter=visibleHeight(s.x,s.z)-tileCompressionAt(Math.round(s.x),Math.round(s.z));
  const radius=s.archetype==='lone'?.52:.45;
  const ringColor=isFocused?'#fff3c4':'#74e8ff';
  const backHalfW=(isFocused?2.2:1.8)*px;
@@ -2701,7 +3518,7 @@ function pushSelectionGroundRing3D(s,isFocused,multi,px){
 function pushDestinationGroundRing3D(point,kind,alpha,px){
  if(!point||!Number.isFinite(point.x)||!Number.isFinite(point.z)||alpha<=.01)return;
  const gr=groundRingRenderer;
- const yCenter=terrain(point.x,point.z)-tileCompressionAt(Math.round(point.x),Math.round(point.z));
+ const yCenter=visibleHeight(point.x,point.z)-tileCompressionAt(Math.round(point.x),Math.round(point.z));
  if(kind==='fallback'){
   const backHalfW=1.35*px,ringHalfW=.75*px;
   pushGroundRingRibbon(gr.base,point.x,point.z,yCenter,.35,backHalfW,DEST_RING_28_COS,DEST_RING_28_SIN,28,GROUND_RING_BASE_Y,'#07141f',.46*alpha,false);
@@ -2834,7 +3651,7 @@ function drawSelectedUnitCircle(){
   fxCtx.beginPath();
   for(let j=0;j<=32;j++){
    const px=s.x+UNIT_RING_32_COS[j]*radius,pz=s.z+UNIT_RING_32_SIN[j]*radius;
-   const py=terrain(px,pz)-tileCompressionAt(Math.round(px),Math.round(pz))+.078;
+   const py=visibleHeight(px,pz)-tileCompressionAt(Math.round(px),Math.round(pz))+.078;
    const p=project(px,py,pz);
    if(j===0)fxCtx.moveTo(p.x,p.y);else fxCtx.lineTo(p.x,p.y);
   }
@@ -2857,7 +3674,7 @@ function drawSelectedUnitCircle(){
    fxCtx.beginPath();
    for(let j=0;j<=32;j++){
     const px=s.x+UNIT_RING_32_COS[j]*outerR,pz=s.z+UNIT_RING_32_SIN[j]*outerR;
-    const py=terrain(px,pz)-tileCompressionAt(Math.round(px),Math.round(pz))+.082;
+    const py=visibleHeight(px,pz)-tileCompressionAt(Math.round(px),Math.round(pz))+.082;
     const p=project(px,py,pz);
     if(j===0)fxCtx.moveTo(p.x,p.y);else fxCtx.lineTo(p.x,p.y);
    }
@@ -2880,7 +3697,7 @@ function drawDestinationRingAt(point,kind='move',alpha=.92,scale=1){
  fxCtx.beginPath();
  for(let j=0;j<=28;j++){
   const px=point.x+DEST_RING_28_COS[j]*radius,pz=point.z+DEST_RING_28_SIN[j]*radius;
-  const py=terrain(px,pz)-tileCompressionAt(Math.round(px),Math.round(pz))+.082;
+  const py=visibleHeight(px,pz)-tileCompressionAt(Math.round(px),Math.round(pz))+.082;
   const p=project(px,py,pz);
   if(j===0)fxCtx.moveTo(p.x,p.y);else fxCtx.lineTo(p.x,p.y);
  }
@@ -2898,7 +3715,7 @@ function drawDestinationRingAt(point,kind='move',alpha=.92,scale=1){
  fxCtx.lineWidth=isQueued?1.5:2.05;
  fxCtx.stroke();
  if(!isQueued){
-  const cy=terrain(point.x,point.z)-tileCompressionAt(Math.round(point.x),Math.round(point.z))+.09;
+  const cy=visibleHeight(point.x,point.z)-tileCompressionAt(Math.round(point.x),Math.round(point.z))+.09;
   const c=project(point.x,cy,point.z);
   fxCtx.setLineDash([]);
   fxCtx.fillStyle='#07141f';
@@ -2917,7 +3734,7 @@ function drawOccupancyFootprints(scale=1){
  const drawRing=(entity,side)=>{
   if(!navEntityActive(entity,side))return;
   const r=navFootprintRadius(entity,side);
-  const y=terrain(entity.x,entity.z)-tileCompressionAt(Math.round(entity.x),Math.round(entity.z))+.082;
+  const y=visibleHeight(entity.x,entity.z)-tileCompressionAt(Math.round(entity.x),Math.round(entity.z))+.082;
   const mult=Number.isFinite(entity.navOccupancyMult)?entity.navOccupancyMult:navAlliedSpeedMultiplier(entity,entity.x,entity.z,entity.id,side);
   const slowed=mult<.99,blockedHostile=!!entity.navHostileBlocked;
   const color=blockedHostile?'#ff7d7d':slowed?(side==='ally'?'#f6b667':'#ffad78'):
@@ -2957,7 +3774,7 @@ function drawSkillAreaBoundary(tiles,color,alpha){
  if(!tiles.length||alpha<=0)return;
  fxCtx.save();fxCtx.beginPath();
  for(const edge of skillAreaBoundaryEdges(tiles)){
-  const y=terrain(edge.x,edge.z)-tileCompressionAt(edge.x,edge.z)+.085;
+  const y=visibleHeight(edge.x,edge.z)-tileCompressionAt(edge.x,edge.z)+.085;
   const a=project(edge.ax,y,edge.az),b=project(edge.bx,y,edge.bz);
   fxCtx.moveTo(a.x,a.y);fxCtx.lineTo(b.x,b.y);
  }
@@ -3046,10 +3863,10 @@ function drawEnemyPaths(scale){
   fxCtx.lineCap='round';fxCtx.lineJoin='round';
   fxCtx.setLineDash(returning?[3.5*scale,5.5*scale]:[5.5*scale,6*scale]);
   fxCtx.lineDashOffset=0;
-  const begin=project(e.x,terrain(e.x,e.z)+.16,e.z);
+  const begin=project(e.x,visibleHeight(e.x,e.z)+.16,e.z);
   fxCtx.beginPath();fxCtx.moveTo(begin.x,begin.y);
   for(const tile of route){
-   const pt=project(tile.x,terrain(tile.x,tile.z)+.16,tile.z);
+   const pt=project(tile.x,visibleHeight(tile.x,tile.z)+.16,tile.z);
    fxCtx.lineTo(pt.x,pt.y);
   }
   fxCtx.stroke();fxCtx.restore();
@@ -3135,8 +3952,8 @@ function drawOwnedPaths(scale){
      const segKey=ax<bx||(ax===bx&&az<=bz)?`${ax},${az}:${bx},${bz}`:`${bx},${bz}:${ax},${az}`;
      if(!seenSegs.has(segKey)){
       seenSegs.add(segKey);
-      const p0=project(prevPt.x,terrain(prevPt.x,prevPt.z)+.14,prevPt.z);
-      const p1=project(tile.x,terrain(tile.x,tile.z)+.14,tile.z);
+      const p0=project(prevPt.x,visibleHeight(prevPt.x,prevPt.z)+.14,prevPt.z);
+      const p1=project(tile.x,visibleHeight(tile.x,tile.z)+.14,tile.z);
       fxCtx.moveTo(p0.x,p0.y);fxCtx.lineTo(p1.x,p1.y);
       hasSeg=true;
      }
@@ -3147,8 +3964,8 @@ function drawOwnedPaths(scale){
    }
    if(approxTail){
     const tail=route.length?route[route.length-1]:s;
-    const p0=project(tail.x,terrain(tail.x,tail.z)+.14,tail.z);
-    const p1=project(approxTail.x,terrain(approxTail.x,approxTail.z)+.14,approxTail.z);
+    const p0=project(tail.x,visibleHeight(tail.x,tail.z)+.14,tail.z);
+    const p1=project(approxTail.x,visibleHeight(approxTail.x,approxTail.z)+.14,approxTail.z);
     fxCtx.save();
     fxCtx.globalAlpha=.20*previewFade;
     fxCtx.strokeStyle=endpoint?.kind==='attackMove'?'#f4b06e':endpoint?.kind==='defend'?'#7bc4f2':color;
@@ -3192,8 +4009,8 @@ function drawOwnedPaths(scale){
       for(const t of targets)drawTargetRingAt(t,'#f6b672',.48*qFade,1.25,true,.32);
      }
      if(!nextPt)continue;
-     const from=project(anchor.x,terrain(anchor.x,anchor.z)+.15,anchor.z);
-     const to=project(nextPt.x,terrain(nextPt.x,nextPt.z)+.15,nextPt.z);
+     const from=project(anchor.x,visibleHeight(anchor.x,anchor.z)+.15,anchor.z);
+     const to=project(nextPt.x,visibleHeight(nextPt.x,nextPt.z)+.15,nextPt.z);
      fxCtx.save();
      fxCtx.globalAlpha=(isCombat?.42:(q.type==='tactical'?.42:.34))*qFade;
      fxCtx.strokeStyle=segColor;
@@ -3246,7 +4063,7 @@ function drawFieldSlotLabels(scale){
   if(!s.alive||s.retired)continue;
   const marker=fieldIndicator(s);if(marker.kind==='label'&&!marker.text)continue;
   const color=s.type==='knight'?'#91b9b3':(colors[s.type]||'#a7d8cb');
-  const anchorY=terrain(s.x,s.z)+(s.archetype==='regiment'?1.98:1.66);
+  const anchorY=visibleHeight(s.x,s.z)+(s.archetype==='regiment'?1.98:1.66);
   const at=project(s.x,anchorY,s.z);
   fxCtx.save();
   if(marker.kind==='dot'){
@@ -3275,7 +4092,7 @@ function renderSkillTimelineFx(){
  for(const e of state.terrainImpacts||[]){
   const age=state.time-e.at;
   if(age<0||age>=SKILL_RIPPLE_START)continue;
-  const {x:cx,z:cz}=impactOrigin(e),y=terrain(cx,cz),center=project(cx,y+.45,cz);
+  const {x:cx,z:cz}=impactOrigin(e),y=visibleHeight(cx,cz),center=project(cx,y+.45,cz);
   fxCtx.save();fxCtx.lineCap='round';fxCtx.lineJoin='round';
   if(age<SKILL_FLASH_DURATION){
    // Brief upward impact flash, tapering rapidly before the attack stroke.
@@ -3347,13 +4164,13 @@ function drawBattlefieldControlCues(scale){
  if(state.phase!=='combat')return;
  for(const enemy of state.enemies){
   if(enemy.hp<=0||(!enemy.branSlowed&&!enemy.intimidated))continue;
-  const p=project(enemy.x,terrain(enemy.x,enemy.z)+.11,enemy.z);
+  const p=project(enemy.x,visibleHeight(enemy.x,enemy.z)+.11,enemy.z);
   fxCtx.save();fxCtx.globalAlpha=.55;fxCtx.strokeStyle=enemy.branSlowed?'#93e5ff':'#d8b0ff';
   fxCtx.lineWidth=1.5*scale;fxCtx.beginPath();fxCtx.arc(p.x,p.y,13*scale,0,Math.PI*2);fxCtx.stroke();fxCtx.restore();
  }
 }
 function focusGroundPoint(x,z){
- return project(x,terrain(x,z)+.079,z);
+ return project(x,visibleHeight(x,z)+.079,z);
 }
 function drawFocusGroundSector(s,radius,heading,color){
  if(!Number.isFinite(radius))return;
@@ -3389,7 +4206,7 @@ function drawHeroFocusAim(){
  if(session?.profile!=='touch'||state.paused)return;
  const s=session.squad,target=lockedFocusTarget(s,session);
  if(target){
-  const tile=project(target.x,terrain(target.x,target.z)+.12,target.z);
+  const tile=project(target.x,visibleHeight(target.x,target.z)+.12,target.z);
   fxCtx.save();fxCtx.strokeStyle='#f3d098';fxCtx.lineWidth=2;
   fxCtx.beginPath();fxCtx.ellipse(tile.x,tile.y,17,10,0,0,Math.PI*2);fxCtx.stroke();fxCtx.restore();
  }
@@ -3418,7 +4235,7 @@ function drawWhirlwindSwordTrail(scale){
   const tipX=offset.x+(origin.x+rotatedTip.x)*1.22,tipZ=offset.z+(origin.z+rotatedTip.z)*1.22;
   const radius=Math.hypot(tipX,tipZ),heading=Math.atan2(tipX,tipZ);
   const tipHeight=(point.y*pose.height+intrinsicY*Math.cos(pose.weaponRoll))*Math.cos(pose.pitch)-point.z*Math.sin(pose.pitch);
-  const y=terrain(s.x,s.z)-.85*tileCompressionAt(Math.round(s.x+offset.x),Math.round(s.z+offset.z),state.time)+tipHeight*1.22+
+  const y=visibleHeight(s.x,s.z)-.85*tileCompressionAt(Math.round(s.x+offset.x),Math.round(s.z+offset.z),state.time)+tipHeight*1.22+
    turnHopHeight(s,4,true)*(1-pose.plant)+Math.sin(state.time*2+walkingVisual(s).phase+5.5)*.004*(1-pose.plant);
   const arc=1.17+Math.min(.46,age*4);
   fxCtx.save();fxCtx.beginPath();
@@ -3439,7 +4256,7 @@ function drawDownedRescueOverlay(scale){
   if(s.retired||armyLifecycle(s)!=='dbno')continue;
   const rescuing=(s.rescueHelperCount||0)>0;
   const ringColor=rescuing?'#7cf5d4':'#f2b866';
-  const baseY=terrain(s.x,s.z)+.09;
+  const baseY=visibleHeight(s.x,s.z)+.09;
   const segs=36;
   // 3.0-tile rescue radius perimeter (clarifies exact rescue reach inside wide capture rings)
   fxCtx.save();
@@ -3447,7 +4264,7 @@ function drawDownedRescueOverlay(scale){
   for(let i=0;i<=segs;i++){
    const ang=i/segs*Math.PI*2;
    const gx=s.x+Math.cos(ang)*3,gz=s.z+Math.sin(ang)*3;
-   const pt=project(gx,terrain(gx,gz)+.07,gz);
+   const pt=project(gx,visibleHeight(gx,gz)+.07,gz);
    if(i===0)fxCtx.moveTo(pt.x,pt.y);else fxCtx.lineTo(pt.x,pt.y);
   }
   fxCtx.closePath();
@@ -3462,7 +4279,7 @@ function drawDownedRescueOverlay(scale){
   const center=project(s.x,baseY+.12,s.z);
   for(const h of state.squads){
    if(!h.alive||h.retired||h.assistTargetId!==s.id)continue;
-   const from=project(h.x,terrain(h.x,h.z)+.65,h.z);
+   const from=project(h.x,visibleHeight(h.x,h.z)+.65,h.z);
    fxCtx.save();
    fxCtx.beginPath();fxCtx.moveTo(from.x,from.y);fxCtx.lineTo(center.x,center.y);
    fxCtx.strokeStyle='#7cf5d4';fxCtx.globalAlpha=.88;fxCtx.lineWidth=2.4*scale;
@@ -3503,7 +4320,7 @@ function drawFieldHealthPills(){
  fxCtx.save();fxCtx.strokeStyle='#f1f6f5';fxCtx.lineWidth=1;
  for(const s of state.squads){
   if(s.retired||!s.alive)continue;
-  const anchor=project(s.x,terrain(s.x,s.z),s.z);
+  const anchor=project(s.x,visibleHeight(s.x,s.z),s.z);
   const x=anchor.x-width/2,y=anchor.y+offset;
   if(x<-width||x>w||y<-height||y>h)continue;
   const health=clamp(s.hp/s.maxHp,0,1),critical=health>0&&health<=.25;
@@ -3555,7 +4372,7 @@ function renderVectorFX(){
  if(usesOccupationAnimation())drawOccupationArrows(scale);
  if(coordinatedStationDebug&&state.training&&(individualAnimationMode==='coordinated'||usesContinuousAnimation()))drawCoordinatedStations();
  for(const f of state.strikes||[]){
-  const src=project(f.x,terrain(f.x,f.z)+.67,f.z),dst=project(f.tx,terrain(f.tx,f.tz)+.63,f.tz);
+  const src=project(f.x,visibleHeight(f.x,f.z)+.67,f.z),dst=project(f.tx,visibleHeight(f.tx,f.tz)+.63,f.tz);
   const age=1-f.life/f.max,alpha=Math.min(1,Math.max(0,f.life/f.max*2.3));
   fxCtx.save();fxCtx.globalAlpha=alpha;fxCtx.lineCap='round';fxCtx.lineJoin='round';
   if(f.kind==='slash'){
@@ -3584,7 +4401,7 @@ function renderVectorFX(){
   }else if(f.kind==='inspired'){
    // Compact five-tile footprint: center and four cardinal neighbors.
    for(const [ox,oz] of [[0,0],[0,-1],[1,0],[0,1],[-1,0]]){
-    const tile=project(Math.round(f.tx)+ox,terrain(Math.round(f.tx)+ox,Math.round(f.tz)+oz)+.08,Math.round(f.tz)+oz);
+    const tile=project(Math.round(f.tx)+ox,visibleHeight(Math.round(f.tx)+ox,Math.round(f.tz)+oz)+.08,Math.round(f.tz)+oz);
     const size=5.5*scale*(1+.4*age);
     fxCtx.beginPath();fxCtx.arc(tile.x,tile.y,size,0,Math.PI*2);
     fxCtx.strokeStyle='#ffd6a0';fxCtx.lineWidth=2.4*scale;fxCtx.stroke();
@@ -3677,7 +4494,7 @@ function render(capture=null){
  finishBannerFrame();
  if(capture){capture.stat('animatedBannerCloths',bannerUploads);capture.stat('appearanceBannerCpuMs',bannerCpuMs);}
  for(const cache of WALK_VISUAL_CACHES)for(const [id,v] of cache)if(v.frame!==walkVisualFrame)cache.delete(id);
- for(const e of state.effects){let [x,,z]=world(e.x,0,e.z),r=e.size*(1-e.life/e.max+.45);draw(cone,x,terrain(e.x,e.z)+.05,z,r,.09,r,e.c)}
+ for(const e of state.effects){let [x,,z]=world(e.x,0,e.z),r=e.size*(1-e.life/e.max+.45);draw(cone,x,visibleHeight(e.x,e.z)+.05,z,r,.09,r,e.c)}
  const sphereInstances=finishDraw();
  syncBattlefieldGroundRings();
  if(shadowMeshVariant){

@@ -24,6 +24,8 @@ let activeEnvFootprints=null,activeEnvData=null,activeWaterCells=null,envFootpri
 function isTrainingGround(){return !!state?.training;}
 function isFlatBattlefield(){return (isTrainingGround()&&!state?.trainingCustomObstacles)||state?.phase==='showcase'&&state.flatTerrain;}
 const terrain=(x,z)=>isFlatBattlefield()?0:heights[Math.max(0,Math.min(H-1,Math.round(z)))][Math.max(0,Math.min(W-1,Math.round(x)))];
+let visibleHeightHook=null;
+function visibleHeight(x,z){return visibleHeightHook?visibleHeightHook(x,z):terrain(x,z);}
 const isWaterCell=(x,z)=>!isFlatBattlefield()&&!!activeWaterCells&&activeWaterCells.has(`${x},${z}`);
 const blocked=(x,z)=>x<0||z<0||x>=W||z>=H||(!isFlatBattlefield()&&(obstacles.has(`${x},${z}`)||(!!activeWaterCells&&activeWaterCells.has(`${x},${z}`))||(!!activeEnvFootprints&&activeEnvFootprints.nodes.has(`${x},${z}`))));
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
