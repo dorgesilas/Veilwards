@@ -1,4 +1,4 @@
-"""Assemble an isolated offline P06 with the pinned renderer used by the visual labs."""
+"""Assemble an isolated offline P06-C01 with the pinned renderer used by the visual labs."""
 import argparse
 from base64 import b64encode
 import hashlib
@@ -11,7 +11,7 @@ sys.path.insert(0, str(ROOT))
 import build as base  # noqa: E402
 
 LAB = ROOT / "src" / "experiments" / "infantry"
-BUILD_ID = "P-VIS-02-P06"
+BUILD_ID = "P-VIS-02-P06-C01"
 ARTIFACT = f"Veilwards_{BUILD_ID}_Solo.html"
 THREE_HASHES = {
     "three.core.min.js": "61ba0df005b05991361d040d8ff670e1aadfd0ce7aeebd1fdb0725957a8957de",
@@ -96,9 +96,9 @@ def build(directory):
     const inset=infantryInset(ax,az);
     gx+=insetComponent(s.x+ax-gx)*inset;gz+=insetComponent(s.z+az-gz)*inset;
    }""")
-    change('strikeLean=0,gesture=null){','strikeLean=0,gesture=null,ordinary=false){')
+    change('strikeLean=0,gesture=null){','strikeLean=0,gesture=null,ordinary=false,releasedArrow=false){')
     change('s.flash>0,null,0,0,gesture);',
-           "s.flash>0,null,0,0,gesture,!isArcher&&!(s.archetype==='regiment'&&i===0));")
+           "s.flash>0,null,0,0,gesture,!isArcher&&!(s.archetype==='regiment'&&i===0),!!individual?.arrow);")
     # The first edit has no existing slot. applyShowcaseAppearance creates it
     # and refreshes geometry, including lance views, in setRenderWeaponPalette.
     change(""" if(hsl)paintColorSlot(weaponSlots[family][key],hsl,0);
@@ -132,16 +132,34 @@ def build(directory):
     # Rebase the unmodified procedural bow, string and nocked arrow about
     # the center of the limb. Keep draw tilt and pull on the existing signal.
     change('  const localY=py*height*ct-pz*st,localZ=py*height*st+pz*ct;',"""
-  const bow=imported&&type==='archer';
-  if(bow){px-=.38;py-=1.01;pz-=.09;yaw=.92;}
-  const localY=py*height*ct-pz*st+(bow?socket.y:0);
+  const bow=imported&&type==='archer',carry=bow&&socket.bow;
+  if(bow){px-=.38;py-=1.01;pz-=.09;yaw=carry?carry.yaw:.92;}
+  let localY=py*height*ct-pz*st+(bow?socket.y:0);
   let localZ=py*height*st+pz*ct;
-  if(bow){
+  if(carry){
+   const offset=archerBowOffset(carry,px,py,pz);
+   px=socket.x+offset.x;localY=socket.y+offset.y;localZ=socket.z+offset.z;
+   sx*=archerBowScale;sy*=archerBowScale;sz*=archerBowScale;
+  }else if(bow){
    // A single fixed grip angle keeps the original draw clear of the tunic.
    const u=px;
    px=socket.x+u*Math.cos(yaw)+localZ*Math.sin(yaw);
    localZ=socket.z-u*Math.sin(yaw)+localZ*Math.cos(yaw);
   }""")
+    change('  if(pull>.005){', """  if(socket?.bow){
+   const center=.995,half=.475;
+   const length=Math.hypot(half,pull),tilt=Math.atan2(pull,half);
+   for(const side of [-1,1])
+    part(cube,wx-.04,center+side*half/2,wz-pull/2,.008,length,.009,'#f8f0e4','weapons','light','string',0,0,side*tilt);
+   if(socket.bow.aim>.45&&!releasedArrow){
+    weapon(cube,wx-.15,.995,wz-pull,.22,.014,.014,'#dac4a8','dark');
+    part(cone,wx-.26,.995,wz-pull,.035,.072,.035,'#f6f0e5','weapons','light',null,0,Math.PI/2);
+   }
+  }else if(pull>.005){""")
+    change("  weapon(cube,wx-.115,.99,wz-pull,.22,.014,.014,'#dac4a8','dark');",
+           "  if(!socket?.bow)weapon(cube,wx-.115,.99,wz-pull,.22,.014,.014,'#dac4a8','dark');")
+    change("  weapon(cone,wx-.244,.99,wz-pull,.035,.072,.035,'#f6f0e5','light');",
+           "  if(!socket?.bow)weapon(cone,wx-.244,.99,wz-pull,.035,.072,.035,'#f6f0e5','light');")
     change('  weapon(cube,-.20,.60,.15,.25,.32,.10,', '  weapon(cube,socket?.shield.x??-.20,socket?.shield.y??.60,socket?socket.shield.z+.035:.15,.25,.32,.10,')
     change('  weapon(cube,-.20,.60,.22,.16,.23,.06,', '  weapon(cube,socket?.shield.x??-.20,socket?.shield.y??.60,socket?socket.shield.z+.105:.22,.16,.23,.06,')
     change("  part(cube,.15,.69,.09+(gesture?.gripZ||0),.05,.90,.05,'#d4d4c4','weapons','light',null,0,gesture?.weaponRoll||0);", """

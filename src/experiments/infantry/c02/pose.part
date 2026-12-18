@@ -13,6 +13,23 @@ function figurinePose(type,motion,phase,gesture){
   lanceTilt:.055+.026*wave+1.40*reach+.42*load,lanceGrip:.355
  };
 }
+// Archer weapon coordinates are relative to the mounted bow's grip.
+const archerBowScale=.85;
+let archerCorrection=true;
+function correctedArcherCarry(){
+ return archerCorrection&&rosterFinish&&silhouetteFinish&&infantryChoice==='equipped';
+}
+function archerBowPose(draw){
+ const t=clamp(draw/.68,0,1);
+ const aim=t*t*(3-2*t);
+ return {aim,yaw:-Math.PI/2+(.92+Math.PI/2)*aim,pitch:-.065*draw};
+}
+function archerBowOffset(pose,x,y,z){
+ const c=Math.cos(pose.yaw),s=Math.sin(pose.yaw);
+ const cp=Math.cos(pose.pitch),sp=Math.sin(pose.pitch);
+ const depth=y*sp+z*cp;
+ return {x:archerBowScale*(x*c+depth*s),y:archerBowScale*(y*cp-z*sp),z:archerBowScale*(depth*c-x*s)};
+}
 const bowMitt=[.138,-.236,-.002];
 function drawFigurine(style,x,y,z,base,angle,motion,phase,gesture,outline,type,hop){
  const equipped=infantryChoice==='equipped',parts=style?.parts??infantryParts;
@@ -23,11 +40,18 @@ function drawFigurine(style,x,y,z,base,angle,motion,phase,gesture,outline,type,h
  const pose=figurinePose(type,motion,phase,stroke);
  const bow=equipped&&type==='archer';
  const knight=equipped&&type==='knight',healer=equipped&&type==='healer';
+ const correctedBow=bow&&correctedArcherCarry();
+ const draw=gesture?.draw||0;
+ if(correctedBow)pose.bow=archerBowPose(draw);
  if(bow){
   // Bow is on the positive-X side in the procedural model. The free mitt
   // carries it here. Leave the other sleeve on the ordinary gait.
   pose.heldPitch=pose.freePitch;pose.heldRoll=-pose.freeRoll;
-  pose.freePitch=-1.69;pose.freeRoll=.25;
+    if(correctedBow){
+   const aim=pose.bow.aim,step=(Number(motion)||0)*Math.sin(phase);
+   pose.freePitch=(-.68+.10*step)*(1-aim)-1.57*aim;
+   pose.freeRoll=-.14+.32*aim;
+  }else{pose.freePitch=-1.69;pose.freeRoll=.25;}
  }else if(knight){
   pose.heldPitch=-.56;pose.heldRoll=.14;
   pose.freePitch=-.62-.48*Math.max(0,gesture?.swing||0);pose.freeRoll=-.14;
@@ -43,18 +67,34 @@ function drawFigurine(style,x,y,z,base,angle,motion,phase,gesture,outline,type,h
  const floor=Math.min(infantryFloor(parts[1],leg),infantryFloor(parts[3],-leg));
  const root=hop/k-floor,hip=parts[1].pivot[1];
  const co=Math.cos(angle),si=Math.sin(angle),ct=Math.cos(lean),st=Math.sin(lean);
- for(let i=0;i<5;i++){
+ // Submit the bow arm first so the drawing sleeve can follow the same nock.
+ for(const i of (correctedBow?[0,1,4,3,2]:[0,1,2,3,4])){
   const {pivot}=parts[i];
   const grip=bow||knight||healer?(i===4?bowMitt:i===2&&knight?parts[i].grip:null):
    equipped&&i===2?equippedGrip[type]:parts[i].grip;
   const upper=i===0||i===2||i===4;
-  const pitch=i===0?lean:i===1?leg:i===3?-leg:i===2?pose.heldPitch:pose.freePitch;
-  const roll=i===2?pose.heldRoll:i===4?pose.freeRoll:0;
+  let pitch=i===0?lean:i===1?leg:i===3?-leg:i===2?pose.heldPitch:pose.freePitch;
+  let roll=i===2?pose.heldRoll:i===4?pose.freeRoll:0;
   // Keep the inner wrist clear of the belt without widening either shoulder mesh.
   const px=pivot[0]+(i===2?-.012:i===4?.012:0);
   const py=root+(upper?hip+(pivot[1]-hip)*ct-pivot[2]*st:pivot[1]);
   // Advance the rigid sleeve and its socket together, inside the shoulder overlap.
   const pz=upper?pivot[2]*ct+(pivot[1]-hip)*st+(i===2 ? .020*cue : 0):pivot[2];
+  if(correctedBow&&i===2&&pose.bow.aim>0){
+   const nock=archerBowOffset(pose.bow,-.23,-.015,-draw*.24);
+   const tx=(pose.x+nock.x)/figurineScale-px;
+   const ty=(pose.y+nock.y)/figurineScale-py;
+   const tz=(pose.z+nock.z)/figurineScale-pz;
+   // Aim the rigid left sleeve toward the nock within its available reach.
+   const weight=pose.bow.aim;
+   const [mx,my,mz]=parts[2].grip;
+   const radial=Math.hypot(mx,my);
+   const projected=tx*radial/Math.max(.001,Math.hypot(tx,ty,tz));
+   const aimRoll=clamp(Math.asin(clamp(projected/radial,-1,1))-Math.atan2(mx,-my),0,1.48);
+   const aimPitch=clamp(Math.atan2(-tz,-ty)+Math.atan2(-mz,-(mx*Math.sin(aimRoll)+my*Math.cos(aimRoll))),-1.85,-.18);
+   roll+=(aimRoll-roll)*weight;
+   pitch+=(aimPitch-pitch)*weight;
+  }
   submitInfantry(style,i,x+k*(px*co+pz*si),y+k*py,z+k*(pz*co-px*si),k,angle,pitch,outline,roll);
   if(grip){
    const cr=Math.cos(roll),sr=Math.sin(roll),ca=Math.cos(pitch),sa=Math.sin(pitch);
