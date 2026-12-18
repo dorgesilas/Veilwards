@@ -88,7 +88,7 @@ function drawFigurine(style,x,y,z,base,angle,motion,phase,gesture,outline,type,h
    const ty=(pose.y+nock.y)/figurineScale-py;
    const tz=(pose.z+nock.z)/figurineScale-pz;
    // Aim the rigid left sleeve toward the nock within its available reach.
-   const weight=pose.bow.aim;
+   const weight=1-(1-pose.bow.aim)**3;
    const [mx,my,mz]=parts[2].grip;
    const radial=Math.hypot(mx,my);
    const projected=tx*radial/Math.max(.001,Math.hypot(tx,ty,tz));
