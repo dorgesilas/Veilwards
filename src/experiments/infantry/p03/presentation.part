@@ -1,12 +1,19 @@
 // P03 comparison switches are local to the two Infantry labs.
 let roundedInfantry=true,compactInfantry=true;
+let rosterFinish=true;
+function rosterRegiment(type){
+ return rosterFinish&&silhouetteFinish&&REGIMENTS.includes(type);
+}
+function legacyInfantry(type){
+ return type==='vanguard'||type==='lancer';
+}
 const roundEdits=__ROUND_DATA__;
 
 // Use only the completed visual sample. Never modify off, home, slots, or the
 // simulation position. The anchor must be the actual moving center member.
 function infantryAnchor(s,group){
  if(!group||!compactInfantry||infantryChoice!=='equipped'||!infantryLab()||
-    s.archetype!=='regiment'||(s.type!=='vanguard'&&s.type!=='lancer'))return null;
+    s.archetype!=='regiment'||(!legacyInfantry(s.type)&&!rosterRegiment(s.type)))return null;
  return group.members.get(0);
 }
 function infantryInset(ax,az){
