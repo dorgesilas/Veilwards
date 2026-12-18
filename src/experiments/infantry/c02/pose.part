@@ -33,7 +33,7 @@ function drawFigurine(style,x,y,z,base,angle,motion,phase,gesture,outline,type,h
   pose.freePitch=-.62-.48*Math.max(0,gesture?.swing||0);pose.freeRoll=-.14;
  }else if(healer){
   pose.heldPitch=pose.freePitch;pose.heldRoll=-pose.freeRoll;
-  pose.freePitch=-.72-(gesture?.cast||0)*.62;pose.freeRoll=-.12;
+  pose.freePitch=-1.05-(gesture?.cast||0)*.50;pose.freeRoll=-.12;
  }else if(equipped)applyEquipmentCarry(pose,type,motion,phase,stroke);
  const signal=forward?clamp(gesture?.swing||0,0,1):0;
  const cue=signal*signal*(3-2*signal);
