@@ -31,6 +31,7 @@ function archerBowOffset(pose,x,y,z){
  return {x:archerBowScale*(x*c+depth*s),y:archerBowScale*(y*cp-z*sp),z:archerBowScale*(depth*c-x*s)};
 }
 const bowMitt=[.138,-.236,-.002];
+const archerSubmissionOrder=[0,1,4,3,2];
 function drawFigurine(style,x,y,z,base,angle,motion,phase,gesture,outline,type,hop){
  const equipped=infantryChoice==='equipped',parts=style?.parts??infantryParts;
  // Build the exact stable locomotion pose first. The new cue never enters
@@ -49,8 +50,8 @@ function drawFigurine(style,x,y,z,base,angle,motion,phase,gesture,outline,type,h
   pose.heldPitch=pose.freePitch;pose.heldRoll=-pose.freeRoll;
   if(correctedBow){
    const aim=pose.bow.aim,step=(Number(motion)||0)*Math.sin(phase);
-   pose.freePitch=(-.68+.10*step)*(1-aim)-1.57*aim;
-   pose.freeRoll=-.14+.32*aim;
+   pose.freePitch=(-.68+.10*step)*(1-aim)-1.40*aim;
+   pose.freeRoll=-.14+.08*aim;
   }else{pose.freePitch=-1.69;pose.freeRoll=.25;}
  }else if(knight){
   pose.heldPitch=-.56;pose.heldRoll=.14;
@@ -68,7 +69,8 @@ function drawFigurine(style,x,y,z,base,angle,motion,phase,gesture,outline,type,h
  const root=hop/k-floor,hip=parts[1].pivot[1];
  const co=Math.cos(angle),si=Math.sin(angle),ct=Math.cos(lean),st=Math.sin(lean);
  // Submit the bow arm first so the drawing sleeve can follow the same nock.
- for(const i of (correctedBow?[0,1,4,3,2]:[0,1,2,3,4])){
+ for(let section=0;section<5;section++){
+  const i=correctedBow?archerSubmissionOrder[section]:section;
   const {pivot}=parts[i];
   const grip=bow||knight||healer?(i===4?bowMitt:i===2&&knight?parts[i].grip:null):
    equipped&&i===2?equippedGrip[type]:parts[i].grip;
@@ -91,7 +93,7 @@ function drawFigurine(style,x,y,z,base,angle,motion,phase,gesture,outline,type,h
    const radial=Math.hypot(mx,my);
    const projected=tx*radial/Math.max(.001,Math.hypot(tx,ty,tz));
    const aimRoll=clamp(Math.asin(clamp(projected/radial,-1,1))-Math.atan2(mx,-my),0,1.48);
-   const aimPitch=clamp(Math.atan2(-tz,-ty)+Math.atan2(-mz,-(mx*Math.sin(aimRoll)+my*Math.cos(aimRoll))),-1.85,-.18);
+   const aimPitch=clamp(Math.atan2(-tz,-ty)+Math.atan2(mz,-(mx*Math.sin(aimRoll)+my*Math.cos(aimRoll))),-1.85,-.18);
    roll+=(aimRoll-roll)*weight;
    pitch+=(aimPitch-pitch)*weight;
   }
