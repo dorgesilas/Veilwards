@@ -45,13 +45,15 @@ function tallCrown(cap){
 // Loops run around the exposed face, then over the crown and down the back.
 // Seat the return inside the head, extend the lower edge onto the shoulders.
 // Use only uniform main/dark/light. The porcelain face keeps its own role.
-function clothHood(){
+function clothHood(cowl=false){
  const records=[],indices=[],rings=[],count=12;
  function ring(width,up,down,depth,slope,point=0){
   const row=[];
   for(let i=0;i<count;i++){
    const a=i*2*Math.PI/count,x=Math.cos(a),y=Math.sin(a);
-   row.push([width*x,.321+(y>0?up:down)*y+point*Math.max(0,y)**8,depth+slope*y]);
+   const rise=(y>0?up:down)*y;
+   const peak=point*Math.max(0,y)**8;
+   row.push([width*x,.321+rise+(cowl?Math.min(0,y)*.026:peak),depth+slope*y]);
   }
   rings.push(row);
  }

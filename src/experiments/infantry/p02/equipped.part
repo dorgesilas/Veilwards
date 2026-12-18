@@ -1,7 +1,8 @@
 // Only the static torso varies. Reuse the original four limb geometries and all instance pools.
 const equippedTorsos=new Map();
 function equippedTorso(type,silhouette=false){
- let hat=infantryHat==='class'?(type==='vanguard'?'nasal':type==='archer'?'hood':'brim'):infantryHat;
+ const classHat={vanguard:'nasal',lancer:'brim',archer:'hood',knight:'nasal',healer:'cowl'};
+ let hat=infantryHat==='class'?classHat[type]:infantryHat;
  if(silhouette&&type==='vanguard'&&hat==='nasal')hat='tall';
  if(!roundedInfantry&&!extendedHem&&hat==='none')return infantryGeometries.c02[0];
  const key=hat+'/'+extendedHem+'/'+roundedInfantry;
@@ -13,7 +14,7 @@ function equippedTorso(type,silhouette=false){
   if(hat!=='none'){
    const model=hat==='tall'?'nasal':hat;
    let cap;
-   if(model==='hood')cap=clothHood();
+   if(model==='hood'||model==='cowl')cap=clothHood(model==='cowl');
    else{
     cap=infantryKit.helmets[model];
     if(roundedInfantry)cap={...cap,records:roundEdits[model].map((v,i)=>v.concat(cap.records[i].slice(6)))};

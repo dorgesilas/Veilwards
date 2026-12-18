@@ -74,7 +74,7 @@ function infantryPalette(type,archetype,owner,materials,appearance,flash,robe,tr
  if(style.frame!==infantryFrame){
   style.frame=infantryFrame;
   style.compact=compactFinish&&infantryChoice==='equipped'&&archetype==='regiment';
-  const silhouette=style.compact&&silhouetteFinish;
+  const silhouette=style.compact&&silhouetteFinish||rosterHealer(type,archetype);
   style.parts=silhouette?slenderParts:style.compact?compactParts:infantryParts;
   style.torso=infantryChoice==='equipped'?equippedTorso(type,silhouette):infantryParts[0];
   const colors=['#ffffff',robe,trim,mantle,porcelain,porcelain,porcelain,

@@ -22,11 +22,18 @@ function drawFigurine(style,x,y,z,base,angle,motion,phase,gesture,outline,type,h
  const stroke=forward?null:gesture;
  const pose=figurinePose(type,motion,phase,stroke);
  const bow=equipped&&type==='archer';
+ const knight=equipped&&type==='knight',healer=equipped&&type==='healer';
  if(bow){
   // Bow is on the positive-X side in the procedural model. The free mitt
   // carries it here. Leave the other sleeve on the ordinary gait.
   pose.heldPitch=pose.freePitch;pose.heldRoll=-pose.freeRoll;
   pose.freePitch=-1.69;pose.freeRoll=.25;
+ }else if(knight){
+  pose.heldPitch=-.56;pose.heldRoll=.14;
+  pose.freePitch=-.62-.48*Math.max(0,gesture?.swing||0);pose.freeRoll=-.14;
+ }else if(healer){
+  pose.heldPitch=pose.freePitch;pose.heldRoll=-pose.freeRoll;
+  pose.freePitch=-.72-(gesture?.cast||0)*.62;pose.freeRoll=-.12;
  }else if(equipped)applyEquipmentCarry(pose,type,motion,phase,stroke);
  const signal=forward?clamp(gesture?.swing||0,0,1):0;
  const cue=signal*signal*(3-2*signal);
@@ -37,7 +44,8 @@ function drawFigurine(style,x,y,z,base,angle,motion,phase,gesture,outline,type,h
  const root=hop/k-floor,hip=parts[1].pivot[1];
  const co=Math.cos(angle),si=Math.sin(angle),ct=Math.cos(lean),st=Math.sin(lean);
  for(let i=0;i<5;i++){
-  const {pivot}=parts[i],grip=bow?(i===4?bowMitt:null):
+  const {pivot}=parts[i];
+  const grip=bow||knight||healer?(i===4?bowMitt:i===2&&knight?parts[i].grip:null):
    equipped&&i===2?equippedGrip[type]:parts[i].grip;
   const upper=i===0||i===2||i===4;
   const pitch=i===0?lean:i===1?leg:i===3?-leg:i===2?pose.heldPitch:pose.freePitch;
@@ -52,9 +60,11 @@ function drawFigurine(style,x,y,z,base,angle,motion,phase,gesture,outline,type,h
    const cr=Math.cos(roll),sr=Math.sin(roll),ca=Math.cos(pitch),sa=Math.sin(pitch);
    const gy=grip[0]*sr+grip[1]*cr;
    // Convert the arm socket back to the original equipment scale.
-   pose.x=figurineScale*(px+grip[0]*cr-grip[1]*sr);
-   pose.y=figurineScale*(py+gy*ca-grip[2]*sa);
-   pose.z=figurineScale*(pz+gy*sa+grip[2]*ca);
+   const x=figurineScale*(px+grip[0]*cr-grip[1]*sr);
+   const y=figurineScale*(py+gy*ca-grip[2]*sa);
+   const z=figurineScale*(pz+gy*sa+grip[2]*ca);
+   if(knight&&i===2)pose.shield={x,y,z};
+   else Object.assign(pose,{x,y,z});
   }
  }
  return pose;

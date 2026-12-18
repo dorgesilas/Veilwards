@@ -104,9 +104,22 @@ def build(directory):
     change(""" if(hsl)paintColorSlot(weaponSlots[family][key],hsl,0);
  if(family==='lance')for(const view of lanceShaftViews)paintLanceGeometry(view);""", "")
     change(' const k=(hero?1.00:.515)*scale,showcase=',""" const imported=ordinary&&infantryEnabled&&infantryLab()&&!hero&&!enemy&&
-  (type==='vanguard'||type==='lancer'||(type==='archer'&&archetype==='regiment'&&
-   infantryChoice==='equipped'&&silhouetteFinish));
+  (legacyInfantry(type)||(infantryChoice==='equipped'&&
+   ((archetype==='regiment'&&((type==='archer'&&silhouetteFinish)||rosterRegiment(type)))||
+    rosterHealer(type,archetype))));
  const k=(hero?1.00:.515)*scale,showcase=""")
+    change('  const gx=s.x+off.x+dx,gz=s.z+off.z+dz,stationY=gesture?terrain(gx,gz):baseY;', '''  const newFootprint=!!centerMember&&!legacyInfantry(s.type)&&i!==0&&!isArcher;
+  const gx=s.x+off.x+dx+(newFootprint?vd.x*lunge:0);
+  const gz=s.z+off.z+dz+(newFootprint?vd.z*lunge:0);
+  const stationY=gesture||newFootprint?terrain(gx,gz):baseY;''')
+    change('   const y=pose?.gesture?terrain(gx,gz):h+turnHopHeight(s,i,false);', '''   const newFootprint=!!anchor&&!legacyInfantry(s.type)&&i!==0&&!pose?.isBackup;
+   if(newFootprint){
+    const member=occupation.members.get(i),direction=s.strikeDir;
+    gx+=(direction?.x||0)*(member?.lunge||0);
+    gz+=(direction?.z||0)*(member?.lunge||0);
+   }
+   const y=newFootprint?terrain(gx,gz)-.85*tileCompressionAt(Math.round(gx),Math.round(gz),state.time)
+     +(pose?.gesture?0:turnHopHeight(s,i,false)):pose?.gesture?terrain(gx,gz):h+turnHopHeight(s,i,false);''')
     change('const pitch=pose?.pitch||strikeLean', "const pitch=imported?(type==='archer'?-(gesture?.draw||0)*.065:0):pose?.pitch||strikeLean")
     change('wy=y+localY*k+bob+turnHop','wy=y+localY*k+(imported?0:bob+turnHop)')
     change(' const bodyW=1.06, bodyH=1.00;',""" let socket;
@@ -129,6 +142,16 @@ def build(directory):
    px=socket.x+u*Math.cos(yaw)+localZ*Math.sin(yaw);
    localZ=socket.z-u*Math.sin(yaw)+localZ*Math.cos(yaw);
   }""")
+    change('  weapon(cube,-.20,.60,.15,.25,.32,.10,', '  weapon(cube,socket?.shield.x??-.20,socket?.shield.y??.60,socket?socket.shield.z+.035:.15,.25,.32,.10,')
+    change('  weapon(cube,-.20,.60,.22,.16,.23,.06,', '  weapon(cube,socket?.shield.x??-.20,socket?.shield.y??.60,socket?socket.shield.z+.105:.22,.16,.23,.06,')
+    change("  part(cube,.15,.69,.09+(gesture?.gripZ||0),.05,.90,.05,'#d4d4c4','weapons','light',null,0,gesture?.weaponRoll||0);", """
+  const roll=gesture?.weaponRoll||0,gripOffset=.09;
+  part(cube,socket?socket.x-gripOffset*Math.sin(roll):.15,
+   socket?socket.y+gripOffset*Math.cos(roll):.69,
+   socket?.z??(.09+(gesture?.gripZ||0)),.05,.90,.05,'#d4d4c4','weapons','light',null,0,roll);""")
+    change("  const wx=hero?.145:.18,wz=(hero?.115:.10)+(gesture?.gripZ||0),lift=(gesture?.cast||0)*.18;",
+           "  const wx=socket?.x??(hero?.145:.18),wz=socket?.z??((hero?.115:.10)+(gesture?.gripZ||0)),lift=socket?socket.y-.545:(gesture?.cast||0)*.18;")
+    change('  part(ball,wx,.545+lift,wz,.063,.067,.063,', '  if(!socket)part(ball,wx,.545+lift,wz,.063,.067,.063,')
     change('  const swordPart=swordPose?',"""  const swordPart=socket?(m,px,py,pz,sx,sy,sz,c,group,shade,region)=>{
    const a=socket.swordRoll??(-.43-roll),b=socket.swordYaw??(.76+yaw),dy=py-(refined?SWORD_GRIP_ANCHOR:.655);
    part(m,socket.x-dy*Math.sin(a)*Math.cos(b),socket.y+dy*Math.cos(a),
@@ -190,7 +213,7 @@ def build(directory):
 </style></head>""")
     change('function figurePaint(color){',(LAB/'lab.part').read_text()+'\nfunction figurePaint(color){')
     change('scheduleFrame();\n})();', "bindInfantry($('infantryTrain'));\n" + """
-if(!developmentDiagnostics&&!bootParams.has('menu')&&startTrainingGround())infantryLineup('mixed');
+if(!developmentDiagnostics&&!bootParams.has('menu')&&startTrainingGround())infantryLineup('roster');
 scheduleFrame();
 })();""")
     license_text=(directory.parent/'LICENSE').read_text()

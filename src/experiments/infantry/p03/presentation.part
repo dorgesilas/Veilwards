@@ -11,6 +11,9 @@ const roundEdits=__ROUND_DATA__;
 
 // Use only the completed visual sample. Never modify off, home, slots, or the
 // simulation position. The anchor must be the actual moving center member.
+function rosterHealer(type,archetype){
+ return rosterFinish&&silhouetteFinish&&type==='healer'&&archetype==='hero';
+}
 function infantryAnchor(s,group){
  if(!group||!compactInfantry||infantryChoice!=='equipped'||!infantryLab()||
     s.archetype!=='regiment'||(!legacyInfantry(s.type)&&!rosterRegiment(s.type)))return null;
