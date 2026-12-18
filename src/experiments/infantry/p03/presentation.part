@@ -29,3 +29,32 @@ function insetComponent(distance){
  const a=Math.abs(distance),t=clamp((a-.28)/.13,0,1);
  return Math.sign(distance)*Math.min(.11,.20*a)*t*t*(3-2*t);
 }
+
+// Soft limits preserve local movement near the settled rank and compress
+// excursions beyond it. Coordinates follow the group's current heading.
+function archerSoftLimit(value,knee,room){
+ const outside=Math.max(0,Math.abs(value)-knee);
+ return Math.sign(value)*(Math.min(Math.abs(value),knee)+room*outside/(room+outside));
+}
+function archerCombatOffset(s,anchor,x,z,lunge){
+ const ax=anchor.off.x+(anchor.x||0),az=anchor.off.z+(anchor.z||0);
+ const direction=s.strikeDir;
+ const lx=(direction?.x||0)*lunge,lz=(direction?.z||0)*lunge;
+ const legacy=infantryInset(ax,az);
+ const previousX=x+insetComponent(ax-x)*legacy+lx;
+ const previousZ=z+insetComponent(az-z)*legacy+lz;
+ // Let the anchor contribute to the current footprint without translating
+ // both ranks by its full attack excursion. Slot zero itself stays untouched.
+ const centerX=archerSoftLimit(ax,.015,.025),centerZ=archerSoftLimit(az,.015,.025);
+ const rx=x+lx-centerX,rz=z+lz-centerZ;
+ const tuckedX=rx+insetComponent(-rx),tuckedZ=rz+insetComponent(-rz);
+ const angle=s.heading||0,c=Math.cos(angle),d=Math.sin(angle);
+ const across=archerSoftLimit(tuckedX*c-tuckedZ*d,.328,.042);
+ const along=archerSoftLimit(tuckedX*d+tuckedZ*c,.303,.086);
+ const boundedX=centerX+across*c+along*d,boundedZ=centerZ-across*d+along*c;
+ const speed=clamp(((s.moveVelocity||0)-.10)/.62,0,1);
+ const turn=Math.sin(Math.PI*clamp(s.turnProgress??1,0,1));
+ const travel=Math.max(speed,turn);
+ const blend=travel*travel*(3-2*travel);
+ return {x:boundedX+(previousX-boundedX)*blend,z:boundedZ+(previousZ-boundedZ)*blend};
+}

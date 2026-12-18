@@ -42,9 +42,10 @@ function infantryLineup(mode='idle'){
  stopViewerFocus(false,false,'infantry-lineup');
  cleanupMovementLab();syncMovementLabControls();
  $('trainingClearAll').onclick();$('trainingFaction').value='ally';trainingPlacementArmed=true;
+ const bowDrill=mode==='bow-drill';
  const roster=['roster','roster-fight','mira'].includes(mode);
  const mixed=['mixed','volley','parade','ridge'].includes(mode);
- const units=roster?REGIMENTS.map((type,i)=>[type,2+4*i]):mixed?[['vanguard',4],['lancer',8],['archer',12]]:[['vanguard',6],['lancer',9]];
+ const units=bowDrill?[['archer',8]]:roster?REGIMENTS.map((type,i)=>[type,2+4*i]):mixed?[['vanguard',4],['lancer',8],['archer',12]]:[['vanguard',6],['lancer',9]];
  try{
   for(const [type,x] of units){
    $('trainingUnit').value='regiment:'+type;trainingSpawnAt(x,6);
@@ -52,9 +53,11 @@ function infantryLineup(mode='idle'){
   if(mode==='mira'){
    $('trainingUnit').value='hero:healer';trainingSpawnAt(14,8);
   }
-  if(mode==='fight'||mode==='volley'||mode==='roster-fight'){
+  if(mode==='fight'||mode==='volley'||mode==='roster-fight'||bowDrill){
    $('trainingFaction').value='enemy';$('trainingEnemyType').value='wisp';
-   if(roster){
+   if(bowDrill){
+    trainingSpawnAt(9,8);trainingSpawnAt(10,9);
+   }else if(roster){
     for(const [x,z] of [[2,7],[3,7],[6,7],[7,7],[10,9],[11,9],[14,7],[15,7]])trainingSpawnAt(x,z);
    }else for(const x of mixed?[4,5,8,9]:[6,7,9,10])trainingSpawnAt(x,7);
    if(mixed)for(const x of [12,13])trainingSpawnAt(x,9);
@@ -78,12 +81,16 @@ function infantryLineup(mode='idle'){
    span:Math.max(moving?8.7:5.05,(roster?16.8:11.6)*canvas.clientHeight/canvas.clientWidth)});
   resize();
  }
- notify(roster?(mode==='mira'?'Mira · warband healing':'Four regiments'):mixed?'Vanguard · Lancer · Archer':'Infantry · Vanguard and Lancer',1.3);
+ if(bowDrill){
+  Object.assign(cameraRig,{x:-.5,z:-.08,yaw:0,span:Math.max(3.5,4.6*canvas.clientHeight/canvas.clientWidth)});
+  resize();
+ }
+ notify(bowDrill?'Adjacent Archer detachments':roster?(mode==='mira'?'Mira · warband healing':'Four regiments'):mixed?'Vanguard · Lancer · Archer':'Infantry · Vanguard and Lancer',1.3);
 }
 function bindInfantry(panel){
- panel.innerHTML=`<strong>SOLDIERS · P06</strong>
+ panel.innerHTML=`<strong>SOLDIERS · P06 C01</strong>
  <select aria-label="Soldier model"><option value="original">Original · Procedural</option><option value="c01">C01 · Soldier</option><option value="c02">C02 · Figurine</option><option value="equipped">Equipped Infantry</option></select>
- <label class="infantryScale">Finish<select aria-label="Infantry finish"><option value="roster">P06 · Roster</option><option value="silhouette">P05 · Silhouettes</option><option value="compact">C01 · Compact</option><option value="refined">P04 · Refined</option><option value="prior">P03 · Original</option></select></label>
+ <label class="infantryScale">Finish<select aria-label="Infantry finish"><option value="archer-c01">P06 C01 · Archer carry</option><option value="roster">P06 · Roster</option><option value="silhouette">P05 · Silhouettes</option><option value="compact">C01 · Compact</option><option value="refined">P04 · Refined</option><option value="prior">P03 · Original</option></select></label>
  <label class="infantryScale">Body scale<select aria-label="Figurine scale"><option value="1.06">106%</option><option value="1.14">114% · Default</option><option value="1.22">122%</option></select></label>
  <div class="infantryKit"><label>Headwear<select aria-label="Headwear"><option value="class">By class</option><option value="none">Off</option><option value="nasal">Nasal</option><option value="brim">Brimmed</option></select></label>
  <label>Tunic<select aria-label="Tunic"><option value="long">Extended</option><option value="short">Original</option></select></label></div>
@@ -96,7 +103,7 @@ function bindInfantry(panel){
  ${panel.id==='infantryTrain'?'<small>Three regiments · replace field</small><div class="infantryInspection trio"><button type="button">Trio</button><button type="button">Parade</button><button type="button">Volley</button></div>':''}
  ${panel.id==='infantryTrain'?'<small>Replace the field with a drill</small><div class="trainingActions"><button type="button">March</button><button type="button">Melee</button><button type="button">Terrain</button></div>':''}
  ${panel.id==='infantryTrain'?'<small>Replace the field with a standby lineup</small><div class="infantryInspection"><button type="button">Front</button><button type="button">Side</button><button type="button">Rear</button></div>':''}
- ${panel.id==='infantryTrain'?'<div class="infantryInspection roster"><button type="button">Regiments</button><button type="button">Engage</button><button type="button">Mira drill</button></div>':''}
+ ${panel.id==='infantryTrain'?'<div class="infantryInspection roster"><button type="button">Regiments</button><button type="button">Engage</button><button type="button">Mira drill</button><button type="button">Bow drill</button></div>':''}
  <label><input type="checkbox"> Preview allied colors</label>
  <small>Select a unit to inspect. The regiment leader keeps the original model.</small><output></output>`;
  const picker=panel.querySelector('select'),owners=panel.querySelector('input');
@@ -107,13 +114,14 @@ function bindInfantry(panel){
   carry.value=vanguardCarry;
   head.value=roundedInfantry?'round':'old';
   spacing.value=compactInfantry?'compact':'old';
-  finish.value=rosterFinish?'roster':silhouetteFinish?'silhouette':compactFinish?'compact':refinedInfantry?'refined':'prior';
+  finish.value=rosterFinish?(archerCorrection?'archer-c01':'roster'):silhouetteFinish?'silhouette':compactFinish?'compact':refinedInfantry?'refined':'prior';
   finish.disabled=head.disabled=spacing.disabled=carry.disabled=hat.disabled=hem.disabled=infantryChoice!=='equipped';
   hat.value=infantryHat;hem.value=extendedHem?'long':'short';
  };
  panel.syncInfantry();
  picker.onchange=()=>{selectInfantryModel(picker.value);panel.syncInfantry();};
- finish.onchange=()=>{rosterFinish=finish.value==='roster';
+ finish.onchange=()=>{archerCorrection=finish.value==='archer-c01';
+  rosterFinish=archerCorrection||finish.value==='roster';
   silhouetteFinish=rosterFinish||finish.value==='silhouette';
   compactFinish=silhouetteFinish||finish.value==='compact';refinedInfantry=finish.value!=='prior';selectInfantryModel(infantryChoice);
   if(studyingInfantry())inspectInfantry(infantryStudy.heading,infantryStudy.trio);};
@@ -146,7 +154,7 @@ function bindInfantry(panel){
    button.onclick=()=>inspectInfantry([0,Math.PI/2,Math.PI][i],true);
   });
   panel.querySelectorAll('.roster button').forEach((button,i)=>{
-   button.onclick=()=>infantryLineup(['roster','roster-fight','mira'][i]);
+   button.onclick=()=>infantryLineup(['roster','roster-fight','mira','bow-drill'][i]);
   });
   lineup.onclick=()=>infantryLineup();
   const drills=panel.querySelectorAll('.trainingActions')[2].querySelectorAll('button');

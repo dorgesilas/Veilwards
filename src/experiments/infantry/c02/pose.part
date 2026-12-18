@@ -40,14 +40,14 @@ function drawFigurine(style,x,y,z,base,angle,motion,phase,gesture,outline,type,h
  const pose=figurinePose(type,motion,phase,stroke);
  const bow=equipped&&type==='archer';
  const knight=equipped&&type==='knight',healer=equipped&&type==='healer';
- const correctedBow=bow&&correctedArcherCarry();
+ const correctedBow=bow&&style?.archerCarry;
  const draw=gesture?.draw||0;
  if(correctedBow)pose.bow=archerBowPose(draw);
  if(bow){
   // Bow is on the positive-X side in the procedural model. The free mitt
   // carries it here. Leave the other sleeve on the ordinary gait.
   pose.heldPitch=pose.freePitch;pose.heldRoll=-pose.freeRoll;
-    if(correctedBow){
+  if(correctedBow){
    const aim=pose.bow.aim,step=(Number(motion)||0)*Math.sin(phase);
    pose.freePitch=(-.68+.10*step)*(1-aim)-1.57*aim;
    pose.freeRoll=-.14+.32*aim;

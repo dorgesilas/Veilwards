@@ -83,7 +83,9 @@ def build(directory):
     change('  const dx=individual?.x||0,dz=individual?.z||0,gesture=individual?.gesture;',"""
   const gesture=individual?.gesture;
   let dx=individual?.x||0,dz=individual?.z||0;
-  if(centerMember&&i!==0&&!isArcher){
+  const archerBound=centerMember&&i!==0&&!isArcher&&s.type==='archer'&&correctedArcherCarry();
+  const ranged=archerBound?archerCombatOffset(s,centerMember,off.x+dx,off.z+dz,lunge):null;
+  if(centerMember&&i!==0&&!isArcher&&!ranged){
    const ax=centerMember.off.x+(centerMember.x||0),az=centerMember.off.z+(centerMember.z||0);
    const inset=infantryInset(ax,az);
    dx+=insetComponent(ax-off.x-dx)*inset;dz+=insetComponent(az-off.z-dz)*inset;
@@ -91,11 +93,18 @@ def build(directory):
     change('   const gx=s.x+off.x+(pose?.x||0),gz=s.z+off.z+(pose?.z||0);',"""
    let gx=s.x+off.x+(pose?.x||0),gz=s.z+off.z+(pose?.z||0);
    const anchor=infantryAnchor(s,occupation);
-   if(anchor&&i!==0&&!pose?.isBackup){
+   const archerBound=anchor&&i!==0&&!pose?.isBackup&&s.type==='archer'&&correctedArcherCarry();
+   if(archerBound){
+    const member=occupation.members.get(i);
+    const ranged=archerCombatOffset(s,anchor,off.x+(pose?.x||0),off.z+(pose?.z||0),member?.lunge||0);
+    gx=s.x+ranged.x;gz=s.z+ranged.z;
+   }else if(anchor&&i!==0&&!pose?.isBackup){
     const ax=anchor.off.x+(anchor.x||0),az=anchor.off.z+(anchor.z||0);
     const inset=infantryInset(ax,az);
     gx+=insetComponent(s.x+ax-gx)*inset;gz+=insetComponent(s.z+az-gz)*inset;
    }""")
+    change('  soldier(x+off.x+dx+vd.x*lunge,', '  soldier(ranged?gx-MAP_CENTER.x:x+off.x+dx+vd.x*lunge,')
+    change('Math.round(gz),t),z+off.z+dz+vd.z*lunge,', 'Math.round(gz),t),ranged?gz-(H-1)/2:z+off.z+dz+vd.z*lunge,')
     change('strikeLean=0,gesture=null){','strikeLean=0,gesture=null,ordinary=false,releasedArrow=false){')
     change('s.flash>0,null,0,0,gesture);',
            "s.flash>0,null,0,0,gesture,!isArcher&&!(s.archetype==='regiment'&&i===0),!!individual?.arrow);")
@@ -109,11 +118,11 @@ def build(directory):
     rosterHealer(type,archetype))));
  const k=(hero?1.00:.515)*scale,showcase=""")
     change('  const gx=s.x+off.x+dx,gz=s.z+off.z+dz,stationY=gesture?terrain(gx,gz):baseY;', '''  const newFootprint=!!centerMember&&!legacyInfantry(s.type)&&i!==0&&!isArcher;
-  const gx=s.x+off.x+dx+(newFootprint?vd.x*lunge:0);
-  const gz=s.z+off.z+dz+(newFootprint?vd.z*lunge:0);
+  const gx=ranged?s.x+ranged.x:s.x+off.x+dx+(newFootprint?vd.x*lunge:0);
+  const gz=ranged?s.z+ranged.z:s.z+off.z+dz+(newFootprint?vd.z*lunge:0);
   const stationY=gesture||newFootprint?terrain(gx,gz):baseY;''')
     change('   const y=pose?.gesture?terrain(gx,gz):h+turnHopHeight(s,i,false);', '''   const newFootprint=!!anchor&&!legacyInfantry(s.type)&&i!==0&&!pose?.isBackup;
-   if(newFootprint){
+   if(newFootprint&&!archerBound){
     const member=occupation.members.get(i),direction=s.strikeDir;
     gx+=(direction?.x||0)*(member?.lunge||0);
     gz+=(direction?.z||0)*(member?.lunge||0);
@@ -149,8 +158,10 @@ def build(directory):
     change('  if(pull>.005){', """  if(socket?.bow){
    const center=.995,half=.475;
    const length=Math.hypot(half,pull),tilt=Math.atan2(pull,half);
-   for(const side of [-1,1])
-    part(cube,wx-.04,center+side*half/2,wz-pull/2,.008,length,.009,'#f8f0e4','weapons','light','string',0,0,side*tilt);
+   if(pull>.005){
+    for(const side of [-1,1])
+     part(cube,wx-.04,center+side*half/2,wz-pull/2,.008,length,.009,'#f8f0e4','weapons','light','string',0,0,side*tilt);
+   }else weapon(cube,wx-.04,center,wz,.008,2*half,.009,'#f8f0e4','light','string');
    if(socket.bow.aim>.45&&!releasedArrow){
     weapon(cube,wx-.15,.995,wz-pull,.22,.014,.014,'#dac4a8','dark');
     part(cone,wx-.26,.995,wz-pull,.035,.072,.035,'#f6f0e5','weapons','light',null,0,Math.PI/2);
@@ -231,7 +242,7 @@ def build(directory):
 </style></head>""")
     change('function figurePaint(color){',(LAB/'lab.part').read_text()+'\nfunction figurePaint(color){')
     change('scheduleFrame();\n})();', "bindInfantry($('infantryTrain'));\n" + """
-if(!developmentDiagnostics&&!bootParams.has('menu')&&startTrainingGround())infantryLineup('roster');
+if(!developmentDiagnostics&&!bootParams.has('menu')&&startTrainingGround())infantryLineup('bow-drill');
 scheduleFrame();
 })();""")
     license_text=(directory.parent/'LICENSE').read_text()

@@ -73,6 +73,7 @@ function infantryPalette(type,archetype,owner,materials,appearance,flash,robe,tr
  if(!style){style=infantryStyle(matte);infantryStyles.set(key,style);}
  if(style.frame!==infantryFrame){
   style.frame=infantryFrame;
+  style.archerCarry=type==='archer'&&archetype==='regiment'&&correctedArcherCarry();
   style.compact=compactFinish&&infantryChoice==='equipped'&&archetype==='regiment';
   const silhouette=style.compact&&silhouetteFinish||rosterHealer(type,archetype);
   style.parts=silhouette?slenderParts:style.compact?compactParts:infantryParts;
