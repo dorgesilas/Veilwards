@@ -19,9 +19,12 @@ let archerCorrection=true;
 function correctedArcherCarry(){
  return archerCorrection&&rosterFinish&&silhouetteFinish&&infantryChoice==='equipped';
 }
-function archerBowPose(draw){
+function archerReach(draw){
  const t=clamp(draw/.68,0,1);
- const aim=t*t*(3-2*t);
+ return t*t*(3-2*t);
+}
+function archerBowPose(draw){
+ const aim=archerReach(draw);
  return {aim,yaw:-Math.PI/2+(.92+Math.PI/2)*aim,pitch:-.065*draw};
 }
 function archerBowOffset(pose,x,y,z){
@@ -37,7 +40,8 @@ const spearReadiness=new WeakMap();
 function spearReady(group,t){
  if(!group)return 0;
  const last=spearReadiness.get(group)??{time:t,value:0};
- const engaged=group.target&&!group.travelling;
+ // Clearing the Training field can leave a live cue until its timeout.
+ const engaged=state.enemies.length&&group.target?.hp>0&&!group.target.retired&&!group.travelling;
  const dt=clamp(t-last.time,0,.10);
  last.time=t;
  last.value=clamp(last.value+dt*(engaged?7:-4),0,1);
@@ -60,7 +64,7 @@ function drawFigurine(style,x,y,z,base,angle,motion,phase,gesture,outline,type,h
  const rigid=correctedBow&&style.scaled&&finalSoldiers;
  if(correctedBow)pose.bow=archerBowPose(rigid?0:draw);
  // Move the entire rigid sleeve a little within the shoulder overlap.
- const push=rigid?archerBowPose(draw).aim:0;
+ const push=rigid?archerReach(draw):0;
  if(bow){
   // Bow is on the positive-X side in the procedural model. The free mitt
   // carries it here. Leave the other sleeve on the ordinary gait.

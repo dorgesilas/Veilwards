@@ -146,7 +146,7 @@ def build(directory):
    sx*=factor;sy*=factor;sz*=factor;
   }
   const wx=x+(px*co+localZ*si)*k,""")
-    change('wy=y+localY*k+bob+turnHop','wy=y+localY*k+(imported&&mountedEquipment?0:bob+turnHop)')
+    change('wy=y+localY*k+bob+turnHop','wy=y+localY*k+(imported&&(mountedEquipment||banner!==true)?0:bob+turnHop)')
     change(' const bodyW=1.06, bodyH=1.00;',"""
  if(imported){
   const style=infantryPalette(type,archetype,allyTint,materials,appearance,flash,robe,trim,mantle,porcelain);
@@ -211,7 +211,9 @@ def build(directory):
     part(mesh,socket.x,socket.y+dy*Math.cos(tilt),socket.z+dy*Math.sin(tilt),w,l*length,d,color,
       mesh===customShaft?null:'weapons',shade,region,0,0,tilt);
    };
-   mounted(shaft,.690,.038,1.46,.038,customShaft?'#ffffff':'#e0d3c0');
+   // Seat the shortened shaft just inside the head without moving either endpoint.
+   const join=socket.lanceLength ? .045 : 0;
+   mounted(shaft,.690+join/2,.038,1.46+join,.038,customShaft?'#ffffff':'#e0d3c0');
    mounted(spearTip,1.455,1,1,1,'#f6efe2','light','tip');
    mounted(ball,1.416,.061,.044,.061,trim,'dark','tip');
   }else{
