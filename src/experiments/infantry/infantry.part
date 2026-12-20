@@ -3,6 +3,8 @@ const infantryLab=()=>state?.training||state?.phase==='showcase';
 const infantryModels={c01:__SOLDIER_DATA__,c02:__FIGURINE_DATA__};
 const infantryKit=__KIT_DATA__;
 let refinedInfantry=true;
+let scaledSoldiers=true,smallSoldierScale=1;
+const soldierEquipmentScale=1.10;
 let infantryChoice='equipped',figurineScale=1.14,infantryHat='class',extendedHem=true;
 function selectInfantryModel(choice){
  if(!['original','c01','c02','equipped'].includes(choice))throw Error('Unknown Infantry model');
@@ -73,6 +75,8 @@ function infantryPalette(type,archetype,owner,materials,appearance,flash,robe,tr
  if(!style){style=infantryStyle(matte);infantryStyles.set(key,style);}
  if(style.frame!==infantryFrame){
   style.frame=infantryFrame;
+  style.scaled=scaledSoldiers&&infantryChoice==='equipped'&&
+   (archetype==='regiment'&&rosterRegiment(type)||rosterHealer(type,archetype));
   style.archerCarry=type==='archer'&&archetype==='regiment'&&correctedArcherCarry();
   style.compact=compactFinish&&infantryChoice==='equipped'&&archetype==='regiment';
   const silhouette=style.compact&&silhouetteFinish||rosterHealer(type,archetype);

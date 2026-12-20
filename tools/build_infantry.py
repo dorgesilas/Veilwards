@@ -1,4 +1,4 @@
-"""Assemble an isolated offline P06-C01 with the pinned renderer used by the visual labs."""
+"""Assemble an isolated offline P06-C02 with the pinned renderer used by the visual labs."""
 import argparse
 from base64 import b64encode
 import hashlib
@@ -11,7 +11,7 @@ sys.path.insert(0, str(ROOT))
 import build as base  # noqa: E402
 
 LAB = ROOT / "src" / "experiments" / "infantry"
-BUILD_ID = "P-VIS-02-P06-C01"
+BUILD_ID = "P-VIS-02-P06-C02"
 ARTIFACT = f"Veilwards_{BUILD_ID}_Solo.html"
 THREE_HASHES = {
     "three.core.min.js": "61ba0df005b05991361d040d8ff670e1aadfd0ce7aeebd1fdb0725957a8957de",
@@ -130,14 +130,25 @@ def build(directory):
    const y=newFootprint?terrain(gx,gz)-.85*tileCompressionAt(Math.round(gx),Math.round(gz),state.time)
      +(pose?.gesture?0:turnHopHeight(s,i,false)):pose?.gesture?terrain(gx,gz):h+turnHopHeight(s,i,false);''')
     change('const pitch=pose?.pitch||strikeLean', "const pitch=imported?(type==='archer'?-(gesture?.draw||0)*.065:0):pose?.pitch||strikeLean")
+    change(' const part=(m,px,py,pz,', ' let socket,mountedEquipment=false;\n const part=(m,px,py,pz,')
+    change(' if(banner){\n  drawAppearanceBanner', ' mountedEquipment=false;\n if(banner){\n  drawAppearanceBanner')
+    change('  const wx=x+(px*co+localZ*si)*k,', """  if(mountedEquipment&&socket?.equipmentScale){
+   const pivot=type==='knight'&&(region==='outer'||region==='inner')?socket.shield:socket;
+   const factor=socket.equipmentScale;
+   px=pivot.x+(px-pivot.x)*factor;
+   localY=pivot.y+(localY-pivot.y)*factor;
+   localZ=pivot.z+(localZ-pivot.z)*factor;
+   sx*=factor;sy*=factor;sz*=factor;
+  }
+  const wx=x+(px*co+localZ*si)*k,""")
     change('wy=y+localY*k+bob+turnHop','wy=y+localY*k+(imported?0:bob+turnHop)')
-    change(' const bodyW=1.06, bodyH=1.00;',""" let socket;
+    change(' const bodyW=1.06, bodyH=1.00;',"""
  if(imported){
   const style=infantryPalette(type,archetype,allyTint,materials,appearance,flash,robe,trim,mantle,porcelain);
   socket=drawInfantry(style,x,y,z,k,angle,motion,walkPhase,gesture,outlineBoost>0,type,t,turnHop);
  }else{
  const bodyW=1.06, bodyH=1.00;""")
-    change(" const weapon=(m,px,py,pz,sx,sy,sz,c,shade,region)=>part(", " }\n const weapon=(m,px,py,pz,sx,sy,sz,c,shade,region)=>part(")
+    change(" const weapon=(m,px,py,pz,sx,sy,sz,c,shade,region)=>part(", " }\n mountedEquipment=true;\n const weapon=(m,px,py,pz,sx,sy,sz,c,shade,region)=>part(")
     # Rebase the unmodified procedural bow, string and nocked arrow about
     # the center of the limb. Keep draw tilt and pull on the existing signal.
     change('  const localY=py*height*ct-pz*st,localZ=py*height*st+pz*ct;',"""
