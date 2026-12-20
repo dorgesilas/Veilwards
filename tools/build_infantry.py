@@ -84,6 +84,8 @@ def build(directory):
  const continuousMarch=usesContinuousAnimation()&&occupation?.travelling;""")
     change('  const dx=individual?.x||0,dz=individual?.z||0,gesture=individual?.gesture;',"""
   const gesture=individual?.gesture;
+  const nativeCenter=i===0&&!isArcher&&s.archetype==='regiment'&&finalSoldiers&&scaledSoldiers&&
+   infantryEnabled&&infantryLab()&&infantryChoice==='equipped'&&rosterRegiment(type);
   let dx=individual?.x||0,dz=individual?.z||0;
   const archerBound=centerMember&&i!==0&&!isArcher&&s.type==='archer'&&correctedArcherCarry();
   const ranged=archerBound?archerCombatOffset(s,centerMember,off.x+dx,off.z+dz,lunge):null;
@@ -107,9 +109,10 @@ def build(directory):
    }""")
     change('  soldier(x+off.x+dx+vd.x*lunge,', '  soldier(ranged?gx-MAP_CENTER.x:x+off.x+dx+vd.x*lunge,')
     change('Math.round(gz),t),z+off.z+dz+vd.z*lunge,', 'Math.round(gz),t),ranged?gz-(H-1)/2:z+off.z+dz+vd.z*lunge,')
+    change("s.archetype==='regiment'&&i===0?1.09:1","s.archetype==='regiment'&&i===0&&!nativeCenter?1.09:1")
     change('strikeLean=0,gesture=null){','strikeLean=0,gesture=null,ordinary=false,releasedArrow=false,ready=0){')
     change('s.flash>0,null,0,0,gesture);',
-           "s.flash>0,null,0,0,gesture,!isArcher&&!(s.archetype==='regiment'&&i===0),!!individual?.arrow,ready);")
+           "s.flash>0,null,0,0,gesture,nativeCenter||!isArcher&&!(s.archetype==='regiment'&&i===0),!!individual?.arrow,ready);")
     # The first edit has no existing slot. applyShowcaseAppearance creates it
     # and refreshes geometry, including lance views, in setRenderWeaponPalette.
     change(""" if(hsl)paintColorSlot(weaponSlots[family][key],hsl,0);
@@ -118,7 +121,7 @@ def build(directory):
   (legacyInfantry(type)||(infantryChoice==='equipped'&&
    ((archetype==='regiment'&&((type==='archer'&&silhouetteFinish)||rosterRegiment(type)))||
     rosterHealer(type,archetype))));
- const k=(hero?1.00:.515)*scale,showcase=""")
+ let k=(hero?1.00:.515)*scale,showcase=""")
     change('  const gx=s.x+off.x+dx,gz=s.z+off.z+dz,stationY=gesture?terrain(gx,gz):baseY;', '''  const newFootprint=!!centerMember&&!legacyInfantry(s.type)&&i!==0&&!isArcher;
   const gx=ranged?s.x+ranged.x:s.x+off.x+dx+(newFootprint?vd.x*lunge:0);
   const gz=ranged?s.z+ranged.z:s.z+off.z+dz+(newFootprint?vd.z*lunge:0);
@@ -133,7 +136,7 @@ def build(directory):
      +(pose?.gesture?0:turnHopHeight(s,i,false)):pose?.gesture?terrain(gx,gz):h+turnHopHeight(s,i,false);''')
     change('const pitch=pose?.pitch||strikeLean', "const pitch=imported?(type==='archer'&&!(finalSoldiers&&scaledSoldiers)?-(gesture?.draw||0)*.065:0):pose?.pitch||strikeLean")
     change(' const part=(m,px,py,pz,', ' let socket,mountedEquipment=false;\n const part=(m,px,py,pz,')
-    change(' if(banner){\n  drawAppearanceBanner', ' mountedEquipment=false;\n if(banner){\n  drawAppearanceBanner')
+    change(' if(banner){\n  drawAppearanceBanner', ' mountedEquipment=false;\n if(banner){\n  if(imported&&banner===true)k=.515*1.09;\n  drawAppearanceBanner')
     change('  const wx=x+(px*co+localZ*si)*k,', """  if(mountedEquipment&&socket?.equipmentScale){
    const pivot=type==='knight'&&(region==='outer'||region==='inner')?socket.shield:socket;
    const factor=socket.equipmentScale;
@@ -143,7 +146,7 @@ def build(directory):
    sx*=factor;sy*=factor;sz*=factor;
   }
   const wx=x+(px*co+localZ*si)*k,""")
-    change('wy=y+localY*k+bob+turnHop','wy=y+localY*k+(imported?0:bob+turnHop)')
+    change('wy=y+localY*k+bob+turnHop','wy=y+localY*k+(imported&&mountedEquipment?0:bob+turnHop)')
     change(' const bodyW=1.06, bodyH=1.00;',"""
  if(imported){
   const style=infantryPalette(type,archetype,allyTint,materials,appearance,flash,robe,trim,mantle,porcelain);
@@ -154,7 +157,7 @@ def build(directory):
     # Rebase the unmodified procedural bow, string and nocked arrow about
     # the center of the limb. Keep draw tilt and pull on the existing signal.
     change('  const localY=py*height*ct-pz*st,localZ=py*height*st+pz*ct;',"""
-  const bow=imported&&type==='archer',carry=bow&&socket.bow;
+  const bow=mountedEquipment&&imported&&type==='archer',carry=bow&&socket.bow;
   if(bow){px-=.38;py-=1.01;pz-=.09;yaw=carry?carry.yaw:.92;}
   let localY=py*height*ct-pz*st+(bow?socket.y:0);
   let localZ=py*height*st+pz*ct;
