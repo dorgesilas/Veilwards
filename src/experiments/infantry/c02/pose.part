@@ -38,16 +38,84 @@ const archerSubmissionOrder=[0,1,4,3,2];
 // One viewer-local blend per occupation group, sampled only while drawing.
 let spearChoices=new WeakMap();
 const spearReadiness=new WeakMap();
+function spearEngaged(group){
+ return state.enemies.length&&group.target?.hp>0&&!group.target.retired&&!group.travelling;
+}
 function spearReady(group,t){
  if(!group)return 0;
  const last=spearReadiness.get(group)??{time:t,value:0};
  // Clearing the Training field can leave a live cue until its timeout.
- const engaged=state.enemies.length&&group.target?.hp>0&&!group.target.retired&&!group.travelling;
+ const engaged=spearEngaged(group);
  const dt=clamp(t-last.time,0,.10);
  last.time=t;
  last.value=clamp(last.value+dt*(engaged?7:-4),0,1);
  spearReadiness.set(group,last);
  return last.value*last.value*(3-2*last.value);
+}
+// C04 uses the displayed X/Z sample. Only the attacker's own group is eligible.
+// The grip sits .135 left of center. The shortened tip reaches about .63 forward.
+function spearBlocked(group,slot,x,z,heading,anchor,dir,scale,held){
+ const cos=Math.cos(heading),sin=Math.sin(heading);
+ const width=(held ? .19 : .16)*scale,end=.64*scale;
+ const ax=anchor?anchor.off.x+(anchor.x||0):0,az=anchor?anchor.off.z+(anchor.z||0):0;
+ const inset=anchor?infantryInset(ax,az):0;
+ for(const id of group.slots){
+  if(id===slot)continue;
+  const peer=group.members.get(id);
+  if(!peer)continue;
+  let px=peer.off.x+(peer.x||0),pz=peer.off.z+(peer.z||0);
+  if(inset&&id!==0&&!peer.isBackup){
+   px+=insetComponent(ax-px)*inset;
+   pz+=insetComponent(az-pz)*inset;
+  }
+  const dx=px+dir.x*peer.lunge-x,dz=pz+dir.z*peer.lunge-z;
+  const along=dx*sin+dz*cos;
+  if(along<=.055*scale)continue;
+  const lateral=dx*cos-dz*sin+.135*scale,over=Math.max(0,along-end);
+  if(lateral*lateral+over*over<width*width)return true;
+ }
+ return false;
+}
+function memberSpearReady(group,m,slot,x,z,heading,anchor,dir,t,ready,formation){
+ const active=spearEngaged(group);
+ let choice=spearChoices.get(m);
+ if(!active){
+  if(!choice)return 0;
+  if(!ready)spearChoices.delete(m);
+  choice.next=t;
+  choice.time=t;
+  choice.until=t;
+  choice.blend=Math.min(choice.blend,ready);
+  choice.locked=false;
+  choice.result=Math.min(choice.result,ready);
+  return choice.result;
+ }
+ const swing=m.gesture?.swing||0;
+ if(!choice){
+  choice={time:-Infinity,next:t,until:t,locked:false,blocked:false,blend:0};
+  spearChoices.set(m,choice);
+ }
+ if(choice.time===t)return choice.result;
+ const dt=clamp(t-choice.time,0,.1);
+ choice.time=t;
+ // Bridge the zero crossing between the wind-up and the forward stroke.
+ if(Math.abs(swing)>.008)choice.until=t+.055;
+ const stroke=t<choice.until;
+ const entering=stroke&&!choice.locked;
+ if(!choice.locked&&(entering||t>=choice.next||choice.target!==group.target.id||
+    choice.count!==group.slots.length||choice.backup!==group.backup||choice.formation!==formation)){
+  choice.blocked=spearBlocked(group,slot,x,z,heading,anchor,dir,smallSoldierScale,choice.blocked);
+  choice.target=group.target.id;
+  choice.count=group.slots.length;
+  choice.backup=group.backup;
+  choice.formation=formation;
+  choice.next=t+.16;
+ }
+ choice.locked=stroke;
+ choice.blend=clamp(choice.blend+dt*(choice.blocked?-9:8),0,1);
+ const b=choice.blend;
+ choice.result=Math.min(ready,b*b*(3-2*b));
+ return choice.result;
 }
 function drawFigurine(style,x,y,z,base,angle,motion,phase,gesture,outline,type,hop,ready=0){
  const equipped=infantryChoice==='equipped',parts=style?.parts??infantryParts;
@@ -89,8 +157,8 @@ function drawFigurine(style,x,y,z,base,angle,motion,phase,gesture,outline,type,h
   if(finalSoldiers){
    const gait=clamp(Number(motion)||0,0,1);
    const stab=ready*Math.max(0,gesture?.swing||0);
-   pose.lanceLength=formationSpears?.85*.775:.85;
-   pose.lanceGrip=formationSpears?.476:.365;
+   pose.lanceLength=formationSpears ? .85*.775 : .85;
+   pose.lanceGrip=formationSpears ? .476 : .365;
    pose.lanceTilt=(.035+.022*gait*Math.sin(phase))*(1-ready)+1.51*ready;
    pose.heldRoll=.237;
    pose.heldPitch=-.49-(.23+.045*Math.sin(phase))*gait*(1-ready)-.43*ready-.29*stab;

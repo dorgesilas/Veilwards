@@ -79,8 +79,9 @@ def build(directory):
     # only the final local draw offset and corresponding terrain/occlusion sample.
     change(' const continuousMarch=usesContinuousAnimation()&&occupation?.travelling;',"""
  const centerMember=infantryAnchor(s,occupation);
- const ready=finalSoldiers&&scaledSoldiers&&infantryChoice==='equipped'&&infantryLab()&&
-  s.archetype==='regiment'&&s.type==='lancer'?spearReady(occupation,t):0;
+ const lanceGroup=finalSoldiers&&scaledSoldiers&&infantryChoice==='equipped'&&infantryLab()&&
+  s.archetype==='regiment'&&s.type==='lancer'?occupation:null;
+ const ready=lanceGroup?spearReady(lanceGroup,t):0;
  const continuousMarch=usesContinuousAnimation()&&occupation?.travelling;""")
     change('  const dx=individual?.x||0,dz=individual?.z||0,gesture=individual?.gesture;',"""
   const gesture=individual?.gesture;
@@ -93,7 +94,10 @@ def build(directory):
    const ax=centerMember.off.x+(centerMember.x||0),az=centerMember.off.z+(centerMember.z||0);
    const inset=infantryInset(ax,az);
    dx+=insetComponent(ax-off.x-dx)*inset;dz+=insetComponent(az-off.z-dz)*inset;
-  }""")
+  }
+  const memberReady=lanceGroup&&formationSpears&&!isArcher&&individual?
+   memberSpearReady(lanceGroup,individual,i,off.x+dx+vd.x*lunge,off.z+dz+vd.z*lunge,
+    individual.heading??body,centerMember,vd,t,ready,s.formation):ready;""")
     change('   const gx=s.x+off.x+(pose?.x||0),gz=s.z+off.z+(pose?.z||0);',"""
    let gx=s.x+off.x+(pose?.x||0),gz=s.z+off.z+(pose?.z||0);
    const anchor=infantryAnchor(s,occupation);
@@ -112,7 +116,7 @@ def build(directory):
     change("s.archetype==='regiment'&&i===0?1.09:1","s.archetype==='regiment'&&i===0&&!nativeCenter?1.09:1")
     change('strikeLean=0,gesture=null){','strikeLean=0,gesture=null,ordinary=false,releasedArrow=false,ready=0){')
     change('s.flash>0,null,0,0,gesture);',
-           "s.flash>0,null,0,0,gesture,nativeCenter||!isArcher&&!(s.archetype==='regiment'&&i===0),!!individual?.arrow,ready);")
+           "s.flash>0,null,0,0,gesture,nativeCenter||!isArcher&&!(s.archetype==='regiment'&&i===0),!!individual?.arrow,memberReady);")
     # The first edit has no existing slot. applyShowcaseAppearance creates it
     # and refreshes geometry, including lance views, in setRenderWeaponPalette.
     change(""" if(hsl)paintColorSlot(weaponSlots[family][key],hsl,0);

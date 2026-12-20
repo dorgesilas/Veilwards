@@ -8,6 +8,7 @@ const soldierEquipmentScale=1.10;
 let infantryChoice='equipped',figurineScale=1.14,infantryHat='class',extendedHem=true;
 function selectInfantryModel(choice){
  if(!['original','c01','c02','equipped'].includes(choice))throw Error('Unknown Infantry model');
+ if(choice!==infantryChoice)spearChoices=new WeakMap();
  infantryChoice=choice;
  infantryEnabled=choice!=='original';
  if(infantryEnabled)infantryParts=choice==='equipped'?(refinedInfantry?refinedParts:infantryGeometries.c02):infantryGeometries[choice];
