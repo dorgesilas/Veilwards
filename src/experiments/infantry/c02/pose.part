@@ -36,6 +36,7 @@ function archerBowOffset(pose,x,y,z){
 const bowMitt=[.138,-.236,-.002];
 const archerSubmissionOrder=[0,1,4,3,2];
 // One viewer-local blend per occupation group, sampled only while drawing.
+let spearChoices=new WeakMap();
 const spearReadiness=new WeakMap();
 function spearReady(group,t){
  if(!group)return 0;
@@ -88,11 +89,16 @@ function drawFigurine(style,x,y,z,base,angle,motion,phase,gesture,outline,type,h
   if(finalSoldiers){
    const gait=clamp(Number(motion)||0,0,1);
    const stab=ready*Math.max(0,gesture?.swing||0);
-   pose.lanceLength=.85;
-   pose.lanceGrip=.365;
+   pose.lanceLength=formationSpears?.85*.775:.85;
+   pose.lanceGrip=formationSpears?.476:.365;
    pose.lanceTilt=(.035+.022*gait*Math.sin(phase))*(1-ready)+1.51*ready;
    pose.heldRoll=.237;
    pose.heldPitch=-.49-(.23+.045*Math.sin(phase))*gait*(1-ready)-.43*ready-.29*stab;
+   if(formationSpears){
+    // Short axial thrust, or a compact palm strike with an upright handle.
+    const bash=(1-ready)*Math.max(0,gesture?.swing||0);
+    pose.heldPitch+=.10*stab-.31*bash;
+   }
   }else pose.heldPitch-=.65;
  }
  const signal=forward?clamp(gesture?.swing||0,0,1):0;
