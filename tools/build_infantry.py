@@ -79,6 +79,8 @@ def build(directory):
     # only the final local draw offset and corresponding terrain/occlusion sample.
     change(' const continuousMarch=usesContinuousAnimation()&&occupation?.travelling;',"""
  const centerMember=infantryAnchor(s,occupation);
+ const ready=finalSoldiers&&scaledSoldiers&&infantryChoice==='equipped'&&infantryLab()&&
+  s.archetype==='regiment'&&s.type==='lancer'?spearReady(occupation,t):0;
  const continuousMarch=usesContinuousAnimation()&&occupation?.travelling;""")
     change('  const dx=individual?.x||0,dz=individual?.z||0,gesture=individual?.gesture;',"""
   const gesture=individual?.gesture;
@@ -105,9 +107,9 @@ def build(directory):
    }""")
     change('  soldier(x+off.x+dx+vd.x*lunge,', '  soldier(ranged?gx-MAP_CENTER.x:x+off.x+dx+vd.x*lunge,')
     change('Math.round(gz),t),z+off.z+dz+vd.z*lunge,', 'Math.round(gz),t),ranged?gz-(H-1)/2:z+off.z+dz+vd.z*lunge,')
-    change('strikeLean=0,gesture=null){','strikeLean=0,gesture=null,ordinary=false,releasedArrow=false){')
+    change('strikeLean=0,gesture=null){','strikeLean=0,gesture=null,ordinary=false,releasedArrow=false,ready=0){')
     change('s.flash>0,null,0,0,gesture);',
-           "s.flash>0,null,0,0,gesture,!isArcher&&!(s.archetype==='regiment'&&i===0),!!individual?.arrow);")
+           "s.flash>0,null,0,0,gesture,!isArcher&&!(s.archetype==='regiment'&&i===0),!!individual?.arrow,ready);")
     # The first edit has no existing slot. applyShowcaseAppearance creates it
     # and refreshes geometry, including lance views, in setRenderWeaponPalette.
     change(""" if(hsl)paintColorSlot(weaponSlots[family][key],hsl,0);
@@ -145,7 +147,7 @@ def build(directory):
     change(' const bodyW=1.06, bodyH=1.00;',"""
  if(imported){
   const style=infantryPalette(type,archetype,allyTint,materials,appearance,flash,robe,trim,mantle,porcelain);
-  socket=drawInfantry(style,x,y,z,k,angle,motion,walkPhase,gesture,outlineBoost>0,type,t,turnHop);
+  socket=drawInfantry(style,x,y,z,k,angle,motion,walkPhase,gesture,outlineBoost>0,type,t,turnHop,ready);
  }else{
  const bodyW=1.06, bodyH=1.00;""")
     change(" const weapon=(m,px,py,pz,sx,sy,sz,c,shade,region)=>part(", " }\n mountedEquipment=true;\n const weapon=(m,px,py,pz,sx,sy,sz,c,shade,region)=>part(")
@@ -202,8 +204,8 @@ def build(directory):
     change('  if(customShaft)part(shaft,wx,.690',"""  if(socket){
    const tilt=socket.lanceTilt??(.10+1.22*(gesture?.swing||0));
    const mounted=(mesh,h,w,l,d,color,shade,region)=>{
-    const dy=h-(socket.lanceGrip??.485);
-    part(mesh,socket.x,socket.y+dy*Math.cos(tilt),socket.z+dy*Math.sin(tilt),w,l,d,color,
+    const length=socket.lanceLength??1,dy=(h-(socket.lanceGrip??.485))*length;
+    part(mesh,socket.x,socket.y+dy*Math.cos(tilt),socket.z+dy*Math.sin(tilt),w,l*length,d,color,
       mesh===customShaft?null:'weapons',shade,region,0,0,tilt);
    };
    mounted(shaft,.690,.038,1.46,.038,customShaft?'#ffffff':'#e0d3c0');

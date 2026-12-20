@@ -135,9 +135,9 @@ function infantryFloor(leg,pitch){
  for(const v of leg.sole)low=Math.min(low,leg.pivot[1]+v[1]*c-v[2]*s);
  return low;
 }
-function drawInfantry(style,x,y,z,k,angle,motion,phase,gesture,outline,type,t,hop){
+function drawInfantry(style,x,y,z,k,angle,motion,phase,gesture,outline,type,t,hop,ready=0){
  infantryCount++;
- if(infantryChoice==='c02'||infantryChoice==='equipped')return drawFigurine(style,x,y,z,k,angle,motion,phase,gesture,outline,type,hop);
+ if(infantryChoice==='c02'||infantryChoice==='equipped')return drawFigurine(style,x,y,z,k,angle,motion,phase,gesture,outline,type,hop,ready);
  const gait=clamp(Number(motion)||0,0,1),wave=gait*Math.sin(phase);
  const swing=gesture?.swing||0,leg=.32*wave,lean=.13*swing+.025*gait;
  const right=-.53-(type==='lancer'?.15:0)-.12*wave-.77*swing;
