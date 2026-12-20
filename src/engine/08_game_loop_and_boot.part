@@ -5,6 +5,65 @@ const RENDER_INTERVAL_MS=1000/60;
 const RENDER_DEADLINE_TOLERANCE_MS=.1; // Allow for browser timestamp rounding.
 let renderDeadline=RENDER_INTERVAL_MS;
 const frameMetrics={simMs:0,drawMs:0,draws:0,casters:0,samples:0,frames:0,last:{}};
+const PLAYER_PERF_INTERVAL_MS=500,PLAYER_PERF_MAX_GAP_MS=1500,PLAYER_PERF_PLACEHOLDER='-- FPS  ·  -- ms  ·  -- calls';
+const playerPerfState={windowStart:0,lastRenderAt:0,frames:0,elapsedMs:0,draws:0,last:null};
+function isPlayerPerfGameplayActive(){return !!state&&(state.phase==='combat'||state.phase==='showcase');}
+function resetPlayerPerfSampler(clearLast=false){
+ playerPerfState.windowStart=0;playerPerfState.lastRenderAt=0;
+ playerPerfState.frames=0;playerPerfState.elapsedMs=0;playerPerfState.draws=0;
+ if(clearLast)playerPerfState.last=null;
+}
+function syncPlayerPerfOverlayState(resetSamples=false){
+ const el=typeof $==='function'?$('playerPerf'):null;
+ const enabled=typeof playerPerfStatsEnabled!=='undefined'&&!!playerPerfStatsEnabled;
+ const active=enabled&&isPlayerPerfGameplayActive();
+ if(resetSamples)resetPlayerPerfSampler(true);
+ if(!el)return;
+ if(!active){
+  if(!el.hidden){el.hidden=true;resetPlayerPerfSampler(true);}
+  return;
+ }
+ if(el.hidden){
+  el.hidden=false;
+  el.textContent=PLAYER_PERF_PLACEHOLDER;
+ }
+}
+function recordPlayerPerfFrame(now,drawCalls){
+ if(typeof playerPerfStatsEnabled==='undefined'||!playerPerfStatsEnabled||!isPlayerPerfGameplayActive())return;
+ if(rendererLoss||(typeof document!=='undefined'&&document.hidden))return;
+ const last=playerPerfState.lastRenderAt;
+ if(!last||now<=last||now-last>PLAYER_PERF_MAX_GAP_MS){
+  playerPerfState.windowStart=now;playerPerfState.lastRenderAt=now;
+  playerPerfState.frames=0;playerPerfState.elapsedMs=0;playerPerfState.draws=0;
+  return;
+ }
+ playerPerfState.lastRenderAt=now;
+ playerPerfState.frames++;
+ playerPerfState.elapsedMs+=now-last;
+ playerPerfState.draws+=Math.max(0,drawCalls||0);
+}
+function syncPlayerPerfOverlay(now=performance.now()){
+ const el=typeof $==='function'?$('playerPerf'):null;
+ const enabled=typeof playerPerfStatsEnabled!=='undefined'&&!!playerPerfStatsEnabled;
+ if(!enabled||!isPlayerPerfGameplayActive()){
+  if(el&&!el.hidden){el.hidden=true;resetPlayerPerfSampler(true);}
+  return;
+ }
+ if(!el)return;
+ if(el.hidden){
+  el.hidden=false;
+  el.textContent=PLAYER_PERF_PLACEHOLDER;
+ }
+ if(playerPerfState.windowStart>0&&now-playerPerfState.windowStart>=PLAYER_PERF_INTERVAL_MS&&
+    playerPerfState.frames>0&&playerPerfState.elapsedMs>0){
+  const meanMs=playerPerfState.elapsedMs/playerPerfState.frames;
+  const fps=Math.round(1000/meanMs);
+  const calls=Math.round(playerPerfState.draws/playerPerfState.frames);
+  playerPerfState.last={fps,frameTimeMs:+meanMs.toFixed(1),drawCalls:calls,frames:playerPerfState.frames};
+  el.textContent=`${fps} FPS  ·  ${meanMs.toFixed(1)} ms  ·  ${calls} calls`;
+  playerPerfState.windowStart=now;playerPerfState.frames=0;playerPerfState.elapsedMs=0;playerPerfState.draws=0;
+ }
+}
 // Keep the shared retry budget until every failing path has completed ten
 // times. Skipping an optional pass earns no credit.
 const FRAME_PRESENTATION_FAILURE_LIMIT=3,FRAME_PRESENTATION_HEALTHY_PASSES=10;
@@ -46,6 +105,7 @@ function onRendererContextLost(){
  try{
   if(!net.frameFatal)document.addEventListener('visibilitychange',loss.onVisibilityChange);
   resetViewerFocusInput();
+  syncPlayerPerfOverlayState(true);
   releaseLostRenderResources();
  }
  catch(error){stopFailedFrame('renderer-state-failure',1,error,'context-loss');}
@@ -59,6 +119,7 @@ function onRendererContextRestored(){
   renderer.resetState();
   renderer.setRenderTarget(null);
   rendererLoss=null;
+  resetPlayerPerfSampler(true);
   invalidatePlayableView();
   verifyRestoredFrame=true;
  }catch(error){stopFailedFrame('renderer-state-failure',1,error,'context-restore');}
@@ -243,7 +304,7 @@ function buildBackgroundPerformanceLog(){
   schema:'veilwards-background-performance-log-v1',
   exportedAt:new Date().toISOString(),
   build:{
-   buildId:(typeof BENCHMARK_BUILD!=='undefined'&&BENCHMARK_BUILD?.buildId)?BENCHMARK_BUILD.buildId:'ENV-INT-01-P02-C01',
+   buildId:(typeof BENCHMARK_BUILD!=='undefined'&&BENCHMARK_BUILD?.buildId)?BENCHMARK_BUILD.buildId:'ENV-INT-01-P02-C02',
    buildMode:BUILD_MODE,
    protocol:typeof PROTOCOL==='number'?PROTOCOL:438,
    wireVersion:10,
@@ -610,6 +671,9 @@ function drawFrame(t){
   try{
    render(renderCapture);
    if(verifyRestoredFrame){framePhase='context-restore';checkRestoredFrame();}
+   if(typeof playerPerfStatsEnabled!=='undefined'&&playerPerfStatsEnabled&&isPlayerPerfGameplayActive()){
+    recordPlayerPerfFrame(performance.now(),renderer.info.render.calls);
+   }
    if(developmentDiagnostics){
     frameMetrics.drawMs+=performance.now()-drawBegin;
     frameMetrics.draws+=renderer.info.render.calls;
@@ -643,6 +707,7 @@ function drawFrame(t){
  if(capture)capture.add('wholeFrameCallback',performance.now()-callbackAt);
 }
 function presentFrameHUD(t){
+ if(typeof syncPlayerPerfOverlay==='function')syncPlayerPerfOverlay(t);
  if(t-perfSampleAt>=1000&&developmentDiagnostics){
   framePhase='performance-hud';
   const fps=Math.round(perfFrames*1000/Math.max(1,t-perfSampleAt));
@@ -704,6 +769,7 @@ window.__VEILWARDS_DEV__={read:()=>state,selection:()=>({ids:selectedCommandable
  exportBackgroundPerformanceLog:()=>buildBackgroundPerformanceLog(),
  envPresentation:()=>typeof envPresentationStats==='function'?envPresentationStats():null,
  setEnvDebugOverlay:on=>typeof setEnvDebugOverlay==='function'?setEnvDebugOverlay(on):undefined,
+ playerPerf:()=>({enabled:typeof playerPerfStatsEnabled!=='undefined'&&!!playerPerfStatsEnabled,last:playerPerfState.last?{...playerPerfState.last}:null}),
  benchmark:benchmarkDev};
 function blockStoppedSessionInput(event){
  if(!net.frameFatal)return;
@@ -729,7 +795,10 @@ syncMobileOrientation();
 window.addEventListener('resize',invalidatePlayableView);
 if(typeof ResizeObserver!=='undefined')new ResizeObserver(invalidatePlayableView).observe(canvas);
 if(typeof document!=='undefined'&&typeof document.addEventListener==='function'){
- document.addEventListener('visibilitychange',syncBackgroundSimulationScheduler);
+ document.addEventListener('visibilitychange',()=>{
+  syncBackgroundSimulationScheduler();
+  resetPlayerPerfSampler(true);
+ });
 }
 window.addEventListener('pagehide',()=>stopBackgroundSimulation('pagehide'));
 if($('bgPerfLogExport')){

@@ -9500,8 +9500,11 @@ test('ACT-I-01A-C01 C01-C: desktop mouse edge pan, middle-mouse camera drag, bou
  const topLeftVec=plain(runInContext('computeDesktopEdgePanVector(0,0,800,500,28)',h.ctx));
  assert.ok(Math.hypot(topLeftVec.ix,topLeftVec.iy)<=1.0001,'diagonal edge vector normalized');
 
- // 2) Step desktop edge pan -> moves camera and clamps cleanly at map boundary (41x21 -> max X = 21.2)
- runInContext('updateDesktopEdgePointer(798,250,true);',h.ctx);
+ // 2) ENV-INT-01-P02-C02 contract: mouse edge pan is blocked outside fullscreen, then active & clamped in fullscreen
+ runInContext('globalThis.gameRoot=$("gameRoot");document.fullscreenElement=null;updateDesktopEdgePointer(798,250,true);',h.ctx);
+ assert.equal(runInContext('stepDesktopEdgePan(0.05)',h.ctx),false,'windowed mode must block mouse edge pan');
+ assert.equal(runInContext('desktopEdgePanBlockedReason()',h.ctx),'not-fullscreen');
+ runInContext('document.fullscreenElement=gameRoot;updateDesktopEdgePointer(798,250,true);',h.ctx);
  assert.equal(runInContext('stepDesktopEdgePan(0.05)',h.ctx),true);
  const xAfterOne=runInContext('cameraRig.x',h.ctx);
  assert.ok(xAfterOne>0,'edge pan moved camera right');
@@ -9525,6 +9528,7 @@ test('ACT-I-01A-C01 C01-C: desktop mouse edge pan, middle-mouse camera drag, bou
  assert.equal(runInContext('stepDesktopEdgePan(0.05)',h.ctx),false,'pointer leave cancels edge pan');
  runInContext('updateDesktopEdgePointer(798,250,true);cancelSessionInput();',h.ctx);
  assert.equal(runInContext('stepDesktopEdgePan(0.05)',h.ctx),false,'cancelSessionInput cancels edge pan');
+ runInContext('document.fullscreenElement=null;',h.ctx);
 
  // 5) Middle-mouse drag pans camera (panCameraPixels) and NEVER fires commandAt; Alt+middle still orbits
  runInContext('cameraOperations.length=0;',h.ctx);

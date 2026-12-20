@@ -275,11 +275,20 @@ function moveVirtualCursorBy(dx,dy){
  const cy=clamp(Number.isFinite(dy)?dy:0,-240,240);
  return setVirtualCursorPosition(virtualCursor.x+cx,virtualCursor.y+cy);
 }
+function isDesktopFullscreenActive(){
+ if(typeof isFullscreenActive==='function')return !!isFullscreenActive();
+ if(typeof document==='undefined')return false;
+ const el=document.fullscreenElement||document.webkitFullscreenElement||null;
+ if(!el)return false;
+ const root=typeof gameRoot!=='undefined'&&gameRoot?gameRoot:(typeof $==='function'?$('gameRoot'):null);
+ return root?(el===root||!!root.contains?.(el)):true;
+}
 function cancelDesktopEdgePan(){
  desktopEdgePointer.inside=false;
  desktopEdgePointer.overCanvas=false;
 }
 function updateDesktopEdgePointer(x,y,overCanvas=true){
+ if(!isDesktopFullscreenActive()){cancelDesktopEdgePan();return;}
  if(!Number.isFinite(x)||!Number.isFinite(y)){cancelDesktopEdgePan();return;}
  desktopEdgePointer.inside=true;
  desktopEdgePointer.overCanvas=!!overCanvas;
@@ -308,6 +317,7 @@ function computeDesktopKeyboardPanVector(keys=desktopCameraKeys){
 }
 function desktopEdgePanBlockedReason(){
  if(!desktopCameraNav.edgePanEnabled)return 'disabled';
+ if(!isDesktopFullscreenActive())return 'not-fullscreen';
  if(!desktopEdgePointer.inside)return 'outside';
  if(!desktopEdgePointer.overCanvas)return 'over-hud';
  if(typeof net!=='undefined'&&net.frameFatal)return 'frame-fatal';
@@ -367,7 +377,6 @@ function desktopKeyboardPanBlocked(){
  return reason!==null;
 }
 function getDesktopCameraDiagnostics(){
- const fsEl=typeof document!=='undefined'?(document.fullscreenElement||document.webkitFullscreenElement||null):null;
  const plEl=typeof document!=='undefined'?(document.pointerLockElement||null):null;
  const active=typeof document!=='undefined'?document.activeElement:null;
  return {
@@ -382,7 +391,7 @@ function getDesktopCameraDiagnostics(){
   wasdKeys:[...desktopCameraKeys],
   wasdBlockReason:desktopKeyboardPanBlockedReason(),
   activeElement:active?{tag:active.tagName,id:active.id||'',hidden:!!active.closest?.('[hidden],[inert]')}:null,
-  fullscreenActive:!!fsEl,
+  fullscreenActive:isDesktopFullscreenActive(),
   pointerLocked:typeof canvas!=='undefined'&&plEl===canvas,
   activePointers:typeof activeCanvasPointers!=='undefined'?activeCanvasPointers.size:0,
   hasGesture:typeof cameraGesture!=='undefined'&&!!cameraGesture,

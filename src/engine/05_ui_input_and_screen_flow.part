@@ -2235,6 +2235,20 @@ $('receiverPolicyBtn').onclick=()=>{
  notify(selectiveShadowReceiversEnabled?'Fast sphere rendering active':'Original sphere receiver shading restored',1.8);
 };
 updateReceiverPolicyToggle();
+const PLAYER_PERF_STATS_KEY='veilwards.playerPerfStats.v1';
+let playerPerfStatsEnabled=false;
+try{playerPerfStatsEnabled=window.localStorage.getItem(PLAYER_PERF_STATS_KEY)==='1';}catch{}
+function isPlayerPerfStatsEnabled(){return !!playerPerfStatsEnabled;}
+function setPlayerPerfStatsEnabled(on){
+ playerPerfStatsEnabled=!!on;
+ try{window.localStorage.setItem(PLAYER_PERF_STATS_KEY,playerPerfStatsEnabled?'1':'0');}catch{}
+ if($('playerPerfToggle'))$('playerPerfToggle').checked=playerPerfStatsEnabled;
+ if(typeof syncPlayerPerfOverlayState==='function')syncPlayerPerfOverlayState(true);
+}
+if($('playerPerfToggle')){
+ $('playerPerfToggle').checked=playerPerfStatsEnabled;
+ $('playerPerfToggle').onchange=()=>setPlayerPerfStatsEnabled($('playerPerfToggle').checked);
+}
 const PAUSE_ON_BLUR_KEY='veilwards.pauseOnBlur.v1';
 let pauseOnBlurEnabled=false,focusLossAutoPaused=false;
 try{pauseOnBlurEnabled=window.localStorage.getItem(PAUSE_ON_BLUR_KEY)==='1';}catch{}
@@ -2253,6 +2267,7 @@ function handleWindowFocusLoss(reason='blur'){
  rtsShiftHeld=false;
  if(typeof keepArmedWhileShift!=='undefined'&&keepArmedWhileShift){keepArmedWhileShift=false;disarmTacticalCommand();updateTacticalDock();}
  if(typeof clearDesktopCameraKeys==='function')clearDesktopCameraKeys(reason);
+ if(typeof cancelDesktopEdgePan==='function')cancelDesktopEdgePan();
  if(typeof handleWindowBlur==='function')handleWindowBlur();
  else{focusView.lastMouse=null;cancelViewportGestures();}
  // CAM-PROG-01-C02: Never auto-pause in multiplayer (Host or Guest) or when setting is OFF.
@@ -3185,9 +3200,9 @@ function releaseLandscapeLock(){
 }
 let fullscreenNoticeTimer;
 function syncFullscreenControls(){
- const active=document.fullscreenElement===gameRoot;
+ const active=isFullscreenActive();
  for(const button of gameRoot.querySelectorAll('[data-fullscreen]')){
-  button.hidden=!document.fullscreenEnabled||typeof gameRoot.requestFullscreen!=='function';
+  button.hidden=(!document.fullscreenEnabled&&!document.webkitFullscreenEnabled)||typeof gameRoot.requestFullscreen!=='function';
   button.textContent=active?'Exit fullscreen':'Fullscreen';
   button.setAttribute('aria-pressed',String(active));
  }
@@ -3195,10 +3210,13 @@ function syncFullscreenControls(){
 gameRoot.addEventListener('click',async event=>{
  if(!event.target.closest('[data-fullscreen]'))return;
  try{
-  if(document.fullscreenElement===gameRoot){
+  if(isFullscreenActive()){
+   if(typeof cancelDesktopEdgePan==='function')cancelDesktopEdgePan();
    releaseFullscreenCursorConfinement('fullscreen-exit');
-   await document.exitFullscreen();
+   if(document.exitFullscreen)await document.exitFullscreen();
+   else if(document.webkitExitFullscreen)await document.webkitExitFullscreen();
   }else{
+   if(typeof cancelDesktopEdgePan==='function')cancelDesktopEdgePan();
    await gameRoot.requestFullscreen();
    void lockMobileLandscape();
    requestFullscreenCursorConfinement('fullscreen-enter',true);
@@ -3210,9 +3228,10 @@ gameRoot.addEventListener('click',async event=>{
   fullscreenNoticeTimer=setTimeout(()=>{notice.hidden=true;},3000);
  }finally{syncFullscreenControls();}
 });
-document.addEventListener('fullscreenchange',()=>{
+function onGameFullscreenChange(){
  const fsActive=isFullscreenActive();
- if(document.fullscreenElement!==gameRoot)releaseLandscapeLock();
+ if(!fsActive)releaseLandscapeLock();
+ if(typeof cancelDesktopEdgePan==='function')cancelDesktopEdgePan();
  if(!fsActive){
   releaseFullscreenCursorConfinement('fullscreen-exit');
   if(typeof virtualCursor!=='undefined'){
@@ -3232,4 +3251,6 @@ document.addEventListener('fullscreenchange',()=>{
  if(fsActive&&typeof virtualCursor!=='undefined'&&virtualCursor.active)measurePlayableView();
  syncMobileOrientation();
  syncFullscreenControls();
-});
+}
+document.addEventListener('fullscreenchange',onGameFullscreenChange);
+document.addEventListener('webkitfullscreenchange',onGameFullscreenChange);
