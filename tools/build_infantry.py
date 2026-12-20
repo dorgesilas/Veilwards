@@ -1,4 +1,4 @@
-"""Assemble an isolated offline P06-C02 with the pinned renderer used by the visual labs."""
+"""Assemble an isolated offline P06-C03 with the pinned renderer used by the visual labs."""
 import argparse
 from base64 import b64encode
 import hashlib
@@ -11,7 +11,7 @@ sys.path.insert(0, str(ROOT))
 import build as base  # noqa: E402
 
 LAB = ROOT / "src" / "experiments" / "infantry"
-BUILD_ID = "P-VIS-02-P06-C02"
+BUILD_ID = "P-VIS-02-P06-C03"
 ARTIFACT = f"Veilwards_{BUILD_ID}_Solo.html"
 THREE_HASHES = {
     "three.core.min.js": "61ba0df005b05991361d040d8ff670e1aadfd0ce7aeebd1fdb0725957a8957de",
@@ -129,7 +129,7 @@ def build(directory):
    }
    const y=newFootprint?terrain(gx,gz)-.85*tileCompressionAt(Math.round(gx),Math.round(gz),state.time)
      +(pose?.gesture?0:turnHopHeight(s,i,false)):pose?.gesture?terrain(gx,gz):h+turnHopHeight(s,i,false);''')
-    change('const pitch=pose?.pitch||strikeLean', "const pitch=imported?(type==='archer'?-(gesture?.draw||0)*.065:0):pose?.pitch||strikeLean")
+    change('const pitch=pose?.pitch||strikeLean', "const pitch=imported?(type==='archer'&&!(finalSoldiers&&scaledSoldiers)?-(gesture?.draw||0)*.065:0):pose?.pitch||strikeLean")
     change(' const part=(m,px,py,pz,', ' let socket,mountedEquipment=false;\n const part=(m,px,py,pz,')
     change(' if(banner){\n  drawAppearanceBanner', ' mountedEquipment=false;\n if(banner){\n  drawAppearanceBanner')
     change('  const wx=x+(px*co+localZ*si)*k,', """  if(mountedEquipment&&socket?.equipmentScale){
@@ -166,6 +166,7 @@ def build(directory):
    px=socket.x+u*Math.cos(yaw)+localZ*Math.sin(yaw);
    localZ=socket.z-u*Math.sin(yaw)+localZ*Math.cos(yaw);
   }""")
+    change('const pull=(gesture?.draw||0)*.24;', 'const pull=socket?.bow&&finalSoldiers&&scaledSoldiers?0:(gesture?.draw||0)*.24;')
     change('  if(pull>.005){', """  if(socket?.bow){
    const center=.995,half=.475;
    const length=Math.hypot(half,pull),tilt=Math.atan2(pull,half);

@@ -45,7 +45,10 @@ function drawFigurine(style,x,y,z,base,angle,motion,phase,gesture,outline,type,h
  const draw=gesture?.draw||0;
  const bodyScale=style?.scaled?smallSoldierScale:figurineScale;
  if(style?.scaled)pose.equipmentScale=bodyScale*soldierEquipmentScale;
- if(correctedBow)pose.bow=archerBowPose(draw);
+ const rigid=correctedBow&&style.scaled&&finalSoldiers;
+ if(correctedBow)pose.bow=archerBowPose(rigid?0:draw);
+ // Move the entire rigid sleeve a little within the shoulder overlap.
+ const push=rigid?archerBowPose(draw).aim:0;
  if(bow){
   // Bow is on the positive-X side in the procedural model. The free mitt
   // carries it here. Leave the other sleeve on the ordinary gait.
@@ -54,6 +57,7 @@ function drawFigurine(style,x,y,z,base,angle,motion,phase,gesture,outline,type,h
    const aim=pose.bow.aim,step=(Number(motion)||0)*Math.sin(phase);
    pose.freePitch=((style?.scaled?-1.13:-.68)+.10*step)*(1-aim)-1.40*aim;
    pose.freeRoll=-.14+.08*aim;
+   pose.freePitch-=.32*push;
   }else{pose.freePitch=-1.69;pose.freeRoll=.25;}
  }else if(knight){
   pose.heldPitch=-.56;pose.heldRoll=.14;
@@ -86,7 +90,7 @@ function drawFigurine(style,x,y,z,base,angle,motion,phase,gesture,outline,type,h
   const px=pivot[0]+(i===2?-.012:i===4?.012:0);
   const py=root+(upper?hip+(pivot[1]-hip)*ct-pivot[2]*st:pivot[1]);
   // Advance the rigid sleeve and its socket together, inside the shoulder overlap.
-  const pz=upper?pivot[2]*ct+(pivot[1]-hip)*st+(i===2 ? .020*cue : 0):pivot[2];
+  const pz=upper?pivot[2]*ct+(pivot[1]-hip)*st+(i===2 ? .020*cue : i===4 ? .038*push : 0):pivot[2];
   if(correctedBow&&i===2&&pose.bow.aim>0){
    const nock=archerBowOffset(pose.bow,-.23,-.015,-draw*.24);
    const equipment=pose.equipmentScale??1;
