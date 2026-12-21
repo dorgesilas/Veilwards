@@ -740,9 +740,169 @@ const AUTHORED_WILDERNESS_A_LAYOUT=Object.freeze({
  ])
 });
 
+// Authoritative ENV-01-V01 W02 (Broken Highlands) geometry resolved from pinned wilderness.js (frozen source, never edited in place).
+const ENV_WILDERNESS_W02_FIELD_DEF=(()=>{
+ const wall=(label,x,z,angle,length,kind='intact',scale=.82,rise=0)=>Object.freeze({label,x,z,angle,type:'wall',kind,scale,length,rise});
+ const tower=(label,x,z,floors,kind='watch',scale=.79,angle=0)=>Object.freeze({label,x,z,angle,type:'tower',kind,scale,floors});
+ const ruin=(label,x,z,angle,kind='shell',scale=.84)=>Object.freeze({label,x,z,angle,type:'ruin',kind,scale});
+ return Object.freeze({
+  id:'wilderness-w02-env-v01',
+  title:'Broken Highlands',
+  w:55,h:25,
+  natureSeed:12,
+  bodyMargin:ENV_STATIC_BODY_MARGIN,
+  connectivitySeed:Object.freeze({x:3,z:11}),
+  coastalWaterBand:null,
+  waterCells:Object.freeze([]),
+  rises:Object.freeze([
+   Object.freeze(['x',5,13,1.22]),Object.freeze(['x',19,25,-.88]),Object.freeze(['x',29,38,1.03]),
+   Object.freeze(['x',42,50,-1.32]),Object.freeze(['z',0,5,1.44]),Object.freeze(['z',7,15,-1.4]),
+   Object.freeze(['z',18,23,.45])
+  ]),
+  cliffs:Object.freeze([
+   [0,3.68,[0,15],[0,13],[0,10],[0,7],[0,5],[0,4],[0,3],[0,2],[0,1]],
+   [0,4.43,[19,36],[20,35],[21,34],[23,32],[24,30],[27,29]],
+   [0,4.15,[40,54],[41,54],[44,54],[48,54],[49,54],[50,54],[50,54],[51,54],[53,54]],
+   [8,4.8,[12,15],[11,17],[10,18],[9,19],[10,19],[12,18],[13,16]],
+   [9,5.09,[39,41],[37,43],[37,44],[37,45],[37,45],[38,44],[39,43],[41,42]],
+   [15,2.52,[0,1],[0,3],[0,4],[0,5],[0,6],[0,8],[0,9],[0,10],[0,11],[0,13]],
+   [19,3.44,[17,19],[16,20],[16,21],[16,22],[17,24],[17,25]],
+   [18,2.82,[30,32],[29,31],[30,31]],
+   [22,3.1,[36,39],[32,42],[28,43]],
+   [15,2.96,[53,54],[51,54],[50,54],[49,54],[48,54],[48,54],[47,54],[47,54],[46,54],[46,54]]
+  ]),
+  sites:Object.freeze([
+   tower('Signal crag',17,7,1,'watch',.83,16),
+   ruin('Watch yard',18.8,7,-10,'fall',.7),
+   wall('Ridge stones',39,7,8,4,'broken',.78),
+   ruin('Trail shelter',8,16.8,-29,'shell',.78),
+   tower('Valley lookout',45.5,18.9,0,'fortified',.79,-16),
+   ruin('Old kiln',25,19,17,'fall',.86)
+  ]),
+  trees:Object.freeze([
+   [1,4,1,6],[4,2,.93,5],[8,1,.8,3],[3,7,.74,3],[11,6,.75,3],[15,1,.7,2],[21,2,.9,4],[26,3,.96,5],
+   [31,1,.9,4],[36,2,.76,3],[44,1,.84,4],[50,3,1,5],[53,7,1.1,6],[10,11,.74,2],[18,12,.81,4],
+   [43,14,.9,3],[50,15,.74,2],[2,17,.95,4],[4,20,1.1,6],[9,22,.99,6],[13,19,.7,2],[17,21,.93,4],
+   [22,22,.89,5],[26,23,.71,2],[30,19,.89,3],[35,23,.93,5],[40,22,.8,4],[45,22,.7,3],[49,20,1.08,6],
+   [52,17,.93,5],[52,22,1,6],[2,13,.72,2],[7,9,.72,2],[48,8,.73,2]
+  ]),
+  stones:Object.freeze([
+   [3,6,.88],[6,5,.75],[9,3,.91],[13,8,.9],[15,12,1.1],[17,9,.91],[19,2,.83],[21,9,.54],[24,4,.81],
+   [30,5,1],[34,3,.89],[37,11,.91],[40,12,1.13],[44,12,.94],[43,7,.64],[46,4,.82],[50,7,1],[52,13,.83],
+   [49,19,.88],[41,16,.74],[37,21,.86],[34,19,.63],[31,19,.87],[28,21,.53],[22,20,.92],[18,19,.97],
+   [13,14,.89],[10,19,.92],[6,16,.89],[4,14,.58]
+  ]),
+  scrub:Object.freeze([
+   [5,10],[9,7],[14,3],[21,7],[25,9],[31,10],[35,6],[41,3],[44,6],[48,12],[49,16],[42,20],
+   [36,16],[33,20],[28,15],[24,16],[20,17],[15,18],[10,14],[8,18],[2,15]
+  ])
+ });
+})();
+
+// Authored Wilderness B layout (V01 W02 Broken Highlands, 55x25, west->east).
+// Normalized depth: p(x, z) = (x + 0.5) / 55.
+// First 10%: x in [-0.5, 5.0]; First 20%: x in [-0.5, 10.5]; Final 20%: x in [43.5, 54.5].
+const AUTHORED_WILDERNESS_B_LAYOUT=Object.freeze({
+ schemaVersion:AUTHORED_LAYOUT_SCHEMA_VERSION,
+ layoutId:'wilderness-w02-env-v01',
+ mapId:'act1-wilderness-b-w02-55x25',
+ nodeId:'wilderness_b',
+ revision:1,
+ provenance:Object.freeze({
+  p05Commit:'0485a5b9f54d8ce12fb2b5ace47968ce9bed8d30',
+  v01Commit:'7c519aec9fb9e0bd3cfa339c1d411c99e2c886ca',
+  fieldsBlob:'8f717f12984db62c7a266a82232a57ee83f067f7',
+  wildernessBlob:'6461d55e1c25f1b08c1df34dcaa0483dedfb922c',
+  assembliesBlob:'650044cef20463a9fe87edb8bd0a3ed59605ae98',
+  kitBlob:'72b585b0de5cc0e5638bbaf7c7d602350da92f99',
+  footprintsBlob:'ec8bed14833a63622be211f2dec19b1560e618b6',
+  natureBlob:'e77f5c11ebccb96f24df912092afbf2f43ce738a',
+  variantId:'W02',
+  natureSeed:12
+ }),
+ bounds:Object.freeze({width:55,height:25,minX:-0.5,maxX:54.5,minZ:-0.5,maxZ:24.5}),
+ advancement:Object.freeze({axis:'x',sign:1,label:'west-to-east'}),
+ bands:Object.freeze({initialDeploymentMaxP:0.10,startingFacilitiesMaxP:0.20,forwardExtractionMinP:0.80}),
+ field:ENV_WILDERNESS_W02_FIELD_DEF,
+ naturalPropOverrides:Object.freeze([]),
+ deployment:Object.freeze({
+  anchor:Object.freeze({x:3,z:11}),
+  slots:Object.freeze([
+   Object.freeze({id:'wlb-deploy-p1-a',ownerSlot:0,detachment:0,x:3,z:11}),
+   Object.freeze({id:'wlb-deploy-p1-b',ownerSlot:0,detachment:1,x:2,z:11}),
+   Object.freeze({id:'wlb-deploy-p2-a',ownerSlot:1,detachment:0,x:3,z:9}),
+   Object.freeze({id:'wlb-deploy-p2-b',ownerSlot:1,detachment:1,x:2,z:9}),
+   Object.freeze({id:'wlb-deploy-p3-a',ownerSlot:2,detachment:0,x:3,z:12}),
+   Object.freeze({id:'wlb-deploy-p3-b',ownerSlot:2,detachment:1,x:2,z:12}),
+   Object.freeze({id:'wlb-deploy-p4-a',ownerSlot:3,detachment:0,x:1,z:11}),
+   Object.freeze({id:'wlb-deploy-p4-b',ownerSlot:3,detachment:1,x:1,z:10}),
+   Object.freeze({id:'wlb-deploy-ex-1',x:3,z:10}),
+   Object.freeze({id:'wlb-deploy-ex-2',x:2,z:10}),
+   Object.freeze({id:'wlb-deploy-ex-3',x:1,z:9}),
+   Object.freeze({id:'wlb-deploy-ex-4',x:1,z:12}),
+   Object.freeze({id:'wlb-deploy-ex-5',x:2,z:14}),
+   Object.freeze({id:'wlb-deploy-ex-6',x:1,z:14}),
+   Object.freeze({id:'wlb-deploy-ex-7',x:3,z:14}),
+   Object.freeze({id:'wlb-deploy-ex-8',x:3,z:8})
+  ])
+ }),
+ facilities:Object.freeze({
+  startingFlag:Object.freeze({id:'wlb-start-flag',x:6,z:11}),
+  camps:Object.freeze([
+   Object.freeze({id:'wlb-med',kind:'medical',role:'starting',label:'Trail Aid Camp',x:7,z:14,radius:ACT1_CAMPAIGN_CONFIG.medicalHealRadius}),
+   Object.freeze({id:'wlb-mil',kind:'military',role:'forward',label:'Forward Supply Post',x:27,z:12,radius:ACT1_CAMPAIGN_CONFIG.campInteractRadius,physicalRadius:ACT1_CAMPAIGN_CONFIG.physicalInteractRadius})
+  ])
+ }),
+ extractions:Object.freeze([
+  Object.freeze({id:'wlb-west-extract',label:'West Trail → Beachhead',x:6,z:11,stagingPos:Object.freeze({x:8,z:14}),kind:'return',innerRadius:ACT1_CAMPAIGN_CONFIG.innerExtractionRadius,rallyRadius:ACT1_CAMPAIGN_CONFIG.rallyExtractionRadius,links:Object.freeze(['beachhead'])}),
+  Object.freeze({id:'wlb-east-extract',label:'East Trail → Eastern Front',x:50,z:11,stagingPos:Object.freeze({x:47,z:15}),kind:'forward',innerRadius:ACT1_CAMPAIGN_CONFIG.innerExtractionRadius,rallyRadius:ACT1_CAMPAIGN_CONFIG.rallyExtractionRadius,links:Object.freeze(['eastern_front'])})
+ ]),
+ recovery:Object.freeze({
+  reconnectAnchor:Object.freeze({x:6,z:11}),
+  returnStagingAnchor:Object.freeze({x:47,z:15})
+ }),
+ objectives:Object.freeze([
+  Object.freeze({
+   id:'wlb-crossing',label:'W',name:'Woodland Crossing',x:40,z:18,role:'mandatory',required:true,
+   capacity:22,radius:3,activationRadius:6,rewardId:'act1:wilderness_b:crossing',
+   defenders:Object.freeze([
+    Object.freeze({key:'wlb-cross-1',kind:'brute',x:40,z:17,pcRole:'defender',pcObjectiveId:'wlb-crossing'}),
+    Object.freeze({key:'wlb-cross-2',kind:'wisp',x:41,z:18,pcRole:'defender',pcObjectiveId:'wlb-crossing'}),
+    Object.freeze({key:'wlb-cross-3',kind:'wisp',x:39,z:19,pcRole:'defender',pcObjectiveId:'wlb-crossing'}),
+    Object.freeze({key:'wlb-cross-4',kind:'swift',x:41,z:19,pcRole:'defender',pcObjectiveId:'wlb-crossing'})
+   ])
+  })
+ ]),
+ sites:Object.freeze([
+  Object.freeze({
+   id:'wlb-raider-camp',objectiveId:'wlb-raider-camp',label:'C1',name:'Raider Camp (Opt)',
+   x:21,z:5,required:false,kind:'clearance',completionMode:'eliminate-only',
+   detectionRadius:6,pursuitLimit:9,pickupRadius:ACT1_CAMPAIGN_CONFIG.treasurePickupRadius,
+   rewardId:'act1:wilderness_b:raider-camp',
+   defenders:Object.freeze([
+    Object.freeze({key:'wlb-rc-1',kind:'swift',x:20,z:5}),
+    Object.freeze({key:'wlb-rc-2',kind:'swift',x:22,z:5}),
+    Object.freeze({key:'wlb-rc-3',kind:'wisp',x:21,z:6})
+   ])
+  }),
+  Object.freeze({
+   id:'wlb-hollow-stash',objectiveId:'wlb-hollow-stash',label:'T',name:'Hollow Stash (Opt)',
+   x:27,z:19,required:false,kind:'treasure',completionMode:'eliminate-only',
+   detectionRadius:6,pursuitLimit:9,pickupRadius:ACT1_CAMPAIGN_CONFIG.treasurePickupRadius,
+   rewardId:'act1:wilderness_b:hollow-stash',
+   defenders:Object.freeze([
+    Object.freeze({key:'wlb-hs-1',kind:'brute',x:27,z:18}),
+    Object.freeze({key:'wlb-hs-2',kind:'wisp',x:26,z:19}),
+    Object.freeze({key:'wlb-hs-3',kind:'wisp',x:28,z:19})
+   ])
+  })
+ ])
+});
+
 const AUTHORED_BATTLEFIELD_LAYOUTS=Object.freeze({
  beachhead:AUTHORED_BEACHHEAD_LAYOUT,
- wilderness_a:AUTHORED_WILDERNESS_A_LAYOUT
+ wilderness_a:AUTHORED_WILDERNESS_A_LAYOUT,
+ wilderness_b:AUTHORED_WILDERNESS_B_LAYOUT
 });
 
 function envNormalizedDepth(layout,x,z){
@@ -1249,9 +1409,11 @@ function buildAndVerifyAuthoredEnv(layout){
 
 const BUILT_BEACHHEAD_ENV=buildAndVerifyAuthoredEnv(AUTHORED_BEACHHEAD_LAYOUT);
 const BUILT_WILDERNESS_A_ENV=buildAndVerifyAuthoredEnv(AUTHORED_WILDERNESS_A_LAYOUT);
+const BUILT_WILDERNESS_B_ENV=buildAndVerifyAuthoredEnv(AUTHORED_WILDERNESS_B_LAYOUT);
 const BUILT_AUTHORED_ENVS=Object.freeze({
  beachhead:BUILT_BEACHHEAD_ENV,
- wilderness_a:BUILT_WILDERNESS_A_ENV
+ wilderness_a:BUILT_WILDERNESS_A_ENV,
+ wilderness_b:BUILT_WILDERNESS_B_ENV
 });
 
 // Register dedicated Act I campaign battlefield maps via reusable 07a helper.
@@ -1531,6 +1693,7 @@ const ACT1_NODE_SPECS=Object.freeze({
   subtitle:'Windstep Vale · ATK / MSPD',
   prefix:'wlb',
   row:2,
+  authoredLayout:AUTHORED_WILDERNESS_B_LAYOUT,
   raiderRewardId:'act1:wilderness_b:raider-camp',
   stashRewardId:'act1:wilderness_b:hollow-stash',
   lootPreview:Object.freeze({
