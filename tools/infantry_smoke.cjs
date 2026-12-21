@@ -5,7 +5,7 @@ const {chromium}=require('playwright-core'),fs=require('fs'),assert=require('nod
  const b=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium',args:['--no-sandbox','--enable-unsafe-swiftshader','--use-angle=swiftshader']});
  try{
  const p=await b.newPage({viewport:{width:1280,height:760},offline:true});
- const err=[],resources=[],file='dist/Veilwards_P-VIS-02-P06-C05_Solo.html';
+ const err=[],resources=[],file='dist/Veilwards_P-VIS-02-P07-P01_Solo.html';
  const summary={sha256:require('crypto').createHash('sha256').update(fs.readFileSync(file)).digest('hex'),err,resources,events:[]};
  p.on('console',msg=>{if(msg.type()==='error')err.push(msg.text())});p.on('pageerror',e=>err.push(e.message));p.on('request',r=>{if(!r.url().startsWith('blob:'))resources.push(r.url().slice(0,120));});
  await p.route('http://localhost:3000/',r=>r.fulfill({path:file,contentType:'text/html'}));
@@ -13,16 +13,16 @@ const {chromium}=require('playwright-core'),fs=require('fs'),assert=require('nod
  await p.waitForSelector('#infantryTrain select[aria-label="Soldier model"]',{timeout:60000});
  const status=async name=>{
   await p.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
-  const text=await p.locator('body').innerText();assert.ok(text.includes('SOLDIERS · P06 C05'));let result=await p.locator('#infantryTrain select[aria-label="Soldier model"]').inputValue();
+  const text=await p.locator('body').innerText();assert.ok(text.includes('CAPTAINS · P07 P01'));let result=await p.locator('#infantryTrain select[aria-label="Soldier model"]').inputValue();
   summary.events.push([name,result,text.match(/\d+ dummies/)?.[0]||'']);console.log(summary.events.at(-1));
  };
- await status('boot');assert.equal(await p.locator('#infantryTrain select[aria-label="Figurine scale"]').inputValue(),'1');assert.equal(await p.locator('#infantryTrain select[aria-label="Infantry finish"]').inputValue(),'lanes-c05');assert.equal(await p.locator('#infantryTrain select[aria-label="Vanguard sword carry"]').inputValue(),'stable');await p.screenshot({path:out+'/solo.png',timeout:60000});
+ await status('boot');assert.equal(await p.locator('#infantryTrain select[aria-label="Figurine scale"]').inputValue(),'1');assert.equal(await p.locator('#infantryTrain select[aria-label="Infantry finish"]').inputValue(),'profiles-p01');assert.equal(await p.locator('#infantryTrain select[aria-label="Vanguard sword carry"]').inputValue(),'stable');await p.screenshot({path:out+'/solo.png',timeout:60000});
  await p.selectOption('#infantryTrain select[aria-label="Soldier model"]','original');await status('original');
  await p.selectOption('#infantryTrain select[aria-label="Soldier model"]','c01');await status('c01');
  await p.selectOption('#infantryTrain select[aria-label="Soldier model"]','c02');
  await status('c02');
  await p.selectOption('#infantryTrain select[aria-label="Soldier model"]','equipped');
- for(const [label,values] of [['Infantry finish',['prior','refined','compact','silhouette','roster','archer-c01','scale-c02','final-c03','spear-c04','lanes-c05']],['Head profile',['old','round']],['Formation footprint',['old','compact']],['Vanguard sword carry',['prior','front','stable']],['Headwear',['none','brim','nasal','class']],['Tunic',['short','long']]]){
+ for(const [label,values] of [['Infantry finish',['profiles-p01','prior','refined','compact','silhouette','roster','archer-c01','scale-c02','final-c03','spear-c04','lanes-c05']],['Head profile',['old','round']],['Formation footprint',['old','compact']],['Vanguard sword carry',['prior','front','stable']],['Headwear',['none','brim','nasal','class']],['Tunic',['short','long']]]){
   const field=p.locator('#infantryTrain select[aria-label="'+label+'"]');
   for(const value of values){
    await field.selectOption(value);await status(label+' '+value);assert.equal(await field.inputValue(),value);
@@ -45,6 +45,11 @@ const {chromium}=require('playwright-core'),fs=require('fs'),assert=require('nod
  await p.selectOption('#infantryTrain select[aria-label="Infantry finish"]','lanes-c05');
  assert.equal(await scale.inputValue(),'1');
  for(const label of ['Front','Side','Rear','Tactical','Vanguard','Lancer','March','Terrain','Melee','Lineup','Trio','Parade','Volley','Archer','Regiments','Engage','Knight','Mira drill','Healer','Bow drill','Spear drill']){
+  await p.evaluate(t=>[...document.querySelectorAll('#infantryTrain button')].find(btn=>btn.textContent===t).click(),label);
+  await status(label);
+ }
+ await p.selectOption('#infantryTrain select[aria-label="Infantry finish"]','profiles-p01');
+ for(const label of ['Captains','Profiles','Battle']){
   await p.evaluate(t=>[...document.querySelectorAll('#infantryTrain button')].find(btn=>btn.textContent===t).click(),label);
   await status(label);
  }

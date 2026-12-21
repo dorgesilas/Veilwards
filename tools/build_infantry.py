@@ -1,4 +1,4 @@
-"""Assemble an isolated offline P06-C05 with the pinned renderer used by the visual labs."""
+"""Assemble an isolated offline P07-P01 with the pinned renderer used by the visual labs."""
 import argparse
 from base64 import b64encode
 import hashlib
@@ -11,7 +11,7 @@ sys.path.insert(0, str(ROOT))
 import build as base  # noqa: E402
 
 LAB = ROOT / "src" / "experiments" / "infantry"
-BUILD_ID = "P-VIS-02-P06-C05"
+BUILD_ID = "P-VIS-02-P07-P01"
 ARTIFACT = f"Veilwards_{BUILD_ID}_Solo.html"
 THREE_HASHES = {
     "three.core.min.js": "61ba0df005b05991361d040d8ff670e1aadfd0ce7aeebd1fdb0725957a8957de",
@@ -287,12 +287,44 @@ def build(directory):
 .infantryPanel button:hover{border-color:#f2d896}
 .infantryPanel .infantryInspection{display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px}
 .infantryPanel .infantryInspection button{min-width:0}
+#infantryTrain strong{order:-3}
+#infantryTrain .captainDrills{order:-2}
+#infantryTrain .captainNote{order:-1;color:#f2d896}
 </style></head>""")
     change('function figurePaint(color){',(LAB/'lab.part').read_text()+'\nfunction figurePaint(color){')
     change('scheduleFrame();\n})();', "bindInfantry($('infantryTrain'));\n" + """
-if(!developmentDiagnostics&&!bootParams.has('menu')&&startTrainingGround())infantryLineup('spear-drill');
+if(!developmentDiagnostics&&!bootParams.has('menu')&&startTrainingGround())captainDrill('defaults');
 scheduleFrame();
 })();""")
+    # The only opt-in site is the real drawSquad leader call.
+    change('function figurePaint(color){',(LAB/'captains.part').read_text()+'\nfunction figurePaint(color){')
+    change('releasedArrow=false,ready=0){','releasedArrow=false,ready=0,leader=null){')
+    change('plant,planted?lunge*1.85:0);','plant,planted?lunge*1.85:0,null,false,false,0,s);')
+    change(' const imported=ordinary&&',""" const captain=leader&&hero&&!enemy&&captainProfile(leader);
+ if(captain){
+  // Reuse Soldier weapon dimensions. Preserve the original leader root and lunge.
+  if(knightStudies.has(leader))type='knight';
+  hero=false;scale=1;
+  const pulse=lungeWave(leader.attackPulse, .12,1);
+  gesture={swing:pulse,draw:pulse,cast:pulse};
+  ready=type==='lancer'?pulse:0;
+ }
+ const imported=!!captain||ordinary&&""")
+    change('  const style=infantryPalette(type,archetype,allyTint,','  let style=infantryPalette(type,archetype,allyTint,')
+    change('  socket=drawInfantry(style,','  if(captain)style=captainView(style,captain,type);\n  socket=drawInfantry(style,')
+    change(' return {material,palette,batches:[],frame:-1};',
+           ' const batches=[];return {material,palette,batches,groups:[batches],frame:-1};')
+    change('for(const b of style.batches)b.count=0;', 'for(const group of style.groups)for(const b of group)b.count=0;')
+    change('  for(const b of style.batches){','  for(const group of style.groups)for(const b of group){')
+    change(' const bodyScale=style?.scaled?smallSoldierScale:figurineScale;',
+           ' const profile=style?.profile,bodyScale=profile?1.15:style?.scaled?smallSoldierScale:figurineScale;')
+    change('pose.equipmentScale=bodyScale*soldierEquipmentScale;',
+           'pose.equipmentScale=bodyScale*soldierEquipmentScale*(profile?1.05:1);')
+    change('  const grip=bow||knight||healer?',"""  const grip=profile?(bow||knight||healer?
+   (i===4?profile.grips.free:i===2&&knight?profile.grips.shield:null):
+   i===2?profile.grips[type]:null):bow||knight||healer?""")
+    change(' const signal=forward?',""" if(profile&&type==='lancer')pose.lanceGrip=.438;
+ const signal=forward?""")
     license_text=(directory.parent/'LICENSE').read_text()
     change('</head>', '<!--\n'+license_text+'\n-->\n</head>')
     return html.encode()

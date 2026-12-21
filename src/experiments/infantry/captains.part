@@ -1,0 +1,87 @@
+// Training-only. Local coordinates are +Y up, +Z forward, +X bow side.
+// Arm points are pivot-relative. Axial dimensions use the C05 anatomical unit.
+let captainFinish=true;
+const captainDefaults=Object.freeze({vanguard:'standard',lancer:'standard',archer:'light',knight:'heavy',healer:'light'});
+// C05 ships four hero specs. The Knight kit can only be inspected on a
+// Training Vanguard. Never synthesize a fifth gameplay class or touch s.type.
+const knightStudies=new WeakSet();
+const captainOverrides=new WeakMap();
+function captainTemplate(id,width,arm,head){
+ const torso=equippedTorso('vanguard',true);
+ const parts=slenderParts.slice();
+ parts[0]=torso;
+ if(width!==1||head!==1){
+  const geometry=torso.geometry.clone(),{position,normal,region}=geometry.attributes;
+  for(let n=0;n<position.count;n++){
+   const slot=region.getX(n),cap=slot===4||slot>=7;
+   const sx=cap?head:width,sy=cap?head:1,sz=cap?head:Math.sqrt(width);
+   position.setXYZ(n,position.getX(n)*sx,.35+(position.getY(n)-.35)*sy,position.getZ(n)*sz);
+   const x=normal.getX(n)/sx,y=normal.getY(n)/sy,z=normal.getZ(n)/sz;
+   const l=Math.hypot(x,y,z)||1;
+   normal.setXYZ(n,x/l,y/l,z/l);
+  }
+  parts[0]={...torso,geometry};
+ }
+ const palm=([x,y,z])=>[x,y*arm,z];
+ for(const i of [2,4]){
+  const p=parts[i],[x,y,z]=p.pivot;
+  parts[i]={...p,pivot:[x*width,y,z],grip:p.grip&&palm(p.grip),
+   geometry:arm===1?p.geometry:p.geometry.clone().scale(1,arm,1)};
+ }
+ return {id,width,arm,head,parts,grips:{vanguard:palm(equippedGrip.vanguard),
+  lancer:palm(equippedGrip.lancer),free:palm(bowMitt),shield:parts[2].grip},
+  anchors:{head:[0,.85,0],shoulders:[parts[2].pivot,parts[4].pivot],
+   back:[0,.57,-.12*Math.sqrt(width)],waist:[0,.40,0]}};
+}
+// Build once after the C05 parts, before the first frame. Keep the same boots.
+const captainTemplates=new Map([captainTemplate('light',.83,.95,.98),
+ captainTemplate('standard',1,1,1),captainTemplate('heavy',1.21,1.035,1.025)].map(p=>[p.id,p]));
+function captainProfile(s){
+ if(!captainFinish||!state.training||state.phase!=='combat'||!infantryEnabled||
+    infantryChoice!=='equipped'||s.archetype!=='hero'||!Object.hasOwn(captainDefaults,s.type))return null;
+ const id=captainOverrides.get(s)??captainDefaults[knightStudies.has(s)?'knight':s.type];
+ return captainTemplates.get(id)??captainTemplates.get('standard');
+}
+// A palette owns one material. Geometry-specific instance arrays cannot overwrite
+// another profile or a Healer follower sharing its palette during the same frame.
+function captainView(style,profile,type){
+ const views=style.profiles??=new Map();
+ if(!views.has(profile)){
+  const batches=[];
+  style.groups.push(batches);
+  views.set(profile,{material:style.material,batches,profile,parts:profile.parts,
+   torso:profile.parts[0],scaled:true,compact:true,archerCarry:type==='archer'});
+ }
+ return views.get(profile);
+}
+function captainDrill(mode){
+ if(!state.training)return;
+ infantryStudy=null;stopViewerFocus(false,false,'captains');
+ cleanupMovementLab();syncMovementLabControls();
+ $('trainingClearAll').onclick();
+ const trio=mode==='profiles',fight=mode==='battle';
+ const types=trio?['vanguard','vanguard','vanguard']:['vanguard','lancer','archer','vanguard','healer'];
+ const xs=trio?[7,9,11]:[5,7,9,11,13];
+ trainingPlacementArmed=true;$('trainingFaction').value='ally';
+ try{
+  types.forEach((type,i)=>{
+   $('trainingUnit').value='hero:'+type;
+   if(!trainingSpawnAt(xs[i],6))throw Error('Captain fixture failed: '+type);
+   if(!trio&&i===3)knightStudies.add(state.squads.at(-1));
+   if(trio)captainOverrides.set(state.squads.at(-1),['light','standard','heavy'][i]);
+  });
+  if(fight){
+   $('trainingFaction').value='enemy';$('trainingEnemyType').value='wisp';
+   for(const x of xs.slice(0,4))trainingSpawnAt(x,7);
+  }
+ }finally{trainingPlacementArmed=false;$('trainingFaction').value='ally';updateTrainingControls();}
+ resetTrainingCombatTest();resetCameraView();
+ if(fight){
+  const patient=state.squads.find(s=>knightStudies.has(s));
+  if(patient){selectTrainingDamageTarget('ally',patient.id);applyTrainingDamage('50');}
+ }
+ replaceViewerSelection([],null);refreshSelectionUI();
+ Object.assign(cameraRig,{x:0,z:fight?-.52:-1.18,yaw:0,span:Math.max(trio?2.6:4,(trio?5.6:10)*canvas.clientHeight/canvas.clientWidth)});
+ resize();dirty=true;
+ notify(trio?'Vanguard · Light / Standard / Heavy':'Fourth Warband · Knight kit on Bran (visual only)',2);
+}

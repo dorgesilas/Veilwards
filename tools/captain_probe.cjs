@@ -1,0 +1,251 @@
+// Matched C05 / P01. No changes to the saved artifacts or simulation code.
+const fs=require('fs'),assert=require('node:assert/strict'),{chromium}=require('playwright-core');
+const hash=s=>require('crypto').createHash('sha256').update(s).digest('hex');
+const files=['../p6c5-delivery/Veilwards_P-VIS-02-P06-C05_Solo.html','dist/Veilwards_P-VIS-02-P07-P01_Solo.html'];
+const mode=process.argv[2]||'check',out=process.argv[3]||'../p7lab';
+const source=fs.readFileSync('tools/infantry_review.cjs','utf8');
+const shared=source.slice(source.indexOf('function probe(){'),source.indexOf('async function run(){')).replaceAll('performance.now()','clock()');
+function fixture(){
+ const active=typeof captainFinish!=='undefined';
+ window.clock=performance.now.bind(performance);
+ const ids=new WeakMap();
+ function fingerprint(g){
+  if(!ids.has(g)){
+   let v=1;
+   for(const a of [g.index,...Object.values(g.attributes)])if(a)for(const x of new Uint8Array(a.array.buffer,a.array.byteOffset,a.array.byteLength))v=Math.imul(v^x,16777619);
+   ids.set(g,v);
+  }
+  return ids.get(g);
+ }
+ let models=[],pending=[];
+ window.record=d=>models.push(d);
+ window.body=(style,socket)=>{
+  const d=models.at(-1),m=new THREE.Matrix4(),v=new THREE.Vector3();
+  d.profile=style.profile?.id;
+  d.parts=style.batches.map((b,i)=>{
+   const slot=b.count-1;b.getMatrixAt(slot,m);
+   pending.push([b,b.geometry,slot,m.toArray()]);
+   const pos=b.geometry.attributes.position;
+   let low=Infinity,high=-Infinity,minX=Infinity,maxX=-Infinity;
+   for(let n=0;n<pos.count;n++){
+    v.fromBufferAttribute(pos,n);
+    if(!i&&b.geometry.attributes.region.getX(n)<4){minX=Math.min(minX,v.x);maxX=Math.max(maxX,v.x)}
+    v.applyMatrix4(m);
+    low=Math.min(low,v.y-d.y);high=Math.max(high,v.y-d.y);
+   }
+   return {mesh:b.id,geometry:b.geometry.id,material:b.material.id,slot,hash:fingerprint(b.geometry),matrix:m.toArray(),low,high,width:i?null:(maxX-minX)*Math.hypot(...m.toArray().slice(0,3))};
+  });
+  d.props=[];d.factor=socket.equipmentScale;
+  if(!d.factor)return;
+  const grips=style.profile?.grips;
+  const held=['vanguard','lancer'].includes(d.type);
+  const mount=(i,point,anchor)=>{
+   const p=new THREE.Vector3(...point).applyMatrix4(m.fromArray(d.parts[i].matrix));
+   const q=new THREE.Vector3(anchor.x,anchor.y,anchor.z).multiplyScalar(.515)
+    .applyAxisAngle(new THREE.Vector3(0,1,0),d.heading).add(new THREE.Vector3(d.x,d.y,d.z));
+   d.error=Math.max(d.error||0,p.distanceTo(q));return p.toArray();
+  };
+  d.hand=mount(held?2:4,held?(grips??equippedGrip)[d.type]:grips?.free??bowMitt,socket);
+  if(socket.shield)d.shield=mount(2,grips?.shield??style.parts[2].grip,socket.shield);
+ };
+ window.prop=(shape,paint,rot,region)=>{
+  const d=models.at(-1),m=new THREE.Matrix4();
+  const batch=shape.appearanceEquipment&&instanceFigureSilhouettes?appearanceEquipmentBatches.get(paintedUnitGeometry(shape,rot)):
+   shape===ball&&instanceFigureSpheres?figureSphereBatches.get(paintedUnitGeometry(shape,rot)):null;
+  const key=shape.id+'|'+(paint?.key??paint)+'|painted';
+  const obj=batch||dynamicPools.get(key)?.[usedPools.get(key)-1];
+  if(!obj)throw Error('missing prop '+key);
+  if(batch)batch.getMatrixAt(batch.count-1,m);else{obj.updateMatrix();m.copy(obj.matrix)}
+  const p=obj.geometry.attributes.position,v=new THREE.Vector3(),box=new THREE.Box3();
+  let low=Infinity;
+  for(let j=0;j<p.count;j++){
+   v.fromBufferAttribute(p,j);box.expandByPoint(v);
+   low=Math.min(low,v.applyMatrix4(m).y-d.y);
+  }
+  const grip=['outer','inner'].includes(region)?d.shield:d.hand;
+  const delta=new THREE.Vector3().setFromMatrixPosition(m).sub(new THREE.Vector3(...grip)).applyAxisAngle(new THREE.Vector3(0,1,0),-d.heading);
+  const scale=new THREE.Vector3().setFromMatrixScale(m);
+  d.props.push({region,low,delta:delta.toArray(),size:box.getSize(v).multiply(scale).toArray(),matrix:m.toArray()});
+ };
+ function spawn(type,x,z){
+  $('trainingFaction').value=type==='enemy'?'enemy':'ally';
+  if(type==='enemy')$('trainingEnemyType').value='wisp';else $('trainingUnit').value=type;
+  trainingPlacementArmed=true;
+  if(!trainingSpawnAt(x,z))throw Error('spawn '+type);
+  trainingPlacementArmed=false;$('trainingFaction').value='ally';
+ }
+ function load(kind){
+  lab.load('lineup');infantryOwners=false;smallSoldierScale=1;
+  if(active)captainFinish=true;
+  $('trainingClearAll').onclick();
+  if(kind==='backup'){loadIndividualDemo('equipment');return}
+  if(kind==='reference'){infantryLineup('roster');return}
+  if(kind==='soldiers'){infantryLineup('roster-fight');return}
+  if(kind==='mira'){infantryLineup('mira');return}
+  const many=kind==='copies'||kind==='trio',mix=kind==='mix';
+  const types=many?Array(3).fill('vanguard'):['vanguard','lancer','archer','vanguard','healer'];
+  types.forEach((t,i)=>{
+   spawn('hero:'+t,many?7+2*i:5+2*i,6);
+   if(active&&kind==='trio')captainOverrides.set(state.squads.at(-1),['light','standard','heavy'][i]);
+   if(active&&!many&&i===3)knightStudies.add(state.squads.at(-1));
+  });
+  if(kind==='lone')spawn('lone:vanguard',3,6);
+  if(mix){spawn('regiment:knight',6,5);spawn('regiment:lancer',10,5)}
+  resetTrainingCombatTest();replaceViewerSelection([],null);refreshSelectionUI();
+  lab.camera(9,6.3,many?3.3:6.5);
+ }
+ // Three's resource UUIDs consume random numbers too. Use a separate
+ // deterministic stream at each matched command and simulation segment.
+ function seed(){
+  let n=438+Math.round(state.time*60);
+  Math.random=()=>((n=(Math.imul(n,1664525)+1013904223)>>>0)/4294967296);
+ }
+ function cmd(action){
+  seed();
+  const [s]=state.squads;
+  if(action==='fight'){
+   for(const u of state.squads.filter(u=>u.archetype==='hero'&&u.type!=='healer'))spawn('enemy',u.x,u.z+1);
+   selectTrainingDamageTarget('ally',state.squads[3]?.id??0);applyTrainingDamage('50');
+  }
+  if(action==='move'||action==='turn')for(const u of state.squads)applyLocalSquadAction(u.id,{type:'move',x:Math.round(u.x),z:action==='move'?11:3});
+  if(action==='stop')for(const u of state.squads)applyLocalSquadAction(u.id,{type:'hold'});
+  if(action==='clear')$('trainingClearEnemies').onclick();
+  if(action==='slope'){state.trainingCustomObstacles=true;invalidateNavigationCache()}
+  if(action==='tint'){infantryOwners=true;setSelected(0)}
+  if(action==='flash')s.flash=.2;
+  if(action==='switch'&&active)captainOverrides.set(s,'heavy');
+  if(action==='invalid'&&active)captainOverrides.set(s,'missing');
+  if(action==='old'||action==='prior'){
+   const e=document.querySelector('#infantryTrain [aria-label="Infantry finish"]');
+   e.value=action==='old'?'lanes-c05':'spear-c04';e.onchange();
+  }
+  if(typeof action==='number')smallSoldierScale=action;
+ }
+ function sample(n,photo=false){
+  seed();models=[];pending=[];
+  window.fast=!photo;
+  if(fast){lab.advance(n);render()}else return lab.sample(true,n,photo==='image');
+  for(const [b,g,i,values]of pending){
+   const m=new THREE.Matrix4();b.getMatrixAt(i,m);
+   if(g!==b.geometry||!b.visible||i>=b.count||m.elements.some((x,j)=>x!==values[j]))throw Error('Instance overwritten');
+  }
+  const pools=[...infantryStyles.values()].flatMap(s=>(s.groups??[s.batches]).flat()).map(b=>[b.id,b.count,b.geometry.id,b.material.id]);
+  return {state:JSON.stringify([packState(),state.strikes,state.squads.map(s=>[s.hp,s.attackPulse,s.soldiers,s.x,s.z,s.attack,s.heal,s.targetId])]),
+   poses:lab.position(),models,pools,mask:selectedOutlineParts,palettes:lab.colors()};
+ }
+ window.run={load,cmd,sample,clear:()=>{$('trainingClearAll').onclick();for(let i=0;i<62;i++){beginInfantry();endInfantry()}return infantryStyles.size},
+  stats:()=>active?[...captainTemplates].map(([id,t])=>[id,t.anchors,t.parts.map(p=>[p.geometry.id,p.geometry.attributes.position.count,p.geometry.index.count/3,[p.geometry.index,...Object.values(p.geometry.attributes)].reduce((n,a)=>n+a.array.byteLength,0)])]):[]};
+}
+function modify(html){
+ let s=html.replace('scheduleFrame();\n})();',()=>`(${shared})();(${fixture})();})();`)
+ .replace('const sphereInstances=finishDraw();','const sphereInstances=finishDraw();if(window.fast)return;')
+ .replace('const infantryStarted=performance.now();','const infantryStarted=clock();').replace('infantryCpu=performance.now()-infantryStarted','infantryCpu=clock()-infantryStarted');
+ if(mode==='check'||mode==='quick')s=s.replace('  const phase=(continuousGait','  window.slot=i;const phase=(continuousGait')
+ .replace(/ (let|const) k=\(hero\?1.00:.515\)\*scale,showcase=/,`
+ window.record({slot:hero||enemy||typeof captain!=='undefined'&&captain?null:window.slot,type,archetype,hero,enemy,ordinary,imported,x,y,z,heading,squadId,motion:Number(motion),draw:gesture?.draw||0,swing:gesture?.swing||0,turnHop,scale,outlineBoost});
+ $&`)
+ .replace(/(socket=drawInfantry.*;)/,'$1\n  window.body(style,socket);')
+ .replace('1,pitch+tilt,roll);','1,pitch+tilt,roll);if(imported&&mountedEquipment&&socket.equipmentScale)window.prop(m,painted,angle+yaw,region);');
+ return s;
+}
+(async()=>{
+ const b=await chromium.launch({executablePath:'/usr/bin/chromium',args:['--no-sandbox','--enable-unsafe-swiftshader','--use-angle=swiftshader']});
+ const data={hashes:files.map(f=>hash(fs.readFileSync(f))),errors:[],rows:[]};
+ assert.equal(data.hashes[0],'42429a3d044884f69118b745b3d69a30df5f977f3dcd7384c67ae46c9d84c89f');
+ try{
+  const pages=[],mobile=mode==='mobile';
+  for(const file of files){
+   const p=await b.newPage({offline:true,isMobile:mobile,hasTouch:mobile,viewport:mobile?{width:844,height:390}:{width:1024,height:600}});
+   p.on('pageerror',e=>{console.log(e.message);data.errors.push(e.message)});
+   await p.route('http://localhost:3000/',r=>r.fulfill({body:modify(fs.readFileSync(file,'utf8')),contentType:'text/html'}));
+   await p.goto('http://localhost:3000/',{timeout:150000});
+   await p.waitForFunction(()=>!!window.run,null,{timeout:90000});
+   await p.evaluate(()=>{if(!window.run)throw Error('probe');performance.now=()=>10000});
+   pages.push(p);
+  }
+  const both=(fn,...args)=>Promise.all(pages.map(p=>p.evaluate(([fn,...args])=>JSON.stringify(run[fn](...args)??null),[fn,...args]).then(JSON.parse)));
+  const save=()=>fs.writeFileSync(out+'/log/'+mode+'.json',JSON.stringify(data));
+  data.templates=await both('stats');
+  if(mode==='quick'||mode==='check'){
+   const scenarios={defaults:[['idle',6],['fight',16],['stroke',5],['recover',20],['clear',20],['move',24],...Array.from({length:16},()=>['march',4]),['turn',9],['reverse',40],['stop',26],['slope',5],['tint',1],['flash',1],['settle',16],[1.06,1],[1.14,1]],trio:[['idle',5],['fight',16],['stroke',6],['clear',40],['move',20],['march',42],['turn',9],['reverse',40],['stop',24],['slope',3],['switch',1],['invalid',1]],copies:[['idle',2]],reference:[['idle',2]],soldiers:[['idle',2],['attack',19],['contact',60],[1.06,5],[1.14,5]],mira:[['idle',2],['heal',65]],lone:[['idle',1],['old',2],['prior',2]],backup:[['idle',2],['attack',25]]};
+   for(const [kind,steps]of Object.entries(scenarios)){
+    await both('load',kind);
+    for(const [act,n]of steps){
+     await both('cmd',act);
+     const [a,c]=await both('sample',n);
+     const leaders=c.models.filter(d=>d.profile).sort((a,b)=>a.squadId-b.squadId);
+     console.log(kind,act,leaders.map(d=>d.profile[0]+d.type[0]).join(','),leaders.length?Math.min(...leaders.flatMap(d=>d.props.map(p=>p.low))):'-');
+     data.rows.push({kind,act,a:{...a,state:hash(a.state)},c:{...c,state:hash(c.state)}});save();
+     if(a.state!==c.state){
+      let i=0;while(a.state[i]===c.state[i])i++;
+      console.log(i,...[a,c].map(q=>q.state.slice(i-60,i+140)));
+     }
+     assert.equal(hash(a.state),hash(c.state));
+     assert.equal(a.models.length,c.models.length);
+     const stable=d=>({...d,parts:d.parts?.map(({mesh,geometry,material,slot,...rest})=>rest)});
+     a.models.forEach((d,i)=>{
+      const e=c.models[i];
+      if(e.profile){assert(d.hero&&d.archetype==='hero'&&!d.enemy);assert(e.error<1e-6)}
+      else assert.deepEqual(stable(d),stable(e));
+     });
+     for(const d of leaders){
+      assert(Math.abs(Math.min(d.parts[1].low,d.parts[3].low)-d.turnHop)<1e-6);
+      assert(d.props.length&&d.props.every(p=>p.low>0));
+      assert(Math.abs(d.factor-1.2075*1.10)<1e-7);
+     }
+     if(kind==='defaults')assert.deepEqual(leaders.map(d=>d.type+'/'+d.profile).sort(),
+      ['archer/light','healer/light','knight/heavy','lancer/standard','vanguard/standard']);
+     if(kind==='trio'&&act==='invalid')assert.equal(leaders.find(d=>d.squadId===0).profile,'standard');
+     if(kind==='lone'&&act!=='idle')assert.equal(leaders.length,0);
+     if(kind==='trio'&&act==='idle'){
+      assert.deepEqual(leaders.map(d=>d.profile),['light','standard','heavy']);
+      assert.equal(new Set(leaders.map(d=>d.parts[0].material)).size,1);
+      assert.equal(new Set(leaders.map(d=>d.parts[0].geometry)).size,3);
+      assert.equal(new Set(leaders.map(d=>d.parts[0].mesh)).size,3);
+     }
+     if(kind==='copies')assert.equal(new Set(leaders.map(d=>d.parts[0].mesh)).size,1);
+    }
+    if(mode==='quick')break;
+   }
+   data.expired=await both('clear');assert.deepEqual(data.expired,[0,0]);
+  }
+  // Further review modes
+  if(mode==='photos'){
+   for(const kind of ['defaults','trio']){
+    await both('load',kind);
+    const close=kind==='trio'?[0,1,2]:[0,1,2,3,4];
+    for(const i of [-1,...close,-2]){
+     if(i===-2)await both('cmd','fight');
+     const images=await Promise.all(pages.map(p=>p.evaluate(i=>{
+      if(i>=0)lab.focus(i,1.55);
+      if(i===-2)lab.camera(9,6.65,6.4);
+      return run.sample(i===-1?6:i===-2?16:0,'image').image;
+     },i)));
+     const label=kind+'-'+(i===-1?'rts':i===-2?'fight':i);
+     images.forEach((im,j)=>fs.writeFileSync(out+'/views/'+label+(j?'-p01':'-c05')+'.png',Buffer.from(im,'base64')));
+     data.rows.push(label);console.log(label);
+    }
+   }
+  }
+  if(['mobile','desktop'].includes(mode)){
+   for(const kind of ['copies','trio','mix']){
+    await both('load',kind);
+    if(kind==='mix')await both('cmd','fight');
+    for(let i=0;i<(kind==='mix'?10:2);i++){
+     if(i===6){await both('cmd','clear');await both('cmd','move')}
+     const pair=[];
+     for(const j of i%2?[1,0]:[0,1])pair[j]=await pages[j].evaluate(n=>{
+      const r=run.sample(n,true);
+      return {...r,units:lab.position(),state:lab.snapshot()};
+     },i===0?10:i===6?14:3);
+     assert.equal(hash(pair[0].state),hash(pair[1].state));
+     for(const q of pair)q.state=hash(q.state);
+     const phase=i===0||i===1&&kind==='mix'?'warm':i>=6?'motion':kind==='mix'?'combat':kind;
+     data.rows.push({kind,i,phase,pair});save();
+     console.log(kind,i,phase,pair.map(q=>[q.calls,q.synchronized,q.moving,q.swings]));
+    }
+   }
+  }
+  assert.deepEqual(data.errors,[]);save();
+ }finally{await b.close()}
+})().catch(e=>{console.error(e);process.exitCode=1});

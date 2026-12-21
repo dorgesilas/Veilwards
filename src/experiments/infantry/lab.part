@@ -90,9 +90,9 @@ function infantryLineup(mode='idle'){
  notify(spearDrill?'Lancer engagement':bowDrill?'Adjacent Archer detachments':roster?(mode==='mira'?'Mira · warband healing':'Four regiments'):mixed?'Vanguard · Lancer · Archer':'Infantry · Vanguard and Lancer',1.3);
 }
 function bindInfantry(panel){
- panel.innerHTML=`<strong>SOLDIERS · P06 C05</strong>
+ panel.innerHTML=`<strong>CAPTAINS · P07 P01</strong>
  <select aria-label="Soldier model"><option value="original">Original · Procedural</option><option value="c01">C01 · Soldier</option><option value="c02">C02 · Figurine</option><option value="equipped">Equipped Infantry</option></select>
- <label class="infantryScale">Finish<select aria-label="Infantry finish"><option value="lanes-c05">P06 C05 · Melee lanes</option><option value="spear-c04">P06 C04 · Lancer</option><option value="final-c03">P06 C03 · Soldiers</option><option value="scale-c02">P06 C02 · Soldier scale</option><option value="archer-c01">P06 C01 · Archer carry</option><option value="roster">P06 · Roster</option><option value="silhouette">P05 · Silhouettes</option><option value="compact">C01 · Compact</option><option value="refined">P04 · Refined</option><option value="prior">P03 · Original</option></select></label>
+ <label class="infantryScale">Finish<select aria-label="Infantry finish"><option value="profiles-p01">P07 P01 · Captains</option><option value="lanes-c05">P06 C05 · Melee lanes</option><option value="spear-c04">P06 C04 · Lancer</option><option value="final-c03">P06 C03 · Soldiers</option><option value="scale-c02">P06 C02 · Soldier scale</option><option value="archer-c01">P06 C01 · Archer carry</option><option value="roster">P06 · Roster</option><option value="silhouette">P05 · Silhouettes</option><option value="compact">C01 · Compact</option><option value="refined">P04 · Refined</option><option value="prior">P03 · Original</option></select></label>
  <label class="infantryScale">Body scale<select aria-label="Figurine scale"><option value="1.06">106%</option><option value="1.14">114% · Default</option><option value="1.22">122%</option></select></label>
  <div class="infantryKit"><label>Headwear<select aria-label="Headwear"><option value="class">By class</option><option value="none">Off</option><option value="nasal">Nasal</option><option value="brim">Brimmed</option></select></label>
  <label>Tunic<select aria-label="Tunic"><option value="long">Extended</option><option value="short">Original</option></select></label></div>
@@ -107,7 +107,8 @@ function bindInfantry(panel){
  ${panel.id==='infantryTrain'?'<small>Replace the field with a standby lineup</small><div class="infantryInspection"><button type="button">Front</button><button type="button">Side</button><button type="button">Rear</button></div>':''}
  ${panel.id==='infantryTrain'?'<div class="infantryInspection roster"><button type="button">Regiments</button><button type="button">Engage</button><button type="button">Mira drill</button><button type="button">Bow drill</button><button type="button">Spear drill</button></div>':''}
  <label><input type="checkbox"> Preview allied colors</label>
- <small>Select a unit to inspect.<span class="legacyLeader"> The regiment leader keeps the original model.</span></small><output></output>`;
+ ${panel.id==='infantryTrain'?'<small class="captainNote">Fourth Warband · Knight kit on Bran</small><div class="infantryInspection captainDrills"><button>Captains</button><button>Profiles</button><button>Battle</button></div>':''}
+ <small>Select a unit to inspect. Profiles shows Light, Standard and Heavy Vanguards from left to right.<span class="legacyLeader"> The regiment leader keeps the original model.</span></small><output></output>`;
  const picker=panel.querySelector('select'),owners=panel.querySelector('input');
  const [finish,scale,hat,hem,head,spacing,carry]=[...panel.querySelectorAll('select')].slice(1);
  panel.syncInfantry=()=>{
@@ -124,14 +125,15 @@ function bindInfantry(panel){
   carry.value=vanguardCarry;
   head.value=roundedInfantry?'round':'old';
   spacing.value=compactInfantry?'compact':'old';
-  finish.value=rosterFinish?(archerCorrection?(scaledSoldiers?(finalSoldiers?(formationSpears?(meleeLanes?'lanes-c05':'spear-c04'):'final-c03'):'scale-c02'):'archer-c01'):'roster'):silhouetteFinish?'silhouette':compactFinish?'compact':refinedInfantry?'refined':'prior';
+  finish.value=captainFinish?'profiles-p01':rosterFinish?(archerCorrection?(scaledSoldiers?(finalSoldiers?(formationSpears?(meleeLanes?'lanes-c05':'spear-c04'):'final-c03'):'scale-c02'):'archer-c01'):'roster'):silhouetteFinish?'silhouette':compactFinish?'compact':refinedInfantry?'refined':'prior';
   finish.disabled=head.disabled=spacing.disabled=carry.disabled=hat.disabled=hem.disabled=infantryChoice!=='equipped';
   hat.value=infantryHat;hem.value=extendedHem?'long':'short';
  };
  panel.syncInfantry();
  picker.onchange=()=>{selectInfantryModel(picker.value);panel.syncInfantry();};
  finish.onchange=()=>{
-  meleeLanes=finish.value==='lanes-c05';
+  captainFinish=finish.value==='profiles-p01';
+  meleeLanes=captainFinish||finish.value==='lanes-c05';
   formationSpears=meleeLanes||finish.value==='spear-c04';
   spearChoices=new WeakMap();
   finalSoldiers=formationSpears||finish.value==='final-c03';
@@ -162,8 +164,9 @@ function bindInfantry(panel){
    if(i>=3&&!infantryStudy.full){notify('Choose P06 to inspect this Soldier.',2);return;}
    cameraRig.x=studyPosition(i,infantryStudy.full?studyRoster.length:3);cameraRig.span=1.29;resize();dirty=true;return;
   }
-  const unit=state.squads.find(s=>s.type===type&&s.archetype==='regiment'&&s.alive&&!s.retired)??
-   state.squads.find(s=>s.type===type&&s.archetype==='hero'&&s.alive&&!s.retired);
+  const study=captainFinish&&type==='knight'&&state.squads.find(s=>knightStudies.has(s)&&s.alive&&!s.retired);
+  const unit=study|| (state.squads.find(s=>s.type===type&&s.archetype==='regiment'&&s.alive&&!s.retired)??
+   state.squads.find(s=>s.type===type&&s.archetype==='hero'&&s.alive&&!s.retired));
   if(unit)infantryCamera(unit,1.85);else notify('Place a '+type+' unit to inspect.',2);
  });
  close.onclick=()=>studyingInfantry()?inspectInfantry(infantryStudy.heading,infantryStudy.trio):infantryCamera(state.squads.find(s=>s.id===selected)??state.squads[0]);
@@ -172,11 +175,14 @@ function bindInfantry(panel){
   panel.querySelectorAll('.trio button').forEach((button,i)=>{
    button.onclick=()=>infantryLineup(['mixed','parade','volley'][i]);
   });
-  panel.querySelectorAll('.infantryInspection:not(.trio):not(.roster) button').forEach((button,i)=>{
+  panel.querySelectorAll('.infantryInspection:not(.trio):not(.roster):not(.captainDrills) button').forEach((button,i)=>{
    button.onclick=()=>inspectInfantry([0,Math.PI/2,Math.PI][i],true);
   });
   panel.querySelectorAll('.roster button').forEach((button,i)=>{
    button.onclick=()=>infantryLineup(['roster','roster-fight','mira','bow-drill','spear-drill'][i]);
+  });
+  panel.querySelectorAll('.captainDrills button').forEach((button,i)=>{
+   button.onclick=()=>captainDrill(['defaults','profiles','battle'][i]);
   });
   lineup.onclick=()=>infantryLineup();
   const drills=panel.querySelectorAll('.trainingActions')[2].querySelectorAll('button');
