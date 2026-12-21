@@ -1,0 +1,242 @@
+{
+  "checks": [
+    {
+      "name": "Friendly unselected + separated multi-group + allied co-op owner occlusion",
+      "ok": true,
+      "detail": {
+        "op1": 0.33,
+        "op2": 0.33,
+        "op3": 1,
+        "fadeCount": 14
+      }
+    },
+    {
+      "name": "Selected squad, close/far zoom, 180 deg rotation restore, and Hero Focus",
+      "ok": true,
+      "detail": {
+        "closeOp": 0.33,
+        "farOp": 0.33,
+        "rotOp": 1,
+        "hfOp": {
+          "hf": false,
+          "op": 0.33
+        }
+      }
+    },
+    {
+      "name": "Negative triggers: active enemies, dormant enemies, dead & retired friendlies = 0 fades",
+      "ok": true,
+      "detail": {
+        "treeOp": 1,
+        "debug": {
+          "propFades": [],
+          "cliffFades": [],
+          "envStats": {
+            "mounted": true,
+            "visible": true,
+            "envId": "wilderness-w01-env-v01",
+            "lod": "medium",
+            "shadows": true,
+            "texels": 41,
+            "textureSize": [
+              2255,
+              1025
+            ],
+            "buildMs": 155.4,
+            "bakeMs": 78.1,
+            "archModules": 61,
+            "archDraws": 14,
+            "archFadeDraws": 0,
+            "archTris": 3444,
+            "natureInstances": 458,
+            "natureDraws": 5,
+            "natureFadeDraws": 0,
+            "natureTris": 146280,
+            "cliffGroups": 11,
+            "hasShore": false,
+            "occluderCount": 356,
+            "activeFades": {
+              "cliffs": 0,
+              "nature": 0,
+              "arch": 0,
+              "total": 0
+            },
+            "occlusionScanMs": 0.3,
+            "occlusionSamples": 30
+          },
+          "markerStats": {
+            "ready": true,
+            "mounted": true,
+            "baseVerts": 2034,
+            "brightVerts": 2796,
+            "baseVisible": true,
+            "brightVisible": true,
+            "baseDepthTest": true,
+            "baseDepthWrite": false,
+            "baseRenderOrder": 6.2,
+            "brightDepthTest": true,
+            "brightDepthWrite": false,
+            "brightRenderOrder": 6.4,
+            "activeLabels": 7,
+            "pooledLabels": 7,
+            "cachedLabelTextures": 13,
+            "labelDepthTest": true,
+            "labelDepthWrite": false,
+            "labelRenderOrder": 9,
+            "counts": {
+              "rings": 10,
+              "arcs": 0,
+              "labels": 7
+            }
+          },
+          "occlusionPerf": {
+            "lastScanMs": 0.3,
+            "sampleCount": 30,
+            "activeCliffs": 0,
+            "activeNature": 0,
+            "activeArch": 0,
+            "activeTotal": 0
+          }
+        }
+      }
+    },
+    {
+      "name": "Shadows OFF/ON and performance/auto quality parity",
+      "ok": true,
+      "detail": {
+        "shadows": false,
+        "quality": "performance",
+        "op": 0.3830130099047179,
+        "markers": {
+          "ready": true,
+          "mounted": true,
+          "baseVerts": 2034,
+          "brightVerts": 2796,
+          "baseVisible": true,
+          "brightVisible": true,
+          "baseDepthTest": true,
+          "baseDepthWrite": false,
+          "baseRenderOrder": 6.2,
+          "brightDepthTest": true,
+          "brightDepthWrite": false,
+          "brightRenderOrder": 6.4,
+          "activeLabels": 7,
+          "pooledLabels": 7,
+          "cachedLabelTextures": 13,
+          "labelDepthTest": true,
+          "labelDepthWrite": false,
+          "labelRenderOrder": 9,
+          "counts": {
+            "rings": 10,
+            "arcs": 0,
+            "labels": 7
+          }
+        }
+      }
+    },
+    {
+      "name": "Battlefield transitions, return, Training Ground, and Campaign reset lifecycle",
+      "ok": true,
+      "detail": {
+        "transLog": [
+          {
+            "node": "eastern_front",
+            "propFades": 1,
+            "markers": {
+              "rings": 10,
+              "arcs": 0,
+              "labels": 7
+            }
+          },
+          {
+            "node": "wilderness_a",
+            "propFades": 3,
+            "markers": {
+              "rings": 10,
+              "arcs": 0,
+              "labels": 7
+            }
+          },
+          {
+            "node": "beachhead",
+            "propFades": 0,
+            "markers": {
+              "rings": 8,
+              "arcs": 0,
+              "labels": 6
+            }
+          },
+          {
+            "node": "wilderness_b",
+            "propFades": 3,
+            "markers": {
+              "rings": 11,
+              "arcs": 0,
+              "labels": 7
+            }
+          },
+          {
+            "node": "beachhead",
+            "propFades": 0,
+            "markers": {
+              "rings": 8,
+              "arcs": 0,
+              "labels": 6
+            }
+          }
+        ],
+        "tgFades": 0
+      }
+    },
+    {
+      "name": "WebGL context loss and restoration with zero errors/leaks",
+      "ok": true,
+      "detail": {
+        "supported": true,
+        "beforeMem": {
+          "geometries": 180,
+          "textures": 25
+        },
+        "afterMem": {
+          "geometries": 61,
+          "textures": 11
+        },
+        "envActive": true,
+        "markerReady": true,
+        "propFadeCount": 1
+      }
+    },
+    {
+      "name": "Mobile viewport (390x844) occlusion and depth-tested markers",
+      "ok": true,
+      "detail": {
+        "op": 0.34872766627722157,
+        "markers": {
+          "ready": true,
+          "mounted": true,
+          "baseVerts": 2340,
+          "brightVerts": 2580,
+          "baseVisible": true,
+          "brightVisible": true,
+          "baseDepthTest": true,
+          "baseDepthWrite": false,
+          "baseRenderOrder": 6.2,
+          "brightDepthTest": true,
+          "brightDepthWrite": false,
+          "brightRenderOrder": 6.4,
+          "activeLabels": 7,
+          "pooledLabels": 7,
+          "cachedLabelTextures": 12,
+          "labelDepthTest": true,
+          "labelDepthWrite": false,
+          "labelRenderOrder": 9,
+          "counts": {
+            "rings": 11,
+            "arcs": 0,
+            "labels": 7
+          }
+        }
+      }
+    }
+  ]
+}
