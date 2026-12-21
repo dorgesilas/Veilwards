@@ -156,9 +156,9 @@ test('ENV-INT-01-P02: Frozen P01 authority & compatibility contract preserved bi
   }
  }
 
- // 2. Authoritative P01 layout, validator metrics, and compatibility constants untouched
+ // 2. Authoritative Beachhead layout, validator metrics, and P03 compatibility constants
  const h = createP02Harness();
- assert.equal(h.run('CAMPAIGN_PROG_VERSION'), 3, 'P02 must retain P01 CAMPAIGN_PROG_VERSION = 3');
+ assert.equal(h.run('CAMPAIGN_PROG_VERSION'), 4, 'P03 bumps CAMPAIGN_PROG_VERSION to 4 for remaining Act I maps');
  assert.equal(h.run('CAMPAIGN_ROUTE_VERSION'), 1);
  const report = h.plain(h.run('validateAuthoredBattlefieldLayout(AUTHORED_BEACHHEAD_LAYOUT, { builtEnv: BUILT_BEACHHEAD_ENV })'));
  assert.equal(report.ok, true);
@@ -173,7 +173,7 @@ test('ENV-INT-01-P02: Frozen P01 authority & compatibility contract preserved bi
  assert.equal(report.metrics.connectedOpenCount, 764);
 });
 
-test('ENV-INT-01-P02: Continuous viewer-local visibleHeight matches P05 slopes on Beachhead while keeping authoritative terrain() and non-Beachhead maps untouched', () => {
+test('ENV-INT-01-P02: Continuous viewer-local visibleHeight matches P05 slopes on Beachhead while keeping authoritative terrain() and legacy Outpost 07 untouched', () => {
  const h = createP02Harness();
  // Outpost 07 (default): presentation inactive, visibleHeight === terrain
  assert.equal(h.run('isEnvPresentationActive()'), false);
@@ -200,16 +200,22 @@ test('ENV-INT-01-P02: Continuous viewer-local visibleHeight matches P05 slopes o
  assert.ok(Math.abs(h.run('terrain(26, 10)') - h26) < 1e-6);
  assert.ok(Math.abs(h.run('terrain(27, 10)') - h27) < 1e-6);
 
- // Travel to Wilderness A -> presentation inactive, visibleHeight === terrain again!
+ // Travel to Wilderness A -> switches cleanly to Wilderness A W01 presentation (distinct envData, no coastal surf)
  h.run(`
   act1Campaign.unlockedNodes.push('wilderness_a');
   for (const s of state.squads) { s.x = 35; s.z = 11; s.lastCombatAt = -999; }
   const r = travelCampaignParty(0, 'wilderness_a');
   if (!r.ok) throw Error('Travel failed: ' + JSON.stringify(r));
  `);
- assert.equal(h.run('activeMapId'), 'act1-wilderness-55x25');
+ assert.equal(h.run('activeMapId'), 'act1-wilderness-a-w01-55x25');
+ assert.equal(h.run('isEnvPresentationActive()'), true);
+ assert.equal(h.run('activeEnvData.id'), 'wilderness-w01-env-v01');
+ assert.equal(h.run('activeEnvData.coastalWaterBand'), null);
+ // Leaving Campaign back to Outpost 07 disables ENV presentation cleanly
+ h.run('cleanupAct1Campaign();');
+ assert.equal(h.run('activeMapId'), 'outpost-07');
  assert.equal(h.run('isEnvPresentationActive()'), false);
- assert.equal(h.run('visibleHeight(25.4, 12.3)'), h.run('terrain(25.4, 12.3)'));
+ assert.equal(h.run('visibleHeight(9.4, 6.2)'), h.run('terrain(9.4, 6.2)'));
 });
 
 test('ENV-INT-01-P02: 1:1 visual-to-authoritative alignment for architecture kit parts, solid trunks/boulders, envSupportedRoot clipping, LOD tiers, and opt-in debug overlay', () => {

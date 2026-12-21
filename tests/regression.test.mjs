@@ -9329,13 +9329,15 @@ test('ACT-I-01A: logistics (medical heal, camp recruit), non-pausing field upgra
  runInContext('for(const s of state.squads){s.x=47;s.z=12;}',h.ctx);
  assert.equal(plain(runInContext('completeAct1Departure(0)',h.ctx)).reason,'act-incomplete');
  // Clear defenders and capture BOTH fo-gate and fo-citadel
- runInContext(`
+ runInContext(`{
   for(const e of state.enemies.filter(e=>e.pcObjectiveId==='fo-gate'||e.pcObjectiveId==='fo-citadel'))hurt(e,9999);
+  const g=ACT1_NODE_SPECS.eastern_front.battlefieldSpec.objectives.find(o=>o.id==='fo-gate');
+  const c=ACT1_NODE_SPECS.eastern_front.battlefieldSpec.objectives.find(o=>o.id==='fo-citadel');
   const ss=state.squads;
-  ss[0].x=24;ss[0].z=14;ss[1].x=24.2;ss[1].z=14;ss[2].x=40;ss[2].z=12;
- `,h.ctx);
+  ss[0].x=g.x;ss[0].z=g.z;ss[1].x=g.x+.2;ss[1].z=g.z;ss[2].x=c.x;ss[2].z=c.z;
+ }`,h.ctx);
  step(16);
- runInContext('for(const s of state.squads){s.x=40;s.z=12;}',h.ctx);
+ runInContext("{const c=ACT1_NODE_SPECS.eastern_front.battlefieldSpec.objectives.find(o=>o.id==='fo-citadel');for(const s of state.squads){s.x=c.x;s.z=c.z;}}",h.ctx);
  step(12);
  assert.equal(runInContext('act1Campaign.actComplete',h.ctx),true,'securing Forward Outpost unlocks Act I departure');
  assert.equal(runInContext('state.ended',h.ctx),false,'mandatory completion does NOT immediately end Forward Outpost');
@@ -9372,6 +9374,9 @@ test('ACT-I-01A-C01 C01-A: control groups persist across repeated forward, retur
 
  // Issue active move route & localMoveTargets intent right before departure to verify stale commands do NOT carry over
  const bhEast=plain(runInContext('ACT1_NODE_SPECS.beachhead.extractions.find(e=>e.id==="bh-east-extract")',h.ctx));
+ const wlaWest=plain(runInContext('ACT1_NODE_SPECS.wilderness_a.extractions.find(e=>e.id==="wla-west-extract")',h.ctx));
+ const wlaEast=plain(runInContext('ACT1_NODE_SPECS.wilderness_a.extractions.find(e=>e.id==="wla-east-extract")',h.ctx));
+ const foWest=plain(runInContext('ACT1_NODE_SPECS.eastern_front.extractions.find(e=>e.id==="fo-west-extract")',h.ctx));
  runInContext(`for(const s of state.squads){s.x=${bhEast.x};s.z=${bhEast.z};s.lastCombatAt=-999;}`,h.ctx);
  runInContext(`squadById(0).route=[{x:${bhEast.x-1},z:${bhEast.z}},{x:${bhEast.x-2},z:${bhEast.z}}];localMoveTargets.set(0,{x:${bhEast.x-2},z:${bhEast.z}});`,h.ctx);
 
@@ -9391,16 +9396,16 @@ test('ACT-I-01A-C01 C01-A: control groups persist across repeated forward, retur
 
  // Repeated forward, backward, and fast-travel round trips
  goTo('wilderness_a',bhEast.x,bhEast.z);
- goTo('beachhead',4,12);
+ goTo('beachhead',wlaWest.x,wlaWest.z);
  goTo('wilderness_a',bhEast.x,bhEast.z);
- goTo('eastern_front',50,12);
- goTo('beachhead',4,12); // non-adjacent fast travel
+ goTo('eastern_front',wlaEast.x,wlaEast.z);
+ goTo('beachhead',foWest.x,foWest.z); // non-adjacent fast travel
  goTo('eastern_front',bhEast.x,bhEast.z);   // non-adjacent fast travel
 
  // Retire/remove squad 2 cleanly and verify Group 3 safely prunes id=2 on next transition
  runInContext('squadById(2).retired=true;squadById(2).alive=false;',h.ctx);
  step(1.6);
- runInContext('for(const s of state.squads){if(!s.retired){s.x=4;s.z=12;s.lastCombatAt=-999;}}',h.ctx);
+ runInContext(`for(const s of state.squads){if(!s.retired){s.x=${foWest.x};s.z=${foWest.z};s.lastCombatAt=-999;}}`,h.ctx);
  assert.equal(plain(runInContext("travelCampaignOwner(0,'wilderness_a')",h.ctx)).ok,true);
  assert.deepEqual(plain(a.controlGroupMembers(3)),[0],'retired army 2 pruned from Group 3 while keeping army 0');
  assert.deepEqual(plain(a.controlGroupMembers(5)),[1],'Group 5 unaffected');
@@ -9437,35 +9442,38 @@ test('ACT-I-01A-C01 C01-B: paired extraction arrivals across Act I, explicit fas
  };
 
  const bhEast=plain(runInContext('ACT1_NODE_SPECS.beachhead.extractions.find(e=>e.id==="bh-east-extract")',h.ctx));
+ const wlaWest=plain(runInContext('ACT1_NODE_SPECS.wilderness_a.extractions.find(e=>e.id==="wla-west-extract")',h.ctx));
+ const wlaEast=plain(runInContext('ACT1_NODE_SPECS.wilderness_a.extractions.find(e=>e.id==="wla-east-extract")',h.ctx));
+ const foWest=plain(runInContext('ACT1_NODE_SPECS.eastern_front.extractions.find(e=>e.id==="fo-west-extract")',h.ctx));
 
- // 1) Beachhead (east) -> Wilderness: arrives near wl-west-extract (4,12), staged east around x=7
+ // 1) Beachhead (east) -> Wilderness: arrives near wla-west-extract, staged east around x=10
  runInContext(`for(const s of state.squads){s.x=${bhEast.x};s.z=${bhEast.z};s.lastCombatAt=-999;}`,h.ctx);
- assertSafeLanding(plain(runInContext("travelCampaignOwner(0,'wilderness_a')",h.ctx)),'wla-west-extract',4,12,6,11);
+ assertSafeLanding(plain(runInContext("travelCampaignOwner(0,'wilderness_a')",h.ctx)),'wla-west-extract',wlaWest.x,wlaWest.z,7,14);
 
  // 2) Wilderness (west) -> Beachhead: MUST arrive near Beachhead's EASTERN extraction (35,11), staged west around x=32 (NOT west landing!)
  step(1.6);
- runInContext('for(const s of state.squads){s.x=4;s.z=12;s.lastCombatAt=-999;}',h.ctx);
+ runInContext(`for(const s of state.squads){s.x=${wlaWest.x};s.z=${wlaWest.z};s.lastCombatAt=-999;}`,h.ctx);
  assertSafeLanding(plain(runInContext("travelCampaignOwner(0,'beachhead')",h.ctx)),'bh-east-extract',bhEast.x,bhEast.z,29,34);
  // Verify completed Beachhead mandatory objective & unlocked nodes preserved
  assert.equal(runInContext("state.pointControl.objectives.find(o=>o.id==='bh-ridge').owner",h.ctx),'friendly');
  assert.equal(runInContext("act1Campaign.unlockedNodes.includes('wilderness_a')",h.ctx),true);
 
- // 3) Beachhead (east) -> Forward Outpost (non-adjacent fast travel): explicitly resolves fo-west-extract (4,12)
+ // 3) Beachhead (east) -> Forward Outpost (non-adjacent fast travel): explicitly resolves fo-west-extract
  step(1.6);
  runInContext(`for(const s of state.squads){s.x=${bhEast.x};s.z=${bhEast.z};s.lastCombatAt=-999;}`,h.ctx);
- assertSafeLanding(plain(runInContext("travelCampaignOwner(0,'eastern_front')",h.ctx)),'fo-west-extract',4,12,6,11);
+ assertSafeLanding(plain(runInContext("travelCampaignOwner(0,'eastern_front')",h.ctx)),'fo-west-extract',foWest.x,foWest.z,6,13);
 
- // 4) Forward Outpost (west) -> Wilderness: arrives near Wilderness's EASTERN extraction (50,12), staged west around x=47
+ // 4) Forward Outpost (west) -> Wilderness: arrives near Wilderness's EASTERN extraction, staged west around x=46
  step(1.6);
- runInContext('for(const s of state.squads){s.x=4;s.z=12;s.lastCombatAt=-999;}',h.ctx);
- assertSafeLanding(plain(runInContext("travelCampaignOwner(0,'wilderness_a')",h.ctx)),'wla-east-extract',50,12,44,48);
+ runInContext(`for(const s of state.squads){s.x=${foWest.x};s.z=${foWest.z};s.lastCombatAt=-999;}`,h.ctx);
+ assertSafeLanding(plain(runInContext("travelCampaignOwner(0,'wilderness_a')",h.ctx)),'wla-east-extract',wlaEast.x,wlaEast.z,43,48);
 
  // 5) Wilderness (east) -> Forward Outpost -> Beachhead (non-adjacent fast travel back): resolves bh-east-extract (35,11)
  step(1.6);
- runInContext('for(const s of state.squads){s.x=50;s.z=12;s.lastCombatAt=-999;}',h.ctx);
- assertSafeLanding(plain(runInContext("travelCampaignOwner(0,'eastern_front')",h.ctx)),'fo-west-extract',4,12,6,11);
+ runInContext(`for(const s of state.squads){s.x=${wlaEast.x};s.z=${wlaEast.z};s.lastCombatAt=-999;}`,h.ctx);
+ assertSafeLanding(plain(runInContext("travelCampaignOwner(0,'eastern_front')",h.ctx)),'fo-west-extract',foWest.x,foWest.z,6,13);
  step(1.6);
- runInContext('for(const s of state.squads){s.x=4;s.z=12;s.lastCombatAt=-999;}',h.ctx);
+ runInContext(`for(const s of state.squads){s.x=${foWest.x};s.z=${foWest.z};s.lastCombatAt=-999;}`,h.ctx);
  assertSafeLanding(plain(runInContext("travelCampaignOwner(0,'beachhead')",h.ctx)),'bh-east-extract',bhEast.x,bhEast.z,29,34);
 });
 
@@ -11013,7 +11021,7 @@ test('INT-ACT-I-01-P01: preserves recovery overlap escape-path rule, dormant-def
  assert.ok(guestCheck.bhCached>0);
  assert.equal(guestCheck.wlAfterSwitch.cacheSize,0,'Guest node switch invalidates prior node route cache');
  assert.equal(guestCheck.wlAfterSwitch.spatialBuilt,false,'Guest node switch clears prior node spatial grid');
- assert.equal(guestCheck.wlAfterSwitch.mapId,'act1-wilderness-55x25');
+ assert.equal(guestCheck.wlAfterSwitch.mapId,'act1-wilderness-a-w01-55x25');
 });
 
 

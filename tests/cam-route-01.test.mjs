@@ -363,8 +363,10 @@ test('CAM-ROUTE-01 Section 3/4/5/11/12/16A: Solo branching expedition (Wildernes
  assert.equal(h1.plain(runInContext(`travelCampaignParty(0, 'eastern_front')`, h1.ctx)).ok, true);
  runInContext(`
   for (const e of state.enemies) hurt(e, 9999);
-  squadById(0).x = 24; squadById(0).z = 14;
-  squadById(1).x = 40; squadById(1).z = 12;
+  const g = ACT1_NODE_SPECS.eastern_front.battlefieldSpec.objectives.find(o => o.id === 'fo-gate');
+  const c = ACT1_NODE_SPECS.eastern_front.battlefieldSpec.objectives.find(o => o.id === 'fo-citadel');
+  squadById(0).x = g.x; squadById(0).z = g.z;
+  squadById(1).x = c.x; squadById(1).z = c.z;
  `, h1.ctx);
  h1.step(35);
  assert.equal(runInContext(`act1Campaign.actComplete`, h1.ctx), true, 'Eastern Front unlocks Act I Exit');
@@ -397,26 +399,27 @@ test('CAM-ROUTE-01 Section 3/4/5/11/12/16A: Solo branching expedition (Wildernes
  assert.equal(h2.plain(runInContext(`travelCampaignParty(0, 'wilderness_b')`, h2.ctx)).ok, true);
 
  // Acquire Wilderness B encounter loot (+0.1 MSPD from Raider Camp, +1 ATK from Hollow Stash)
- runInContext(`squadById(0).x = 20; squadById(0).z = 5;`, h2.ctx);
+ runInContext(`{const rc = ACT1_NODE_SPECS.wilderness_b.battlefieldSpec.sites.find(s => s.id === 'wlb-raider-camp'); squadById(0).x = rc.x; squadById(0).z = rc.z + 1;}`, h2.ctx);
  h2.step(0.2);
  runInContext(`for (const e of state.enemies.filter(e => e.pcSiteId === 'wlb-raider-camp')) hurt(e, 9999);`, h2.ctx);
  h2.step(0.2);
- runInContext(`squadById(0).x = 20; squadById(0).z = 4;`, h2.ctx);
+ runInContext(`{const rc = ACT1_NODE_SPECS.wilderness_b.battlefieldSpec.sites.find(s => s.id === 'wlb-raider-camp'); squadById(0).x = rc.x; squadById(0).z = rc.z;}`, h2.ctx);
  h2.step(0.2);
- runInContext(`squadById(0).x = 29; squadById(0).z = 20;`, h2.ctx);
+ runInContext(`{const hs = ACT1_NODE_SPECS.wilderness_b.battlefieldSpec.sites.find(s => s.id === 'wlb-hollow-stash'); squadById(0).x = hs.x; squadById(0).z = hs.z - 1;}`, h2.ctx);
  h2.step(0.2);
  runInContext(`for (const e of state.enemies.filter(e => e.pcSiteId === 'wlb-hollow-stash')) hurt(e, 9999);`, h2.ctx);
  h2.step(0.2);
- runInContext(`squadById(0).x = 29; squadById(0).z = 21;`, h2.ctx);
+ runInContext(`{const hs = ACT1_NODE_SPECS.wilderness_b.battlefieldSpec.sites.find(s => s.id === 'wlb-hollow-stash'); squadById(0).x = hs.x; squadById(0).z = hs.z;}`, h2.ctx);
  h2.step(0.2);
  assert.deepEqual(h2.plain(runInContext(`campaignProgressionFor(0)`, h2.ctx)), { atk: 1, hp: 0, speed: 1 }, 'Wilderness B yields +1 ATK and +0.1 MSPD (zero HP leakage from Wilderness A)');
 
  // Complete wlb-crossing -> Eastern Front unlocks cleanly
- runInContext(`
+ runInContext(`{
   for (const e of state.enemies.filter(e => e.pcObjectiveId === 'wlb-crossing')) hurt(e, 9999);
-  squadById(0).x = 40; squadById(0).z = 12;
-  squadById(1).x = 40.5; squadById(1).z = 12;
- `, h2.ctx);
+  const cr = ACT1_NODE_SPECS.wilderness_b.battlefieldSpec.objectives.find(o => o.id === 'wlb-crossing');
+  squadById(0).x = cr.x; squadById(0).z = cr.z;
+  squadById(1).x = cr.x + 0.5; squadById(1).z = cr.z;
+ }`, h2.ctx);
  h2.step(12);
  assert.equal(runInContext(`act1Campaign.unlockedNodes.includes('eastern_front')`, h2.ctx), true, 'Wilderness B converges into Eastern Front');
 });

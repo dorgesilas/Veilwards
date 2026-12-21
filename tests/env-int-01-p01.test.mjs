@@ -368,8 +368,9 @@ test('ENV-INT-01-P01: Solo Act I round-trip (Beachhead -> Wilderness A/B -> Beac
    if (!tr.ok) throw Error('Forward travel failed: ' + JSON.stringify(tr));
   `);
   assert.equal(h.run('act1Campaign.activeNodeId'), branch);
-  assert.equal(h.run('activeMapId'), 'act1-wilderness-55x25');
-  assert.equal(h.run('activeEnvFootprints'), null, 'Beachhead static footprints MUST NOT leak into Wilderness');
+  assert.equal(h.run('activeMapId'), branch === 'wilderness_a' ? 'act1-wilderness-a-w01-55x25' : 'act1-wilderness-b-w02-55x25');
+  assert.equal(h.run('activeEnvFootprints !== BUILT_BEACHHEAD_ENV.envFootprints'), true, 'Beachhead static footprints MUST NOT leak into Wilderness');
+  assert.equal(h.run('activeEnvData.id'), branch === 'wilderness_a' ? 'wilderness-w01-env-v01' : 'wilderness-w02-env-v01');
 
   // Backtrack from Wilderness west extraction to Beachhead
   h.run(`
@@ -399,40 +400,40 @@ test('ENV-INT-01-P01: Solo Act I round-trip (Beachhead -> Wilderness A/B -> Beac
  }
 });
 
-test('ENV-INT-01-P01: Bidirectional CAMPAIGN_PROG_VERSION = 3 compatibility guard & 4P max-capacity (32 detachments) rally/return/reconnect', () => {
- // 1. Host v3 rejects old v2/v1/legacy guests AND mismatched v4 guests
+test('ENV-INT-01-P01: Bidirectional CAMPAIGN_PROG_VERSION = 4 compatibility guard & 4P max-capacity (32 detachments) rally/return/reconnect', () => {
+ // 1. Host v4 rejects old v3/v2/v1/legacy guests AND mismatched v5 guests
  const host = createCampaignHarness({ withNetwork: true });
  assert.equal(host.run('PROTOCOL'), 438);
  assert.equal(host.run('CAMPAIGN_ROUTE_VERSION'), 1);
- assert.equal(host.run('CAMPAIGN_PROG_VERSION'), 3);
+ assert.equal(host.run('CAMPAIGN_PROG_VERSION'), 4);
  host.run('net.mode="host"; net.localPeer="host-peer"; net.members=[{slot:0,name:"Host",peerId:"host-peer",campaignProgVersion:CAMPAIGN_PROG_VERSION}]; state.phase="lobby";');
 
- // Legacy / v2 guest CAN still join lobby for Legacy Outpost 07
- host.run('registerHostPeer("v2-peer", { protocol: PROTOCOL, name: "V2Guest", campaignRouteVersion: 1, campaignProgVersion: 2 });');
- assert.ok(host.sent.some((m) => m.key === 'welcome' && m.target === 'v2-peer'));
- // Host blocks starting BOTH normal and direct Act I Campaign while v2 guest is in lobby
+ // Legacy / v3 C02 guest CAN still join lobby for Legacy Outpost 07
+ host.run('registerHostPeer("v3-peer", { protocol: PROTOCOL, name: "V3Guest", campaignRouteVersion: 1, campaignProgVersion: 3 });');
+ assert.ok(host.sent.some((m) => m.key === 'welcome' && m.target === 'v3-peer'));
+ // Host blocks starting BOTH normal and direct Act I Campaign while v3 guest is in lobby
  assert.equal(host.run('startOnlineCampaignNormal()'), false);
  assert.equal(host.run('startOnlineCampaign()'), false);
 
- // During active Campaign, Host immediately rejects v2 and v4 peers on hello before welcome
+ // During active Campaign, Host immediately rejects v3 and v5 peers on hello before welcome
  host.sent.length = 0;
  host.run('net.members=[{slot:0,name:"Host",peerId:"host-peer",campaignProgVersion:CAMPAIGN_PROG_VERSION}]; net.peers.clear();');
  assert.equal(host.run('startAct1CampaignDraft([0], { allowHost: true })'), true);
- host.run('registerHostPeer("v2-mid", { protocol: PROTOCOL, name: "V2Mid", campaignRouteVersion: 1, campaignProgVersion: 2 });');
- host.run('registerHostPeer("v4-mid", { protocol: PROTOCOL, name: "V4Mid", campaignRouteVersion: 1, campaignProgVersion: 4 });');
- assert.ok(host.sent.some((m) => m.key === 'reject' && m.target === 'v2-mid' && m.data.reason.includes('ENV-INT-01-P01')));
- assert.ok(host.sent.some((m) => m.key === 'reject' && m.target === 'v4-mid' && m.data.reason.includes('ENV-INT-01-P01')));
+ host.run('registerHostPeer("v3-mid", { protocol: PROTOCOL, name: "V3Mid", campaignRouteVersion: 1, campaignProgVersion: 3 });');
+ host.run('registerHostPeer("v5-mid", { protocol: PROTOCOL, name: "V5Mid", campaignRouteVersion: 1, campaignProgVersion: 5 });');
+ assert.ok(host.sent.some((m) => m.key === 'reject' && m.target === 'v3-mid' && m.data.reason.includes('ENV-INT-01-P03')));
+ assert.ok(host.sent.some((m) => m.key === 'reject' && m.target === 'v5-mid' && m.data.reason.includes('ENV-INT-01-P03')));
 
- // 2. Guest v3 rejects v2 Host Campaign snapshot BEFORE entering Campaign gameplay
+ // 2. Guest v4 rejects v3 C02 Host Campaign snapshot BEFORE entering Campaign gameplay
  const guest = createCampaignHarness({ withNetwork: true });
- guest.run('net.mode="guest"; net.hostPeer="old-host"; net.slot=1; net.campaignProgVersion=2; state.phase="lobby";');
+ guest.run('net.mode="guest"; net.hostPeer="old-host"; net.slot=1; net.campaignProgVersion=3; state.phase="lobby";');
  guest.run(`useGuestState({
   wireVersion: 10, phase: 'combat', players: [0, 1], squads: [], enemies: [],
-  campaign: { actId: 'act-1', expeditionId: 'exp-old', nodeId: 'beachhead', mapId: 'act1-beachhead-41x21', activationSeq: 1, progVersion: 2, routeVersion: 1 }
+  campaign: { actId: 'act-1', expeditionId: 'exp-old', nodeId: 'beachhead', mapId: 'act1-beachhead-41x21', activationSeq: 1, progVersion: 3, routeVersion: 1 }
  });`);
- assert.equal(guest.run('net.mode'), 'solo', 'Guest v3 must disconnect cleanly on v2 Campaign snapshot');
- assert.equal(guest.run('isAct1CampaignActive()'), false, 'Guest v3 must never enter Campaign gameplay from v2 host');
- assert.ok(String(guest.els.get('netStatus')?.textContent || '').includes('ENV-INT-01-P01'));
+ assert.equal(guest.run('net.mode'), 'solo', 'Guest v4 must disconnect cleanly on v3 Campaign snapshot');
+ assert.equal(guest.run('isAct1CampaignActive()'), false, 'Guest v4 must never enter Campaign gameplay from v3 host');
+ assert.ok(String(guest.els.get('netStatus')?.textContent || '').includes('ENV-INT-01-P03'));
 
  // 3. Same-version v3 4P max-capacity (4 owners * 4 Regiments = 32 detachment bodies!) extraction rally, return staging & reconnect
  const coop = createCampaignHarness();

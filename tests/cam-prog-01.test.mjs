@@ -784,7 +784,7 @@ test('CAM-PROG-01-C02 Multiplayer Compatibility: CAMPAIGN_PROG_VERSION = 3 enfor
  assert.equal(h.run('startAct1CampaignDraft([0], { allowHost: true })'), true);
  h.run('registerHostPeer("c01-peer", { protocol: PROTOCOL, name: "C01Client", campaignRouteVersion: 1, campaignProgVersion: 1 });');
  const rej = h.sent.find(m => m.key === 'reject' && m.target === 'c01-peer');
- assert.ok(rej && rej.data.reason.includes('ENV-INT-01-P01'), 'Host in normal Campaign must reject C01/C02/legacy peer with clear ENV-INT-01-P01 message');
+ assert.ok(rej && rej.data.reason.includes('ENV-INT-01-P03'), 'Host in normal Campaign must reject C01/C02/legacy peer with clear ENV-INT-01-P03 message');
 });
 
 test('CAM-PROG-01-C03 Hidden-Window Scheduler (Solo): lazy worker, zero hidden render, bounded catch-up, pause/menu/lab gating, stale tokens, teardown & CSP fallback', () => {
