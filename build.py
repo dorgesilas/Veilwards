@@ -16,7 +16,7 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parent
 BUILD_ID = "v4.49"
-EXPERIMENTAL_BUILD_ID = "ENV-INT-01-P02-C02"
+EXPERIMENTAL_BUILD_ID = "ENV-INT-01-P03-C01"
 ENGINE_ORDER = (
     "01_scene_assets_and_unit_meshes.part",
     "02_terrain_state_draft_and_shop.part",

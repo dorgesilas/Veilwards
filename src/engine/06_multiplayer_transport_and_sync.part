@@ -201,10 +201,10 @@ function useGuestState(packet){
  const wireBytes=JSON.stringify(packet).length;
  if(packet.wireVersion!==10)return;
  if(packet.campaign){
-  const reqProgVer=typeof CAMPAIGN_PROG_VERSION==='number'?CAMPAIGN_PROG_VERSION:3;
+  const reqProgVer=typeof CAMPAIGN_PROG_VERSION==='number'?CAMPAIGN_PROG_VERSION:4;
   const hostProgVer=Number.isInteger(packet.campaign.progVersion)?packet.campaign.progVersion:(Number.isInteger(net.campaignProgVersion)?net.campaignProgVersion:0);
   if(hostProgVer!==reqProgVer){
-   const reason=`Incompatible Campaign version (host v${hostProgVer}, required v${reqProgVer} · ENV-INT-01-P01).`;
+   const reason=`Incompatible Campaign version (host v${hostProgVer}, required v${reqProgVer} · ENV-INT-01-P03).`;
    if(typeof leaveLocal==='function')leaveLocal();else{net.mode='solo';net.hostPeer=null;}
    if($('lobby'))$('lobby').hidden=false;if($('mainMenu'))$('mainMenu').hidden=true;
    if(typeof netLabel==='function')netLabel(reason);if(typeof lobbyButtons==='function')lobbyButtons();
@@ -502,7 +502,7 @@ function registerHostPeer(peerId,msg){
    return;
   }
   if(clientProgVer!==progVer){
-   p2pSend('reject',{reason:`Incompatible Campaign version (client v${clientProgVer}, required v${progVer} · ENV-INT-01-P01).`},peerId);
+   p2pSend('reject',{reason:`Incompatible Campaign version (client v${clientProgVer}, required v${progVer} · ENV-INT-01-P03).`},peerId);
    return;
   }
  }
@@ -893,10 +893,10 @@ const startOnlineDraft=localMutationHandler('local-online-start',()=>{
 });
 const startOnlineCampaignNormal=localMutationHandler('local-online-campaign-normal',()=>{
  if(typeof startAct1CampaignDraft!=='function')return false;
- const progVer=typeof CAMPAIGN_PROG_VERSION==='number'?CAMPAIGN_PROG_VERSION:3;
+ const progVer=typeof CAMPAIGN_PROG_VERSION==='number'?CAMPAIGN_PROG_VERSION:4;
  const incompatible=net.members.filter(m=>m.slot!==0&&(m.campaignProgVersion??0)!==progVer);
  if(incompatible.length){
-  netLabel(`Incompatible build for Act I Expedition: ${incompatible.map(m=>m.name||`P${m.slot+1}`).join(', ')} must match Campaign v${progVer} (ENV-INT-01-P01).`);
+  netLabel(`Incompatible build for Act I Expedition: ${incompatible.map(m=>m.name||`P${m.slot+1}`).join(', ')} must match Campaign v${progVer} (ENV-INT-01-P03).`);
   return false;
  }
  const ok=startAct1CampaignDraft(net.members.map(m=>m.slot),{allowHost:true});
@@ -905,10 +905,10 @@ const startOnlineCampaignNormal=localMutationHandler('local-online-campaign-norm
 });
 const startOnlineCampaign=localMutationHandler('local-online-campaign',()=>{
  if(typeof startAct1Campaign!=='function')return false;
- const progVer=typeof CAMPAIGN_PROG_VERSION==='number'?CAMPAIGN_PROG_VERSION:3;
+ const progVer=typeof CAMPAIGN_PROG_VERSION==='number'?CAMPAIGN_PROG_VERSION:4;
  const incompatible=net.members.filter(m=>m.slot!==0&&(m.campaignProgVersion??0)!==progVer);
  if(incompatible.length){
-  netLabel(`Incompatible build for Act I Expedition: ${incompatible.map(m=>m.name||`P${m.slot+1}`).join(', ')} must match Campaign v${progVer} (ENV-INT-01-P01).`);
+  netLabel(`Incompatible build for Act I Expedition: ${incompatible.map(m=>m.name||`P${m.slot+1}`).join(', ')} must match Campaign v${progVer} (ENV-INT-01-P03).`);
   return false;
  }
  const ok=startAct1Campaign({allowHost:true,players:net.members.map(m=>m.slot)});
