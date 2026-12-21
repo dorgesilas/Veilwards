@@ -1,6 +1,26 @@
 // Training-only. Local coordinates are +Y up, +Z forward, +X bow side.
 // Arm points are pivot-relative. Axial dimensions use the C05 anatomical unit.
-let captainFinish=true;
+let captainFinish=true,arrivalFinish=true;
+// The formation already carries the last route delta. Retain that root and
+// walk phase. Only the articulated gait weight needs ANIM-01's release.
+const captainStrides=new WeakMap();
+function captainGait(s,t,moving){
+ if(!arrivalFinish||!usesMovementContinuityAnimation())return moving;
+ const group=individualVisuals.get(s.id);
+ let stride=captainStrides.get(s);
+ if(!stride||stride.group!==group||t<stride.time||t-stride.time>.25||
+    (s.x-stride.x)**2+(s.z-stride.z)**2>=1){
+  stride={group,gait:Number(moving),time:t,x:s.x,z:s.z};
+  captainStrides.set(s,stride);
+ }
+ const dt=Math.min(t-stride.time,.06);
+ if(dt>0){
+  stride.localMoving=moving;
+  stepOccupationGait(stride,dt);
+  stride.time=t;stride.x=s.x;stride.z=s.z;
+ }
+ return stride.gait;
+}
 const captainDefaults=Object.freeze({vanguard:'standard',lancer:'standard',archer:'light',knight:'heavy',healer:'light'});
 // C05 ships four hero specs. The Knight kit can only be inspected on a
 // Training Vanguard. Never synthesize a fifth gameplay class or touch s.type.

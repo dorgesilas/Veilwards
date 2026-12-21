@@ -1,4 +1,4 @@
-"""Assemble an isolated offline P07-P01 with the pinned renderer used by the visual labs."""
+"""Assemble an isolated offline P07-P01-C01 with the pinned renderer used by the visual labs."""
 import argparse
 from base64 import b64encode
 import hashlib
@@ -11,7 +11,7 @@ sys.path.insert(0, str(ROOT))
 import build as base  # noqa: E402
 
 LAB = ROOT / "src" / "experiments" / "infantry"
-BUILD_ID = "P-VIS-02-P07-P01"
+BUILD_ID = "P-VIS-02-P07-P01-C01"
 ARTIFACT = f"Veilwards_{BUILD_ID}_Solo.html"
 THREE_HASHES = {
     "three.core.min.js": "61ba0df005b05991361d040d8ff670e1aadfd0ce7aeebd1fdb0725957a8957de",
@@ -304,6 +304,7 @@ scheduleFrame();
  if(captain){
   // Reuse Soldier weapon dimensions. Preserve the original leader root and lunge.
   if(knightStudies.has(leader))type='knight';
+  motion=captainGait(leader,t,motion);
   hero=false;scale=1;
   const pulse=lungeWave(leader.attackPulse, .12,1);
   gesture={swing:pulse,draw:pulse,cast:pulse};
