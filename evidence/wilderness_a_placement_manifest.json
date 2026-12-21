@@ -1,0 +1,279 @@
+{
+  "nodeId": "wilderness_a",
+  "layoutId": "wilderness-w01-env-v01",
+  "mapId": "act1-wilderness-a-w01-55x25",
+  "revision": 1,
+  "schemaVersion": 1,
+  "provenance": {
+    "p05Commit": "0485a5b9f54d8ce12fb2b5ace47968ce9bed8d30",
+    "v01Commit": "7c519aec9fb9e0bd3cfa339c1d411c99e2c886ca",
+    "fieldsBlob": "8f717f12984db62c7a266a82232a57ee83f067f7",
+    "wildernessBlob": "6461d55e1c25f1b08c1df34dcaa0483dedfb922c",
+    "assembliesBlob": "650044cef20463a9fe87edb8bd0a3ed59605ae98",
+    "kitBlob": "72b585b0de5cc0e5638bbaf7c7d602350da92f99",
+    "footprintsBlob": "ec8bed14833a63622be211f2dec19b1560e618b6",
+    "natureBlob": "e77f5c11ebccb96f24df912092afbf2f43ce738a",
+    "variantId": "W01",
+    "natureSeed": 12
+  },
+  "normalizedConvention": {
+    "formula": "p = (x + 0.5) / 55",
+    "advancement": {
+      "axis": "x",
+      "sign": 1,
+      "label": "west-to-east"
+    },
+    "bounds": {
+      "width": 55,
+      "height": 25,
+      "minX": -0.5,
+      "maxX": 54.5,
+      "minZ": -0.5,
+      "maxZ": 24.5
+    },
+    "first10PctX": [
+      -0.5,
+      5
+    ],
+    "first20PctX": [
+      -0.5,
+      10.5
+    ],
+    "final20PctX": [
+      43.5,
+      54.5
+    ]
+  },
+  "naturalPropOverrides": [],
+  "placements": [
+    {
+      "id": "initial-deployment",
+      "role": "Initial Deployment (first 10%)",
+      "oldCoord": "(7, 12) [arrival staging]",
+      "newCoord": "16 slots in x∈[1..4], z∈[10..15] (anchor (3, 13))",
+      "regionCompliance": "First 10% strip x∈[-0.5, 5] (full footprint r=0.533 contained)",
+      "changed": true,
+      "reason": "Authored 16 clear dry-land slots in x in [1..4] strictly within first 10% (x <= 5.0), clearing west boulders/trees."
+    },
+    {
+      "id": "wla-start-flag",
+      "role": "Starting Flag (first 20%)",
+      "oldCoord": "(4, 12)",
+      "newCoord": "(7, 12)",
+      "regionCompliance": "First 20% band p=13.64% <= 20%; reconnect clear=62",
+      "changed": true,
+      "reason": "Shifted east to (7, 12) inside first 20% (13.64%) on open entry road with 62 clear reconnect tiles."
+    },
+    {
+      "id": "wla-med",
+      "role": "Starting Medical Camp (first 20%) (Trail Aid Camp)",
+      "oldCoord": "(7, 15)",
+      "newCoord": "(7, 14)",
+      "regionCompliance": "First 20% p=13.64%; r=3.8 clear=39 tiles",
+      "changed": true,
+      "reason": "Shifted 1 tile north to (7, 14) on open entry meadow (39 clear heal tiles, first 20% band)."
+    },
+    {
+      "id": "wla-mil",
+      "role": "Forward Military Camp (Forward Supply Post)",
+      "oldCoord": "(25, 12)",
+      "newCoord": "(25, 12)",
+      "regionCompliance": "Interior forward p=46.36%; r=3.8 clear=45 tiles",
+      "changed": false,
+      "reason": "Kept at legacy (25, 12) on central trail clearing (45 clear tiles), preserving mid-field Forward Supply Post role (D03)."
+    },
+    {
+      "id": "wla-west-extract",
+      "role": "Extraction (return · West Trail → Beachhead)",
+      "oldCoord": "(4, 12) [staging (7, 12)]",
+      "newCoord": "(7, 12) [staging (10, 12)]",
+      "regionCompliance": "First 20% p=13.64% <= 20%; inner=13, rally=81, stagingClear=57",
+      "changed": true,
+      "reason": "Placed at (7, 12) (first 20%, > 2.4 from deploy) with arrival staging at (10, 12) (57 clear tiles outside inner ring)."
+    },
+    {
+      "id": "wla-east-extract",
+      "role": "Extraction (forward · East Trail → Eastern Front)",
+      "oldCoord": "(50, 12) [staging (47, 12)]",
+      "newCoord": "(50, 12) [staging (46, 12)]",
+      "regionCompliance": "Final 20% p=91.82% >= 80%; inner=13, rally=78, stagingClear=69",
+      "changed": true,
+      "reason": "Kept at legacy (50, 12) (final 20%, 91.82%) east of Timber walk bridge; return staging shifted 1 tile west to (46, 12) (69 clear tiles)."
+    },
+    {
+      "id": "wla-crossing",
+      "role": "Mandatory Objective (Woodland Crossing)",
+      "oldCoord": "(40, 12)",
+      "newCoord": "(40, 14)",
+      "regionCompliance": "p=73.64%; r=3 clear=28 tiles",
+      "changed": true,
+      "reason": "Shifted 2 tiles south to (40, 14) on main eastbound road so northern crag cliff at (40, 11) no longer blocks defender wla-cross-1."
+    },
+    {
+      "id": "wla-crossing-defenders",
+      "role": "Objective Defenders (brute, wisp, wisp, swift)",
+      "oldCoord": "(40, 11), (41, 12), (39, 13), (41, 13)",
+      "newCoord": "(40, 13), (41, 14), (39, 15), (41, 15)",
+      "regionCompliance": "Connected dry land, linked to wla-crossing (4 units)",
+      "changed": true,
+      "reason": "Repositioned with wla-crossing on clear dry land preserving counts, types, and roles."
+    },
+    {
+      "id": "wla-raider-camp",
+      "role": "Optional Site (clearance · Raider Camp (Opt))",
+      "oldCoord": "(20, 4)",
+      "newCoord": "(21, 5)",
+      "regionCompliance": "Off-route landmark p=39.09%; r=2.2 clear=11 tiles",
+      "changed": true,
+      "reason": "Shifted (+1, +1) to (21, 5) on north dirt loop just west of Hollow arch / Lost cloister, clearing cliff/ruin footprint."
+    },
+    {
+      "id": "wla-raider-camp-defenders",
+      "role": "Site Defenders (swift, swift, wisp)",
+      "oldCoord": "(19, 4), (21, 4), (20, 5)",
+      "newCoord": "(20, 5), (22, 5), (21, 6)",
+      "regionCompliance": "Connected dry land, linked to wla-raider-camp (3 units)",
+      "changed": true,
+      "reason": "Repositioned with wla-raider-camp preserving formation triangle and difficulty."
+    },
+    {
+      "id": "wla-hollow-stash",
+      "role": "Optional Site (treasure · Hollow Stash (Opt))",
+      "oldCoord": "(29, 21)",
+      "newCoord": "(31, 21)",
+      "regionCompliance": "Off-route landmark p=57.27%; r=2.2 clear=13 tiles",
+      "changed": true,
+      "reason": "Shifted 2 tiles east to (31, 21) along south dirt loop to clear southern rock shelf with 13 open pickup tiles."
+    },
+    {
+      "id": "wla-hollow-stash-defenders",
+      "role": "Site Defenders (brute, wisp, wisp)",
+      "oldCoord": "(29, 20), (28, 21), (30, 21)",
+      "newCoord": "(31, 20), (30, 21), (32, 21)",
+      "regionCompliance": "Connected dry land, linked to wla-hollow-stash (3 units)",
+      "changed": true,
+      "reason": "Repositioned with wla-hollow-stash preserving formation triangle and difficulty."
+    }
+  ],
+  "validation": {
+    "ok": true,
+    "layoutId": "wilderness-w01-env-v01",
+    "mapId": "act1-wilderness-a-w01-55x25",
+    "blocking": [],
+    "warnings": [
+      {
+        "severity": "warning",
+        "code": "NARROW_GATE_CHOKE",
+        "layoutId": "wilderness-w01-env-v01",
+        "mapId": "act1-wilderness-a-w01-55x25",
+        "elementId": "Hollow arch",
+        "coord": {
+          "x": 24.2,
+          "z": 5
+        },
+        "constraint": "tactical-corridor-note",
+        "detail": "Gate 'Hollow arch' is a single-lane tactical opening (passable; jambs solid).",
+        "evidence": {
+          "gx": 24,
+          "gz": 5
+        }
+      }
+    ],
+    "metrics": {
+      "dimensions": {
+        "w": 55,
+        "h": 25
+      },
+      "cliffCount": 490,
+      "waterCount": 0,
+      "solidNodeCount": 52,
+      "pocketCount": 10,
+      "connectedOpenCount": 833,
+      "solidShapeCount": 103,
+      "trunkCount": 71,
+      "boulderCount": 10,
+      "archBoxCount": 22,
+      "deploymentSlots": 16,
+      "reconnectClear": 62,
+      "camps": {
+        "wla-med": {
+          "p": 0.13636363636363635,
+          "role": "starting",
+          "pathLen": 5,
+          "totalConnected": 42,
+          "clearForBody": 39
+        },
+        "wla-mil": {
+          "p": 0.4636363636363636,
+          "role": "forward",
+          "pathLen": 23,
+          "totalConnected": 45,
+          "clearForBody": 45
+        }
+      },
+      "extractions": {
+        "wla-west-extract": {
+          "p": 0.13636363636363635,
+          "kind": "return",
+          "pathLen": 5,
+          "innerClear": 13,
+          "rallyClear": 81,
+          "returnStagingClear": 57
+        },
+        "wla-east-extract": {
+          "p": 0.9181818181818182,
+          "kind": "forward",
+          "pathLen": 48,
+          "innerClear": 13,
+          "rallyClear": 78,
+          "returnStagingClear": 69
+        }
+      },
+      "objectives": {
+        "wla-crossing": {
+          "pathLen": 38,
+          "totalConnected": 28,
+          "clearForBody": 28
+        }
+      },
+      "sites": {
+        "wla-raider-camp": {
+          "pathLen": 19,
+          "totalConnected": 12,
+          "clearForBody": 11
+        },
+        "wla-hollow-stash": {
+          "pathLen": 29,
+          "totalConnected": 13,
+          "clearForBody": 13
+        }
+      },
+      "gates": [
+        {
+          "label": "Hollow arch",
+          "center": {
+            "x": 24.2,
+            "z": 5
+          },
+          "centerClear": true,
+          "directSegmentClear": true,
+          "passesThroughOpening": true,
+          "jambsSolid": true,
+          "throughPathLen": 4
+        },
+        {
+          "label": "Fallen pillars",
+          "center": {
+            "x": 40.7,
+            "z": 17.8
+          },
+          "centerClear": true,
+          "directSegmentClear": true,
+          "passesThroughOpening": true,
+          "jambsSolid": true,
+          "throughPathLen": 5
+        }
+      ]
+    }
+  }
+}

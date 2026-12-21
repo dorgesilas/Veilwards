@@ -1,0 +1,295 @@
+{
+  "nodeId": "eastern_front",
+  "layoutId": "eastern-front-env-p05-v01",
+  "mapId": "act1-eastern-front-p05-51x25",
+  "revision": 1,
+  "schemaVersion": 1,
+  "provenance": {
+    "p05Commit": "0485a5b9f54d8ce12fb2b5ace47968ce9bed8d30",
+    "v01Commit": "7c519aec9fb9e0bd3cfa339c1d411c99e2c886ca",
+    "fieldsBlob": "8f717f12984db62c7a266a82232a57ee83f067f7",
+    "assembliesBlob": "650044cef20463a9fe87edb8bd0a3ed59605ae98",
+    "kitBlob": "72b585b0de5cc0e5638bbaf7c7d602350da92f99",
+    "footprintsBlob": "ec8bed14833a63622be211f2dec19b1560e618b6",
+    "natureBlob": "e77f5c11ebccb96f24df912092afbf2f43ce738a",
+    "fieldKey": "front",
+    "natureSeed": 12
+  },
+  "normalizedConvention": {
+    "formula": "p = (x + 0.5) / 51",
+    "advancement": {
+      "axis": "x",
+      "sign": 1,
+      "label": "west-to-east"
+    },
+    "bounds": {
+      "width": 51,
+      "height": 25,
+      "minX": -0.5,
+      "maxX": 50.5,
+      "minZ": -0.5,
+      "maxZ": 24.5
+    },
+    "first10PctX": [
+      -0.5,
+      4.6
+    ],
+    "first20PctX": [
+      -0.5,
+      9.7
+    ],
+    "final20PctX": [
+      40.3,
+      50.5
+    ]
+  },
+  "naturalPropOverrides": [],
+  "placements": [
+    {
+      "id": "initial-deployment",
+      "role": "Initial Deployment (first 10%)",
+      "oldCoord": "(7, 12) [arrival staging]",
+      "newCoord": "16 slots in x∈[1..2], z∈[8..15] (anchor (2, 12))",
+      "regionCompliance": "First 10% strip x∈[-0.5, 4.6] (full footprint r=0.533 contained)",
+      "changed": true,
+      "reason": "Authored 16 clear dry-land slots in x in [1,2], z in [8..15] strictly inside first 10% (x <= 4.6) along western stone approach."
+    },
+    {
+      "id": "fo-start-flag",
+      "role": "Starting Flag (first 20%)",
+      "oldCoord": "(4, 12)",
+      "newCoord": "(6, 12)",
+      "regionCompliance": "First 20% band p=12.75% <= 20%; reconnect clear=61",
+      "changed": true,
+      "reason": "Shifted to (6, 12) inside first 20% (12.75%) on main stone road with 61 clear reconnect tiles."
+    },
+    {
+      "id": "fo-med",
+      "role": "Starting Medical Camp (first 20%) (Outpost Aid Tent)",
+      "oldCoord": "(7, 9)",
+      "newCoord": "(7, 9)",
+      "regionCompliance": "First 20% p=14.71%; r=3.8 clear=40 tiles",
+      "changed": false,
+      "reason": "Kept at legacy (7, 9) inside first 20% (14.71%, 40 clear heal tiles)."
+    },
+    {
+      "id": "fo-mil",
+      "role": "Starting Military Camp (first 20%) (Staging Camp)",
+      "oldCoord": "(7, 15)",
+      "newCoord": "(6, 14)",
+      "regionCompliance": "First 20% p=12.75%; r=3.8 clear=36 tiles",
+      "changed": true,
+      "reason": "Shifted (-1, -1) to (6, 14) inside first 20% (12.75%, 36 clear tiles) to clear Old post ruin at (7.63, 15.86)."
+    },
+    {
+      "id": "fo-west-extract",
+      "role": "Extraction (return · West Staging → Wilderness)",
+      "oldCoord": "(4, 12) [staging (7, 12)]",
+      "newCoord": "(6, 12) [staging (9, 12)]",
+      "regionCompliance": "First 20% p=12.75% <= 20%; inner=13, rally=83, stagingClear=59",
+      "changed": true,
+      "reason": "Placed at (6, 12) (first 20%, > 2.4 from deploy) with arrival staging at (9, 12) (59 clear tiles outside inner ring)."
+    },
+    {
+      "id": "fo-departure",
+      "role": "Extraction (act-departure · Act I Exit Boundary)",
+      "oldCoord": "(47, 12) [staging (44, 12)]",
+      "newCoord": "(47, 12) [staging (43, 12)]",
+      "regionCompliance": "Final 20% p=93.14% >= 80%; inner=12, rally=60, stagingClear=48",
+      "changed": true,
+      "reason": "Kept at legacy (47, 12) (final 20%, 93.14%) on east stone road; staging at (43, 12) (48 clear tiles outside inner ring)."
+    },
+    {
+      "id": "fo-gate",
+      "role": "Mandatory Objective (Outer Bastion Gate)",
+      "oldCoord": "(24, 14)",
+      "newCoord": "(31, 12)",
+      "regionCompliance": "p=61.76%; r=3 clear=29 tiles",
+      "changed": true,
+      "reason": "Authored at (31, 12) directly west of the authored Frontier gate (36, 12) with 29 clear capture tiles; recapture unit fo-recap-1 sits inside gatehouse yard at (38, 12) and sallies through Frontier gate."
+    },
+    {
+      "id": "fo-gate-defenders",
+      "role": "Objective Defenders (brute, wisp, wisp, swift, swift)",
+      "oldCoord": "(24, 13), (25, 14), (23, 15), (25, 15) + recap (32, 14)",
+      "newCoord": "(31, 11), (32, 12), (30, 13), (32, 13), recap (38, 12)",
+      "regionCompliance": "Connected dry land, linked to fo-gate (5 units)",
+      "changed": true,
+      "reason": "Repositioned with fo-gate on clear dry land preserving counts, types, and roles."
+    },
+    {
+      "id": "fo-citadel",
+      "role": "Mandatory Objective (Command Citadel)",
+      "oldCoord": "(40, 12)",
+      "newCoord": "(42, 12)",
+      "regionCompliance": "p=83.33%; r=3.2 clear=31 tiles",
+      "changed": true,
+      "reason": "Authored at (42, 12) in the central fortified town square behind Frontier gate (31 clear capture tiles in r=3.2)."
+    },
+    {
+      "id": "fo-citadel-defenders",
+      "role": "Objective Defenders (brute, brute, swift, swift, wisp, wisp)",
+      "oldCoord": "(39, 11), (41, 13), (40, 10), (41, 12), (39, 13), (40, 14)",
+      "newCoord": "(41, 11), (43, 13), (42, 10), (43, 12), (41, 13), (42, 14)",
+      "regionCompliance": "Connected dry land, linked to fo-citadel (6 units)",
+      "changed": true,
+      "reason": "Repositioned with fo-citadel on clear dry land preserving counts, types, and roles."
+    },
+    {
+      "id": "fo-armory",
+      "role": "Optional Site (treasure · Outpost Armory (Opt))",
+      "oldCoord": "(24, 4)",
+      "newCoord": "(25, 5)",
+      "regionCompliance": "Off-route landmark p=50.00%; r=2.2 clear=13 tiles",
+      "changed": true,
+      "reason": "Shifted (+1, +1) to (25, 5) on the north dirt road loop south of cliff with 13 open pickup tiles."
+    },
+    {
+      "id": "fo-armory-defenders",
+      "role": "Site Defenders (brute, swift, swift)",
+      "oldCoord": "(24, 5), (23, 4), (25, 4)",
+      "newCoord": "(25, 6), (24, 5), (26, 5)",
+      "regionCompliance": "Connected dry land, linked to fo-armory (3 units)",
+      "changed": true,
+      "reason": "Repositioned with fo-armory preserving formation triangle and difficulty."
+    }
+  ],
+  "validation": {
+    "ok": true,
+    "layoutId": "eastern-front-env-p05-v01",
+    "mapId": "act1-eastern-front-p05-51x25",
+    "blocking": [],
+    "warnings": [
+      {
+        "severity": "warning",
+        "code": "NARROW_GATE_CHOKE",
+        "layoutId": "eastern-front-env-p05-v01",
+        "mapId": "act1-eastern-front-p05-51x25",
+        "elementId": "Frontier gate",
+        "coord": {
+          "x": 36,
+          "z": 12
+        },
+        "constraint": "tactical-corridor-note",
+        "detail": "Gate 'Frontier gate' is a single-lane tactical opening (passable; jambs solid).",
+        "evidence": {
+          "gx": 36,
+          "gz": 12
+        }
+      },
+      {
+        "severity": "warning",
+        "code": "NARROW_GATE_CHOKE",
+        "layoutId": "eastern-front-env-p05-v01",
+        "mapId": "act1-eastern-front-p05-51x25",
+        "elementId": "Market arch",
+        "coord": {
+          "x": 42,
+          "z": 4.42
+        },
+        "constraint": "tactical-corridor-note",
+        "detail": "Gate 'Market arch' is a single-lane tactical opening (passable; jambs solid).",
+        "evidence": {
+          "gx": 42,
+          "gz": 4
+        }
+      }
+    ],
+    "metrics": {
+      "dimensions": {
+        "w": 51,
+        "h": 25
+      },
+      "cliffCount": 88,
+      "waterCount": 0,
+      "solidNodeCount": 87,
+      "pocketCount": 2,
+      "connectedOpenCount": 1100,
+      "solidShapeCount": 128,
+      "trunkCount": 45,
+      "boulderCount": 6,
+      "archBoxCount": 77,
+      "deploymentSlots": 16,
+      "reconnectClear": 61,
+      "camps": {
+        "fo-med": {
+          "p": 0.14705882352941177,
+          "role": "starting",
+          "pathLen": 6,
+          "totalConnected": 42,
+          "clearForBody": 40
+        },
+        "fo-mil": {
+          "p": 0.12745098039215685,
+          "role": "starting",
+          "pathLen": 5,
+          "totalConnected": 44,
+          "clearForBody": 36
+        }
+      },
+      "extractions": {
+        "fo-west-extract": {
+          "p": 0.12745098039215685,
+          "kind": "return",
+          "pathLen": 5,
+          "innerClear": 13,
+          "rallyClear": 83,
+          "returnStagingClear": 59
+        },
+        "fo-departure": {
+          "p": 0.9313725490196079,
+          "kind": "act-departure",
+          "pathLen": 46,
+          "innerClear": 12,
+          "rallyClear": 60,
+          "returnStagingClear": 48
+        }
+      },
+      "objectives": {
+        "fo-gate": {
+          "pathLen": 30,
+          "totalConnected": 29,
+          "clearForBody": 29
+        },
+        "fo-citadel": {
+          "pathLen": 41,
+          "totalConnected": 35,
+          "clearForBody": 31
+        }
+      },
+      "sites": {
+        "fo-armory": {
+          "pathLen": 24,
+          "totalConnected": 13,
+          "clearForBody": 13
+        }
+      },
+      "gates": [
+        {
+          "label": "Frontier gate",
+          "center": {
+            "x": 36,
+            "z": 12
+          },
+          "centerClear": true,
+          "directSegmentClear": true,
+          "passesThroughOpening": true,
+          "jambsSolid": true,
+          "throughPathLen": 4
+        },
+        {
+          "label": "Market arch",
+          "center": {
+            "x": 42,
+            "z": 4.42
+          },
+          "centerClear": true,
+          "directSegmentClear": true,
+          "passesThroughOpening": true,
+          "jambsSolid": true,
+          "throughPathLen": 4
+        }
+      ]
+    }
+  }
+}
