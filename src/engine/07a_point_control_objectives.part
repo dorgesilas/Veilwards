@@ -1710,13 +1710,69 @@ function pcClampEdgeIndicator(pt,w,h,padX,minY,maxY){
  return {x:cx+dx*t,y:cy+dy*t,ang};
 }
 
+function pointControlObjectiveLabelText(o,site,ratio){
+ const pct=Math.round(ratio*100);
+ const parts=[o.role==='mandatory'?`${o.label} ★`:(site?.kind||o.kind)==='treasure'?`${o.label} ◇`:o.label];
+ if(o.cleared)parts.push('CLEARED ✓');
+ else if(o.contested)parts.push(`CONTESTED ${pct}%`);
+ else if(site){
+  const rem=site.remainingDefenders??Math.max(0,(site.assignedEnemyIds?.length||0)-(site.defeatedEnemyIds?.length||0));
+  if(site.status==='dormant')parts.push(`DORMANT · ${rem}F`);
+  else if(o.captureEnabled===false)parts.push(`${rem}F`);
+  else parts.push(`${pct}% · ${rem}F`);
+ }else if(o.friendlyPowerEffective>0)parts.push(`${pct}% · ${o.friendlyPowerEffective}×`);
+ else if(o.enemyPowerEffective>0&&o.progress>0)parts.push(`${pct}% · −1×`);
+ else parts.push(o.owner==='friendly'?'HELD':o.role==='mandatory'?'MAIN':'OPT');
+ return parts.join(' · ');
+}
+
+// ENV-INT-01-P03-C02: Emit depth-tested 3D ground rings, progress arcs, and world-anchored
+// label billboards into worldMarkerRenderer so opaque scenery & friendly figures occlude them.
+function syncPointControlWorldMarkers3D(scale=1){
+ const pc=state?.pointControl;
+ if(!pc||!pc.objectives?.length)return;
+ for(const o of pc.objectives){
+  const site=pointControlSiteForPoint(pc,o);
+  const pal=pointControlVisualPalette(o,site);
+  const ratio=o.capacity>0?clamp(o.progress/o.capacity,0,1):0;
+  const r=o.radius||pc.config?.captureRadius||3;
+
+  // 0. Site Clearance dormant activation perimeter
+  if(site&&!site.cleared&&site.status==='dormant'){
+   const actR=Math.max(r,site.activationRadius||pc.config?.activationRadius||8.5);
+   const sx=Number.isFinite(site.x)?site.x:o.x,sz=Number.isFinite(site.z)?site.z:o.z;
+   const actStyle=(site.kind||o.kind)==='treasure'?'rgba(224, 188, 99, 0.36)':'rgba(229, 107, 111, 0.34)';
+   pushWorldMarkerArc(sx,sz,actR,1.6*scale,actStyle,1,0,Math.PI*2,true,true);
+  }
+
+  // 1. Ground ring fill & perimeter
+  const ringAlpha=o.cleared?.48:o.contested?.95:.85;
+  pushWorldMarkerDisc(o.x,o.z,r,pal.fill,1);
+  pushWorldMarkerArc(o.x,o.z,r,(o.role==='mandatory'?2.8:2.1)*scale,pal.ring,ringAlpha,0,Math.PI*2,!!pal.dashed,false);
+
+  // 2. Contextual progress arc
+  const showProgress=!o.cleared&&o.captureEnabled!==false&&((ratio>0&&ratio<1)||o.contested||o.friendlyPowerEffective>0||o.enemyPowerEffective>0);
+  if(showProgress&&ratio>0){
+   const innerR=r*.90;
+   pushWorldMarkerArc(o.x,o.z,innerR,3.4*scale,o.contested?'#ffd166':'#7cf5d4',.96,-Math.PI/2,ratio*Math.PI*2,false,false);
+  }
+
+  // 3. Depth-tested world-anchored label pill above pylon
+  const yOff=o.role==='mandatory'?2.15:1.78;
+  const label=pointControlObjectiveLabelText(o,site,ratio);
+  const textCol=o.cleared?'#a8e6d8':o.contested?'#ffe596':'#f5ede0';
+  pushWorldMarkerLabel(o.x,yOff,o.z,label,pal.ring,textCol,'#102231',scale,.92,true);
+ }
+}
+
 // Persistent ground rings, dormant activation perimeter, contextual progress arcs, overhead labels, and off-screen indicators.
 function drawPointControlOverlay(scale=1){
  const pc=state?.pointControl;
  if(!pc||!pc.objectives?.length||typeof fxCtx==='undefined')return;
  const pcSurfaceY=(x,z)=>typeof visibleHeight==='function'?visibleHeight(x,z):terrain(x,z);
+ const use3DMarkers=typeof worldMarker3DReady==='function'&&worldMarker3DReady();
  const segments=40;
- for(const o of pc.objectives){
+ if(!use3DMarkers)for(const o of pc.objectives){
   const site=pointControlSiteForPoint(pc,o);
   const pal=pointControlVisualPalette(o,site);
   const ratio=o.capacity>0?clamp(o.progress/o.capacity,0,1):0;
@@ -1786,19 +1842,7 @@ function drawPointControlOverlay(scale=1){
   // 3. Contextual label pill above pylon
   const anchorY=pcSurfaceY(o.x,o.z)+(o.role==='mandatory'?2.15:1.78);
   const at=project(o.x,anchorY,o.z);
-  const pct=Math.round(ratio*100);
-  const parts=[o.role==='mandatory'?`${o.label} ★`:(site?.kind||o.kind)==='treasure'?`${o.label} ◇`:o.label];
-  if(o.cleared)parts.push('CLEARED ✓');
-  else if(o.contested)parts.push(`CONTESTED ${pct}%`);
-  else if(site){
-   const rem=site.remainingDefenders??Math.max(0,(site.assignedEnemyIds?.length||0)-(site.defeatedEnemyIds?.length||0));
-   if(site.status==='dormant')parts.push(`DORMANT · ${rem}F`);
-   else if(o.captureEnabled===false)parts.push(`${rem}F`);
-   else parts.push(`${pct}% · ${rem}F`);
-  }else if(o.friendlyPowerEffective>0)parts.push(`${pct}% · ${o.friendlyPowerEffective}×`);
-  else if(o.enemyPowerEffective>0&&o.progress>0)parts.push(`${pct}% · −1×`);
-  else parts.push(o.owner==='friendly'?'HELD':o.role==='mandatory'?'MAIN':'OPT');
-  const label=parts.join(' · ');
+  const label=pointControlObjectiveLabelText(o,site,ratio);
   fxCtx.save();
   const font=Math.max(10,Math.round(11*scale));
   fxCtx.font=`800 ${font}px system-ui, sans-serif`;

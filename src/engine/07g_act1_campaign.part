@@ -6289,29 +6289,33 @@ function drawCampaignLabel(x,z,yOff,text,color,scale=1){
  fxCtx.restore();
 }
 
-function drawAct1CampaignOverlay(scale=1){
+function syncAct1CampaignWorldMarkers3D(scale=1){
  if(!act1Campaign?.active||!state?.campaignNodeId)return;
  const ctx=act1Campaign.nodeContexts.get(state.campaignNodeId);
  if(!ctx)return;
  const st=evaluateExtractionStatus(net.slot);
- // Extraction inner + expanded rally rings
+ const pushRing=(cx,cz,radius,color,strokeAlpha,fillAlpha,dashed=false)=>{
+  if(fillAlpha>0)pushWorldMarkerDisc(cx,cz,radius,color,fillAlpha);
+  pushWorldMarkerArc(cx,cz,radius,(dashed?1.45:2.0)*scale,color,strokeAlpha,0,Math.PI*2,dashed,dashed&&fillAlpha<=.03);
+ };
+ // Extraction inner + expanded rally rings + world-anchored label
  for(const ex of ctx.extractions){
   const isDeparture=ex.kind==='act-departure';
   const locked=isDeparture&&!act1Campaign.actComplete;
   const activeReady=st.ready&&st.extraction?.id===ex.id;
   const col=locked?'#8a95a6':activeReady?'#6df2a7':isDeparture?'#f5d26b':'#6cd6f5';
-  drawCampaignGroundRing(ex.x,ex.z,ACT1_CAMPAIGN_CONFIG.innerExtractionRadius,col,activeReady?.9:.72,.09,false);
-  drawCampaignGroundRing(ex.x,ex.z,ACT1_CAMPAIGN_CONFIG.rallyExtractionRadius,col,activeReady?.65:.35,.02,true);
+  pushRing(ex.x,ex.z,ACT1_CAMPAIGN_CONFIG.innerExtractionRadius,col,activeReady?.9:.72,.09,false);
+  pushRing(ex.x,ex.z,ACT1_CAMPAIGN_CONFIG.rallyExtractionRadius,col,activeReady?.65:.35,.02,true);
   const tag=locked?`${ex.label} (LOCKED)`:activeReady?`✓ ${ex.label} · READY`:ex.label;
-  drawCampaignLabel(ex.x,ex.z,1.35,tag,col,scale);
+  pushWorldMarkerLabel(ex.x,1.35,ex.z,tag,col,col,'rgba(12,18,28,0.82)',scale,.94,false);
  }
- // Medical & Military camp rings
+ // Medical & Military camp rings + world-anchored labels
  for(const c of ctx.camps){
   const col=c.kind==='medical'?'#6be8a7':'#f0ba67';
   const r=c.kind==='medical'?ACT1_CAMPAIGN_CONFIG.medicalHealRadius:(isCampaignNormalMode()?ACT1_CAMPAIGN_CONFIG.physicalInteractRadius:ACT1_CAMPAIGN_CONFIG.campInteractRadius);
-  drawCampaignGroundRing(c.x,c.z,r,col,.48,.05,true);
+  pushRing(c.x,c.z,r,col,.48,.05,true);
   const milTag=isCampaignNormalMode()&&c.kind==='military'?(isCampaignMilitaryCampUnlocked(ctx.nodeId,net.slot)?`⚔ ${c.label} · Shop`:`⚔ ${c.label} (Unlock)`):`⚔ ${c.label}`;
-  drawCampaignLabel(c.x,c.z,1.05,c.kind==='medical'?`✚ ${c.label}`:milTag,col,scale);
+  pushWorldMarkerLabel(c.x,1.05,c.z,c.kind==='medical'?`✚ ${c.label}`:milTag,col,col,'rgba(12,18,28,0.82)',scale,.94,false);
  }
  // Active 20s Timed Reinforcement Recovery channels
  if(ctx.timedRecoveries?.size){
@@ -6320,18 +6324,67 @@ function drawAct1CampaignOverlay(scale=1){
    const camp=ctx.camps.find(c=>c.id===ch.campId);
    if(!camp)continue;
    const rem=Math.max(0,Math.ceil((ch.duration||20)-(ch.elapsed||0)));
-   drawCampaignGroundRing(camp.x,camp.z,ACT1_CAMPAIGN_CONFIG.campInteractRadius*.78,'#7cf5c4',.88,.1,false);
-   drawCampaignLabel(camp.x,camp.z,1.55+stack*.45,`⏱ RECOVERING P${ch.targetOwner+1} · ${rem}s`,'#7cf5c4',scale);
+   pushRing(camp.x,camp.z,ACT1_CAMPAIGN_CONFIG.campInteractRadius*.78,'#7cf5c4',.88,.1,false);
+   pushWorldMarkerLabel(camp.x,1.55+stack*.45,camp.z,`⏱ RECOVERING P${ch.targetOwner+1} · ${rem}s`,'#7cf5c4','#7cf5c4','rgba(12,18,28,0.84)',scale,.95,false);
    stack++;
   }
  }
- // Uncollected physical treasure & earned objective reward pickups (per-owner visibility in normal mode)
+ // Uncollected physical treasure & earned objective reward pickups
  for(const p of ctx.pickups){
   const entry=act1Campaign.entitlementLedger?.get(p.rewardId);
   const visibleLocal=isCampaignNormalMode()?(!!entry&&!entry.claimedBy.has(net.slot)):!p.collected;
   if(!visibleLocal)continue;
-  drawCampaignGroundRing(p.x,p.z,ACT1_CAMPAIGN_CONFIG.treasurePickupRadius,'#ffd86b',.88,.12,false);
-  drawCampaignLabel(p.x,p.z,1.15,isCampaignNormalMode()?`✦ ${p.title}`:`✦ ${p.title} (COLLECT)`,'#ffe184',scale);
+  pushRing(p.x,p.z,ACT1_CAMPAIGN_CONFIG.treasurePickupRadius,'#ffd86b',.88,.12,false);
+  pushWorldMarkerLabel(p.x,1.15,p.z,isCampaignNormalMode()?`✦ ${p.title}`:`✦ ${p.title} (COLLECT)`,'#ffe184','#ffe184','rgba(12,18,28,0.84)',scale,.95,false);
+ }
+}
+
+function drawAct1CampaignOverlay(scale=1){
+ if(!act1Campaign?.active||!state?.campaignNodeId)return;
+ const ctx=act1Campaign.nodeContexts.get(state.campaignNodeId);
+ if(!ctx)return;
+ const use3DMarkers=typeof worldMarker3DReady==='function'&&worldMarker3DReady();
+ if(!use3DMarkers){
+  const st=evaluateExtractionStatus(net.slot);
+  // Extraction inner + expanded rally rings
+  for(const ex of ctx.extractions){
+   const isDeparture=ex.kind==='act-departure';
+   const locked=isDeparture&&!act1Campaign.actComplete;
+   const activeReady=st.ready&&st.extraction?.id===ex.id;
+   const col=locked?'#8a95a6':activeReady?'#6df2a7':isDeparture?'#f5d26b':'#6cd6f5';
+   drawCampaignGroundRing(ex.x,ex.z,ACT1_CAMPAIGN_CONFIG.innerExtractionRadius,col,activeReady?.9:.72,.09,false);
+   drawCampaignGroundRing(ex.x,ex.z,ACT1_CAMPAIGN_CONFIG.rallyExtractionRadius,col,activeReady?.65:.35,.02,true);
+   const tag=locked?`${ex.label} (LOCKED)`:activeReady?`✓ ${ex.label} · READY`:ex.label;
+   drawCampaignLabel(ex.x,ex.z,1.35,tag,col,scale);
+  }
+  // Medical & Military camp rings
+  for(const c of ctx.camps){
+   const col=c.kind==='medical'?'#6be8a7':'#f0ba67';
+   const r=c.kind==='medical'?ACT1_CAMPAIGN_CONFIG.medicalHealRadius:(isCampaignNormalMode()?ACT1_CAMPAIGN_CONFIG.physicalInteractRadius:ACT1_CAMPAIGN_CONFIG.campInteractRadius);
+   drawCampaignGroundRing(c.x,c.z,r,col,.48,.05,true);
+   const milTag=isCampaignNormalMode()&&c.kind==='military'?(isCampaignMilitaryCampUnlocked(ctx.nodeId,net.slot)?`⚔ ${c.label} · Shop`:`⚔ ${c.label} (Unlock)`):`⚔ ${c.label}`;
+   drawCampaignLabel(c.x,c.z,1.05,c.kind==='medical'?`✚ ${c.label}`:milTag,col,scale);
+  }
+  // Active 20s Timed Reinforcement Recovery channels
+  if(ctx.timedRecoveries?.size){
+   let stack=0;
+   for(const ch of ctx.timedRecoveries.values()){
+    const camp=ctx.camps.find(c=>c.id===ch.campId);
+    if(!camp)continue;
+    const rem=Math.max(0,Math.ceil((ch.duration||20)-(ch.elapsed||0)));
+    drawCampaignGroundRing(camp.x,camp.z,ACT1_CAMPAIGN_CONFIG.campInteractRadius*.78,'#7cf5c4',.88,.1,false);
+    drawCampaignLabel(camp.x,camp.z,1.55+stack*.45,`⏱ RECOVERING P${ch.targetOwner+1} · ${rem}s`,'#7cf5c4',scale);
+    stack++;
+   }
+  }
+  // Uncollected physical treasure & earned objective reward pickups (per-owner visibility in normal mode)
+  for(const p of ctx.pickups){
+   const entry=act1Campaign.entitlementLedger?.get(p.rewardId);
+   const visibleLocal=isCampaignNormalMode()?(!!entry&&!entry.claimedBy.has(net.slot)):!p.collected;
+   if(!visibleLocal)continue;
+   drawCampaignGroundRing(p.x,p.z,ACT1_CAMPAIGN_CONFIG.treasurePickupRadius,'#ffd86b',.88,.12,false);
+   drawCampaignLabel(p.x,p.z,1.15,isCampaignNormalMode()?`✦ ${p.title}`:`✦ ${p.title} (COLLECT)`,'#ffe184',scale);
+  }
  }
  drawAct1EnvDebugOverlay(ctx,scale);
 }
@@ -6467,7 +6520,7 @@ function renderCampaignTopHud(){
    hud.addEventListener?.(ev,stopEvt,{passive:ev==='touchstart'});
   }
  }
- const buildId=(typeof BENCHMARK_BUILD!=='undefined'&&BENCHMARK_BUILD?.buildId)?BENCHMARK_BUILD.buildId:'ENV-INT-01-P03-C01';
+ const buildId=(typeof BENCHMARK_BUILD!=='undefined'&&BENCHMARK_BUILD?.buildId)?BENCHMARK_BUILD.buildId:'ENV-INT-01-P03-C02';
  const pc=state.pointControl;
  const isCrystal=!pc?.objectives?.length||pc.objectiveType==='crystal';
  const objSnap=isCrystal
