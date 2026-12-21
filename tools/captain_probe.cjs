@@ -1,8 +1,8 @@
-// Matched C05 / P01. No changes to the saved artifacts or simulation code.
+// Matched C05 / C02. No changes to the saved artifacts or simulation code.
 const fs=require('fs'),assert=require('node:assert/strict'),{chromium}=require('playwright-core');
 const hash=s=>require('crypto').createHash('sha256').update(s).digest('hex');
-const files=['../p6c5-delivery/Veilwards_P-VIS-02-P06-C05_Solo.html','dist/Veilwards_P-VIS-02-P07-P01-C01_Solo.html'];
-const mode=process.argv[2]||'check',out=process.argv[3]||'../p7lab';
+const files=['../p6c5-delivery/Veilwards_P-VIS-02-P06-C05_Solo.html','dist/Veilwards_P-VIS-02-P07-P01-C02_Solo.html'];
+const mode=process.argv[2]||'check',out=process.argv[3]||'../parlab';
 const source=fs.readFileSync('tools/infantry_review.cjs','utf8');
 const shared=source.slice(source.indexOf('function probe(){'),source.indexOf('async function run(){')).replaceAll('performance.now()','clock()');
 function fixture(){
@@ -22,6 +22,12 @@ function fixture(){
  window.body=(style,socket)=>{
   const d=models.at(-1),m=new THREE.Matrix4(),v=new THREE.Vector3();
   d.profile=style.profile?.id;
+  if(window.matched){
+   d.boots=[1,3].map(i=>{
+    const part=style.parts[i],box=new THREE.Box3().setFromBufferAttribute(part.geometry.attributes.position);
+    return {pivot:part.pivot,size:box.getSize(new THREE.Vector3()).toArray(),sole:part.sole};
+   });
+  }
   d.parts=style.batches.map((b,i)=>{
    const slot=b.count-1;b.getMatrixAt(slot,m);
    pending.push([b,b.geometry,slot,m.toArray()]);
@@ -31,6 +37,7 @@ function fixture(){
     v.fromBufferAttribute(pos,n);
     if(!i&&b.geometry.attributes.region.getX(n)<4){minX=Math.min(minX,v.x);maxX=Math.max(maxX,v.x)}
     v.applyMatrix4(m);
+    if(window.matched&&!i&&b.geometry.attributes.region.getX(n)===4)d.head=Math.max(d.head||0,v.y-d.y);
     low=Math.min(low,v.y-d.y);high=Math.max(high,v.y-d.y);
    }
    return {mesh:b.id,geometry:b.geometry.id,material:b.material.id,slot,hash:fingerprint(b.geometry),matrix:m.toArray(),low,high,width:i?null:(maxX-minX)*Math.hypot(...m.toArray().slice(0,3))};
@@ -140,8 +147,12 @@ function modify(html){
  let s=html.replace('scheduleFrame();\n})();',()=>`(${shared})();(${fixture})();})();`)
  .replace('const sphereInstances=finishDraw();','const sphereInstances=finishDraw();if(window.fast)return;')
  .replace('const infantryStarted=performance.now();','const infantryStarted=clock();').replace('infantryCpu=performance.now()-infantryStarted','infantryCpu=clock()-infantryStarted');
- if(mode==='check'||mode==='quick')s=s.replace('  const phase=(continuousGait','  window.slot=i;const phase=(continuousGait')
+ if(['check','quick','parity'].includes(mode))s=s.replace('  const phase=(continuousGait','  window.slot=i;const phase=(continuousGait')
  .replace(/ (let|const) k=\(hero\?1.00:.515\)\*scale,showcase=/,`
+ if(window.matched&&ordinary&&imported){
+  x=y=z=heading=turnHop=ready=0;motion=window.matched===2?1:0;walkPhase=motion?1.1:0;
+  gesture={swing:motion*.6,draw:motion*.7,cast:motion*.4};
+ }
  window.record({slot:hero||enemy||typeof captain!=='undefined'&&captain?null:window.slot,type,archetype,hero,enemy,ordinary,imported,x,y,z,heading,squadId,motion:Number(motion),draw:gesture?.draw||0,swing:gesture?.swing||0,turnHop,scale,outlineBoost});
  $&`)
  .replace(/(socket=drawInfantry.*;)/,'$1\n  window.body(style,socket);')
@@ -166,8 +177,49 @@ function modify(html){
   const both=(fn,...args)=>Promise.all(pages.map(p=>p.evaluate(([fn,...args])=>JSON.stringify(run[fn](...args)??null),[fn,...args]).then(JSON.parse)));
   const save=()=>fs.writeFileSync(out+'/log/'+mode+'.json',JSON.stringify(data));
   data.templates=await both('stats');
+  if(mode==='parity'){
+   for(const scale of [1,1.06,1.14])for(const pose of [1,2]){
+    const [ref,test]=pages;
+    const captures=[];
+    for(const [page,kind] of [[ref,'reference'],[ref,'mira'],[test,'defaults']]){
+     captures.push(await page.evaluate(([k,scale,pose])=>{
+      run.load(k);run.cmd(scale);window.matched=pose;
+      return run.sample(2).models;
+     },[kind,scale,pose]));
+    }
+    const [units,mira,all]=captures;
+    const followers=all.filter(m=>m.slot!==null);
+    assert.equal(followers.length,20);
+    const local=m=>m.parts.map(({hash,matrix})=>({hash,matrix}));
+    for(const f of followers){
+     const a=(f.type==='healer'?mira:units).find(m=>m.type===f.type&&m.parts&&m.slot!==null);
+     assert(a&&f.parts&&f.props.length);
+     assert.deepEqual(f.boots,a.boots);
+     assert.deepEqual(local(f),local(a));
+     assert.deepEqual(f.props,a.props);
+     assert(f.error<1e-6);
+    }
+    for(const leader of all.filter(m=>m.profile)){
+     assert.deepEqual(leader.boots,followers[0].boots);
+     assert(Math.abs(leader.factor-1.2075*1.1)<1e-6);
+    }
+    console.log(scale,pose,'20 matched',all.map(m=>m.head.toFixed(5)).join(' '));
+    data.rows.push({scale,pose,captures});save();
+   }
+   const p=pages[1];
+   const switches=await p.evaluate(()=>{
+    window.matched=0;run.load('defaults');
+    const e=document.querySelector('#infantryTrain [aria-label="Infantry finish"]');
+    return ['parity-c02','arrival-c01','profiles-p01','lanes-c05','parity-c02'].map(f=>{
+     e.value=f;e.onchange();const {models,pools}=run.sample(1);
+     return [f,models.filter(m=>m.type==='archer'&&m.slot!==null&&m.imported).length,models.filter(m=>m.profile).length,models.length,pools.reduce((n,p)=>n+p[1],0)];
+    })
+   });
+   console.log(switches);data.switches=switches;save();
+   assert.deepEqual(switches.map(s=>s.slice(1)),[[4,5,25,125],[0,5,25,105],[0,5,25,105],[0,0,25,80],[4,5,25,125]]);
+  }
   if(mode==='quick'||mode==='check'){
-   const scenarios={defaults:[['idle',6],['fight',16],['stroke',5],['recover',20],['clear',20],['move',24],...Array.from({length:16},()=>['march',4]),['turn',9],['reverse',40],['stop',26],['slope',5],['tint',1],['flash',1],['settle',16],[1.06,1],[1.14,1]],trio:[['idle',5],['fight',16],['stroke',6],['clear',40],['move',20],['march',42],['turn',9],['reverse',40],['stop',24],['slope',3],['switch',1],['invalid',1]],copies:[['idle',2]],reference:[['idle',2]],soldiers:[['idle',2],['attack',19],['contact',60],[1.06,5],[1.14,5]],mira:[['idle',2],['heal',65]],lone:[['idle',1],['old',2],['prior',2]],backup:[['idle',2],['attack',25]]};
+   const scenarios={defaults:[['idle',6],['fight',16],['stroke',5],['recover',20],['clear',20],['move',24],...Array.from({length:16},()=>['march',4]),['turn',9],['reverse',40],['stop',26],['slope',5],['tint',1],['flash',1],['settle',16],[1.06,1],[1.14,1]],trio:[['idle',5],['fight',16],['stroke',6],['clear',40],['move',20],['march',42],['turn',9],['reverse',40],['stop',24],['slope',3],['switch',1],['invalid',1]],copies:[['idle',2]],reference:[['idle',2]],soldiers:[['idle',2],['attack',19],['contact',60],[1.06,5],[1.14,5]],mira:[['idle',2],['heal',65]],backup:[['idle',2],['attack',25]],lone:[['idle',1],['old',2],['prior',2]]};
    for(const [kind,steps]of Object.entries(scenarios)){
     await both('load',kind);
     for(const [act,n]of steps){
@@ -186,7 +238,12 @@ function modify(html){
      a.models.forEach((d,i)=>{
       const e=c.models[i];
       if(e.profile){assert(d.hero&&d.archetype==='hero'&&!d.enemy);assert(e.error<1e-6)}
-      else assert.deepEqual(stable(d),stable(e));
+      else if(e.archetype==='hero'&&e.slot!==null&&leaders.length&&['vanguard','lancer','archer'].includes(e.type)){
+       for(const k of ['slot','type','squadId','heading','motion','draw','turnHop','x','y','z'])assert.equal(d[k],e[k]);
+       assert(e.imported&&e.parts.length===5&&e.props.length&&e.error<1e-6);
+       assert(Math.abs(Math.min(e.parts[1].low,e.parts[3].low)-e.turnHop)<1e-6);
+       if(e.type==='archer')assert.deepEqual(e.props.map(p=>p.region),['body','string']);
+      }else assert.deepEqual(stable(d),stable(e));
      });
      for(const d of leaders){
       assert(Math.abs(Math.min(d.parts[1].low,d.parts[3].low)-d.turnHop)<1e-6);

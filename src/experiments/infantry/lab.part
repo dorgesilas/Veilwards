@@ -90,9 +90,9 @@ function infantryLineup(mode='idle'){
  notify(spearDrill?'Lancer engagement':bowDrill?'Adjacent Archer detachments':roster?(mode==='mira'?'Mira · warband healing':'Four regiments'):mixed?'Vanguard · Lancer · Archer':'Infantry · Vanguard and Lancer',1.3);
 }
 function bindInfantry(panel){
- panel.innerHTML=`<strong>CAPTAINS · P07 P01 C01</strong>
+ panel.innerHTML=`<strong>CAPTAINS · P07 P01 C02</strong>
  <select aria-label="Soldier model"><option value="original">Original · Procedural</option><option value="c01">C01 · Soldier</option><option value="c02">C02 · Figurine</option><option value="equipped">Equipped Infantry</option></select>
- <label class="infantryScale">Finish<select aria-label="Infantry finish"><option value="arrival-c01">C01 · Captain arrival</option><option value="profiles-p01">P07 P01 · Captains</option><option value="lanes-c05">P06 C05 · Melee lanes</option><option value="spear-c04">P06 C04 · Lancer</option><option value="final-c03">P06 C03 · Soldiers</option><option value="scale-c02">P06 C02 · Soldier scale</option><option value="archer-c01">P06 C01 · Archer carry</option><option value="roster">P06 · Roster</option><option value="silhouette">P05 · Silhouettes</option><option value="compact">C01 · Compact</option><option value="refined">P04 · Refined</option><option value="prior">P03 · Original</option></select></label>
+ <label class="infantryScale">Finish<select aria-label="Infantry finish"><option value="parity-c02">C02 · Warband Soldiers</option><option value="arrival-c01">C01 · Captain arrival</option><option value="profiles-p01">P07 P01 · Captains</option><option value="lanes-c05">P06 C05 · Melee lanes</option><option value="spear-c04">P06 C04 · Lancer</option><option value="final-c03">P06 C03 · Soldiers</option><option value="scale-c02">P06 C02 · Soldier scale</option><option value="archer-c01">P06 C01 · Archer carry</option><option value="roster">P06 · Roster</option><option value="silhouette">P05 · Silhouettes</option><option value="compact">C01 · Compact</option><option value="refined">P04 · Refined</option><option value="prior">P03 · Original</option></select></label>
  <label class="infantryScale">Body scale<select aria-label="Figurine scale"><option value="1.06">106%</option><option value="1.14">114% · Default</option><option value="1.22">122%</option></select></label>
  <div class="infantryKit"><label>Headwear<select aria-label="Headwear"><option value="class">By class</option><option value="none">Off</option><option value="nasal">Nasal</option><option value="brim">Brimmed</option></select></label>
  <label>Tunic<select aria-label="Tunic"><option value="long">Extended</option><option value="short">Original</option></select></label></div>
@@ -125,14 +125,15 @@ function bindInfantry(panel){
   carry.value=vanguardCarry;
   head.value=roundedInfantry?'round':'old';
   spacing.value=compactInfantry?'compact':'old';
-  finish.value=arrivalFinish?'arrival-c01':captainFinish?'profiles-p01':rosterFinish?(archerCorrection?(scaledSoldiers?(finalSoldiers?(formationSpears?(meleeLanes?'lanes-c05':'spear-c04'):'final-c03'):'scale-c02'):'archer-c01'):'roster'):silhouetteFinish?'silhouette':compactFinish?'compact':refinedInfantry?'refined':'prior';
+  finish.value=parityFinish?'parity-c02':arrivalFinish?'arrival-c01':captainFinish?'profiles-p01':rosterFinish?(archerCorrection?(scaledSoldiers?(finalSoldiers?(formationSpears?(meleeLanes?'lanes-c05':'spear-c04'):'final-c03'):'scale-c02'):'archer-c01'):'roster'):silhouetteFinish?'silhouette':compactFinish?'compact':refinedInfantry?'refined':'prior';
   finish.disabled=head.disabled=spacing.disabled=carry.disabled=hat.disabled=hem.disabled=infantryChoice!=='equipped';
   hat.value=infantryHat;hem.value=extendedHem?'long':'short';
  };
  panel.syncInfantry();
  picker.onchange=()=>{selectInfantryModel(picker.value);panel.syncInfantry();};
  finish.onchange=()=>{
-  arrivalFinish=finish.value==='arrival-c01';
+  parityFinish=finish.value==='parity-c02';
+  arrivalFinish=parityFinish||finish.value==='arrival-c01';
   captainFinish=arrivalFinish||finish.value==='profiles-p01';
   meleeLanes=captainFinish||finish.value==='lanes-c05';
   formationSpears=meleeLanes||finish.value==='spear-c04';

@@ -1,6 +1,10 @@
 // Training-only. Local coordinates are +Y up, +Z forward, +X bow side.
 // Arm points are pivot-relative. Axial dimensions use the C05 anatomical unit.
-let captainFinish=true,arrivalFinish=true;
+let captainFinish=true,arrivalFinish=true,parityFinish=true;
+function warbandKit(type,archetype){
+ return parityFinish&&archetype==='hero'&&state.training&&state.phase==='combat'&&
+  infantryChoice==='equipped'&&(legacyInfantry(type)||type==='archer');
+}
 // The formation already carries the last route delta. Retain that root and
 // walk phase. Only the articulated gait weight needs ANIM-01's release.
 const captainStrides=new WeakMap();
@@ -15,10 +19,26 @@ function captainGait(s,t,moving){
  }
  const dt=Math.min(t-stride.time,.06);
  if(dt>0){
+  // walkingVisual advances on the anchor. Only charge the articulated
+  // stride for distance actually displayed during accepted arrival carry.
+  // Consume the balance as the station catches up, including a quick reorder.
+  const off=group?.hero;
+  if(parityFinish&&off&&stride.ox!==undefined){
+   const dx=s.x-stride.x,dz=s.z-stride.z;
+   const shown=Math.hypot(dx+off.x-stride.ox,dz+off.z-stride.oz);
+   if(stride.travelling&&group.warbandRecovery&&moving){
+    stride.balance=Math.max(0,Math.hypot(dx,dz)-shown);
+   }else if(stride.balance){
+    stride.balance=Math.max(0,stride.balance-Math.max(0,shown-(moving?Math.hypot(dx,dz):0)));
+   }
+  }else stride.balance=0;
   stride.localMoving=moving;
   stepOccupationGait(stride,dt);
   stride.time=t;stride.x=s.x;stride.z=s.z;
  }
+ stride.travelling=group?.travelling;
+ stride.ox=group?.hero?.x;stride.oz=group?.hero?.z;
+ if(!stride.gait)stride.balance=0;
  return stride.gait;
 }
 const captainDefaults=Object.freeze({vanguard:'standard',lancer:'standard',archer:'light',knight:'heavy',healer:'light'});

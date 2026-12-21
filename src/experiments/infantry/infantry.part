@@ -89,10 +89,11 @@ function infantryPalette(type,archetype,owner,materials,appearance,flash,robe,tr
  if(!style){style=infantryStyle(matte);infantryStyles.set(key,style);}
  if(style.frame!==infantryFrame){
   style.frame=infantryFrame;
+  const finalKit=archetype==='regiment'||warbandKit(type,archetype);
   style.scaled=scaledSoldiers&&infantryChoice==='equipped'&&
-   (archetype==='regiment'&&rosterRegiment(type)||rosterHealer(type,archetype));
-  style.archerCarry=type==='archer'&&archetype==='regiment'&&correctedArcherCarry();
-  style.compact=compactFinish&&infantryChoice==='equipped'&&archetype==='regiment';
+   (finalKit&&rosterRegiment(type)||rosterHealer(type,archetype));
+  style.archerCarry=type==='archer'&&finalKit&&correctedArcherCarry();
+  style.compact=compactFinish&&infantryChoice==='equipped'&&finalKit;
   const silhouette=style.compact&&silhouetteFinish||rosterHealer(type,archetype);
   style.parts=silhouette?slenderParts:style.compact?compactParts:infantryParts;
   style.torso=infantryChoice==='equipped'?equippedTorso(type,silhouette):infantryParts[0];
