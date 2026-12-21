@@ -1579,22 +1579,32 @@ function buildAndVerifyAuthoredEnv(layout){
 }
 
 const BUILT_BEACHHEAD_ENV=buildAndVerifyAuthoredEnv(AUTHORED_BEACHHEAD_LAYOUT);
-const BUILT_WILDERNESS_A_ENV=buildAndVerifyAuthoredEnv(AUTHORED_WILDERNESS_A_LAYOUT);
-const BUILT_WILDERNESS_B_ENV=buildAndVerifyAuthoredEnv(AUTHORED_WILDERNESS_B_LAYOUT);
-const BUILT_EASTERN_FRONT_ENV=buildAndVerifyAuthoredEnv(AUTHORED_EASTERN_FRONT_LAYOUT);
-const BUILT_AUTHORED_ENVS=Object.freeze({
- beachhead:BUILT_BEACHHEAD_ENV,
- wilderness_a:BUILT_WILDERNESS_A_ENV,
- wilderness_b:BUILT_WILDERNESS_B_ENV,
- eastern_front:BUILT_EASTERN_FRONT_ENV
-});
+const _builtAuthoredEnvCache={beachhead:BUILT_BEACHHEAD_ENV};
+function getBuiltAuthoredEnv(nodeId){
+ if(_builtAuthoredEnvCache[nodeId])return _builtAuthoredEnvCache[nodeId];
+ const layout=AUTHORED_BATTLEFIELD_LAYOUTS[nodeId];
+ if(!layout)return null;
+ const built=buildAndVerifyAuthoredEnv(layout);
+ _builtAuthoredEnvCache[nodeId]=built;
+ return built;
+}
+const BUILT_AUTHORED_ENVS={};
+for(const nodeId of Object.keys(AUTHORED_BATTLEFIELD_LAYOUTS)){
+ Object.defineProperty(BUILT_AUTHORED_ENVS,nodeId,{
+  enumerable:true,
+  configurable:false,
+  get(){return getBuiltAuthoredEnv(nodeId);}
+ });
+}
+Object.seal(BUILT_AUTHORED_ENVS);
 
 // Register dedicated Act I campaign battlefield maps via reusable 07a helper.
+// Beachhead registers eagerly (frozen C02 parity); remaining Act I nodes build & cache on first map lookup.
 if(typeof registerPointControlMap==='function'){
- for(const [nodeId,layout] of Object.entries(AUTHORED_BATTLEFIELD_LAYOUTS)){
-  const built=BUILT_AUTHORED_ENVS[nodeId];
-  if(!built)continue;
-  registerPointControlMap({
+ const _registerAuthoredNodeMap=(nodeId,layout)=>{
+  const built=getBuiltAuthoredEnv(nodeId);
+  if(!built)return null;
+  return registerPointControlMap({
    id:layout.mapId,
    width:built.w,
    height:built.h,
@@ -1606,6 +1616,22 @@ if(typeof registerPointControlMap==='function'){
    envData:built.envData,
    envRevision:layout.revision
   });
+ };
+ _registerAuthoredNodeMap('beachhead',AUTHORED_BEACHHEAD_LAYOUT);
+ for(const [nodeId,layout] of Object.entries(AUTHORED_BATTLEFIELD_LAYOUTS)){
+  if(nodeId==='beachhead')continue;
+  if(typeof POINT_CONTROL_MAPS==='object'&&POINT_CONTROL_MAPS){
+   Object.defineProperty(POINT_CONTROL_MAPS,layout.mapId,{
+    enumerable:true,
+    configurable:true,
+    get(){
+     delete POINT_CONTROL_MAPS[layout.mapId];
+     return _registerAuthoredNodeMap(nodeId,layout);
+    }
+   });
+  }else{
+   _registerAuthoredNodeMap(nodeId,layout);
+  }
  }
  registerPointControlMap({
   id:'act1-wilderness-55x25',
