@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Veilwards · Captain arrival</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;background:#0e1e29;color:#eff5f4;font:16px/1.5 system-ui;max-width:1380px;padding:3vw}header,nav,.line{display:flex;flex-wrap:wrap;gap:10px;align-items:center}header,.line{justify-content:space-between}h1{font:500 clamp(30px,4vw,55px) Georgia;margin:8px 0}small{color:#eec785;letter-spacing:.13em}a{color:#abe6db}button,a{cursor:pointer}button{font:inherit;color:inherit;background:#223e4c;border:1px solid #446372;border-radius:6px;padding:7px 13px}button[aria-pressed=true]{background:#f3d5a3;color:#132936}figure{margin:0;min-width:0}section{display:grid;gap:12px;grid-template-columns:repeat(3,1fr);margin:20px 0}img{display:block;width:100%;border-radius:6px}figcaption{font-size:14px;font-weight:600;margin-bottom:7px}p{color:#bad1da;max-width:80ch}input{width:100%;accent-color:#f3d5a3}footer{border-top:1px solid #365161;margin-top:30px;padding:15px 0}output{font-variant-numeric:tabular-nums} @media(max-width:700px){section{grid-template-columns:1fr 1fr}figure:first-child{order:3}button{font-size:14px}}
+dl{display:grid;grid-template-columns:1fr auto;gap:4px 8px;font-size:clamp(12px,1.25vw,16px);font-variant-numeric:tabular-nums}dd{margin:0;color:#c6eee4}dd.neg{color:#ffac7a}dt{color:#b1c5ce} #controls{padding:16px;background:#162e3b;border-radius:8px}input{margin:15px 0} @media(max-width:600px){dl{grid-template-columns:1fr}dd{margin-bottom:3px}}</style>
+<header><small>VEILWARDS &nbsp; / &nbsp; P07 · P01 · C01</small><a href="./">Play the candidate</a></header>
+<h1>Kael’s last step</h1>
+<p>The route ends at frame 120. Watch the spear tip and the front foot as the torso settles. Frame 121 shows the largest difference. Tap any view to enlarge it.</p>
+<nav><button data-mode="over">Overhead</button><button data-mode="rts">Gameplay</button><button data-mode="defaults-field">Warbands</button><button data-mode="reference-field">Regiments</button><button data-mode="archer-wren">Wren</button></nav>
+<section id="views"></section>
+<div id="controls"><div class="line"><button id="prev">← Back</button><output id="count"></output><button id="next">Next →</button></div>
+<input type="range" min="118" max="123" value="121" id="tick" aria-label="Simulation frame"></div>
+<p id="note"></p>
+<footer><a href="https://github.com/dorgesilas/Veilwards/tree/delivery/p-vis-02-p07-p01-c01/verification">Verification and raw traces</a></footer>
+<script>
+const steps={"c05": {"118": [0.00528, 0.00528, 0.0053], "119": [0.00485, 0.00485, 0.00486], "120": [0.00331, 0.00331, 0.00363], "121": [0.00298, 0.00298, 0.02041], "122": [0.00268, 0.00268, 0.00268], "123": [0.00241, 0.00241, 0.00241]}, "p01": {"118": [0.00528, 0.00528, 0.00509, 0.00657], "119": [0.00485, 0.00485, 0.00468, 0.00595], "120": [0.00331, 0.00331, 0.00271, 0.00788], "121": [0.00298, -0.00462, 0.03886, 0.05893], "122": [0.00268, 0.00268, 0.00268, 0.00268], "123": [0.00241, 0.00241, 0.00241, 0.00241]}, "c01": {"118": [0.00528, 0.00528, 0.00509, 0.00657], "119": [0.00485, 0.00485, 0.00468, 0.00595], "120": [0.00331, 0.00331, 0.00271, 0.00788], "121": [0.00298, 0.00197, 0.00263, 0.01048], "122": [0.00268, 0.00167, 0.00306, 0.0102], "123": [0.00241, 0.0014, 0.00347, 0.00993]}};
+let mode='over';
+const tick=document.querySelector('#tick');
+function show(){
+ document.querySelector('h1').textContent=({'defaults-field':'The five study groups','reference-field':'Regiment reference','archer-wren':'Wren and her Archers'})[mode]||'Kael’s last step';
+ document.querySelector('header+h1+p').hidden=!['over','rts'].includes(mode);
+ const movement=['over','rts'].includes(mode),i=+tick.value;
+ document.querySelectorAll('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.mode===mode));
+ document.querySelector('#controls').hidden=!movement;
+ document.querySelector('#count').textContent='Frame '+i+' · '+(i===120?'arrival':(i>120?'+':'')+(i-120)+(Math.abs(i-120)===1?' tick':' ticks'));
+ document.querySelector('#views').innerHTML=['c05','p01','c01'].map((v,n)=>{
+ const url='views/'+mode+'-'+v+(movement?'-'+i:'')+'.png';
+ const name=['C05 · Procedural leader','P01 · Original profile','C01 · Gait correction'][n];
+ const stats=movement?'<dl>'+['Root forward','Torso forward','Spear mount','Foot'].map((label,j)=>{
+ const val=steps[v][i][j];
+ return '<dt>'+label+'</dt><dd class="'+(val<0?'neg':'')+'">'+(val===undefined?'—':(val>0&&j<2?'+':'')+val.toFixed(5))+'</dd>';
+ }).join('')+'</dl>':'';
+ return '<figure><figcaption>'+name+'</figcaption><a href="'+url+'"><img src="'+url+'" alt="'+name+'"></a>'+stats+'</figure>';
+ }).join('');
+ document.querySelector('#note').textContent=movement?'Each step is 1/60 second. Values show world units since the previous frame. Negative means backward. Spear and foot use 3D travel. C05 has no comparable articulated foot. The three builds use the same root and heading. P01 releases all gait weight on frame 121. C01 releases it across eight ticks.':mode==='archer-wren'?'Wren is the middle figure. P01 and C01 use the Light body, a provisional helmet and the rigid bow. The four surrounding Archers retain their procedural models.':mode==='reference-field'?'The four frozen Regiment classes retain their C05 appearance. Each Regiment has two detachments.':'From left to right, Bran, Kael, Wren, a second Bran wearing Knight gear in the profile builds, and Mira. The second Bran has Vanguard gameplay.';
+}
+document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{mode=b.dataset.mode;show()});
+tick.oninput=show;document.querySelector('#prev').onclick=()=>{tick.stepDown();show()};document.querySelector('#next').onclick=()=>{tick.stepUp();show()};show();
+</script></html>
