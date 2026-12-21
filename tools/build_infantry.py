@@ -77,9 +77,22 @@ def build(directory):
            '\nfunction figurePaint(color){')
     # Only the lab opts in. Reuse the planner's normal fallback, movement and
     # recovery. A finish switch invalidates an active goal even at a fixed target.
+    change('function occupationGoal(s,m,profile,target,rear,side,aggression,claimed,hero,nearby){',
+           'function occupationGoal(s,m,profile,target,rear,side,aggression,claimed,hero,nearby,cs=1,sn=0){')
+    change('occupationGoal(s,m,m.profile,aim,rear,side,aggression,claimed,hero,nearby);',
+           'occupationGoal(s,m,m.profile,aim,rear,side,aggression,claimed,hero,nearby,cs,sn);')
     change(' const sideOffset=regiment&&profile.rear?side:lateral;',
-           ''' const sideOffset=regiment&&profile.rear?
-  (!m.isBackup&&useMeleeLanes(s)?meleeLane(lateral):side):lateral;''')
+           ''' const lanes=regiment&&profile.rear&&!m.isBackup&&useMeleeLanes(s);
+ const sideOffset=lanes?meleeLane(lateral):regiment&&profile.rear?side:lateral;''')
+    change(' if(profile===occupationProfiles.healer){dx*=.45;dz*=.45;}',
+           ''' if(lanes){
+  // Diagonal advances can carry a whole lane into the adjacent detachment.
+  // Keep the planned endpoint inside the formation before testing clearance.
+  const across=(x+dx)*cs-(z+dz)*sn;
+  const trim=across-Math.max(-.38,Math.min(.38,across));
+  dx-=trim*cs;dz+=trim*sn;
+ }
+ if(profile===occupationProfiles.healer){dx*=.45;dz*=.45;}''')
     change('  }else if(remap||slotsChanged||settle||changedTarget||group.aggression',
            '''  }else if(remap||slotsChanged||settle||changedTarget||
     target&&lanePlans.has(group)!==useMeleeLanes(s)||group.aggression''')

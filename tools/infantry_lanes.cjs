@@ -17,6 +17,12 @@ for(const type of ['vanguard','knight','lancer']){
   assert(Math.abs(m.goalZ-.627)<1e-10);
  }
 }
+// A diagonal shared target used to send the left rear station into its neighbor.
+for(const sign of [-1,1]){
+ const m={home:{x:sign*.41,z:-.34}};
+ ctx.occupationGoal({type:'knight',archetype:'regiment',x:0,z:0},m,{rear:.31,reach:.25},{x:sign,z:1},true,0,.7,[],null,[]);
+ assert(Math.abs(m.goalX-sign*.38)<1e-10&&m.goalZ>m.home.z);
+}
 assert.equal(goal('archer',0,.31).goalX,.31*.7);
 assert.equal(goal('lancer',0,.31,true).goalX,.31*.7);
 assert.equal(goal('vanguard',0,.31,false,'hero').goalX,0);
