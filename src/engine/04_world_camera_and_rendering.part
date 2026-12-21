@@ -667,7 +667,7 @@ function terrainViewOpacity(x,z){return occluderOpacity.get(`${x},${z}`)??1}
 const ENV_DEFAULT_SKY='#273847';
 const ENV_PRESENTATION_SPECS=Object.freeze({
  'beachhead-env-p05-v01':Object.freeze({
-  palette:'vale',season:'spring',sky:'#395363',ground:'#a0aa79',
+  palette:'vale',season:'spring',sky:'#395363',ground:'#a0aa79',coastalSandRoadBlend:true,turf:null,
   patches:Object.freeze([
    ['#929e71','M15 -1H42V22H28Q35 16 28 14T26 4Q20 4 15 -1'],
    ['#849469','M26 -1H42V6Q33 8 29 4Z M42 11Q31 13 29 22H42Z'],
@@ -691,6 +691,90 @@ const ENV_PRESENTATION_SPECS=Object.freeze({
    [14,2.4,[34,35],[33,36],[32,36],[33,35]],
    [18,1.94,[19,21],[18,22],[21,22]],
    [15,1.6,[5,6],[4,7],[5,7]]
+  ])
+ }),
+ 'wilderness-w01-env-v01':Object.freeze({
+  palette:'heath',season:'summer',sky:'#243b40',ground:'#849565',coastalSandRoadBlend:false,
+  turf:Object.freeze(['#829062','#72865d']),
+  patches:Object.freeze([
+   ['#73895d','M-1 -1H56V26H-1Z'],
+   ['#647c59','M-1 -1H19Q21 5 14 10L10 9Q3 6 -1 14Z M29 -1H56V10Q49 6 43 12T34 8Z M-1 16Q13 10 20 22T41 18Q54 13 56 21V26H-1Z'],
+   ['#829561','M-1 14C12 6 14 12 19 6S31 4 35 8S41 16 56 9L56 16Q45 20 34 17T21 20Q16 12 -1 18Z'],
+   ['#96a16c','M14 12C21 10 19 6 27 6S33 11 39 13Q33 14 30 18Q23 21 20 15Z'],
+   ['#8e9d6c','M39 15Q46 11 52 11T50 16Q45 18 39 15']
+  ]),
+  roads:Object.freeze([
+   ['dirt',1.1,[-1,15],[6,17,5,10,11,11],[17,13,16,9,22,10],[28,11,26,15,33,14],[39,13,39,17,45,14],[50,11,49,13,56,11]],
+   ['dirt',.86,[17,10.2],[21,9,18,5,23,5],[29,5,28,9,32,9],[36,9,34,4,39,4],[45,3,45,10,49,13]],
+   ['dirt',.8,[17,10.7],[14,15,17,19,21,18],[28,16,29,23,36,22],[41,21,40,17,44,14.5]],
+   ['dirt',.7,[8,11.6],[12,8,10,5,12,-2]],
+   ['dirt',.69,[6,13],[8,18,8,21,14,21],[18,21,16,18,18,17]]
+  ]),
+  cliffs:Object.freeze([
+   [0,2.52,[0,10],[0,9],[0,9],[0,8],[0,7],[0,6],[0,4],[0,3],[0,2],[0,1]],
+   [0,3.18,[13,19],[13,19],[14,18],[14,17],[14,17],[13,17],[13,17],[14,17],[15,16]],
+   [0,2.47,[22,35],[23,34],[29,34],[30,34],[30,33],[31,32]],
+   [0,2.92,[41,54],[42,54],[44,54],[45,54],[46,54],[48,54],[48,54],[50,54],[52,54],[53,54]],
+   [7,3.08,[39,42],[38,43],[38,43],[39,42],[40,41]],
+   [14,2.6,[12,13],[11,14],[10,14],[11,14],[12,13]],
+   [15,2.16,[0,2],[0,3],[0,4],[0,5],[0,5],[0,6],[0,8],[0,10],[0,11],[0,12]],
+   [20,2.8,[20,23],[18,24],[17,25],[16,27],[16,29]],
+   [18,2.25,[33,34],[33,36]],
+   [17,2.94,[52,54],[49,54],[46,54],[45,54],[44,54],[42,54],[40,54],[38,54]],
+   [24,2.28,[33,35]]
+  ])
+ }),
+ 'wilderness-w02-env-v01':Object.freeze({
+  palette:'slate',season:'summer',sky:'#334755',ground:'#899364',coastalSandRoadBlend:false,turf:null,
+  patches:Object.freeze([
+   ['#6e825e','M-1 -1H56V11Q42 6 30 10T-1 7Z M-1 14Q10 21 22 18T56 14V26H-1Z'],
+   ['#a3a172','M7 11Q8 2 15 1T27 8L22 14Z M31 8Q39 -5 46 5L50 13L40 15Z'],
+   ['#96a36c','M17 13Q29 5 36 11T38 19Q29 16 21 20Z M2 11Q7 7 11 14L18 16Q13 20 6 17Z'],
+   ['#778655','M22 21L31 16L43 22L37 26H20Z']
+  ]),
+  roads:Object.freeze([
+   ['dirt',1.22,[-1,11],[5,11,6,16,13,16.5],[21,17,21,12,27,12],[34,11,34,18,40,18],[49,19,47,11,56,11]],
+   ['dirt',.94,[5,12.8],[9,5,13,4,17,5],[23,6,22,8,27,8],[36,8,35,4,40,5],[47,5,46,10,50,12]],
+   ['dirt',.74,[27,8],[25,11,29,13,27,16],[23,22,28,23,32,21],[36,20,36,18,40,18]],
+   ['dirt',.69,[13,16.5],[10,18,14,21,15,25]]
+  ]),
+  cliffs:Object.freeze([
+   [0,3.68,[0,15],[0,13],[0,10],[0,7],[0,5],[0,4],[0,3],[0,2],[0,1]],
+   [0,4.43,[19,36],[20,35],[21,34],[23,32],[24,30],[27,29]],
+   [0,4.15,[40,54],[41,54],[44,54],[48,54],[49,54],[50,54],[50,54],[51,54],[53,54]],
+   [8,4.8,[12,15],[11,17],[10,18],[9,19],[10,19],[12,18],[13,16]],
+   [9,5.09,[39,41],[37,43],[37,44],[37,45],[37,45],[38,44],[39,43],[41,42]],
+   [15,2.52,[0,1],[0,3],[0,4],[0,5],[0,6],[0,8],[0,9],[0,10],[0,11],[0,13]],
+   [19,3.44,[17,19],[16,20],[16,21],[16,22],[17,24],[17,25]],
+   [18,2.82,[30,32],[29,31],[30,31]],
+   [22,3.1,[36,39],[32,42],[28,43]],
+   [15,2.96,[53,54],[51,54],[50,54],[49,54],[48,54],[48,54],[47,54],[47,54],[46,54],[46,54]]
+  ])
+ }),
+ 'eastern-front-env-p05-v01':Object.freeze({
+  palette:'slate',season:'autumn',sky:'#323d4b',ground:'#a3a377',coastalSandRoadBlend:false,turf:null,
+  patches:Object.freeze([
+   ['#929467','M-1 7Q9 9 19 3T33 8L51 13V-1H-1Z M-1 18Q13 14 22 19T43 17L51 18V26H-1Z'],
+   ['#858e65','M29 2Q36 7 48 5L51 6V-1H26Z M-1 17Q9 16 14 25H-1Z M26 24Q31 17 40 20T51 18V26H26Z'],
+   ['#b2a979','M-1 8L8 9L7 12H-1Z M11 15L17 16L16 18L10 17Z M21 4H27V7H20Z M22 19L27 18L28 24H22Z'],
+   ['#a89f73','M35 8H51V17H35Z M12 9L19 9V11H12Z']
+  ]),
+  roads:Object.freeze([
+   ['dirt',1,[1,2],[10,4,6,12,14,12]],
+   ['dirt',.97,[12,12],[19,13,14,20,22,20],[29,20,25,16,32,16],[34,16,35,15,35,13]],
+   ['dirt',.9,[15,12],[19,10,16,5,21,5],[29,5,27,8,32,8],[34,8,34,11,34,12]],
+   ['stone',1.54,[-1,13],[8,13,8,12,14,12],[52,12]],
+   ['stone',1.11,[42,-2],[42,26]],
+   ['stone',1.05,[42,19.6],[40,20,38,19,38,17],[38,16.4,40,16.4,42,16.4]]
+  ]),
+  cliffs:Object.freeze([
+   [1,2.52,[3,5],[2,6],[2,5],[3,4]],
+   [5,1.95,[12,15],[11,15],[12,14]],
+   [0,2.44,[21,24],[20,24],[21,22]],
+   [2,2.9,[33,36],[32,36],[33,35]],
+   [19,2.93,[31,33],[29,34],[30,34],[31,32]],
+   [18,2.16,[6,8],[5,9],[6,9]],
+   [21,2.38,[44,47],[44,48],[46,47]]
   ])
  })
 });
@@ -925,7 +1009,7 @@ function envBakeRoads(g,roads,texels,isBeach){
  g.putImageData(base,0,0);
 }
 // Exact P05 outcrop.part faceted coastal cliff geometry.
-function envBuildOutcrop(cells,tri,rises){
+function envBuildOutcrop(cells,tri,rises,turf=null){
  const columns=new Map();
  const wave=(x,z,s)=>Math.sin(17.31*x+4.71*z+s)*.61+Math.sin(5.7*z-2.33*x+s*3)*.39;
  const light=new THREE.Vector3(-.46,.76,-.42).normalize();
@@ -988,7 +1072,7 @@ function envBuildOutcrop(cells,tri,rises){
   const center=[x,heights[z][x],z];
   function cap(a,b){
    const c=wave(a[0][0],a[0][2],4);
-   face(center,b[4],a[4],c>.25?'#aaa995':'#a1a38e',.97+.051*c);
+   face(center,b[4],a[4],turf?turf[+(c<=.25)]:c>.25?'#aaa995':'#a1a38e',.97+.051*c);
   }
   for(const [k,[dx,dz]] of directions.entries()){
    const corner=ring[k];
@@ -1129,6 +1213,35 @@ function envFieldKit(){
  part('footing','ruins','',run(.8),()=>{block(0,0,0,.8,.183,.26,base);block(-.13,.183,0,.54,level===2?.108:.115,.23,stone);if(level)block(.26,.183,0,.21,.064,.2,stone);if(level===2)block(-.217,.298-.022,0,.19,.022,.25,cap);});
  part('broken-post','ruins','',{base:[0,0,0]},()=>{block(0,0,0,.57,.22,.57,base);prism([[-.18,.22],[.18,.22],[.18,.73],[-.18,1.05]],0,.36,stone);if(level)block(0,.25,0,.451,.088,.45,cap);if(level===2)block(-.132,.57,0,.13,.16,.369,cap);});
  part('fall','ruins','',{base:[0,0,0]},()=>{block(-.16,0,.03,.52,.305,.46,stone,.67,.04,-.07);block(.21,0,-.1,.36,.209,.41,base,.64,-.06,.018);block(.18,0,.226,.26,.161,.21,cap,.74);if(level)block(-.034,.191,.075,.244,.103,.23,cap,.75,.04);if(level===2)block(-.28,0,.263,.17,.094,.098,stone,.49);},'debris');
+ for(const wood of [true,false]){
+  const mat=wood?oak:stone;
+  part(wood?'plank':'span','bridges','',run(1,.48),()=>{
+   block(0,.343,0,1,.073,1.14,wood?beam:base);
+   const count=wood?[3,5,7][level]:[1,2,3][level];
+   for(let i=0;i<count;i++)block((i+.5)/count-.5,.416,0,1/count-.01,.064,1.14,mat);
+   for(const s of [-1,1]){
+    if(wood)block(0,.7,s*.54,1,.081,.076,beam);
+    else block(0,.48,s*.54,1,.238,.091,cap);
+    if(!wood)for(const j of [-1,1])prism([[j*.495,.12],[j*.495,.345],[j*.21,.345]],s*.43,.17,stone);
+    if(level===2)block(0,.35,s*.533,.99,.052,.076,wood?oak:cap);
+   }
+   for(const s of [-1,1])block(s*.455,0,0,.09,.343,1,wood?beam:base);
+  },'deck, no traversal');
+  part(wood?'timber-bent':'abutment','bridges','',stack(.84),()=>{
+   for(const s of [-1,1]){
+    block(0,0,s*.54,.15,level?.76:.84,.15,wood?beam:stone);
+    if(level)block(0,.76,s*.54,.15,.08,.15,wood?oak:cap);
+   }
+   block(0,.239,0,.18,.104,1.205,mat);
+   if(level===2)block(0,.16,0,.16,.079,1.15,wood?beam:base);
+  },'support');
+  part(wood?'timber-end':'stone-end','bridges','',{deck:[-.39,.48,0],ground:[.39,0,0]},()=>{
+   prism([[-.39,0],[.39,0],[.39,.044],[-.39,.48]],0,1.14,mat);
+   for(const s of [-1,1])prism([[-.385,.43],[.385,0],[.385,.12],[-.385,.55]],s*.54,.092,wood?beam:cap);
+   if(level)for(const x of [-.23,0,.23])block(x,.24-.56*x,0,.055,.046,1.04,wood?beam:base);
+   if(level===2)block(.338,0,0,.071,.084,1.025,mat);
+  },'approach');
+ }
  envKitCache={palettes,catalog,tiers};
  return envKitCache;
 }
@@ -1162,7 +1275,7 @@ function envBuildPresentation(envData,spec){
  g.scale(texels,texels);g.translate(.5,.5);
  g.fillStyle=spec.ground;g.fillRect(-1,-1,w+2,h+2);
  for(const [color,path] of spec.patches){g.fillStyle=color;g.fill(new Path2D(path));}
- envBakeRoads(g,spec.roads,texels,envData.id==='beachhead-env-p05-v01');
+ envBakeRoads(g,spec.roads,texels,!!spec.coastalSandRoadBlend);
  const mapTex=new THREE.CanvasTexture(mapCanvas);
  mapTex.colorSpace=THREE.SRGBColorSpace;
  mapTex.anisotropy=Math.min(4,renderer?.capabilities?.getMaxAnisotropy?.()||1);
@@ -1174,7 +1287,7 @@ function envBuildPresentation(envData,spec){
  receiver.receiveShadow=true;receiver.renderOrder=6;receiver.visible=!!shadowsEnabled;
  root.add(ground,receiver);
 
- // 2. Edge skirt + faceted coastal cliff outcrops (one mesh per crag for local occlusion fade)
+ // 2. Edge skirt + faceted cliff outcrops (one mesh per crag for local occlusion fade)
  const stoneMat=new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide});
  const rocks=[];
  function buildRockGeo(cells,edge){
@@ -1194,7 +1307,7 @@ function envBuildPresentation(envData,spec){
    const profile=(x,z)=>{const sy=envSurfaceHeight(x,z,rises);return [[x,-1.2,z],[x,sy-.23,z],[x,sy-.08,z],[x,sy,z]];};
    for(let i=1;i<xs.length;i++){join(profile(xs[i-1],-.5),profile(xs[i],-.5),0);join(profile(xs[i],h-.5),profile(xs[i-1],h-.5),2);}
    for(let j=1;j<zs.length;j++){join(profile(w-.5,zs[j-1]),profile(w-.5,zs[j]),1);join(profile(-.5,zs[j]),profile(-.5,zs[j-1]),3);}
-  }else envBuildOutcrop(cells,tri,rises);
+  }else envBuildOutcrop(cells,tri,rises,spec.turf||null);
   const geo=new THREE.BufferGeometry();
   geo.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));
   geo.setAttribute('color',new THREE.Float32BufferAttribute(paint,3));

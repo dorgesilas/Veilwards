@@ -1,0 +1,236 @@
+{
+  "nodeId": "wilderness_b",
+  "layoutId": "wilderness-w02-env-v01",
+  "mapId": "act1-wilderness-b-w02-55x25",
+  "revision": 1,
+  "schemaVersion": 1,
+  "provenance": {
+    "p05Commit": "0485a5b9f54d8ce12fb2b5ace47968ce9bed8d30",
+    "v01Commit": "7c519aec9fb9e0bd3cfa339c1d411c99e2c886ca",
+    "fieldsBlob": "8f717f12984db62c7a266a82232a57ee83f067f7",
+    "wildernessBlob": "6461d55e1c25f1b08c1df34dcaa0483dedfb922c",
+    "assembliesBlob": "650044cef20463a9fe87edb8bd0a3ed59605ae98",
+    "kitBlob": "72b585b0de5cc0e5638bbaf7c7d602350da92f99",
+    "footprintsBlob": "ec8bed14833a63622be211f2dec19b1560e618b6",
+    "natureBlob": "e77f5c11ebccb96f24df912092afbf2f43ce738a",
+    "variantId": "W02",
+    "natureSeed": 12
+  },
+  "normalizedConvention": {
+    "formula": "p = (x + 0.5) / 55",
+    "advancement": {
+      "axis": "x",
+      "sign": 1,
+      "label": "west-to-east"
+    },
+    "bounds": {
+      "width": 55,
+      "height": 25,
+      "minX": -0.5,
+      "maxX": 54.5,
+      "minZ": -0.5,
+      "maxZ": 24.5
+    },
+    "first10PctX": [
+      -0.5,
+      5
+    ],
+    "first20PctX": [
+      -0.5,
+      10.5
+    ],
+    "final20PctX": [
+      43.5,
+      54.5
+    ]
+  },
+  "naturalPropOverrides": [],
+  "placements": [
+    {
+      "id": "initial-deployment",
+      "role": "Initial Deployment (first 10%)",
+      "oldCoord": "(7, 12) [arrival staging]",
+      "newCoord": "16 slots in x∈[1..3], z∈[8..14] (anchor (3, 11))",
+      "regionCompliance": "First 10% strip x∈[-0.5, 5] (full footprint r=0.533 contained)",
+      "changed": true,
+      "reason": "Authored 16 clear dry-land slots in x in [1..3] strictly inside first 10% (x <= 5.0) along western valley entry."
+    },
+    {
+      "id": "wlb-start-flag",
+      "role": "Starting Flag (first 20%)",
+      "oldCoord": "(4, 12)",
+      "newCoord": "(6, 11)",
+      "regionCompliance": "First 20% band p=11.82% <= 20%; reconnect clear=60",
+      "changed": true,
+      "reason": "Shifted to (6, 11) inside first 20% (11.82%) on open west basin road with 60 clear reconnect tiles."
+    },
+    {
+      "id": "wlb-med",
+      "role": "Starting Medical Camp (first 20%) (Trail Aid Camp)",
+      "oldCoord": "(7, 15)",
+      "newCoord": "(7, 14)",
+      "regionCompliance": "First 20% p=13.64%; r=3.8 clear=37 tiles",
+      "changed": true,
+      "reason": "Shifted 1 tile north to (7, 14) on entry trail north of Trail shelter ruin (37 clear heal tiles, first 20%)."
+    },
+    {
+      "id": "wlb-mil",
+      "role": "Forward Military Camp (Forward Supply Post)",
+      "oldCoord": "(25, 12)",
+      "newCoord": "(27, 12)",
+      "regionCompliance": "Interior forward p=50.00%; r=3.8 clear=45 tiles",
+      "changed": true,
+      "reason": "Shifted 2 tiles east to (27, 12) at the central highland crossroads (45 clear tiles), preserving Forward Supply Post role (D03)."
+    },
+    {
+      "id": "wlb-west-extract",
+      "role": "Extraction (return · West Trail → Beachhead)",
+      "oldCoord": "(4, 12) [staging (7, 12)]",
+      "newCoord": "(6, 11) [staging (8, 14)]",
+      "regionCompliance": "First 20% p=11.82% <= 20%; inner=13, rally=80, stagingClear=51",
+      "changed": true,
+      "reason": "Placed at (6, 11) (first 20%, > 2.4 from deploy) with arrival staging at (8, 14) (51 clear tiles outside inner ring)."
+    },
+    {
+      "id": "wlb-east-extract",
+      "role": "Extraction (forward · East Trail → Eastern Front)",
+      "oldCoord": "(50, 12) [staging (47, 12)]",
+      "newCoord": "(50, 11) [staging (47, 15)]",
+      "regionCompliance": "Final 20% p=91.82% >= 80%; inner=13, rally=72, stagingClear=51",
+      "changed": true,
+      "reason": "Shifted 1 tile north to (50, 11) (final 20%, 91.82%) on east exit road with return staging at (47, 15) (51 clear tiles)."
+    },
+    {
+      "id": "wlb-crossing",
+      "role": "Mandatory Objective (Woodland Crossing)",
+      "oldCoord": "(40, 12)",
+      "newCoord": "(40, 18)",
+      "regionCompliance": "p=73.64%; r=3 clear=26 tiles",
+      "changed": true,
+      "reason": "Old (40, 12) lay inside W02 eastern crag cliff; authored at (40, 18) on the south highway junction with 26 open capture tiles."
+    },
+    {
+      "id": "wlb-crossing-defenders",
+      "role": "Objective Defenders (brute, wisp, wisp, swift)",
+      "oldCoord": "(40, 11), (41, 12), (39, 13), (41, 13)",
+      "newCoord": "(40, 17), (41, 18), (39, 19), (41, 19)",
+      "regionCompliance": "Connected dry land, linked to wlb-crossing (4 units)",
+      "changed": true,
+      "reason": "Repositioned with wlb-crossing on clear dry land preserving counts, types, and roles."
+    },
+    {
+      "id": "wlb-raider-camp",
+      "role": "Optional Site (clearance · Raider Camp (Opt))",
+      "oldCoord": "(20, 4)",
+      "newCoord": "(21, 5)",
+      "regionCompliance": "Off-route landmark p=39.09%; r=2.2 clear=13 tiles",
+      "changed": true,
+      "reason": "Authored at (21, 5) on the north highland shelf road east of Signal crag, reachable via continuous ramps (13 open tiles)."
+    },
+    {
+      "id": "wlb-raider-camp-defenders",
+      "role": "Site Defenders (swift, swift, wisp)",
+      "oldCoord": "(19, 4), (21, 4), (20, 5)",
+      "newCoord": "(20, 5), (22, 5), (21, 6)",
+      "regionCompliance": "Connected dry land, linked to wlb-raider-camp (3 units)",
+      "changed": true,
+      "reason": "Repositioned with wlb-raider-camp preserving formation triangle and difficulty."
+    },
+    {
+      "id": "wlb-hollow-stash",
+      "role": "Optional Site (treasure · Hollow Stash (Opt))",
+      "oldCoord": "(29, 21)",
+      "newCoord": "(27, 19)",
+      "regionCompliance": "Off-route landmark p=50.00%; r=2.2 clear=12 tiles",
+      "changed": true,
+      "reason": "Authored at (27, 19) in the south basin beside Old kiln (12 open pickup tiles, off main route, zero deco overlap)."
+    },
+    {
+      "id": "wlb-hollow-stash-defenders",
+      "role": "Site Defenders (brute, wisp, wisp)",
+      "oldCoord": "(29, 20), (28, 21), (30, 21)",
+      "newCoord": "(27, 18), (26, 19), (28, 19)",
+      "regionCompliance": "Connected dry land, linked to wlb-hollow-stash (3 units)",
+      "changed": true,
+      "reason": "Repositioned with wlb-hollow-stash preserving formation triangle and difficulty."
+    }
+  ],
+  "validation": {
+    "ok": true,
+    "layoutId": "wilderness-w02-env-v01",
+    "mapId": "act1-wilderness-b-w02-55x25",
+    "blocking": [],
+    "warnings": [],
+    "metrics": {
+      "dimensions": {
+        "w": 55,
+        "h": 25
+      },
+      "cliffCount": 530,
+      "waterCount": 0,
+      "solidNodeCount": 39,
+      "pocketCount": 4,
+      "connectedOpenCount": 806,
+      "solidShapeCount": 61,
+      "trunkCount": 38,
+      "boulderCount": 12,
+      "archBoxCount": 11,
+      "deploymentSlots": 16,
+      "reconnectClear": 60,
+      "camps": {
+        "wlb-med": {
+          "p": 0.13636363636363635,
+          "role": "starting",
+          "pathLen": 5,
+          "totalConnected": 41,
+          "clearForBody": 37
+        },
+        "wlb-mil": {
+          "p": 0.5,
+          "role": "forward",
+          "pathLen": 25,
+          "totalConnected": 45,
+          "clearForBody": 45
+        }
+      },
+      "extractions": {
+        "wlb-west-extract": {
+          "p": 0.11818181818181818,
+          "kind": "return",
+          "pathLen": 4,
+          "innerClear": 13,
+          "rallyClear": 80,
+          "returnStagingClear": 51
+        },
+        "wlb-east-extract": {
+          "p": 0.9181818181818182,
+          "kind": "forward",
+          "pathLen": 48,
+          "innerClear": 13,
+          "rallyClear": 72,
+          "returnStagingClear": 51
+        }
+      },
+      "objectives": {
+        "wlb-crossing": {
+          "pathLen": 38,
+          "totalConnected": 26,
+          "clearForBody": 26
+        }
+      },
+      "sites": {
+        "wlb-raider-camp": {
+          "pathLen": 19,
+          "totalConnected": 13,
+          "clearForBody": 13
+        },
+        "wlb-hollow-stash": {
+          "pathLen": 25,
+          "totalConnected": 12,
+          "clearForBody": 12
+        }
+      },
+      "gates": []
+    }
+  }
+}

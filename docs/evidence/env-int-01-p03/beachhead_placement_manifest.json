@@ -1,0 +1,241 @@
+{
+  "nodeId": "beachhead",
+  "layoutId": "beachhead-env-p05-v01",
+  "mapId": "act1-beachhead-41x21",
+  "revision": 1,
+  "schemaVersion": 1,
+  "provenance": {
+    "p05Commit": "0485a5b9f54d8ce12fb2b5ace47968ce9bed8d30",
+    "v01Commit": "7c519aec9fb9e0bd3cfa339c1d411c99e2c886ca",
+    "fieldsBlob": "8f717f12984db62c7a266a82232a57ee83f067f7",
+    "assembliesBlob": "650044cef20463a9fe87edb8bd0a3ed59605ae98",
+    "kitBlob": "72b585b0de5cc0e5638bbaf7c7d602350da92f99",
+    "footprintsBlob": "ec8bed14833a63622be211f2dec19b1560e618b6",
+    "natureBlob": "e77f5c11ebccb96f24df912092afbf2f43ce738a",
+    "natureSeed": 12
+  },
+  "normalizedConvention": {
+    "formula": "p = (x + 0.5) / 41",
+    "advancement": {
+      "axis": "x",
+      "sign": 1,
+      "label": "west-to-east"
+    },
+    "bounds": {
+      "width": 41,
+      "height": 21,
+      "minX": -0.5,
+      "maxX": 40.5,
+      "minZ": -0.5,
+      "maxZ": 20.5
+    },
+    "first10PctX": [
+      -0.5,
+      3.6
+    ],
+    "first20PctX": [
+      -0.5,
+      7.7
+    ],
+    "final20PctX": [
+      32.3,
+      40.5
+    ]
+  },
+  "naturalPropOverrides": [],
+  "placements": [
+    {
+      "id": "initial-deployment",
+      "role": "Initial Deployment (first 10%)",
+      "oldCoord": "(7, 10) [normal staging] / (4, 10) [direct]",
+      "newCoord": "16 slots in x∈[1..2], z∈[6..13] (anchor (2, 10))",
+      "regionCompliance": "First 10% strip x∈[-0.5, 3.6] (full footprint r=0.533 contained)",
+      "changed": true,
+      "reason": "Frozen P02-C02: first-10% strip (x in [1,2], z in [6..13]) with full 4P regiment footprint capacity and zero t=0 camp popups."
+    },
+    {
+      "id": "bh-start-flag",
+      "role": "Starting Flag (first 20%)",
+      "oldCoord": "(4, 10)",
+      "newCoord": "(6, 10)",
+      "regionCompliance": "First 20% band p=15.85% <= 20%; reconnect clear=67",
+      "changed": true,
+      "reason": "Frozen P02-C02: aligned with Landing Camp on open coastal road (> 2.4 tiles from deploy)."
+    },
+    {
+      "id": "bh-med",
+      "role": "Starting Medical Camp (first 20%) (Field Aid Tent)",
+      "oldCoord": "(6, 7)",
+      "newCoord": "(6, 7)",
+      "regionCompliance": "First 20% p=15.85%; r=3.8 clear=42 tiles",
+      "changed": false,
+      "reason": "Frozen P02-C02: untouched legacy point on clear dry beach."
+    },
+    {
+      "id": "bh-mil",
+      "role": "Starting Military Camp (first 20%) (Landing Camp)",
+      "oldCoord": "(4, 10)",
+      "newCoord": "(6, 10)",
+      "regionCompliance": "First 20% p=15.85%; r=3.8 clear=45 tiles",
+      "changed": true,
+      "reason": "Frozen P02-C02: shifted 2 tiles east to keep > 2.4 physicalInteractRadius clearance from deployment."
+    },
+    {
+      "id": "bh-west-extract",
+      "role": "Extraction (hub · Landing Extraction)",
+      "oldCoord": "(4, 10) [staging (7, 10)]",
+      "newCoord": "(6, 10) [staging (6, 10)]",
+      "regionCompliance": "First 20% p=15.85% <= 20%; inner=13, rally=92",
+      "changed": true,
+      "reason": "Frozen P02-C02: co-located with Landing Camp / starting flag with 32+ body reconnect capacity."
+    },
+    {
+      "id": "bh-east-extract",
+      "role": "Extraction (forward · East Trail → Wilderness)",
+      "oldCoord": "(37, 10) [staging (34, 10)]",
+      "newCoord": "(35, 11) [staging (32, 11)]",
+      "regionCompliance": "Final 20% p=86.59% >= 80%; inner=13, rally=79, stagingClear=67",
+      "changed": true,
+      "reason": "Frozen P02-C02: moved west of Inland marker gate jamb to open stone-road courtyard; return staging at (32,11)."
+    },
+    {
+      "id": "bh-ridge",
+      "role": "Mandatory Objective (Landing Ridge)",
+      "oldCoord": "(21, 10)",
+      "newCoord": "(21, 10)",
+      "regionCompliance": "p=52.44%; r=3 clear=29 tiles",
+      "changed": false,
+      "reason": "Frozen P02-C02: untouched legacy point along main inland road."
+    },
+    {
+      "id": "bh-ridge-defenders",
+      "role": "Objective Defenders (wisp, wisp, swift)",
+      "oldCoord": "(21, 9), (22, 10), (21, 11)",
+      "newCoord": "(21, 9), (22, 10), (21, 11)",
+      "regionCompliance": "Connected dry land, linked to bh-ridge (3 units)",
+      "changed": false,
+      "reason": "Untouched defender coordinates."
+    },
+    {
+      "id": "bh-cache",
+      "role": "Optional Site (treasure · Sunken Cache (Opt))",
+      "oldCoord": "(28, 17)",
+      "newCoord": "(27, 16)",
+      "regionCompliance": "Off-route landmark p=67.07%; r=2.2 clear=13 tiles",
+      "changed": true,
+      "reason": "Frozen P02-C02: shifted (-1,-1) to clear decorative stone cluster without prop relocation."
+    },
+    {
+      "id": "bh-cache-defenders",
+      "role": "Site Defenders (wisp, wisp, brute)",
+      "oldCoord": "(27, 17), (29, 17), (28, 16)",
+      "newCoord": "(26, 16), (28, 16), (27, 15)",
+      "regionCompliance": "Connected dry land, linked to bh-cache (3 units)",
+      "changed": true,
+      "reason": "Repositioned with bh-cache preserving formation triangle and difficulty."
+    }
+  ],
+  "validation": {
+    "ok": true,
+    "layoutId": "beachhead-env-p05-v01",
+    "mapId": "act1-beachhead-41x21",
+    "blocking": [],
+    "warnings": [
+      {
+        "severity": "warning",
+        "code": "NARROW_GATE_CHOKE",
+        "layoutId": "beachhead-env-p05-v01",
+        "mapId": "act1-beachhead-41x21",
+        "elementId": "Inland marker",
+        "coord": {
+          "x": 36.8,
+          "z": 11
+        },
+        "constraint": "tactical-corridor-note",
+        "detail": "Gate 'Inland marker' is a single-lane tactical opening (passable; jambs solid).",
+        "evidence": {
+          "gx": 37,
+          "gz": 11
+        }
+      }
+    ],
+    "metrics": {
+      "dimensions": {
+        "w": 41,
+        "h": 21
+      },
+      "cliffCount": 77,
+      "waterCount": 0,
+      "solidNodeCount": 20,
+      "pocketCount": 1,
+      "connectedOpenCount": 764,
+      "solidShapeCount": 37,
+      "trunkCount": 13,
+      "boulderCount": 3,
+      "archBoxCount": 21,
+      "deploymentSlots": 16,
+      "reconnectClear": 67,
+      "camps": {
+        "bh-med": {
+          "p": 0.15853658536585366,
+          "role": "starting",
+          "pathLen": 5,
+          "totalConnected": 42,
+          "clearForBody": 42
+        },
+        "bh-mil": {
+          "p": 0.15853658536585366,
+          "role": "starting",
+          "pathLen": 5,
+          "totalConnected": 45,
+          "clearForBody": 45
+        }
+      },
+      "extractions": {
+        "bh-west-extract": {
+          "p": 0.15853658536585366,
+          "kind": "hub",
+          "pathLen": 5,
+          "innerClear": 13,
+          "rallyClear": 92
+        },
+        "bh-east-extract": {
+          "p": 0.8658536585365854,
+          "kind": "forward",
+          "pathLen": 34,
+          "innerClear": 13,
+          "rallyClear": 79,
+          "returnStagingClear": 67
+        }
+      },
+      "objectives": {
+        "bh-ridge": {
+          "pathLen": 20,
+          "totalConnected": 29,
+          "clearForBody": 29
+        }
+      },
+      "sites": {
+        "bh-cache": {
+          "pathLen": 26,
+          "totalConnected": 13,
+          "clearForBody": 13
+        }
+      },
+      "gates": [
+        {
+          "label": "Inland marker",
+          "center": {
+            "x": 36.8,
+            "z": 11
+          },
+          "centerClear": true,
+          "directSegmentClear": true,
+          "passesThroughOpening": true,
+          "jambsSolid": true,
+          "throughPathLen": 4
+        }
+      ]
+    }
+  }
+}
