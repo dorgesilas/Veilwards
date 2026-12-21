@@ -574,8 +574,175 @@ const AUTHORED_BEACHHEAD_LAYOUT=Object.freeze({
  ])
 });
 
+// Authoritative ENV-01-V01 W01 (Woodland Crossing) geometry resolved from pinned fields.js + wilderness.js (frozen source, never edited in place).
+const ENV_WILDERNESS_W01_FIELD_DEF=(()=>{
+ const wall=(label,x,z,angle,length,kind='intact',scale=.82,rise=0)=>Object.freeze({label,x,z,angle,type:'wall',kind,scale,length,rise});
+ const tower=(label,x,z,floors,kind='watch',scale=.79,angle=0)=>Object.freeze({label,x,z,angle,type:'tower',kind,scale,floors});
+ const gate=(label,x,z,angle,kind,scale=.8,wide=1)=>Object.freeze({label,x,z,angle,type:'gate',kind,scale,wide});
+ const bridge=(label,x,z,angle,length,kind='timber',scale=.84)=>Object.freeze({label,x,z,angle,type:'bridge',kind,scale,length});
+ const ruin=(label,x,z,angle,kind='shell',scale=.84)=>Object.freeze({label,x,z,angle,type:'ruin',kind,scale});
+ return Object.freeze({
+  id:'wilderness-w01-env-v01',
+  title:'Woodland Crossing',
+  w:55,h:25,
+  natureSeed:12,
+  bodyMargin:ENV_STATIC_BODY_MARGIN,
+  connectivitySeed:Object.freeze({x:3,z:13}),
+  coastalWaterBand:null,
+  waterCells:Object.freeze([]),
+  rises:Object.freeze([Object.freeze(['x',7,12,.55]),Object.freeze(['x',19,24,-.42]),Object.freeze(['x',32,38,.61]),Object.freeze(['z',17,21,.32])]),
+  cliffs:Object.freeze([
+   [0,2.52,[0,10],[0,9],[0,9],[0,8],[0,7],[0,6],[0,4],[0,3],[0,2],[0,1]],
+   [0,3.18,[13,19],[13,19],[14,18],[14,17],[14,17],[13,17],[13,17],[14,17],[15,16]],
+   [0,2.47,[22,35],[23,34],[29,34],[30,34],[30,33],[31,32]],
+   [0,2.92,[41,54],[42,54],[44,54],[45,54],[46,54],[48,54],[48,54],[50,54],[52,54],[53,54]],
+   [7,3.08,[39,42],[38,43],[38,43],[39,42],[40,41]],
+   [14,2.6,[12,13],[11,14],[10,14],[11,14],[12,13]],
+   [15,2.16,[0,2],[0,3],[0,4],[0,5],[0,5],[0,6],[0,8],[0,10],[0,11],[0,12]],
+   [20,2.8,[20,23],[18,24],[17,25],[16,27],[16,29]],
+   [18,2.25,[33,34],[33,36]],
+   [17,2.94,[52,54],[49,54],[46,54],[45,54],[44,54],[42,54],[40,54],[38,54]],
+   [24,2.28,[33,35]]
+  ]),
+  sites:Object.freeze([
+   gate('Hollow arch',24.2,5,-83,'simple',1.06),
+   ruin('Lost cloister',21.86,3.32,-12,'shell',.91),
+   wall('Abbey remnants',24.25,3.6,8,4,'broken',.83),
+   tower('Abandoned keep',27.9,3.1,1,'fortified',.83,-18),
+   ruin('Mossy footing',26.8,5.64,25,'fall',.9),
+   ruin('Woodcutter’s yard',7.4,17.1,34,'shell',.92),
+   gate('Fallen pillars',40.7,17.8,38,'broken',.82),
+   wall('South wall',40.1,18.53,205,3,'broken',.78),
+   bridge('Timber walk',46,13.27,31,2,'timber',.59)
+  ]),
+  trees:Object.freeze([
+   [2,2,.9,5],[6,4,.87,4],[3,8,1.02,6],[8,7.5,.81,4],[8,1,.8,4],
+   [14,6,.94,4],[15,8,.69,2],[16,2,1.11,6],[19,3,.84,4],[23,1,.7,3],
+   [28,1,.86,5],[31,5,.87,4],[33,2,1,6],[40,1,.78,4],
+   [39,9,1,5],[41.3,9.4,.82,3],[45,7,.75,5],[46,2,.87,4],[50,3,1.1,6],[52,8,.81,5],
+   [2,12,.78,3],[3,18,.94,5],[2,22,.83,4],[6,22,1,6],[10,20,.91,5],[12,15,.89,4],
+   [14,17,.74,2],[14,22,1.07,6],[18,21,.95,4],[21,22,.85,3],[25,22.7,.72,4],
+   [29,18.4,.76,3],[30,23,.8,3],[34.6,19.4,.8,4],[36.3,18.9,.72,2],[37,23,.85,4],
+   [42,22,1.07,6],[46,19,.9,4],[49.4,22,.98,5],[52,18,.89,5],[52,15,.74,3],
+   [36,7,.65,2],[22,16.8,.68,2],[11,4,.64,1],
+   [2,6,.88,5],[2,19,1,5],[6,21,.87,4],[17,1,.9,4],[50,1,1,5],[50,6,.91,5],[52,21,1,5],[32,3,.91,5],[19,23,1,5]
+  ]),
+  stones:Object.freeze([
+   [2,5,.9],[6,5,1],[9,6,.78],[11,16,.88],[13,15,.93],[14,7,1.1],[16,6,.89],[16,9,.64],
+   [19,4,.8],[23,2,.83],[27,2,.67],[32,6,.95],[34,5,.67],[38,9,.76],[40,10,1],[43,1,.93],
+   [43,8,.78],[47,7,.87],[50,5,.8],[52,9,.56],[52,21,.78],[47,20,1.1],[46,18,.72],[41,20,.74],
+   [36,18,.91],[33,18,.64],[29,18,.57],[25,21,.54],[22,22,1],[18,20,.7],[8,21,.93],[4,18,1],[2,11,.81]
+  ]),
+  scrub:Object.freeze([
+   [5,10],[7,13],[11,9],[14,12.8],[17,8],[18,16],[20,6],[23,6],[28,6],[30,8],[35,11],[37,12],
+   [38,17],[41,12],[44,11],[47,16],[52,14],[10,18],[16,20],[26,19],[31,18],[43,21],[33,7]
+  ])
+ });
+})();
+
+// Authored Wilderness A layout (V01 W01 Woodland Crossing, 55x25, west->east).
+// Normalized depth: p(x, z) = (x + 0.5) / 55.
+// First 10%: x in [-0.5, 5.0]; First 20%: x in [-0.5, 10.5]; Final 20%: x in [43.5, 54.5].
+const AUTHORED_WILDERNESS_A_LAYOUT=Object.freeze({
+ schemaVersion:AUTHORED_LAYOUT_SCHEMA_VERSION,
+ layoutId:'wilderness-w01-env-v01',
+ mapId:'act1-wilderness-a-w01-55x25',
+ nodeId:'wilderness_a',
+ revision:1,
+ provenance:Object.freeze({
+  p05Commit:'0485a5b9f54d8ce12fb2b5ace47968ce9bed8d30',
+  v01Commit:'7c519aec9fb9e0bd3cfa339c1d411c99e2c886ca',
+  fieldsBlob:'8f717f12984db62c7a266a82232a57ee83f067f7',
+  wildernessBlob:'6461d55e1c25f1b08c1df34dcaa0483dedfb922c',
+  assembliesBlob:'650044cef20463a9fe87edb8bd0a3ed59605ae98',
+  kitBlob:'72b585b0de5cc0e5638bbaf7c7d602350da92f99',
+  footprintsBlob:'ec8bed14833a63622be211f2dec19b1560e618b6',
+  natureBlob:'e77f5c11ebccb96f24df912092afbf2f43ce738a',
+  variantId:'W01',
+  natureSeed:12
+ }),
+ bounds:Object.freeze({width:55,height:25,minX:-0.5,maxX:54.5,minZ:-0.5,maxZ:24.5}),
+ advancement:Object.freeze({axis:'x',sign:1,label:'west-to-east'}),
+ bands:Object.freeze({initialDeploymentMaxP:0.10,startingFacilitiesMaxP:0.20,forwardExtractionMinP:0.80}),
+ field:ENV_WILDERNESS_W01_FIELD_DEF,
+ naturalPropOverrides:Object.freeze([]),
+ deployment:Object.freeze({
+  anchor:Object.freeze({x:3,z:13}),
+  slots:Object.freeze([
+   Object.freeze({id:'wla-deploy-p1-a',ownerSlot:0,detachment:0,x:4,z:12}),
+   Object.freeze({id:'wla-deploy-p1-b',ownerSlot:0,detachment:1,x:3,z:13}),
+   Object.freeze({id:'wla-deploy-p2-a',ownerSlot:1,detachment:0,x:4,z:10}),
+   Object.freeze({id:'wla-deploy-p2-b',ownerSlot:1,detachment:1,x:3,z:10}),
+   Object.freeze({id:'wla-deploy-p3-a',ownerSlot:2,detachment:0,x:4,z:14}),
+   Object.freeze({id:'wla-deploy-p3-b',ownerSlot:2,detachment:1,x:3,z:14}),
+   Object.freeze({id:'wla-deploy-p4-a',ownerSlot:3,detachment:0,x:2,z:10}),
+   Object.freeze({id:'wla-deploy-p4-b',ownerSlot:3,detachment:1,x:1,z:10}),
+   Object.freeze({id:'wla-deploy-ex-1',x:4,z:11}),
+   Object.freeze({id:'wla-deploy-ex-2',x:3,z:11}),
+   Object.freeze({id:'wla-deploy-ex-3',x:4,z:13}),
+   Object.freeze({id:'wla-deploy-ex-4',x:2,z:13}),
+   Object.freeze({id:'wla-deploy-ex-5',x:4,z:15}),
+   Object.freeze({id:'wla-deploy-ex-6',x:3,z:15}),
+   Object.freeze({id:'wla-deploy-ex-7',x:2,z:14}),
+   Object.freeze({id:'wla-deploy-ex-8',x:1,z:14})
+  ])
+ }),
+ facilities:Object.freeze({
+  startingFlag:Object.freeze({id:'wla-start-flag',x:7,z:12}),
+  camps:Object.freeze([
+   Object.freeze({id:'wla-med',kind:'medical',role:'starting',label:'Trail Aid Camp',x:7,z:14,radius:ACT1_CAMPAIGN_CONFIG.medicalHealRadius}),
+   Object.freeze({id:'wla-mil',kind:'military',role:'forward',label:'Forward Supply Post',x:25,z:12,radius:ACT1_CAMPAIGN_CONFIG.campInteractRadius,physicalRadius:ACT1_CAMPAIGN_CONFIG.physicalInteractRadius})
+  ])
+ }),
+ extractions:Object.freeze([
+  Object.freeze({id:'wla-west-extract',label:'West Trail → Beachhead',x:7,z:12,stagingPos:Object.freeze({x:10,z:12}),kind:'return',innerRadius:ACT1_CAMPAIGN_CONFIG.innerExtractionRadius,rallyRadius:ACT1_CAMPAIGN_CONFIG.rallyExtractionRadius,links:Object.freeze(['beachhead'])}),
+  Object.freeze({id:'wla-east-extract',label:'East Trail → Eastern Front',x:50,z:12,stagingPos:Object.freeze({x:46,z:12}),kind:'forward',innerRadius:ACT1_CAMPAIGN_CONFIG.innerExtractionRadius,rallyRadius:ACT1_CAMPAIGN_CONFIG.rallyExtractionRadius,links:Object.freeze(['eastern_front'])})
+ ]),
+ recovery:Object.freeze({
+  reconnectAnchor:Object.freeze({x:7,z:12}),
+  returnStagingAnchor:Object.freeze({x:46,z:12})
+ }),
+ objectives:Object.freeze([
+  Object.freeze({
+   id:'wla-crossing',label:'W',name:'Woodland Crossing',x:40,z:14,role:'mandatory',required:true,
+   capacity:22,radius:3,activationRadius:6,rewardId:'act1:wilderness_a:crossing',
+   defenders:Object.freeze([
+    Object.freeze({key:'wla-cross-1',kind:'brute',x:40,z:13,pcRole:'defender',pcObjectiveId:'wla-crossing'}),
+    Object.freeze({key:'wla-cross-2',kind:'wisp',x:41,z:14,pcRole:'defender',pcObjectiveId:'wla-crossing'}),
+    Object.freeze({key:'wla-cross-3',kind:'wisp',x:39,z:15,pcRole:'defender',pcObjectiveId:'wla-crossing'}),
+    Object.freeze({key:'wla-cross-4',kind:'swift',x:41,z:15,pcRole:'defender',pcObjectiveId:'wla-crossing'})
+   ])
+  })
+ ]),
+ sites:Object.freeze([
+  Object.freeze({
+   id:'wla-raider-camp',objectiveId:'wla-raider-camp',label:'C1',name:'Raider Camp (Opt)',
+   x:21,z:5,required:false,kind:'clearance',completionMode:'eliminate-only',
+   detectionRadius:6,pursuitLimit:9,pickupRadius:ACT1_CAMPAIGN_CONFIG.treasurePickupRadius,
+   rewardId:'act1:wilderness_a:raider-camp',
+   defenders:Object.freeze([
+    Object.freeze({key:'wla-rc-1',kind:'swift',x:20,z:5}),
+    Object.freeze({key:'wla-rc-2',kind:'swift',x:22,z:5}),
+    Object.freeze({key:'wla-rc-3',kind:'wisp',x:21,z:6})
+   ])
+  }),
+  Object.freeze({
+   id:'wla-hollow-stash',objectiveId:'wla-hollow-stash',label:'T',name:'Hollow Stash (Opt)',
+   x:31,z:21,required:false,kind:'treasure',completionMode:'eliminate-only',
+   detectionRadius:6,pursuitLimit:9,pickupRadius:ACT1_CAMPAIGN_CONFIG.treasurePickupRadius,
+   rewardId:'act1:wilderness_a:hollow-stash',
+   defenders:Object.freeze([
+    Object.freeze({key:'wla-hs-1',kind:'brute',x:31,z:20}),
+    Object.freeze({key:'wla-hs-2',kind:'wisp',x:30,z:21}),
+    Object.freeze({key:'wla-hs-3',kind:'wisp',x:32,z:21})
+   ])
+  })
+ ])
+});
+
 const AUTHORED_BATTLEFIELD_LAYOUTS=Object.freeze({
- beachhead:AUTHORED_BEACHHEAD_LAYOUT
+ beachhead:AUTHORED_BEACHHEAD_LAYOUT,
+ wilderness_a:AUTHORED_WILDERNESS_A_LAYOUT
 });
 
 function envNormalizedDepth(layout,x,z){
@@ -993,7 +1160,9 @@ function validateAuthoredBattlefieldLayout(layout,options=null){
   const throughPath=findStaticPath({x:ax,z:az},{x:bx,z:bz});
   const centerClear=!envFootprints.hit(s.x,s.z,s.x,s.z);
   const directSegmentClear=!envFootprints.hit(s.x-dirX*1.25,s.z-dirZ*1.25,s.x+dirX*1.25,s.z+dirZ*1.25);
-  const passesThroughOpening=!!throughPath&&throughPath.length<=5&&throughPath.some(pt=>Math.hypot(pt.x-s.x,pt.z-s.z)<=1.05);
+  const isDiagonalGate=Math.abs(dirX)>=0.25&&Math.abs(dirZ)>=0.25;
+  const stepsNearCenter=!!throughPath&&throughPath.some(pt=>Math.hypot(pt.x-s.x,pt.z-s.z)<=1.05);
+  const passesThroughOpening=!!throughPath&&throughPath.length<=5&&(stepsNearCenter||(isDiagonalGate&&isConnectedTile(gx,gz)&&directSegmentClear));
   const jambOff=(s.wide?0.995:0.77)*(s.scale||1);
   const jambPos=envFootprints.hit(s.x+perpX*jambOff,s.z+perpZ*jambOff);
   const jambNeg=envFootprints.hit(s.x-perpX*jambOff,s.z-perpZ*jambOff);
@@ -1066,29 +1235,43 @@ function validateAllAuthoredBattlefieldLayouts(layoutsMap=AUTHORED_BATTLEFIELD_L
  return {ok:blocking.length===0,nodeCount:entries.length,blocking,reports};
 }
 
-const BUILT_BEACHHEAD_ENV=buildAuthoredEnvMap(AUTHORED_BEACHHEAD_LAYOUT.field,{
- connectivitySeed:AUTHORED_BEACHHEAD_LAYOUT.deployment.anchor,
- naturalPropOverrides:AUTHORED_BEACHHEAD_LAYOUT.naturalPropOverrides
-});
-// Lightweight startup integrity check (no runtime placement search).
-if(BUILT_BEACHHEAD_ENV.w!==41||BUILT_BEACHHEAD_ENV.h!==21||!BUILT_BEACHHEAD_ENV.envFootprints.connected.has(AUTHORED_BEACHHEAD_LAYOUT.deployment.anchor.z*41+AUTHORED_BEACHHEAD_LAYOUT.deployment.anchor.x)){
- throw Error('Beachhead authored environment integrity check failed.');
+function buildAndVerifyAuthoredEnv(layout){
+ const built=buildAuthoredEnvMap(layout.field,{
+  connectivitySeed:layout.deployment.anchor,
+  naturalPropOverrides:layout.naturalPropOverrides
+ });
+ const ax=Math.round(layout.deployment.anchor.x),az=Math.round(layout.deployment.anchor.z);
+ if(built.w!==layout.bounds.width||built.h!==layout.bounds.height||!built.envFootprints.connected.has(az*built.w+ax)){
+  throw Error(`${layout.nodeId||layout.layoutId} authored environment integrity check failed.`);
+ }
+ return built;
 }
+
+const BUILT_BEACHHEAD_ENV=buildAndVerifyAuthoredEnv(AUTHORED_BEACHHEAD_LAYOUT);
+const BUILT_WILDERNESS_A_ENV=buildAndVerifyAuthoredEnv(AUTHORED_WILDERNESS_A_LAYOUT);
+const BUILT_AUTHORED_ENVS=Object.freeze({
+ beachhead:BUILT_BEACHHEAD_ENV,
+ wilderness_a:BUILT_WILDERNESS_A_ENV
+});
 
 // Register dedicated Act I campaign battlefield maps via reusable 07a helper.
 if(typeof registerPointControlMap==='function'){
- registerPointControlMap({
-  id:'act1-beachhead-41x21',
-  width:BUILT_BEACHHEAD_ENV.w,
-  height:BUILT_BEACHHEAD_ENV.h,
-  crystalTile:{...AUTHORED_BEACHHEAD_LAYOUT.facilities.startingFlag},
-  obstacles:BUILT_BEACHHEAD_ENV.cliffs,
-  heights:BUILT_BEACHHEAD_ENV.heights,
-  waterCells:BUILT_BEACHHEAD_ENV.waterCells,
-  envFootprints:BUILT_BEACHHEAD_ENV.envFootprints,
-  envData:BUILT_BEACHHEAD_ENV.envData,
-  envRevision:AUTHORED_BEACHHEAD_LAYOUT.revision
- });
+ for(const [nodeId,layout] of Object.entries(AUTHORED_BATTLEFIELD_LAYOUTS)){
+  const built=BUILT_AUTHORED_ENVS[nodeId];
+  if(!built)continue;
+  registerPointControlMap({
+   id:layout.mapId,
+   width:built.w,
+   height:built.h,
+   crystalTile:{...layout.facilities.startingFlag},
+   obstacles:built.cliffs,
+   heights:built.heights,
+   waterCells:built.waterCells,
+   envFootprints:built.envFootprints,
+   envData:built.envData,
+   envRevision:layout.revision
+  });
+ }
  registerPointControlMap({
   id:'act1-wilderness-55x25',
   width:55,
@@ -1167,7 +1350,52 @@ const ACT1_TREASURE_REWARDS=Object.freeze({
 });
 
 function buildWildernessNodeSpec(opts){
- const {nodeId,name,subtitle,prefix,row,lootPreview,raiderRewardId,stashRewardId}=opts;
+ const {nodeId,name,subtitle,prefix,row,lootPreview,raiderRewardId,stashRewardId,authoredLayout=null}=opts;
+ if(authoredLayout){
+  return Object.freeze({
+   nodeId,
+   name,
+   subtitle,
+   template:'wilderness',
+   mapId:authoredLayout.mapId,
+   layoutId:authoredLayout.layoutId,
+   authoredLayout,
+   stageIndex:2,
+   graphPos:Object.freeze({col:1,row}),
+   unlockCondition:'beachhead:route-choice',
+   routeChoiceEligible:true,
+   outgoingRoutes:Object.freeze([
+    Object.freeze({nodeId:'eastern_front',slot:'center',directionLabel:'FORWARD'})
+   ]),
+   lootPreview,
+   defaultArrival:{...(authoredLayout.extractions[0]?.stagingPos||authoredLayout.deployment.anchor)},
+   extractions:Object.freeze(authoredLayout.extractions.map(e=>Object.freeze({
+    id:e.id,label:e.label,x:e.x,z:e.z,stagingPos:{...e.stagingPos},kind:e.kind,links:[...e.links]
+   }))),
+   camps:Object.freeze(authoredLayout.facilities.camps.map(c=>Object.freeze({
+    id:c.id,kind:c.kind,role:c.role||'starting',label:c.label,x:c.x,z:c.z
+   }))),
+   battlefieldSpec:Object.freeze({
+    id:`act1-${nodeId}`,
+    title:`Act I — ${name}`,
+    mapId:authoredLayout.mapId,
+    crystalTile:{...authoredLayout.facilities.startingFlag},
+    mode:'mixed',
+    autoEndOnComplete:false,
+    config:{captureRadius:3,mandatoryCapacity:22,friendlyCap:3,enemyCaptureRate:1,activationRadius:6,pursuitLimit:9,dormancyDelay:2},
+    objectives:authoredLayout.objectives.map(o=>({
+     id:o.id,label:o.label,name:o.name,x:o.x,z:o.z,role:o.role,required:o.required,capacity:o.capacity,radius:o.radius,rewardId:o.rewardId
+    })),
+    enemies:authoredLayout.objectives.flatMap(o=>o.defenders.map(d=>({...d}))),
+    sites:authoredLayout.sites.map(s=>({
+     id:s.id,objectiveId:s.objectiveId,label:s.label,name:s.name,
+     x:s.x,z:s.z,required:s.required,kind:s.kind,completionMode:s.completionMode,
+     detectionRadius:s.detectionRadius,pursuitLimit:s.pursuitLimit,rewardId:s.rewardId,
+     defenders:s.defenders.map(d=>({...d}))
+    }))
+   })
+  });
+ }
  return Object.freeze({
   nodeId,
   name,
@@ -1285,6 +1513,7 @@ const ACT1_NODE_SPECS=Object.freeze({
   subtitle:'Briarwood Ridge · ATK / HP',
   prefix:'wla',
   row:0,
+  authoredLayout:AUTHORED_WILDERNESS_A_LAYOUT,
   raiderRewardId:'act1:wilderness_a:raider-camp',
   stashRewardId:'act1:wilderness_a:hollow-stash',
   lootPreview:Object.freeze({
