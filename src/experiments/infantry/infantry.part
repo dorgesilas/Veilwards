@@ -3,6 +3,19 @@ const infantryLab=()=>state?.training||state?.phase==='showcase';
 const infantryModels={c01:__SOLDIER_DATA__,c02:__FIGURINE_DATA__};
 const infantryKit=__KIT_DATA__;
 let refinedInfantry=true;
+// C05 reuses the assigned station projection, even when depth sorting
+// puts a different member in the middle of the attack row.
+let meleeLanes=true;
+const lanePlans=new WeakSet();
+function useMeleeLanes(s){
+ return meleeLanes&&formationSpears&&infantryEnabled&&infantryChoice==='equipped'&&
+  infantryLab()&&s.archetype==='regiment'&&
+  (s.type==='vanguard'||s.type==='lancer'||s.type==='knight');
+}
+function meleeLane(lateral){
+ // The planner applies reaction strength, travel cap and safety tests next.
+ return lateral*.8;
+}
 let formationSpears=true,finalSoldiers=true,scaledSoldiers=true,smallSoldierScale=1;
 const soldierEquipmentScale=1.10;
 let infantryChoice='equipped',figurineScale=1.14,infantryHat='class',extendedHem=true;

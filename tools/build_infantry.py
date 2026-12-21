@@ -1,4 +1,4 @@
-"""Assemble an isolated offline P06-C04 with the pinned renderer used by the visual labs."""
+"""Assemble an isolated offline P06-C05 with the pinned renderer used by the visual labs."""
 import argparse
 from base64 import b64encode
 import hashlib
@@ -11,7 +11,7 @@ sys.path.insert(0, str(ROOT))
 import build as base  # noqa: E402
 
 LAB = ROOT / "src" / "experiments" / "infantry"
-BUILD_ID = "P-VIS-02-P06-C04"
+BUILD_ID = "P-VIS-02-P06-C05"
 ARTIFACT = f"Veilwards_{BUILD_ID}_Solo.html"
 THREE_HASHES = {
     "three.core.min.js": "61ba0df005b05991361d040d8ff670e1aadfd0ce7aeebd1fdb0725957a8957de",
@@ -75,7 +75,19 @@ def build(directory):
            (LAB/'p03/presentation.part').read_text().replace('__ROUND_DATA__',edits.decode())+
            (LAB/'c02/pose.part').read_text()+ (LAB/'p02/equipped.part').read_text()+
            '\nfunction figurePaint(color){')
-    # Keep the controller and its assigned stations byte-identical. Translate
+    # Only the lab opts in. Reuse the planner's normal fallback, movement and
+    # recovery. A finish switch invalidates an active goal even at a fixed target.
+    change(' const sideOffset=regiment&&profile.rear?side:lateral;',
+           ''' const sideOffset=regiment&&profile.rear?
+  (!m.isBackup&&useMeleeLanes(s)?meleeLane(lateral):side):lateral;''')
+    change('  }else if(remap||slotsChanged||settle||changedTarget||group.aggression',
+           '''  }else if(remap||slotsChanged||settle||changedTarget||
+    target&&lanePlans.has(group)!==useMeleeLanes(s)||group.aggression''')
+    change('   if(continuous)group.next=t+.32;',
+           '''   if(target&&useMeleeLanes(s))lanePlans.add(group);
+   else lanePlans.delete(group);
+   if(continuous)group.next=t+.32;''')
+    # Retain the existing renderer adjustments. Translate
     # only the final local draw offset and corresponding terrain/occlusion sample.
     change(' const continuousMarch=usesContinuousAnimation()&&occupation?.travelling;',"""
  const centerMember=infantryAnchor(s,occupation);
@@ -265,7 +277,7 @@ def build(directory):
 </style></head>""")
     change('function figurePaint(color){',(LAB/'lab.part').read_text()+'\nfunction figurePaint(color){')
     change('scheduleFrame();\n})();', "bindInfantry($('infantryTrain'));\n" + """
-if(!developmentDiagnostics&&!bootParams.has('menu')&&startTrainingGround())infantryLineup('bow-drill');
+if(!developmentDiagnostics&&!bootParams.has('menu')&&startTrainingGround())infantryLineup('spear-drill');
 scheduleFrame();
 })();""")
     license_text=(directory.parent/'LICENSE').read_text()
