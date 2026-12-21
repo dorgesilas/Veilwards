@@ -10332,15 +10332,17 @@ test('ACT-I-01B: shared battlefield Host/Guest network sync (party snapshots, st
   travelCampaignOwner(0,'eastern_front');
   // Complete Outpost mandatory objectives (fo-gate + fo-citadel)
   for(const e of state.enemies.filter(e=>e.pcObjectiveId==='fo-gate'||e.pcObjectiveId==='fo-citadel'))hurt(e,9999);
-  squadById(0).x=24;squadById(0).z=14;squadById(1).x=24.5;squadById(1).z=14;
-  squadById(2).x=40;squadById(2).z=12;squadById(3).x=40.5;squadById(3).z=12;
+  const foGate=ACT1_NODE_SPECS.eastern_front.battlefieldSpec.objectives.find(o=>o.id==='fo-gate');
+  const foCit=ACT1_NODE_SPECS.eastern_front.battlefieldSpec.objectives.find(o=>o.id==='fo-citadel');
+  squadById(0).x=foGate.x;squadById(0).z=foGate.z;squadById(1).x=foGate.x+.5;squadById(1).z=foGate.z;
+  squadById(2).x=foCit.x;squadById(2).z=foCit.z;squadById(3).x=foCit.x+.5;squadById(3).z=foCit.z;
  }`,host.ctx);
  stepHost(18);
  assert.equal(runInContext('act1Campaign.actComplete',host.ctx),true,'Outpost mandatory objectives complete');
  assert.equal(runInContext('act1Campaign.ended',host.ctx),false,'mandatory completion does NOT force Act departure');
 
  // Optional Outpost Armory still completable after actComplete!
- runInContext("squadById(4).x=24;squadById(4).z=6;",host.ctx);
+ runInContext("{const arm=ACT1_NODE_SPECS.eastern_front.battlefieldSpec.sites.find(s=>s.id==='fo-armory');squadById(4).x=arm.x;squadById(4).z=arm.z+1;}",host.ctx);
  stepHost(.2);
  runInContext("for(const e of state.enemies.filter(e=>e.pcSiteId==='fo-armory'))hurt(e,9999);",host.ctx);
  stepHost(.2);
