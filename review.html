@@ -1,0 +1,37 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Veilwards · Vanguard corrections</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#10202a;color:#ebf2f6;font:16px/1.5 system-ui,sans-serif}main{max-width:1120px;width:94%;margin:auto;padding:28px 0 44px}small{color:#efc694;letter-spacing:.14em}
+h1,h2{font:normal clamp(2.3rem,5vw,3.6rem) Georgia,serif;margin:.35em 0}h2{font-size:1.9rem}p{color:#b6cad5;margin:.4em 0 1em}header,nav{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}nav{justify-content:flex-start;margin:20px 0 12px}a,button{color:inherit;background:#223b48;border:1px solid #476776;border-radius:7px;padding:8px 12px;font:inherit;cursor:pointer;text-decoration:none}button[aria-pressed=true],a{background:#92d7c1;color:#0d2532}.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}figure{margin:0;background:#1b333f;overflow:hidden;border-radius:8px}img{width:100%;display:block;aspect-ratio:549/460}figcaption{padding:8px 12px}section{border-top:1px solid #385664;margin-top:28px;padding-top:17px}@media(max-width:600px){.pair{gap:4px}figcaption{font-size:13px;padding:7px}button,a{padding:5px 8px;font-size:14px}}
+</style>
+<main><header><small>VEILWARDS · VANGUARD C01</small><a href="Veilwards_P-VIS-02-P07-P02-P01-C01_Solo.html">Play Solo ↗</a></header>
+<h1>Bran’s helmet and scarf</h1><p>Compare the Vanguard crown and cream wrap at the same camera, lighting and 80% / 130% scales.</p>
+<nav aria-label="Comparison views" id="views"></nav>
+<div class="pair">
+<figure><figcaption>P02-P01 · Previous</figcaption><img id="a" alt="Previous Bran"></figure>
+<figure><figcaption>C01 · Revised</figcaption><img id="b" alt="Revised Bran"></figure>
+</div><p id="notes"></p>
+<section><h2>Independent colors</h2><p>The edited coat, scarf, helmet, face and mitts apply to Bran. Reset colors restores the cream wrap.</p>
+<div class="pair"><figure><figcaption>Edited palette and selection</figcaption><img src="views/van-paint.png" alt="Bran in green and blue cloth"></figure><figure><figcaption>Hit flash</figcaption><img src="views/van-flash.png" alt="Bran during hit flash"></figure></div></section>
+</main><script>
+const list=[
+ ['close','Close','The cap uses the ordinary Vanguard’s faceted upper crown. The metal rim and round face frame the new cream cloth.'],
+ ['back','Rear','The cream cloth continues around the neck and under the rim.'],
+ ['line','Formation','Bran and his Warband are on the left. Frozen Vanguard Regiments are on the right.'],
+ ['field','Tactical','This is the standard field camera used for both builds.'],
+ ['march','March','The coat and neck wrap follow the existing body pose.'],
+ ['attack','Battle','Figures can overlap from this angle as the front ranks close.'],
+ ['study','Knight study','This is the original Heavy study on Bran.']
+]
+for(const [key,label,note]of list){
+ const btn=document.createElement('button')
+ btn.textContent=label
+ document.querySelector('#views').append(btn)
+ btn.onclick=()=>{
+  for(const ctrl of document.querySelectorAll('nav button'))ctrl.setAttribute('aria-pressed',ctrl===btn)
+  document.querySelector('#a').src='views/old-'+key+'.png'
+  document.querySelector('#b').src='views/van-'+key+'.png'
+  document.querySelector('#notes').textContent=note
+ }
+ if(key==='close')btn.click()
+}
+</script></html>
