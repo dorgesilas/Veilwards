@@ -90,6 +90,7 @@ function infantryPalette(type,archetype,owner,materials,appearance,flash,robe,tr
  if(style.frame!==infantryFrame){
   style.frame=infantryFrame;
   const finalKit=archetype==='regiment'||warbandKit(type,archetype);
+  style.warband=archetype==='hero'&&state.training&&state.phase==='combat';
   style.scaled=scaledSoldiers&&infantryChoice==='equipped'&&
    (finalKit&&rosterRegiment(type)||rosterHealer(type,archetype));
   style.archerCarry=type==='archer'&&finalKit&&correctedArcherCarry();

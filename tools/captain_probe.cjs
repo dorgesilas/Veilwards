@@ -1,8 +1,8 @@
-// Matched C05 / C02. No changes to the saved artifacts or simulation code.
+// Matched C05 / C03. No changes to the saved artifacts or simulation code.
 const fs=require('fs'),assert=require('node:assert/strict'),{chromium}=require('playwright-core');
 const hash=s=>require('crypto').createHash('sha256').update(s).digest('hex');
-const files=['../p6c5-delivery/Veilwards_P-VIS-02-P06-C05_Solo.html','dist/Veilwards_P-VIS-02-P07-P01-C02_Solo.html'];
-const mode=process.argv[2]||'check',out=process.argv[3]||'../parlab';
+const files=['../p6c5-delivery/Veilwards_P-VIS-02-P06-C05_Solo.html','dist/Veilwards_P-VIS-02-P07-P01-C03_Solo.html'];
+const mode=process.argv[2]||'check',out=process.argv[3]||'../f3';
 const source=fs.readFileSync('tools/infantry_review.cjs','utf8');
 const shared=source.slice(source.indexOf('function probe(){'),source.indexOf('async function run(){')).replaceAll('performance.now()','clock()');
 function fixture(){
@@ -123,9 +123,14 @@ function fixture(){
   if(action==='switch'&&active)captainOverrides.set(s,'heavy');
   if(action==='invalid'&&active)captainOverrides.set(s,'missing');
   if(action==='old'||action==='prior'){
-   const e=document.querySelector('#infantryTrain [aria-label="Infantry finish"]');
-   e.value=action==='old'?'lanes-c05':'spear-c04';e.onchange();
+   if(typeof captainPercent!=='undefined'){
+    captainFinish=parityFinish=false;meleeLanes=action==='old';
+   }else{
+    const e=document.querySelector('#infantryTrain [aria-label="Infantry finish"]');
+    e.value=action==='old'?'lanes-c05':'spear-c04';e.onchange();
+   }
   }
+  // Historical test-only scale inputs exercise frozen Regiment transforms.
   if(typeof action==='number')smallSoldierScale=action;
  }
  function sample(n,photo=false){
@@ -177,8 +182,18 @@ function modify(html){
   const both=(fn,...args)=>Promise.all(pages.map(p=>p.evaluate(([fn,...args])=>JSON.stringify(run[fn](...args)??null),[fn,...args]).then(JSON.parse)));
   const save=()=>fs.writeFileSync(out+'/log/'+mode+'.json',JSON.stringify(data));
   data.templates=await both('stats');
+  if(['parity','check','quick'].includes(mode)){
+   // Preserve the C05 comparison at reference proportions, in the probe only.
+   await pages[1].evaluate(()=>{
+    window.setRoles=(f,c)=>{
+     const inputs=document.querySelectorAll('#infantryTrain input[type=range]');
+     [f,c].forEach((v,i)=>{inputs[i].value=v;inputs[i].dispatchEvent(new Event('input'))});
+    };
+    setRoles(100,115);
+   });
+  }
   if(mode==='parity'){
-   for(const scale of [1,1.06,1.14])for(const pose of [1,2]){
+   for(const scale of [1])for(const pose of [1,2]){
     const [ref,test]=pages;
     const captures=[];
     for(const [page,kind] of [[ref,'reference'],[ref,'mira'],[test,'defaults']]){
@@ -207,16 +222,39 @@ function modify(html){
     data.rows.push({scale,pose,captures});save();
    }
    const p=pages[1];
-   const switches=await p.evaluate(()=>{
-    window.matched=0;run.load('defaults');
-    const e=document.querySelector('#infantryTrain [aria-label="Infantry finish"]');
-    return ['parity-c02','arrival-c01','profiles-p01','lanes-c05','parity-c02'].map(f=>{
-     e.value=f;e.onchange();const {models,pools}=run.sample(1);
-     return [f,models.filter(m=>m.type==='archer'&&m.slot!==null&&m.imported).length,models.filter(m=>m.profile).length,models.length,pools.reduce((n,p)=>n+p[1],0)];
-    })
-   });
-   console.log(switches);data.switches=switches;save();
-   assert.deepEqual(switches.map(s=>s.slice(1)),[[4,5,25,125],[0,5,25,105],[0,5,25,105],[0,0,25,80],[4,5,25,125]]);
+   data.scales=[];
+   for(const mode of ['idle','move','fight']){
+    await p.evaluate(m=>{window.matched=0;run.load('defaults');run.cmd(m);run.sample(m==='idle'?2:15)},mode);
+    const sweep=await p.evaluate(()=>{
+     const snapshot=()=>[lab.snapshot(),state.time,state.squads.map(s=>[s.id,s.hp,s.soldiers,s.route,individualVisuals.get(s.id)?.captainStep?.localPhase])];
+     const sets=[];
+     for(const [f,c] of [[85,125],[70,100],[70,130],[100,130],[100,100],[100,115],[85,125]]){
+      const before=JSON.stringify(snapshot());
+      setRoles(f,c);
+      if(JSON.stringify(snapshot())!==before)throw Error('slider reset');
+      const result=run.sample(0);
+      sets.push({f,c,models:result.models.filter(d=>d.archetype==='hero'),state:result.state});
+     }
+     return sets;
+    });
+    for(const item of sweep){
+     item.state=hash(item.state);
+     assert.equal(item.state,sweep[0].state);
+     assert.equal(item.models.length,sweep[0].models.length);
+     item.models.forEach((d,i)=>{
+      const ref=sweep[0].models[i],factor=(d.profile?item.c:item.f)/100;
+      assert.equal(d.slot,ref.slot);
+      assert.deepEqual(d.parts.map(x=>[x.mesh,x.geometry,x.hash]),ref.parts.map(x=>[x.mesh,x.geometry,x.hash]));
+      assert(Math.abs(Math.hypot(...d.parts[0].matrix.slice(0,3))/.515-factor)<1e-6);
+      assert(Math.abs(d.factor-1.10*factor*(d.profile?1.05:1))<1e-6);
+      assert(Math.abs(Math.min(d.parts[1].low,d.parts[3].low)-d.turnHop)<1e-6);
+      assert(d.error<1e-6&&d.props.length===ref.props.length&&d.props.length);
+      d.props.forEach((p,j)=>p.size.forEach((v,k)=>assert(Math.abs(v-ref.props[j].size[k]*factor/(d.profile?1.25:.85))<1e-6)));
+     });
+     console.log(mode,item.f,item.c,item.models.length,Math.min(...item.models.flatMap(d=>d.props.map(w=>w.low))));
+    }
+    data.scales.push({mode,sweep});save();
+   }
   }
   if(mode==='quick'||mode==='check'){
    const scenarios={defaults:[['idle',6],['fight',16],['stroke',5],['recover',20],['clear',20],['move',24],...Array.from({length:16},()=>['march',4]),['turn',9],['reverse',40],['stop',26],['slope',5],['tint',1],['flash',1],['settle',16],[1.06,1],[1.14,1]],trio:[['idle',5],['fight',16],['stroke',6],['clear',40],['move',20],['march',42],['turn',9],['reverse',40],['stop',24],['slope',3],['switch',1],['invalid',1]],copies:[['idle',2]],reference:[['idle',2]],soldiers:[['idle',2],['attack',19],['contact',60],[1.06,5],[1.14,5]],mira:[['idle',2],['heal',65]],backup:[['idle',2],['attack',25]],lone:[['idle',1],['old',2],['prior',2]]};

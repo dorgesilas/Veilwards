@@ -89,7 +89,55 @@ function infantryLineup(mode='idle'){
  }
  notify(spearDrill?'Lancer engagement':bowDrill?'Adjacent Archer detachments':roster?(mode==='mira'?'Mira · warband healing':'Four regiments'):mixed?'Vanguard · Lancer · Archer':'Infantry · Vanguard and Lancer',1.3);
 }
+function lockCaptainLab(){
+ individualAnimationMode='warband-anchoring';
+ captainFinish=parityFinish=arrivalFinish=meleeLanes=formationSpears=finalSoldiers=scaledSoldiers=true;
+ rosterFinish=archerCorrection=silhouetteFinish=compactFinish=refinedInfantry=true;
+ roundedInfantry=compactInfantry=extendedHem=true;
+ infantryOwners=false;infantryHat='class';vanguardCarry='stable';smallSoldierScale=1;
+ selectInfantryModel('equipped');
+}
+function bindCaptainLab(panel){
+ panel.innerHTML=`<strong>CAPTAIN LAB · P07 P01 C03</strong>
+ <label class="roleScale"><span>Warband Soldier <b id="soldierValue"></b></span>
+ <input type="range" aria-label="Warband Soldier scale" min="70" max="100" step="1"></label>
+ <label class="roleScale"><span>Captain <b id="captainValue"></b></span>
+ <input type="range" aria-label="Captain scale" min="100" max="130" step="1"></label>
+ <button type="button" id="scaleReset">Reset scales</button>
+ <div class="labGrid">
+ <button type="button" data-drill="defaults">Captains</button><button type="button" data-drill="profiles">Profiles</button>
+ <button type="button" data-drill="battle">Battle</button><button type="button" data-drill="roster">Regiments</button>
+ </div>
+ <small>Regiments stay at 100%. Group 4 in Captains and Battle is Bran in Knight gear, visual only.</small>
+ <div class="labGrid"><button type="button" id="inspectCaptain">Close-up</button><button type="button" id="captainHome">Tactical</button></div>
+ <button type="button" id="captainTerrain">Terrain march</button>
+ <output aria-label="Render statistics"></output>`;
+ const [soldier,captain]=panel.querySelectorAll('input');
+ function sync(){
+  soldier.value=followerPercent;captain.value=captainPercent;
+  $('soldierValue').textContent=followerPercent+'%';
+  $('captainValue').textContent=captainPercent+'%';
+  for(const control of [soldier,captain])control.setAttribute('aria-valuetext',control.value+'%');
+  dirty=true;
+ }
+ soldier.oninput=()=>{followerPercent=soldier.valueAsNumber;sync();};
+ captain.oninput=()=>{captainPercent=captain.valueAsNumber;sync();};
+ $('scaleReset').onclick=()=>{followerPercent=85;captainPercent=125;sync();};
+ for(const button of panel.querySelectorAll('[data-drill]')){
+  const drill=button.dataset.drill;
+  button.onclick=()=>drill==='roster'?infantryLineup('roster'):captainDrill(drill);
+ }
+ $('inspectCaptain').onclick=()=>infantryCamera(state.squads.find(s=>s.id===selected&&s.alive)??state.squads.find(s=>s.alive));
+ $('captainHome').onclick=()=>{resetCameraView();dirty=true;};
+ $('captainTerrain').onclick=()=>{
+  captainDrill('defaults');state.trainingCustomObstacles=true;invalidateNavigationCache();
+  for(const s of state.squads)applyLocalSquadAction(s.id,{type:'move',x:s.x,z:12});
+  Object.assign(cameraRig,{z:1.8,span:Math.max(8.7,10*canvas.clientHeight/canvas.clientWidth)});resize();
+ };
+ sync();
+}
 function bindInfantry(panel){
+ if(panel.id==='infantryTrain')return bindCaptainLab(panel);
  panel.innerHTML=`<strong>CAPTAINS · P07 P01 C02</strong>
  <select aria-label="Soldier model"><option value="original">Original · Procedural</option><option value="c01">C01 · Soldier</option><option value="c02">C02 · Figurine</option><option value="equipped">Equipped Infantry</option></select>
  <label class="infantryScale">Finish<select aria-label="Infantry finish"><option value="parity-c02">C02 · Warband Soldiers</option><option value="arrival-c01">C01 · Captain arrival</option><option value="profiles-p01">P07 P01 · Captains</option><option value="lanes-c05">P06 C05 · Melee lanes</option><option value="spear-c04">P06 C04 · Lancer</option><option value="final-c03">P06 C03 · Soldiers</option><option value="scale-c02">P06 C02 · Soldier scale</option><option value="archer-c01">P06 C01 · Archer carry</option><option value="roster">P06 · Roster</option><option value="silhouette">P05 · Silhouettes</option><option value="compact">C01 · Compact</option><option value="refined">P04 · Refined</option><option value="prior">P03 · Original</option></select></label>
@@ -100,21 +148,15 @@ function bindInfantry(panel){
  <label>Footprint<select aria-label="Formation footprint"><option value="compact">P03 · Compact</option><option value="old">P02 · Original</option></select></label></div>
  <label class="infantryScale">Sword<select aria-label="Vanguard sword carry"><option value="stable">C03 · Stable rest</option><option value="front">C02 · Front rest</option><option value="prior">C01 · Previous</option></select></label>
  <div class="trainingActions"><button type="button">Close-up</button><button type="button">Tactical</button>
- ${panel.id==='infantryTrain'?'<button type="button">Lineup</button>':''}</div>
+ </div>
  <div class="trainingActions"><button type="button">Vanguard</button><button type="button">Lancer</button><button type="button">Archer</button><button type="button">Knight</button><button type="button">Healer</button></div>
- ${panel.id==='infantryTrain'?'<small>Three regiments · replace field</small><div class="infantryInspection trio"><button type="button">Trio</button><button type="button">Parade</button><button type="button">Volley</button></div>':''}
- ${panel.id==='infantryTrain'?'<small>Replace the field with a drill</small><div class="trainingActions"><button type="button">March</button><button type="button">Melee</button><button type="button">Terrain</button></div>':''}
- ${panel.id==='infantryTrain'?'<small>Replace the field with a standby lineup</small><div class="infantryInspection"><button type="button">Front</button><button type="button">Side</button><button type="button">Rear</button></div>':''}
- ${panel.id==='infantryTrain'?'<div class="infantryInspection roster"><button type="button">Regiments</button><button type="button">Engage</button><button type="button">Mira drill</button><button type="button">Bow drill</button><button type="button">Spear drill</button></div>':''}
  <label><input type="checkbox"> Preview allied colors</label>
- ${panel.id==='infantryTrain'?'<small class="captainNote">Fourth Warband · Knight kit on Bran</small><div class="infantryInspection captainDrills"><button>Captains</button><button>Profiles</button><button>Battle</button></div>':''}
- <small>Select a unit to inspect. Profiles shows Light, Standard and Heavy Vanguards from left to right.<span class="legacyLeader"> The regiment leader keeps the original model.</span></small><output></output>`;
+ <small>Select a unit to inspect. </small><output></output>`;
  const picker=panel.querySelector('select'),owners=panel.querySelector('input');
  const [finish,scale,hat,hem,head,spacing,carry]=[...panel.querySelectorAll('select')].slice(1);
  panel.syncInfantry=()=>{
   picker.value=infantryChoice;owners.checked=infantryOwners;
   const small=scaledSoldiers&&infantryChoice==='equipped';
-  panel.querySelector('.legacyLeader').hidden=small&&finalSoldiers;
   const scaleProfile=small?'c02':'historical';
   if(scale.dataset.profile!==scaleProfile){
    scale.replaceChildren(...(small?[[1,'100% · Default'],[1.06,'106%'],[1.14,'114%']]:
@@ -158,7 +200,7 @@ function bindInfantry(panel){
   dirty=true;
  };
  owners.onchange=()=>{infantryOwners=owners.checked;dirty=true;};
- const [close,home,lineup]=panel.querySelectorAll('button');
+ const [close,home]=panel.querySelectorAll('button');
  const classes=panel.querySelectorAll('.trainingActions')[1].querySelectorAll('button');
  studyRoster.forEach((type,i)=>classes[i].onclick=()=>{
   if(studyingInfantry()){
@@ -173,23 +215,7 @@ function bindInfantry(panel){
  });
  close.onclick=()=>studyingInfantry()?inspectInfantry(infantryStudy.heading,infantryStudy.trio):infantryCamera(state.squads.find(s=>s.id===selected)??state.squads[0]);
  home.onclick=()=>{if(studyingInfantry())infantryLineup();resetCameraView();dirty=true;};
- if(panel.id==='infantryTrain'){
-  panel.querySelectorAll('.trio button').forEach((button,i)=>{
-   button.onclick=()=>infantryLineup(['mixed','parade','volley'][i]);
-  });
-  panel.querySelectorAll('.infantryInspection:not(.trio):not(.roster):not(.captainDrills) button').forEach((button,i)=>{
-   button.onclick=()=>inspectInfantry([0,Math.PI/2,Math.PI][i],true);
-  });
-  panel.querySelectorAll('.roster button').forEach((button,i)=>{
-   button.onclick=()=>infantryLineup(['roster','roster-fight','mira','bow-drill','spear-drill'][i]);
-  });
-  panel.querySelectorAll('.captainDrills button').forEach((button,i)=>{
-   button.onclick=()=>captainDrill(['defaults','profiles','battle'][i]);
-  });
-  lineup.onclick=()=>infantryLineup();
-  const drills=panel.querySelectorAll('.trainingActions')[2].querySelectorAll('button');
-  ['walk','fight','terrain'].forEach((mode,i)=>drills[i].onclick=()=>infantryLineup(mode));
- }
+
 }
 function infantryStatus(){
  const node=$(state.phase==='showcase'?'infantryShow':'infantryTrain')?.querySelector('output');

@@ -1,4 +1,4 @@
-"""Assemble an isolated offline P07-P01-C02 with the pinned renderer used by the visual labs."""
+"""Assemble an isolated offline P07-P01-C03 with the pinned renderer used by the visual labs."""
 import argparse
 from base64 import b64encode
 import hashlib
@@ -11,7 +11,7 @@ sys.path.insert(0, str(ROOT))
 import build as base  # noqa: E402
 
 LAB = ROOT / "src" / "experiments" / "infantry"
-BUILD_ID = "P-VIS-02-P07-P01-C02"
+BUILD_ID = "P-VIS-02-P07-P01-C03"
 ARTIFACT = f"Veilwards_{BUILD_ID}_Solo.html"
 THREE_HASHES = {
     "three.core.min.js": "61ba0df005b05991361d040d8ff670e1aadfd0ce7aeebd1fdb0725957a8957de",
@@ -267,6 +267,15 @@ def build(directory):
            "cameraRig.span=clamp(cameraRig.span,(state?.training||state?.phase==='showcase')?1:CAMERA_MIN_SPAN,CAMERA_MAX_SPAN);")
     change('clamp(old*factor,CAMERA_MIN_SPAN,CAMERA_MAX_SPAN)',
            "clamp(old*factor,infantryLab()?1:CAMERA_MIN_SPAN,CAMERA_MAX_SPAN)")
+    # Omit obsolete Training markup and its unguarded event bindings.
+    def omit(start,end):
+        first = html.index(start)
+        change(html[first:html.index(end,first)],'')
+    omit('<details id="individualAnimationLab"','<label for="trainingFaction">')
+    omit('<details class="trainingDetail" id="trainingMovementLab"','<section class="trainingDamage"')
+    omit("$('individualAnimationMode').onchange=", "// Phase 2: training-only upgrade allocation.")
+    change("$('individualDemoHint').textContent=", "if($('individualDemoHint'))$('individualDemoHint').textContent=")
+    change('trainingLogCleared=false;state.training=true;', 'trainingLogCleared=false;state.training=true;lockCaptainLab();')
     change('<div id="trainingControls" class="trainingControls">',
            '<div id="trainingControls" class="trainingControls"><section id="infantryTrain" class="infantryPanel"></section>')
     change('<fieldset id="showcaseControls">','<fieldset id="showcaseControls"><section id="infantryShow" class="infantryPanel"></section>')
@@ -287,15 +296,29 @@ def build(directory):
 .infantryPanel button:hover{border-color:#f2d896}
 .infantryPanel .infantryInspection{display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px}
 .infantryPanel .infantryInspection button{min-width:0}
-#infantryTrain strong{order:-3}
-#infantryTrain .captainDrills{order:-2}
-#infantryTrain .captainNote{order:-1;color:#f2d896}
+#infantryTrain{background:#102a36;border-color:#41616e;gap:9px;padding:11px}
+#infantryTrain strong{color:#f8d491;letter-spacing:.09em;font-size:12px}
+#infantryTrain .roleScale{display:grid;gap:0;font-size:12px;color:#ecf4ee}
+#infantryTrain .roleScale b{float:right;color:#f8d491;font-variant-numeric:tabular-nums}
+#infantryTrain input[type=range]{width:100%;height:28px;margin:0;accent-color:#87d9c6;touch-action:pan-y}
+#infantryTrain button{min-height:32px;font-weight:600;font-size:12px}
+#infantryTrain button:focus-visible,#infantryTrain input:focus-visible{outline:2px solid #f8d491}
+#infantryTrain .labGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+#infantryTrain button[data-drill=defaults]{background:#a1decf;color:#082733}
+#infantryTrain small{font-size:11px;line-height:1.35}
+#infantryTrain output{border-top:1px solid #43606b;padding-top:6px;line-height:1.55}
+#trainingControls .trainingActions{flex-wrap:wrap}
+@media(pointer:coarse){#infantryTrain button,#infantryTrain input[type=range]{min-height:38px}}
 </style></head>""")
     change('function figurePaint(color){',(LAB/'lab.part').read_text()+'\nfunction figurePaint(color){')
     change('scheduleFrame();\n})();', "bindInfantry($('infantryTrain'));\n" + """
 if(!developmentDiagnostics&&!bootParams.has('menu')&&startTrainingGround())captainDrill('defaults');
 scheduleFrame();
 })();""")
+    # Bind the step to the existing leader station, outside the slot allocator.
+    change('  group.hero=hero;', '''  group.hero=hero;
+  if(steadyWarband&&state.training&&hero&&captainProfile(s))
+   stepCaptainStation(s,group,hero,t,dt,travelling);''')
     # The only opt-in site is the real drawSquad leader call.
     change('function figurePaint(color){',(LAB/'captains.part').read_text()+'\nfunction figurePaint(color){')
     change('releasedArrow=false,ready=0){','releasedArrow=false,ready=0,leader=null){')
@@ -304,8 +327,8 @@ scheduleFrame();
  if(captain){
   // Reuse Soldier weapon dimensions. Preserve the original leader root and lunge.
   if(knightStudies.has(leader))type='knight';
-  motion=captainGait(leader,t,motion);
-  if(parityFinish&&usesMovementContinuityAnimation())walkPhase-=(captainStrides.get(leader).balance||0)*WALK_PHASE_PER_TILE;
+  const station=individualVisuals.get(leader.id)?.captainStep;
+  if(station){motion=station.gait;walkPhase=station.localPhase;}
   hero=false;scale=1;
   const pulse=lungeWave(leader.attackPulse, .12,1);
   gesture={swing:pulse,draw:pulse,cast:pulse};
@@ -319,7 +342,7 @@ scheduleFrame();
     change('for(const b of style.batches)b.count=0;', 'for(const group of style.groups)for(const b of group)b.count=0;')
     change('  for(const b of style.batches){','  for(const group of style.groups)for(const b of group){')
     change(' const bodyScale=style?.scaled?smallSoldierScale:figurineScale;',
-           ' const profile=style?.profile,bodyScale=profile?1.15:style?.scaled?smallSoldierScale:figurineScale;')
+           ' const profile=style?.profile,bodyScale=profile?captainPercent/100:style?.warband?followerPercent/100:style?.scaled?smallSoldierScale:figurineScale;')
     change('pose.equipmentScale=bodyScale*soldierEquipmentScale;',
            'pose.equipmentScale=bodyScale*soldierEquipmentScale*(profile?1.05:1);')
     change('  const grip=bow||knight||healer?',"""  const grip=profile?(bow||knight||healer?

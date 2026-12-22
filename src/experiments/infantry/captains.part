@@ -5,41 +5,25 @@ function warbandKit(type,archetype){
  return parityFinish&&archetype==='hero'&&state.training&&state.phase==='combat'&&
   infantryChoice==='equipped'&&(legacyInfantry(type)||type==='archer');
 }
-// The formation already carries the last route delta. Retain that root and
-// walk phase. Only the articulated gait weight needs ANIM-01's release.
-const captainStrides=new WeakMap();
-function captainGait(s,t,moving){
- if(!arrivalFinish||!usesMovementContinuityAnimation())return moving;
- const group=individualVisuals.get(s.id);
- let stride=captainStrides.get(s);
- if(!stride||stride.group!==group||t<stride.time||t-stride.time>.25||
-    (s.x-stride.x)**2+(s.z-stride.z)**2>=1){
-  stride={group,gait:Number(moving),time:t,x:s.x,z:s.z};
-  captainStrides.set(s,stride);
+let followerPercent=85,captainPercent=125;
+// Measure the same world travel as the members, after carry and station
+// recovery. Do not charge a strike lunge, hop or a slope for walking.
+function stepCaptainStation(s,group,hero,t,dt,travelling){
+ const x=s.x+hero.x,z=s.z+hero.z;
+ let step=group.captainStep;
+ if(!step||step.squad!==s||t<step.time||t-step.time>.25||
+    (x-step.x)**2+(z-step.z)**2>=1){
+  group.captainStep={squad:s,x,z,time:t,localPhase:0,gait:0};
+  return;
  }
- const dt=Math.min(t-stride.time,.06);
- if(dt>0){
-  // walkingVisual advances on the anchor. Only charge the articulated
-  // stride for distance actually displayed during accepted arrival carry.
-  // Consume the balance as the station catches up, including a quick reorder.
-  const off=group?.hero;
-  if(parityFinish&&off&&stride.ox!==undefined){
-   const dx=s.x-stride.x,dz=s.z-stride.z;
-   const shown=Math.hypot(dx+off.x-stride.ox,dz+off.z-stride.oz);
-   if(stride.travelling&&group.warbandRecovery&&moving){
-    stride.balance=Math.max(0,Math.hypot(dx,dz)-shown);
-   }else if(stride.balance){
-    stride.balance=Math.max(0,stride.balance-Math.max(0,shown-(moving?Math.hypot(dx,dz):0)));
-   }
-  }else stride.balance=0;
-  stride.localMoving=moving;
-  stepOccupationGait(stride,dt);
-  stride.time=t;stride.x=s.x;stride.z=s.z;
- }
- stride.travelling=group?.travelling;
- stride.ox=group?.hero?.x;stride.oz=group?.hero?.z;
- if(!stride.gait)stride.balance=0;
- return stride.gait;
+ if(dt<=0)return;
+ const distance=Math.hypot(x-step.x,z-step.z);
+ // Same march dead band as stepLooseMarch and same arrival rule as
+ // advanceFormationOffset. Recovery still advances phase below gait speed.
+ step.localMoving=distance>(travelling?Math.max(.002,dt*.14):dt*.14);
+ if(!travelling||step.localMoving)step.localPhase=(step.localPhase+distance*17)%(2*Math.PI);
+ stepOccupationGait(step,dt);
+ step.x=x;step.z=z;step.time=t;
 }
 const captainDefaults=Object.freeze({vanguard:'standard',lancer:'standard',archer:'light',knight:'heavy',healer:'light'});
 // C05 ships four hero specs. The Knight kit can only be inspected on a
@@ -123,5 +107,5 @@ function captainDrill(mode){
  replaceViewerSelection([],null);refreshSelectionUI();
  Object.assign(cameraRig,{x:0,z:fight?-.52:-1.18,yaw:0,span:Math.max(trio?2.6:4,(trio?5.6:10)*canvas.clientHeight/canvas.clientWidth)});
  resize();dirty=true;
- notify(trio?'Vanguard · Light / Standard / Heavy':'Fourth Warband · Knight kit on Bran (visual only)',2);
+ notify(trio?'Vanguard · Light / Standard / Heavy':'Group 4 · Bran in Knight gear (visual only)',2);
 }

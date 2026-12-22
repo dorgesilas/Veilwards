@@ -1,8 +1,8 @@
 // Run the committed profile probe's instruments on the three assembled builds.
 const fs=require('fs'),assert=require('node:assert/strict'),{chromium}=require('playwright-core');
 const hash=x=>require('crypto').createHash('sha256').update(x).digest('hex');
-const tag=process.argv[2],scenario=process.argv[3]||'straight',out=process.argv[4]||'../parlab';
-const file={c05:'../p6c5-delivery/Veilwards_P-VIS-02-P06-C05_Solo.html',p01:'../p7-delivery/Veilwards_P-VIS-02-P07-P01_Solo.html',c02:'dist/Veilwards_P-VIS-02-P07-P01-C02_Solo.html',c01:'../compat-delivery/Veilwards_P-VIS-02-P07-P01-C01_Solo.html'}[tag];
+const tag=process.argv[2],scenario=process.argv[3]||'straight',out=process.argv[4]||'../f3';
+const file={c05:'../p6c5-delivery/Veilwards_P-VIS-02-P06-C05_Solo.html',p01:'../p7-delivery/Veilwards_P-VIS-02-P07-P01_Solo.html',c03:'dist/Veilwards_P-VIS-02-P07-P01-C03_Solo.html',c02:'../par-delivery/Veilwards_P-VIS-02-P07-P01-C02_Solo.html',c01:'../compat-delivery/Veilwards_P-VIS-02-P07-P01-C01_Solo.html'}[tag];
 const code=fs.readFileSync('tools/captain_probe.cjs','utf8');
 const source=fs.readFileSync('tools/infantry_review.cjs','utf8');
 const shared=source.slice(source.indexOf('function probe(){'),source.indexOf('async function run(){')).replaceAll('performance.now()','clock()').replace('if(i<n-1)prepareIndividualVisuals(state.time);','');
@@ -10,6 +10,10 @@ function extra(){
  window.setup=k=>{
   window.detail=true;window.next=0;
   load('defaults');
+  if(typeof captainPercent!=='undefined'){
+   const levels={legacy:[100,115],minimum:[70,100],maximum:[100,130],contrast:[70,130],equal:[100,100]};
+   [followerPercent,captainPercent]=levels[window.level]||[85,125];
+  }
   if(k==='prior'||k==='old'){
    const e=document.querySelector('#infantryTrain [aria-label="Infantry finish"]');
    e.value=k==='old'?'arrival-c01':'profiles-p01';e.onchange();
@@ -81,15 +85,20 @@ function extra(){
     if(!d||!d.parts)return null;
     const g=individualVisuals.get(u.id),hero=g?.hero;
     const peer=r.models.find(v=>v.squadId===u.id&&v.slot!==null);
-    const flag=g?.banner;
-    const marks={root:[d.x,d.y,d.z],torso:d.parts[0].matrix.slice(12,15),head:d.crown,left:d.feet[0],right:d.feet[1],grip:d.hand,tip:d.tip,
+    const flag=g?.banner,member=g?.members.get(peer?.slot);
+    const cloth=bannerCloths.get(u.id)?.cloth;
+    if(cloth)cloth.updateMatrix();
+    const neighbor=peer&&{id:peer.slot,phase:peer.phase,gait:peer.motion,heading:peer.heading,hop:peer.turnHop,
+      off:member?.off,lunge:member?.lunge,torso:peer.parts?.[0].matrix.slice(12,15),feet:peer.feet};
+    const fabric=cloth&&[cloth.matrix.elements,...cloth.geometry.attributes.position.array];
+    const marks={peerTorso:neighbor?.torso,peerLeft:neighbor?.feet?.[0],peerRight:neighbor?.feet?.[1],root:[d.x,d.y,d.z],torso:d.parts[0].matrix.slice(12,15),head:d.crown,left:d.feet[0],right:d.feet[1],grip:d.hand,tip:d.tip,
      peer:peer&&[peer.x,peer.y,peer.z],banner:flag&&[u.x-9+flag.x,terrain(u.x,u.z),u.z-7+flag.z]};
     const pixels={};
     for(const [k,p] of Object.entries(marks))if(p){
      const q=new THREE.Vector3(...p).project(camera);
      pixels[k]=[(q.x+1)*canvas.width/2,(1-q.y)*canvas.height/2];
     }
-    return {marks,pixels,frame:[canvas.width,canvas.height],reason:g?.why,anchorPhase:WALK_VISUAL_CACHES[0].get(u.id)?.phase,id:u.id,type:u.type,anchor:[u.x,u.z],route:u.route.length,end:u.route.at(-1),speed:u.moveVelocity,
+    return {neighbor,fabric,geometry:d.parts[0].hash,marks,pixels,frame:[canvas.width,canvas.height],reason:g?.why,anchorPhase:WALK_VISUAL_CACHES[0].get(u.id)?.phase,id:u.id,type:u.type,anchor:[u.x,u.z],route:u.route.length,end:u.route.at(-1),speed:u.moveVelocity,
      turn:u.turnProgress,heading:u.heading,body:u.bodyHeading,off:hero?[hero.x,hero.z]:null,
      carry:g?.traceCarry,recovery:g?.warbandRecovery,step:g?.lastDelta,lunge:lungeWave(u.attackPulse||0,.12,.11,.34),
      ground:terrain(u.x+(hero?.x||0),u.z+(hero?.z||0)),followers:u.soldiers,role:d.type,profile:d.profile,
@@ -103,7 +112,7 @@ function extra(){
 }
 let probe=code.slice(code.indexOf('function fixture(){'),code.indexOf('(async()=>{'));
 probe=probe.replace(' window.run={',' ('+extra.toString()+')(); window.run={')
- .replace('d.profile=style.profile?.id;',`if(!detail&&d.slot!==null)return;d.profile=style.profile?.id;d.lean=socket.lean;d.feet=[];`)
+ .replace('d.profile=style.profile?.id;',`if(!detail&&d.slot!==null&&d.slot!==0)return;d.profile=style.profile?.id;d.lean=socket.lean;d.feet=[];`)
  .replace('   return {mesh:b.id',`   if(i===1||i===3){
     const p=style.parts[i].sole.reduce((a,b)=>a[1]<b[1]?a:b);
     d.feet.push(v.fromArray(p).applyMatrix4(m).toArray());
@@ -126,6 +135,15 @@ probe=probe.replace('    v.applyMatrix4(m);',`    v.applyMatrix4(m);
 const modify=new Function('shared','mode',probe+';return modify')(shared,'check');
 const raw=fs.readFileSync(file,'utf8');
 const html=modify(raw)
+ .replace('  hero=false;scale=1;',`  if(window.exchange&1){
+    const m=individualVisuals.get(leader.id).members.get(0);
+    motion=m.gait;walkPhase=m.localPhase;
+   }
+  hero=false;scale=1;`)
+ .replace('if(captain)style=captainView(style,captain,type);',`if(captain){
+   style=captainView(style,captain,type);
+   if(window.exchange&2)style={...style,parts:slenderParts,torso:equippedTorso(type,true)};
+  }`)
  .replace('  const regimentCarry=steadyRegiment','  group.why=!steadyWarband?"mode":!arrived?"no-end":!dt?"zero-time":slotsChanged?"roster":arrivalStep2<=1e-10?"no-step":warbandCarry?"eligible":"step-bound";group.traceCarry=warbandCarry;group.lastDelta=[dx,dz];const regimentCarry=steadyRegiment')
  .replace('1,pitch+tilt,roll);if(imported','1,pitch+tilt,roll);window.legacy(m,wx,wy,wz,sx*k,sy*height*k,sz*k,angle+yaw,pitch+tilt,roll,group);if(imported')
  .replace(' camera.lookAt(cameraRig.x,studyingInfantry()?.36:0,cameraRig.z);','$& if(window.topView){camera.position.set(cameraRig.x,12,cameraRig.z+.0001);camera.lookAt(cameraRig.x,0,cameraRig.z);}');
@@ -138,6 +156,17 @@ const html=modify(raw)
   await p.route('http://localhost:3000/',r=>r.fulfill({body:html,contentType:'text/html'}));
   await p.goto('http://localhost:3000/',{timeout:150000});await p.waitForFunction(()=>!!window.run,null,{timeout:120000});
   await p.evaluate(()=>performance.now=()=>10000);
+  const level=process.argv[5]||'default';
+  await p.evaluate(v=>window.level=v,level);
+  if(scenario==='swap'){
+   for(let mask=0;mask<4;mask++){
+    const rows=JSON.parse(await p.evaluate(m=>{window.exchange=m;setup('straight');return loop('straight',0,148,null)},mask));
+    for(const r of rows){r.state=hash(r.state);delete r.models}
+    fs.writeFileSync(out+'/log/'+tag+'-swap'+mask+'.json',JSON.stringify({hash:hash(raw),rows}));
+    console.log('swap',mask,rows.length);
+   }
+   assert.deepEqual(errors,[]);return;
+  }
   if(scenario==='lineup'){
    for(const k of ['owner','defaults','reference','archer']){
     await p.evaluate(k=>setup(k),k);
@@ -153,7 +182,7 @@ const html=modify(raw)
   }
   const plans={straight:185,hz30:185,uneven:185,repeat:320,short:350,long:404,diagonal:252,slope:235,interrupt:320,pursuit:320,archer:70};
   if(tag!=='c05')Object.assign(plans,{demo:4,battle:24});
-  if(tag==='c02')plans.prior=185,plans.old=185;
+
   Object.assign(plans,{sizes:2,reference:2});
   for(const [kind,last] of Object.entries(scenario==='all'?plans:photos?{rts:123,over:123}:{[scenario]:plans[scenario]??185})){
    await p.evaluate(k=>setup(k),photos?'straight':kind);
@@ -166,7 +195,7 @@ const html=modify(raw)
     }
    }
    assert.deepEqual(errors,[]);
-   fs.writeFileSync(out+'/log/'+tag+'-'+kind+'.json',JSON.stringify({hash:hash(raw),rows}));
+   fs.writeFileSync(out+'/log/'+tag+(level==='default'?'':'-'+level)+'-'+kind+'.json',JSON.stringify({hash:hash(raw),rows}));
    console.log(tag,kind,rows.length);
   }
  }finally{await b.close()}
