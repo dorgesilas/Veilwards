@@ -1,0 +1,53 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Veilwards · Bran | Vanguard Captain</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101c24;color:#eaf0f4;font:16px/1.5 system-ui,sans-serif}main{width:min(1120px,94%);margin:auto;padding:30px 0 58px}small,b{color:#f0c493}small{letter-spacing:.16em}a{color:#8ddccd}h1,h2{font:normal clamp(2rem,4.2vw,3.3rem) Georgia,serif;margin:.4em 0}h2{font-size:2rem}p{color:#bdcdd8;max-width:84ch}
+nav{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:18px 0}button,select,nav a{color:#eee;background:#203846;border:1px solid #436071;padding:8px 12px;border-radius:6px;cursor:pointer;font:inherit;text-decoration:none}button:hover,button[aria-pressed=true],nav a{color:#10222a;background:#8ed5bf}nav a{margin-left:auto}
+.pair{display:grid;gap:10px;grid-template-columns:repeat(2,minmax(0,1fr))}figure{margin:0;overflow:hidden;border-radius:8px;background:#1b303d}figcaption{padding:9px 12px}img{display:block;width:100%;aspect-ratio:549/460}section{border-top:1px solid #395260;margin-top:32px;padding-top:14px}input{flex:1;min-width:105px;accent-color:#8ed5bf}output{font-variant-numeric:tabular-nums}#note{min-height:48px}
+@media(max-width:620px){.pair{gap:4px}figcaption,nav{font-size:13px}button,nav a{padding:6px}figcaption{padding:7px}nav a{margin:0}}
+</style>
+<main><small>VEILWARDS &nbsp; / &nbsp; P07 · P02 · P01</small>
+<h1>Bran, Vanguard Captain</h1>
+<p>Both views use the same lighting, camera and working scales. Warband Soldiers are at 80%, Captains at 130% and Regiments at 100%.</p>
+<nav id="angles"><a href="Veilwards_P-VIS-02-P07-P02-P01_Solo.html">Play Solo ↗</a></nav>
+<div class="pair">
+<figure><figcaption>C03 · Reference</figcaption><img id="old" alt="C03"></figure>
+<figure><figcaption>P02 · Vanguard</figcaption><img id="current" alt="Vanguard artwork"></figure>
+</div><p id="note"></p>
+<section><h2>Destination arrival</h2>
+<p>Follow Wren’s gold standard. At tick 119 the anchor reaches its destination. The pole now absorbs the last step and catches up by tick 126. The loop returns to tick 116.</p>
+<div class="pair"><figure><figcaption>C03 · Pole step <b id="before"></b></figcaption><img id="a" alt="Previous standard"></figure><figure><figcaption>P02 · Pole step <b id="after"></b></figcaption><img id="b" alt="Adjusted standard"></figure></div>
+<nav><button id="go">Play</button><select id="rate" aria-label="Speed"><option value=".1">0.1× study</option><option value="1">1× game time</option></select><input id="tick" aria-label="Simulation tick" type="range" min="116" max="130" value="119"><output id="read"></output></nav>
+<p>Steps are in tiles per displayed frame. Reconstructed 60 Hz game time from matched browser renders. Software WebGL capture cannot establish hardware smoothness.</p></section>
+<section><h2>Material and hit checks</h2>
+<div class="pair"><figure><figcaption>Edited colors · selected</figcaption><img src="views/van-paint.png" alt="Customized Bran"></figure><figure><figcaption>Hit flash</figcaption><img src="views/van-flash.png" alt="Hit flash"></figure></div>
+<p>Open Bran colors in Training to edit coat, metal, face and mitts. Reset colors restores the original palette. The Knight kit in group 4 is still a visual study.</p></section></main>
+<script>
+const el=id=>document.getElementById(id),steps=[[0.00547732909138432, 0.005039858880818038, 0.004600727777066993, 0.020597719935643966, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], [0.00547732909138432, 0.005039858880818038, 0.004600727777066993, 0.002666666666666595, 0.002666666666666595, 0.002666666666666595, 0.002666666666666595, 0.002666666666666817, 0.002666666666666595, 0.002666666666666595, 0.0019310532689775783, 0.0, 0.0, 0.0, 0.0]]
+for(const [key,name,text]of [
+ ['close','Front','The wider guard sits opposite the sword. A cloth band wraps the helmet above the featureless face.'],
+ ['back','Back','A broad leather waist divides the back of the coat. The inner layer shows through the front split.'],
+ ['line','Lineup','Bran and four ordinary Warband Soldiers on the left, frozen Vanguard Regiment on the right.'],
+ ['field','Tactical','Check whether the silhouette reads at normal play distance.'],
+ ['march','March','Watch the space between the moving boots and the coat hem.'],
+ ['attack','Battle','Bran and the front rank close on the target. Weapons and figures overlap in projection.'],
+ ['roster','Roster','Bran, Kael, Wren, Bran in Knight gear and Mira.'],
+ ['study','Knight study','This study uses Bran’s gameplay identity with the original Heavy kit.']]){
+ const btn=document.createElement('button');btn.textContent=name
+ el('angles').insertBefore(btn,el('angles').lastElementChild)
+ btn.onclick=()=>{document.querySelectorAll('#angles button').forEach(b=>b.setAttribute('aria-pressed',b===btn))
+ el('old').src='views/c03-'+key+'.png';el('current').src='views/van-'+key+'.png';el('note').textContent=text}
+ if(key==='close')btn.click()
+}
+const frames=['c03','van'].map(t=>Array.from({length:15},(_,i)=>{let m=new Image();m.src='views/'+t+'-arrival'+(116+i)+'.png';return m}))
+function draw(i){el('tick').value=i+116;el('read').value='Tick '+(116+i)
+ for(let j=0;j<2;j++){el(j?'b':'a').src=frames[j][i].src;el(j?'after':'before').textContent=steps[j][i].toFixed(5)}}
+let id
+function stop(){cancelAnimationFrame(id);id=0;el('go').textContent='Play'}
+el('tick').oninput=()=>{stop();draw(+el('tick').value-116)}
+el('go').onclick=async()=>{if(id)return stop();await Promise.all(frames.flat().map(m=>m.decode()))
+ el('go').textContent='Pause';const start=performance.now()
+ function loop(t){draw(Math.floor(Math.max(0,t-start)*.06*Number(el('rate').value))%15);id=requestAnimationFrame(loop)}
+ id=requestAnimationFrame(loop)}
+draw(3)
+</script></html>
