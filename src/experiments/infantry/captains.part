@@ -60,9 +60,75 @@ function captainTemplate(id,width,arm,head){
 // Build once after the C05 parts, before the first frame. Keep the same boots.
 const captainTemplates=new Map([captainTemplate('light',.83,.95,.98),
  captainTemplate('standard',1,1,1),captainTemplate('heavy',1.21,1.035,1.025)].map(p=>[p.id,p]));
+// Bran's coat, half cuirass and wrapped kettle cap are a single rigid
+// section in the Standard torso pivot space. Slots use the existing palette.
+function branTorso(base){
+ const positions=[],normals=[],colors=[],regions=[],indices=[];
+ function face(a,b,c,slot,shade){
+  const u=new THREE.Vector3().fromArray(a),v=new THREE.Vector3().fromArray(b);
+  const n=v.sub(u).cross(new THREE.Vector3().fromArray(c).sub(u)).normalize();
+  const paint=Array.isArray(shade)?shade:[shade,shade,shade];
+  for(const point of [a,b,c]){
+   indices.push(regions.length);positions.push(...point);normals.push(n.x,n.y,n.z);
+   colors.push(...paint);regions.push(slot);
+  }
+ }
+ // A row specifies height, radii, paint for the band above it and center.
+ function shell(rows,count=12,split=false){
+  let prior;
+  rows.forEach(([y,w,d,slot,shade,x=0,z=0],j)=>{
+   const ring=Array.from({length:count},(_,i)=>{
+    const a=i*2*Math.PI/count;
+    return [x+w*Math.sin(a),y+(split&&!j&&i===0?.126:0),z+d*Math.cos(a)];
+   });
+   if(prior){
+    const [,,,region,color]=rows[j-1];
+    for(let i=0;i<count;i++){
+     const k=(i+1)%count;
+     face(prior[i],prior[k],ring[i],region,color);
+     face(ring[i],prior[k],ring[k],region,color);
+    }
+   }
+   prior=ring;
+  });
+ }
+ const leather=[.145,.061,.027],edge=[.32,.166,.063];
+ // Dark undercoat beneath the open front and rolled waist.
+ shell([[-.265,.16,.132,2,.62],[-.03,.133,.112,1,1],[.122,.169,.114,1,.94],[.185,.103,.083]]);
+ shell([[-.276,.181,.153,1,.98],[-.045,.147,.126]],16,true);
+ shell([[-.066,.15,.128,2,.86],[-.036,.154,.13,0,leather],
+  [.018,.15,.129,0,edge],[.026,.147,.127]]);
+ // A tapered breastplate with a bright turned lip. Leave the waist exposed.
+ shell([[.037,.107,.096,8,.53,0,.038],[.067,.141,.119,7,.81,0,.021],
+  [.146,.155,.111,9,1.23,0,.01],[.158,.148,.107,8,.64,0,.01],[.181,.092,.076]]);
+ // Free shoulder carries the wider, stepped guard.
+ shell([[.07,.083,.103,0,leather,.17],[.087,.09,.11,9,1.18,.17],
+  [.10,.09,.11,7,.77,.17],[.16,.074,.087,7,.98,.16],[.195,.033,.044,8,.71,.142],[.20,.003,.003,7,1,.14]],10);
+ shell([[.101,.06,.081,0,leather,-.151],[.146,.06,.082,0,edge,-.151],[.174,.03,.052,0,leather,-.14],[.18,.002,.002,0,leather,-.14]],9);
+ // Folds rise around the neck, leaving the round face clear.
+ shell([[.15,.113,.111,2,.88],[.18,.139,.134,1,1],[.199,.125,.12,3,1],[.222,.14,.134,2,.9],[.24,.094,.094]]);
+ const head=[];
+ for(let i=-4;i<=4;i++){
+  const a=i*Math.PI/10,r=.146*Math.cos(a);
+  head.push([.343+.146*Math.sin(a),r,r,4,1]);
+ }
+ shell(head,16);
+ shell([[.357,.156,.156,8,.56],[.367,.167,.167,1,.92],[.396,.169,.169,3,1],
+  [.405,.166,.166,8,.55],[.413,.188,.188,9,1.28],[.427,.187,.187,7,.81],
+  [.439,.159,.159,7,.93],[.501,.132,.132,7,.96],[.54,.075,.075,7,1],[.552,.001,.001]],16);
+ const geometry=new THREE.BufferGeometry();
+ geometry.setIndex(indices);
+ for(const [name,values] of Object.entries({position:positions,normal:normals,color:colors}))
+  geometry.setAttribute(name,new THREE.Float32BufferAttribute(values,3));
+ geometry.setAttribute('region',new THREE.Uint8BufferAttribute(regions,1));
+ return {...base,geometry};
+}
+const branStandard=captainTemplates.get('standard');
+const branKit={...branStandard,parts:[branTorso(branStandard.parts[0]),...branStandard.parts.slice(1)]};
 function captainProfile(s){
  if(!captainFinish||!state.training||state.phase!=='combat'||!infantryEnabled||
     infantryChoice!=='equipped'||s.archetype!=='hero'||!Object.hasOwn(captainDefaults,s.type))return null;
+ if(s.type==='vanguard'&&!knightStudies.has(s)&&!captainOverrides.has(s))return branKit;
  const id=captainOverrides.get(s)??captainDefaults[knightStudies.has(s)?'knight':s.type];
  return captainTemplates.get(id)??captainTemplates.get('standard');
 }
