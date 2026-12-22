@@ -72,3 +72,5 @@ node launch.cjs
 ```
 
 To regenerate the media in a disposable delivery checkout, run `python3 media.py` from parlab. To reanalyze archived evidence, unpack traces.tar.gz into parlab and run measure.py and compare.py. The companion test gallery.cjs expects the delivery directory served at /p07-p01-c02/ on loopback port 3000.
+
+After both live runs, use `python3 paired.py live redirect` in parlab to encode the paired browser-order clips at simulation speed. The recorded simulations advanced .06 seconds per captured frame on this software renderer. The pairing script verifies that interval before encoding. For faster machines use the measured simulation timestamps. The standalone launch check and the browser-order records are distinct. The latter instrument only a temporary page copy for camera placement, selection and recording, leaving the frame scheduler active.

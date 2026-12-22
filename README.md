@@ -16,3 +16,5 @@ The review workspace requires signed-in access. For an independent copy, downloa
 The first row recreates the requested arrangement with actual Training spawns. The third row has a second Bran in slot four. Only P01 and later Captain finishes show the Heavy Knight study. C05 remains the ordinary Soldier reference.
 
 [Implementation](https://github.com/dorgesilas/Veilwards/commit/19095b3c565be643043bf654e3c6f7ee1514eb0e) · [Artifact](https://github.com/dorgesilas/Veilwards/commit/9b4e21f8438cd21766bef86261e7e20110ca96f7) · [Checksums](SHA256SUMS)
+
+**Browser orders at game speed** · [Wren moves forward](views/live-pair.mp4) · [Wren reverses direction](views/redirect-pair.mp4). The left side shows C01 and the right shows C02. These play back recorded browser frames at the rate of simulation time. For the slow wall-clock captures see the [verification report](verification/REPORT.md).
