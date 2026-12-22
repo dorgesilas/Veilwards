@@ -60,6 +60,8 @@ function captainTemplate(id,width,arm,head){
 // Build once after the C05 parts, before the first frame. Keep the same boots.
 const captainTemplates=new Map([captainTemplate('light',.83,.95,.98),
  captainTemplate('standard',1,1,1),captainTemplate('heavy',1.21,1.035,1.025)].map(p=>[p.id,p]));
+const BRAN_SCARF='#c7b99b';
+const BRAN_SCARF_REGION=infantrySlots.length;
 // Bran's coat, half cuirass and wrapped kettle cap are a single rigid
 // section in the Standard torso pivot space. Slots use the existing palette.
 function branTorso(base){
@@ -106,16 +108,40 @@ function branTorso(base){
   [.10,.09,.11,7,.77,.17],[.16,.074,.087,7,.98,.16],[.195,.033,.044,8,.71,.142],[.20,.003,.003,7,1,.14]],10);
  shell([[.101,.06,.081,0,leather,-.151],[.146,.06,.082,0,edge,-.151],[.174,.03,.052,0,leather,-.14],[.18,.002,.002,0,leather,-.14]],9);
  // Folds rise around the neck, leaving the round face clear.
- shell([[.15,.113,.111,2,.88],[.18,.139,.134,1,1],[.199,.125,.12,3,1],[.222,.14,.134,2,.9],[.24,.094,.094]]);
+ const scarf=BRAN_SCARF_REGION;
+ shell([[.15,.113,.111,scarf,.74],[.18,.139,.134,scarf,1],
+  [.199,.125,.12,scarf,1.07],[.222,.14,.134,scarf,.89],[.24,.094,.094]]);
  const head=[];
  for(let i=-4;i<=4;i++){
   const a=i*Math.PI/10,r=.146*Math.cos(a);
   head.push([.343+.146*Math.sin(a),r,r,4,1]);
  }
  shell(head,16);
- shell([[.357,.156,.156,8,.56],[.367,.167,.167,1,.92],[.396,.169,.169,3,1],
+ shell([[.357,.156,.156,8,.56],[.367,.167,.167,scarf,.92],[.396,.169,.169,scarf,1.05],
   [.405,.166,.166,8,.55],[.413,.188,.188,9,1.28],[.427,.187,.187,7,.81],
-  [.439,.159,.159,7,.93],[.501,.132,.132,7,.96],[.54,.075,.075,7,1],[.552,.001,.001]],16);
+  [.432,.18,.18]],16);
+ // Lift the actual faceted Vanguard crown above Bran's retained rim.
+ const nasal=infantryKit.helmets.nasal;
+ const cap=tallCrown({...nasal,records:roundEdits.nasal.map((v,i)=>v.concat(nasal.records[i].slice(6)))});
+ const seam=.542,seat=.448;
+ const point=([x,y,z])=>[x,seat+(y-seam),z];
+ const rim=([x,,z])=>[x*.187/.171,.425,z*.187/.171];
+ const joined=new Set();
+ for(let i=0;i<cap.indices.length;i+=3){
+  const triangle=cap.indices.slice(i,i+3).map(index=>cap.records[index]);
+  if(triangle.some(v=>v[1]<seam))continue;
+  const shade=triangle[0][10];
+  face(...triangle.map(point),7+shade,.96);
+  for(let j=0;j<3;j++){
+   const a=triangle[j],b=triangle[(j+1)%3];
+   if(a[1]!==seam||b[1]!==seam)continue;
+   const key=[a.slice(0,3).join(),b.slice(0,3).join()].sort().join('/');
+   if(joined.has(key))continue;
+   joined.add(key);
+   face(rim(a),rim(b),point(a),7,.89);
+   face(point(a),rim(b),point(b),7,.89);
+  }
+ }
  const geometry=new THREE.BufferGeometry();
  geometry.setIndex(indices);
  for(const [name,values] of Object.entries({position:positions,normal:normals,color:colors}))
