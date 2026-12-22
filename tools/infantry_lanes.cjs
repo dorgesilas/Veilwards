@@ -1,6 +1,6 @@
 // Run against the assembled hook so a changed planner anchor fails the check.
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
-const html=fs.readFileSync('dist/Veilwards_P-VIS-02-P07-P01-C03_Solo.html','utf8');
+const html=fs.readFileSync('dist/Veilwards_P-VIS-02-P07-P02-P01_Solo.html','utf8');
 const section=(a,b)=>{const i=html.indexOf(a),j=html.indexOf(b,i);assert(i>=0&&j>i);return html.slice(i,j)};
 const ctx=vm.createContext({formationSpears:true,infantryEnabled:true,infantryChoice:'equipped',
  infantryLab:()=>true,occupationProfiles:{},occupationOpen:()=>true});

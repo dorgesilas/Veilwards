@@ -1,4 +1,4 @@
-"""Assemble an isolated offline P07-P01-C03 with the pinned renderer used by the visual labs."""
+"""Assemble an isolated offline P07-P02-P01 with the pinned renderer used by the visual labs."""
 import argparse
 from base64 import b64encode
 import hashlib
@@ -11,7 +11,7 @@ sys.path.insert(0, str(ROOT))
 import build as base  # noqa: E402
 
 LAB = ROOT / "src" / "experiments" / "infantry"
-BUILD_ID = "P-VIS-02-P07-P01-C03"
+BUILD_ID = "P-VIS-02-P07-P02-P01"
 ARTIFACT = f"Veilwards_{BUILD_ID}_Solo.html"
 THREE_HASHES = {
     "three.core.min.js": "61ba0df005b05991361d040d8ff670e1aadfd0ce7aeebd1fdb0725957a8957de",
@@ -315,6 +315,27 @@ def build(directory):
 if(!developmentDiagnostics&&!bootParams.has('menu')&&startTrainingGround())captainDrill('defaults');
 scheduleFrame();
 })();""")
+    # Consume the final anchor step once, before the existing independent
+    # banner speed limiter. Its normal march, clearance and goal remain intact.
+    change('   stepIndependentBanner(group,t,dt,travelling,slotsChanged', '''   if(state.training&&anchorHome!==undefined&&group.banner){
+    const flag=group.banner;
+    if(flag.arrival&&(flag.owner!==s||t<flag.last||t-flag.last>.25||dx*dx+dz*dz>=1)){
+     flag.x=flag.goalX;flag.z=flag.goalZ;flag.arrival=false;
+    }
+    if(warbandCarry&&flag.home===anchorHome){
+     flag.x-=dx;flag.z-=dz;
+     flag.arrival=true;flag.owner=s;
+    }
+    if(flag.arrival)flag.last=t;
+   }
+   stepIndependentBanner(group,t,dt,travelling,slotsChanged''')
+    change('steadyWarband&&!anchorWarband?cameraRig.yaw:undefined,anchorHome);','''steadyWarband&&!anchorWarband?cameraRig.yaw:undefined,anchorHome);
+   if(group.banner?.arrival){
+    const flag=group.banner;
+    if((flag.x-flag.goalX)**2+(flag.z-flag.goalZ)**2<=1e-8){
+     flag.x=flag.goalX;flag.z=flag.goalZ;flag.arrival=false;flag.owner=null;
+    }
+   }''')
     # Bind the step to the existing leader station, outside the slot allocator.
     change('  group.hero=hero;', '''  group.hero=hero;
   if(steadyWarband&&state.training&&hero&&captainProfile(s))

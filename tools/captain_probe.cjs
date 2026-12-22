@@ -1,8 +1,8 @@
 // Matched C05 / C03. No changes to the saved artifacts or simulation code.
 const fs=require('fs'),assert=require('node:assert/strict'),{chromium}=require('playwright-core');
 const hash=s=>require('crypto').createHash('sha256').update(s).digest('hex');
-const files=['../p6c5-delivery/Veilwards_P-VIS-02-P06-C05_Solo.html','dist/Veilwards_P-VIS-02-P07-P01-C03_Solo.html'];
-const mode=process.argv[2]||'check',out=process.argv[3]||'../f3';
+const files=['../p6c5-delivery/Veilwards_P-VIS-02-P06-C05_Solo.html','dist/Veilwards_P-VIS-02-P07-P02-P01_Solo.html'];
+const mode=process.argv[2]||'check',out=process.argv[3]||'../v';
 const source=fs.readFileSync('tools/infantry_review.cjs','utf8');
 const shared=source.slice(source.indexOf('function probe(){'),source.indexOf('async function run(){')).replaceAll('performance.now()','clock()');
 function fixture(){
@@ -229,7 +229,7 @@ function modify(html){
     const sweep=await p.evaluate(()=>{
      const snapshot=window.captureState;
      const sets=[];
-     for(const [f,c] of [[85,125],[70,100],[70,130],[100,130],[100,100],[100,115],[85,125]]){
+     for(const [f,c] of [[80,130],[70,100],[70,130],[100,130],[100,100],[100,115],[80,130]]){
       const before=JSON.stringify(snapshot());
       setRoles(f,c);
       if(JSON.stringify(snapshot())!==before)throw Error('slider reset');
@@ -250,7 +250,7 @@ function modify(html){
       assert(Math.abs(d.factor-1.10*factor*(d.profile?1.05:1))<1e-6);
       assert(Math.abs(Math.min(d.parts[1].low,d.parts[3].low)-d.turnHop)<1e-6);
       assert(d.error<1e-6&&d.props.length===ref.props.length&&d.props.length);
-      d.props.forEach((p,j)=>p.size.forEach((v,k)=>assert(Math.abs(v-ref.props[j].size[k]*factor/(d.profile?1.25:.85))<1e-6)));
+      d.props.forEach((p,j)=>p.size.forEach((v,k)=>assert(Math.abs(v-ref.props[j].size[k]*factor/(d.profile?1.30:.80))<1e-6)));
      });
      console.log(mode,item.f,item.c,item.models.length,Math.min(...item.models.flatMap(d=>d.props.map(w=>w.low))));
     }

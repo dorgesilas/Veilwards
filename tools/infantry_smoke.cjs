@@ -1,6 +1,6 @@
 // Offline UI test. Only the test page exposes the current presentation state.
 const {chromium}=require('playwright-core'),fs=require('fs'),assert=require('node:assert/strict');
-const out=process.argv[2]||'../f3',file='dist/Veilwards_P-VIS-02-P07-P01-C03_Solo.html';
+const out=process.argv[2]||'../v',file='dist/Veilwards_P-VIS-02-P07-P02-P01_Solo.html';
 const raw=fs.readFileSync(file,'utf8');
 const data={hash:require('crypto').createHash('sha256').update(raw).digest('hex'),events:[]};
 function status(){
@@ -26,7 +26,7 @@ function status(){
   };
   const t=await snapshot('boot');
   assert.deepEqual([t.mode,t.model,t.carry],['warband-anchoring','equipped','stable']);
-  assert.deepEqual(t.finish,[true,true,true,true,true,true,'class']);assert.deepEqual(t.scales,[85,125,1]);
+  assert.deepEqual(t.finish,[true,true,true,true,true,true,'class']);assert.deepEqual(t.scales,[80,130,1]);
   const panel=p.locator('#trainingPanel');
   assert.equal(await panel.locator('#infantryTrain select,#individualAnimationLab,#individualAnimationMode,#trainingMovementLab,#individualReactionStrength').count(),0);
   assert.equal(await panel.locator('input[type=range]').count(),2);
@@ -39,11 +39,11 @@ function status(){
   if(touch){
    const el=slider.first();await el.scrollIntoViewIfNeeded();const r=await el.boundingBox();
    await p.touchscreen.tap(r.x+r.width*.2,r.y+r.height/2);
-   assert.notEqual((await snapshot('touch slider')).scales[0],85);
+   assert.notEqual((await snapshot('touch slider')).scales[0],80);
   }
   await p.evaluate(()=>{
    const a=document.querySelectorAll('#infantryTrain input');
-   for(const [s,c] of [[70,100],[100,130],[85,125],[83,127]]){
+   for(const [s,c] of [[70,100],[100,130],[80,130],[83,127]]){
     const before=packed(),groups=groupRefs();
     [s,c].forEach((v,i)=>{a[i].value=v;a[i].dispatchEvent(new Event('input'))});
     if(before!==packed()||groups.some((g,i)=>g!==groupRefs()[i]))throw Error('reset');
@@ -69,7 +69,7 @@ function status(){
   if(touch)await p.touchscreen.tap(canvas.x+canvas.width/2,canvas.y+canvas.height/2);
   else await p.mouse.click(canvas.x+canvas.width/2,canvas.y+canvas.height/2);
   assert.deepEqual((await snapshot('spawn')).units,['archer']);
-  await click('#scaleReset');assert.deepEqual((await snapshot('reset')).scales,[85,125,1]);
+  await click('#scaleReset');assert.deepEqual((await snapshot('reset')).scales,[80,130,1]);
   assert.deepEqual(errors,[]);assert.deepEqual(urls,['http://localhost:3000/']);
   await p.close();fs.writeFileSync(out+'/log/standalone.json',JSON.stringify(data));
  }

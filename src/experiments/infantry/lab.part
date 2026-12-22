@@ -98,7 +98,7 @@ function lockCaptainLab(){
  selectInfantryModel('equipped');
 }
 function bindCaptainLab(panel){
- panel.innerHTML=`<strong>CAPTAIN LAB · P07 P01 C03</strong>
+ panel.innerHTML=`<strong>CAPTAIN LAB · P07 P02 P01</strong>
  <label class="roleScale"><span>Warband Soldier <b id="soldierValue"></b></span>
  <input type="range" aria-label="Warband Soldier scale" min="70" max="100" step="1"></label>
  <label class="roleScale"><span>Captain <b id="captainValue"></b></span>
@@ -122,7 +122,7 @@ function bindCaptainLab(panel){
  }
  soldier.oninput=()=>{followerPercent=soldier.valueAsNumber;sync();};
  captain.oninput=()=>{captainPercent=captain.valueAsNumber;sync();};
- $('scaleReset').onclick=()=>{followerPercent=85;captainPercent=125;sync();};
+ $('scaleReset').onclick=()=>{followerPercent=80;captainPercent=130;sync();};
  for(const button of panel.querySelectorAll('[data-drill]')){
   const drill=button.dataset.drill;
   button.onclick=()=>drill==='roster'?infantryLineup('roster'):captainDrill(drill);
