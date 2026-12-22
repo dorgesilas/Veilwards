@@ -62,7 +62,7 @@ let infantryParts=refinedParts;
 // The vertex shader evaluates the existing four paint bands in world orientation.
 function infantryStyle(matte,bran=false){
  const palette=infantrySlots.map(()=>new THREE.Color());
- if(bran)palette.push(new THREE.Color());
+ if(bran)palette.push(new THREE.Color(),new THREE.Color());
  const Material=matte?THREE.MeshLambertMaterial:THREE.MeshBasicMaterial;
  const material=new Material({side:THREE.DoubleSide,vertexColors:true,toneMapped:false});
  material.customProgramCacheKey=()=> 'infantry-c01-'+matte+'-'+bran;
@@ -111,10 +111,12 @@ function infantryPalette(type,archetype,owner,materials,appearance,flash,robe,tr
    else style.palette[i].copy(resolved.painted.color);
   }
   if(bran){
-   const base=teamTint(BRAN_SCARF,owner,false);
-   const scarf=painted?branColors.scarf?.resolve('main',base):null;
-   if(scarf)style.palette[BRAN_SCARF_REGION].copy(scarf.painted.color);
-   else style.palette[BRAN_SCARF_REGION].set(base);
+   for(const [key,color,slot] of branAccents){
+    const base=teamTint(color,owner,false);
+    const edited=painted?branColors[key]?.resolve('main',base):null;
+    if(edited)style.palette[slot].copy(edited.painted.color);
+    else style.palette[slot].set(base);
+   }
   }
   if(infantryChoice==='equipped'&&refinedInfantry)unifyHelmetMetal(style.palette);
  }

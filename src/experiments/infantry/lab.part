@@ -98,7 +98,7 @@ function lockCaptainLab(){
  selectInfantryModel('equipped');
 }
 function bindCaptainLab(panel){
- panel.innerHTML=`<strong>CAPTAIN LAB · P07 P02 P01 C01</strong>
+ panel.innerHTML=`<strong>CAPTAIN LAB · P07 P02 P01 C02</strong>
  <label class="roleScale"><span>Warband Soldier <b id="soldierValue"></b></span>
  <input type="range" aria-label="Warband Soldier scale" min="70" max="100" step="1"></label>
  <label class="roleScale"><span>Captain <b id="captainValue"></b></span>
@@ -116,7 +116,7 @@ function bindCaptainLab(panel){
  <output aria-label="Render statistics"></output>`;
  const [soldier,captain]=panel.querySelectorAll('input');
  const editor=panel.querySelector('#branPaint');
- const channels={uniform:['Coat','#e97060'],scarf:['Scarf',BRAN_SCARF],helmet:['Metal','#91a6b2'],head:['Face','#ddd4c7'],mitts:['Mitts','#ddd4c7']};
+ const channels={uniform:['Coat','#e97060'],scarf:['Scarf/Cape',BRAN_SCARF],hair:['Hair',BRAN_HAIR],helmet:['Metal','#91a6b2'],head:['Face','#ddd4c7'],mitts:['Mitts','#ddd4c7']};
  for(const [key,[label,hex]] of Object.entries(channels)){
   const field=document.createElement('label');
   field.innerHTML=label+' <input type="color" value="'+hex+'" data-channel="'+key+'">';

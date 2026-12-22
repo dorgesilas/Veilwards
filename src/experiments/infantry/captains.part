@@ -60,9 +60,9 @@ function captainTemplate(id,width,arm,head){
 // Build once after the C05 parts, before the first frame. Keep the same boots.
 const captainTemplates=new Map([captainTemplate('light',.83,.95,.98),
  captainTemplate('standard',1,1,1),captainTemplate('heavy',1.21,1.035,1.025)].map(p=>[p.id,p]));
-const BRAN_SCARF='#c7b99b';
-const BRAN_SCARF_REGION=infantrySlots.length;
-// Bran's coat, half cuirass and wrapped kettle cap are a single rigid
+const BRAN_SCARF='#4c5358',BRAN_HAIR='#63493c';
+const BRAN_SCARF_REGION=infantrySlots.length,BRAN_HAIR_REGION=BRAN_SCARF_REGION+1;
+// Bran's coat, half cuirass, cape and head are a single rigid
 // section in the Standard torso pivot space. Slots use the existing palette.
 function branTorso(base){
  const positions=[],normals=[],colors=[],regions=[],indices=[];
@@ -107,40 +107,52 @@ function branTorso(base){
  shell([[.07,.083,.103,0,leather,.17],[.087,.09,.11,9,1.18,.17],
   [.10,.09,.11,7,.77,.17],[.16,.074,.087,7,.98,.16],[.195,.033,.044,8,.71,.142],[.20,.003,.003,7,1,.14]],10);
  shell([[.101,.06,.081,0,leather,-.151],[.146,.06,.082,0,edge,-.151],[.174,.03,.052,0,leather,-.14],[.18,.002,.002,0,leather,-.14]],9);
- // Folds rise around the neck, leaving the round face clear.
+ // The low collar feeds a stole over the free shoulder. Its last row
+ // follows the rear tunic just above the hem, clear of the moving legs.
  const scarf=BRAN_SCARF_REGION;
- shell([[.15,.113,.111,scarf,.74],[.18,.139,.134,scarf,1],
-  [.199,.125,.12,scarf,1.07],[.222,.14,.134,scarf,.89],[.24,.094,.094]]);
- const head=[];
- for(let i=-4;i<=4;i++){
-  const a=i*Math.PI/10,r=.146*Math.cos(a);
-  head.push([.343+.146*Math.sin(a),r,r,4,1]);
- }
- shell(head,16);
- shell([[.357,.156,.156,8,.56],[.367,.167,.167,scarf,.92],[.396,.169,.169,scarf,1.05],
-  [.405,.166,.166,8,.55],[.413,.188,.188,9,1.28],[.427,.187,.187,7,.81],
-  [.432,.18,.18]],16);
- // Lift the actual faceted Vanguard crown above Bran's retained rim.
- const nasal=infantryKit.helmets.nasal;
- const cap=tallCrown({...nasal,records:roundEdits.nasal.map((v,i)=>v.concat(nasal.records[i].slice(6)))});
- const seam=.542,seat=.494;
- const point=([x,y,z])=>[x,seat+(y-seam),z];
- const rim=([x,,z])=>[x*.187/.171,.425,z*.187/.171];
- const joined=new Set();
- for(let i=0;i<cap.indices.length;i+=3){
-  const triangle=cap.indices.slice(i,i+3).map(index=>cap.records[index]);
-  if(triangle.some(v=>v[1]<seam))continue;
-  const shade=triangle[0][10];
-  face(...triangle.map(point),7+shade,.96);
-  for(let j=0;j<3;j++){
-   const a=triangle[j],b=triangle[(j+1)%3];
-   if(a[1]!==seam||b[1]!==seam)continue;
-   const key=[a.slice(0,3).join(),b.slice(0,3).join()].sort().join('/');
-   if(joined.has(key))continue;
-   joined.add(key);
-   face(rim(a),rim(b),point(a),7,.89);
-   face(point(a),rim(b),point(b),7,.89);
+ shell([[.151,.103,.101,scarf,.78],[.171,.124,.119,scarf,1.08],
+  [.183,.116,.109,scarf,.87],[.20,.086,.082]]);
+ const drape=[
+  [[.047,.179,.087],[.088,.173,.092],[.124,.168,.095],[.157,.157,.094]],
+  [[.057,.201,-.003],[.10,.206,-.008],[.139,.207,-.007],[.182,.192,-.012]],
+  [[-.081,.153,-.095],[.012,.171,-.129],[.094,.171,-.121],[.19,.134,-.096]],
+  [[-.113,.006,-.099],[-.004,.024,-.151],[.093,.049,-.134],[.17,.064,-.112]],
+  [[-.127,-.248,-.125],[-.016,-.26,-.173],[.085,-.231,-.149],[.151,-.194,-.116]]
+ ];
+ for(let row=1;row<drape.length;row++){
+  const top=drape[row-1],bottom=drape[row];
+  for(let col=0;col<top.length-1;col++){
+   const shade=[.94,1.06,.84][col];
+   face(top[col],top[col+1],bottom[col],scarf,shade);
+   face(bottom[col],top[col+1],bottom[col+1],scarf,shade);
   }
+ }
+ // Skin and hair share one spherical surface. Move the transition ring
+ // around the brow and nape without changing the head center or poles.
+ const count=16,radius=.146,center=.343,rings=[];
+ for(let band=0;band<8;band++){
+  const ring=[];
+  for(let i=0;i<count;i++){
+   const angle=i*2*Math.PI/count,front=Math.cos(angle),side=Math.sin(angle);
+   const line=.13+.36*front+.24*side*Math.max(0,front);
+   const latitude=[-1.25,-.94,-.63,(-.63+line)/2,line,(line+.98)/2,.98,1.29][band];
+   const relief=band>4?.003*(1+.45*side)*Math.cos(latitude):0;
+   const width=(radius+relief)*Math.cos(latitude);
+   ring.push([width*side,center+radius*Math.sin(latitude),width*front]);
+  }
+  rings.push(ring);
+ }
+ for(let i=0;i<count;i++){
+  const next=(i+1)%count;
+  face([0,center-radius,0],rings[0][next],rings[0][i],4,1);
+  for(let band=0;band<rings.length-1;band++){
+   const lower=rings[band],upper=rings[band+1],hair=band>=4;
+   const slot=hair?BRAN_HAIR_REGION:4;
+   const shade=hair?.97+.06*Math.cos(i*2*Math.PI/count-band*.45):1;
+   face(lower[i],lower[next],upper[i],slot,shade);
+   face(upper[i],lower[next],upper[next],slot,shade);
+  }
+  face(rings[7][i],rings[7][next],[0,center+radius,0],BRAN_HAIR_REGION,1);
  }
  const geometry=new THREE.BufferGeometry();
  geometry.setIndex(indices);
@@ -149,6 +161,7 @@ function branTorso(base){
  geometry.setAttribute('region',new THREE.Uint8BufferAttribute(regions,1));
  return {...base,geometry};
 }
+const branAccents=[['scarf',BRAN_SCARF,BRAN_SCARF_REGION],['hair',BRAN_HAIR,BRAN_HAIR_REGION]];
 const branColors={};
 const branStandard=captainTemplates.get('standard');
 const branKit={...branStandard,parts:[branTorso(branStandard.parts[0]),...branStandard.parts.slice(1)]};

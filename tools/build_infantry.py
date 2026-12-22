@@ -1,4 +1,4 @@
-"""Assemble an isolated offline P07-P02-P01-C01 with the pinned renderer used by the visual labs."""
+"""Assemble an isolated offline P07-P02-P01-C02 with the pinned renderer used by the visual labs."""
 import argparse
 from base64 import b64encode
 import hashlib
@@ -11,7 +11,7 @@ sys.path.insert(0, str(ROOT))
 import build as base  # noqa: E402
 
 LAB = ROOT / "src" / "experiments" / "infantry"
-BUILD_ID = "P-VIS-02-P07-P02-P01-C01"
+BUILD_ID = "P-VIS-02-P07-P02-P01-C02"
 ARTIFACT = f"Veilwards_{BUILD_ID}_Solo.html"
 THREE_HASHES = {
     "three.core.min.js": "61ba0df005b05991361d040d8ff670e1aadfd0ce7aeebd1fdb0725957a8957de",
@@ -179,7 +179,7 @@ def build(directory):
     change(' const bodyW=1.06, bodyH=1.00;',"""
  if(imported){
   const custom=captain===branKit&&!flash&&!allyTint&&
-   (branColors.uniform||branColors.head||branColors.helmet||branColors.mitts||branColors.scarf);
+   (branColors.uniform||branColors.head||branColors.helmet||branColors.mitts||branColors.scarf||branColors.hair);
   const style=infantryPalette(type,archetype,allyTint,custom?branColors:materials,appearance,flash,robe,trim,mantle,porcelain,captain===branKit);
   socket=drawInfantry(style,x,y,z,k,angle,motion,walkPhase,gesture,outlineBoost>0,type,t,turnHop,ready);
  }else{
