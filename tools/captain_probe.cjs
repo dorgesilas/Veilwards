@@ -145,6 +145,7 @@ function fixture(){
   return {state:JSON.stringify([packState(),state.strikes,state.squads.map(s=>[s.hp,s.attackPulse,s.soldiers,s.x,s.z,s.attack,s.heal,s.targetId])]),
    poses:lab.position(),models,pools,mask:selectedOutlineParts,palettes:lab.colors()};
  }
+window.captureState=()=>[lab.snapshot(),state.time,state.squads.map(s=>[s.id,s.hp,s.soldiers,s.route,individualVisuals.get(s.id)?.captainStep?.localPhase])];
  window.run={load,cmd,sample,clear:()=>{$('trainingClearAll').onclick();for(let i=0;i<62;i++){beginInfantry();endInfantry()}return infantryStyles.size},
   stats:()=>active?[...captainTemplates].map(([id,t])=>[id,t.anchors,t.parts.map(p=>[p.geometry.id,p.geometry.attributes.position.count,p.geometry.index.count/3,[p.geometry.index,...Object.values(p.geometry.attributes)].reduce((n,a)=>n+a.array.byteLength,0)])]):[]};
 }
@@ -226,7 +227,7 @@ function modify(html){
    for(const mode of ['idle','move','fight']){
     await p.evaluate(m=>{window.matched=0;run.load('defaults');run.cmd(m);run.sample(m==='idle'?2:15)},mode);
     const sweep=await p.evaluate(()=>{
-     const snapshot=()=>[lab.snapshot(),state.time,state.squads.map(s=>[s.id,s.hp,s.soldiers,s.route,individualVisuals.get(s.id)?.captainStep?.localPhase])];
+     const snapshot=window.captureState;
      const sets=[];
      for(const [f,c] of [[85,125],[70,100],[70,130],[100,130],[100,100],[100,115],[85,125]]){
       const before=JSON.stringify(snapshot());

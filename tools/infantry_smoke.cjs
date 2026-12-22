@@ -17,7 +17,7 @@ function status(){
   const p=await b.newPage({viewport:touch?{width:844,height:390}:{width:1280,height:760},isMobile:touch,hasTouch:touch,offline:true});
   p.setDefaultTimeout(180000);
   p.on('pageerror',e=>errors.push(e.message));p.on('request',r=>{if(!r.url().startsWith('blob:'))urls.push(r.url())});
-  const html=raw.replace('scheduleFrame();\n})();','window.currentLab='+status.toString()+';scheduleFrame();\n})();');
+  const html=raw.replace('scheduleFrame();\n})();','window.groupRefs=()=>[...individualVisuals.values()];window.packed=()=>JSON.stringify(packState());window.currentLab='+status.toString()+';scheduleFrame();\n})();');
   await p.route('http://localhost:3000/',r=>r.fulfill({body:html,contentType:'text/html'}));
   await p.goto('http://localhost:3000/');
   await p.waitForFunction(()=>window.currentLab&&document.querySelector('#infantryTrain input'));
@@ -44,9 +44,9 @@ function status(){
   await p.evaluate(()=>{
    const a=document.querySelectorAll('#infantryTrain input');
    for(const [s,c] of [[70,100],[100,130],[85,125],[83,127]]){
-    const before=JSON.stringify(packState()),groups=[...individualVisuals.values()];
+    const before=packed(),groups=groupRefs();
     [s,c].forEach((v,i)=>{a[i].value=v;a[i].dispatchEvent(new Event('input'))});
-    if(before!==JSON.stringify(packState())||groups.some((g,i)=>g!==[...individualVisuals.values()][i]))throw Error('reset');
+    if(before!==packed()||groups.some((g,i)=>g!==groupRefs()[i]))throw Error('reset');
     if(document.querySelector('#soldierValue').textContent!==s+'%'||document.querySelector('#captainValue').textContent!==c+'%')throw Error('readout');
    }
   });
