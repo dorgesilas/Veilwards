@@ -90,7 +90,7 @@ function extra(){
     if(cloth)cloth.updateMatrix();
     const neighbor=peer&&{id:peer.slot,phase:peer.phase,gait:peer.motion,heading:peer.heading,hop:peer.turnHop,
       off:member?.off,lunge:member?.lunge,torso:peer.parts?.[0].matrix.slice(12,15),feet:peer.feet};
-    const fabric=cloth&&[cloth.matrix.elements,...cloth.geometry.attributes.position.array];
+    const fabric=cloth&&[cloth.matrix.elements.slice(),...cloth.geometry.attributes.position.array];
     const marks={peerTorso:neighbor?.torso,peerLeft:neighbor?.feet?.[0],peerRight:neighbor?.feet?.[1],root:[d.x,d.y,d.z],torso:d.parts[0].matrix.slice(12,15),head:d.crown,left:d.feet[0],right:d.feet[1],grip:d.hand,tip:d.tip,
      peer:peer&&[peer.x,peer.y,peer.z],banner:flag&&[u.x-9+flag.x,terrain(u.x,u.z),u.z-7+flag.z]};
     const pixels={};

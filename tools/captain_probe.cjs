@@ -131,7 +131,7 @@ function fixture(){
    }
   }
   // Historical test-only scale inputs exercise frozen Regiment transforms.
-  if(typeof action==='number')smallSoldierScale=action;
+  if(typeof action==='number'&&state.squads.every(s=>s.archetype==='regiment'))smallSoldierScale=action;
  }
  function sample(n,photo=false){
   seed();models=[];pending=[];
