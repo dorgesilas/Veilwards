@@ -1734,6 +1734,9 @@ function envBuildPresentation(envData,spec){
   }
  }
  root.add(natureGroup);
+ const propPresentation=typeof envBuildPropPresentation==='function'
+  ?envBuildPropPresentation(envData,spec,root,occluders,{lod,shadows:!!shadowsEnabled,hiddenMatrix:ENV_HIDDEN_MATRIX,transformBox:envTransformBox})
+  :null;
  scene.add(root);
  const buildMs=performance.now()-t0;
 
@@ -1743,9 +1746,10 @@ function envBuildPresentation(envData,spec){
   occluders,
   archGroup,archBatches,archFadeBatches,archRecords,archGeos,archMatShadow,archMatNoShadow,archFadeMatShadow,archFadeMatNoShadow,
   natureGroup,natureBatches,natureFadeBatches,natureRecords,natureLevels,natureMat,natureFadeMat,stoneMat,mapTex,
+  props:propPresentation,
   lod,shadows:!!shadowsEnabled,buildMs,bakeMs,archModules,natureInstances,
   hasActivePropFade:false,
-  activeFadeCounts:{cliffs:0,nature:0,arch:0,total:0},
+  activeFadeCounts:{cliffs:0,nature:0,arch:0,props:0,total:0},
   update(receiversOn){
    const nextLod=envPresentationLodTier();
    const shOn=!!shadowsEnabled;
@@ -1850,16 +1854,24 @@ function envBuildPresentation(envData,spec){
     activeArch=fadingArchSites.size;
     this.hasActivePropFade=(activeNature+activeArch)>0;
    }
+   let activeProps=0;
+   if(propPresentation){
+    propPresentation.update(nextLod,shOn);
+    activeProps=propPresentation.activePropFades||0;
+   }
    this.activeFadeCounts.cliffs=activeCliffs;
    this.activeFadeCounts.nature=activeNature;
    this.activeFadeCounts.arch=activeArch;
-   this.activeFadeCounts.total=activeCliffs+activeNature+activeArch;
+   this.activeFadeCounts.props=activeProps;
+   this.activeFadeCounts.total=activeCliffs+activeNature+activeArch+activeProps;
    occlusionPerfStats.activeCliffs=activeCliffs;
    occlusionPerfStats.activeNature=activeNature;
    occlusionPerfStats.activeArch=activeArch;
+   occlusionPerfStats.activeProps=activeProps;
    occlusionPerfStats.activeTotal=this.activeFadeCounts.total;
   },
   dispose(){
+   if(propPresentation)propPresentation.dispose();
    scene.remove(root);
    const geos=new Set(),mats=new Set([stoneMat,archMatShadow,archMatNoShadow,archFadeMatShadow,archFadeMatNoShadow,natureMat,natureFadeMat,groundMat]);
    for(const r of rocks)if(r.fade)mats.add(r.fade);
@@ -1924,6 +1936,7 @@ function envPresentationStats(){
  for(const batch of envPresentation.natureBatches.values())natureTris+=(batch.geometry.attributes.position.count/3)*batch.count;
  for(const fb of envPresentation.archFadeBatches?.values()||[])if(fb.mesh.visible&&fb.mesh.count>0)archFadeDraws++;
  for(const fb of envPresentation.natureFadeBatches?.values()||[])if(fb.mesh.visible&&fb.mesh.count>0)natureFadeDraws++;
+ const propStats=envPresentation.props?.stats?envPresentation.props.stats():{propInstances:0,propVisible:0,propBatches:0,propDraws:0,propFadeDraws:0,propTris:0,activePropFades:0};
  return {
   mounted:true,visible:envPresentation.group.visible,envId:envPresentation.envId,
   lod:envPresentation.lod,shadows:envPresentation.shadows,texels:envPresentation.texels,
@@ -1931,9 +1944,11 @@ function envPresentationStats(){
   buildMs:+envPresentation.buildMs.toFixed(2),bakeMs:+envPresentation.bakeMs.toFixed(2),
   archModules:envPresentation.archModules,archDraws:envPresentation.archBatches.size,archFadeDraws,archTris:Math.round(archTris),
   natureInstances:envPresentation.natureInstances,natureDraws:envPresentation.natureBatches.size,natureFadeDraws,natureTris:Math.round(natureTris),
+  propInstances:propStats.propInstances,propVisible:propStats.propVisible,propBatches:propStats.propBatches,
+  propDraws:propStats.propDraws,propFadeDraws:propStats.propFadeDraws,propTris:propStats.propTris,
   cliffGroups:envPresentation.rocks.length,hasShore:!!envPresentation.shoreMesh,
   occluderCount:envPresentation.occluders?.length||0,
-  activeFades:{...(envPresentation.activeFadeCounts||{cliffs:0,nature:0,arch:0,total:0})},
+  activeFades:{...(envPresentation.activeFadeCounts||{cliffs:0,nature:0,arch:0,props:0,total:0})},
   occlusionScanMs:occlusionPerfStats.lastScanMs,
   occlusionSamples:occlusionPerfStats.sampleCount
  };

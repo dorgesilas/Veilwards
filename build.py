@@ -17,7 +17,7 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parent
 BUILD_ID = "v4.49"
-EXPERIMENTAL_BUILD_ID = "EN-VIS-INT-01-P01"
+EXPERIMENTAL_BUILD_ID = "PROP-01-P02"
 ENGINE_ORDER = (
     "01_scene_assets_and_unit_meshes.part",
     "02_terrain_state_draft_and_shop.part",
@@ -28,6 +28,7 @@ ENGINE_ORDER = (
     "04a_appearance_rendering.part",
     "04b_appearance_definitions.part",
     "04c_enemy_visual_and_occupation.part",
+    "04d_prop_landmarks.part",
     "05_ui_input_and_screen_flow.part",
     "06_multiplayer_transport_and_sync.part",
     "07_run_controller_and_encounters.part",
@@ -223,6 +224,147 @@ def pack_beachhead_nature(source):
     return "const ENV_BEACHHEAD_NATURE_PACK=" + json.dumps(buffers, separators=(",", ":")) + ";\n"
 
 
+def _srgb_hex_to_linear_u8(hex_color):
+    vals = []
+    for i in (0, 2, 4):
+        c = int(hex_color[i : i + 2], 16) / 255.0
+        lin = c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+        vals.append(round(min(max(lin, 0.0), 1.0) * 255))
+    return tuple(vals)
+
+
+def pack_prop_assets(source):
+    """Pack ONLY the SHA-256-verified PROP-01-P01-C01 GLBs and veilwards.prop/1 metadata."""
+    library = source / "assets" / "props"
+    manifest_path = library / "manifest.json"
+    pigments_path = library / "pigments.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    pigment_sidecar = json.loads(pigments_path.read_text(encoding="utf-8"))
+    if manifest.get("schema") != "veilwards.prop/1":
+        raise ValueError(f"Unsupported prop manifest schema: {manifest.get('schema')!r}")
+    if manifest.get("units") != "tiles" or manifest.get("ground") != "local minimum Y=0":
+        raise ValueError(f"Unexpected prop unit/ground convention in {manifest_path}")
+    if "axes" not in manifest or "+Y up" not in manifest["axes"] or "+Z front" not in manifest["axes"]:
+        raise ValueError(f"Unexpected prop axes convention in {manifest_path}")
+    palettes = manifest.get("palettes", {})
+    default_palette = manifest.get("defaultPalette", "vale")
+    if default_palette not in palettes:
+        raise ValueError(f"Missing default palette {default_palette!r} in {manifest_path}")
+    vale_rgb = [_srgb_hex_to_linear_u8(h) for h in palettes[default_palette]]
+    tiers = manifest.get("tiers", ["low", "medium", "high"])
+    assets_out = {}
+    meshes_out = {}
+    for asset_id, asset in manifest.get("assets", {}).items():
+        if asset.get("id") != asset_id:
+            raise ValueError(f"Asset id mismatch for {asset_id}")
+        geo_meta_out = {}
+        for tier in tiers:
+            gkey = asset.get("tiers", {}).get(tier)
+            if not gkey or gkey not in asset.get("geometry", {}):
+                raise ValueError(f"Missing tier {tier!r} geometry for prop {asset_id}")
+        for gkey, gmeta in asset.get("geometry", {}).items():
+            raw = (library / gmeta["file"]).read_bytes()
+            actual_sha = hashlib.sha256(raw).hexdigest()
+            if actual_sha != gmeta["sha256"]:
+                raise ValueError(f"SHA-256 mismatch for prop GLB {gmeta['file']}: {actual_sha} != {gmeta['sha256']}")
+            if len(raw) != gmeta["bytes"]:
+                raise ValueError(f"Byte length mismatch for prop GLB {gmeta['file']}")
+            gltf, binary = _read_rigid_glb(raw)
+            if any(gltf.get(k) for k in ("skins", "animations", "images", "textures", "extensionsRequired")):
+                raise ValueError(f"Expected rigid untextured prop GLB in {gmeta['file']}")
+            (prim,) = gltf["meshes"][0]["primitives"]
+            attrs = prim["attributes"]
+            positions = _read_glb_accessor(gltf, binary, attrs["POSITION"], "VEC3")
+            if len(positions) != gmeta["vertices"] or len(positions) != gmeta["triangles"] * 3:
+                raise ValueError(f"Unexpected vertex count in {gmeta['file']}")
+            xs = [p[0] for p in positions]
+            ys = [p[1] for p in positions]
+            zs = [p[2] for p in positions]
+            actual_bounds = [[min(xs), min(ys), min(zs)], [max(xs), max(ys), max(zs)]]
+            if abs(actual_bounds[0][1]) > 1e-5:
+                raise ValueError(f"Prop {gkey} is not seated at local Y=0 (minY={actual_bounds[0][1]})")
+            for bi in range(2):
+                for ci in range(3):
+                    if abs(actual_bounds[bi][ci] - gmeta["bounds"][bi][ci]) > 1e-4:
+                        raise ValueError(f"Bounds mismatch in {gmeta['file']}")
+            sidecar = pigment_sidecar.get(gkey)
+            if not sidecar or len(sidecar["ink"]) != gmeta["triangles"] or len(sidecar["fx"]) != gmeta["triangles"]:
+                raise ValueError(f"Missing or mismatched pigment sidecar for {gkey}")
+            # Verify GLB COLOR_0 matches default palette + pigments.json sidecar (normalized RGBA8).
+            col_acc = gltf["accessors"][attrs["COLOR_0"]]
+            col_bv = gltf["bufferViews"][col_acc["bufferView"]]
+            col_start = col_bv.get("byteOffset", 0) + col_acc.get("byteOffset", 0)
+            ink = sidecar["ink"]
+            fx = sidecar["fx"]
+            for t_idx in range(gmeta["triangles"]):
+                slot = ink[t_idx]
+                exp = vale_rgb[slot]
+                off = col_start + (t_idx * 3) * 4
+                got = (binary[off], binary[off + 1], binary[off + 2])
+                if any(abs(g - e) > 1 for g, e in zip(got, exp)):
+                    raise ValueError(f"COLOR_0 pigment mismatch in {gkey} tri {t_idx}: got {got}, expected {exp} (slot {slot})")
+            # Pack deduplicated float32 positions + uint16 triangle indices + 1-byte per-face (pigment | fx<<5).
+            uniq = {}
+            verts = []
+            idxs = []
+            for pt in positions:
+                rec = struct.pack("<3f", *pt)
+                idx = uniq.get(rec)
+                if idx is None:
+                    idx = len(verts)
+                    uniq[rec] = idx
+                    verts.append(rec)
+                idxs.append(idx)
+            if len(verts) >= 65536:
+                raise ValueError(f"Prop mesh {gkey} exceeds uint16 vertex index capacity")
+            face_bytes = bytes((p & 31) | ((f & 7) << 5) for p, f in zip(ink, fx))
+            meshes_out[gkey] = [
+                b64encode(b"".join(verts)).decode("ascii"),
+                b64encode(struct.pack(f"<{len(idxs)}H", *idxs)).decode("ascii"),
+                b64encode(face_bytes).decode("ascii"),
+            ]
+            geo_meta_out[gkey] = {
+                "triangles": gmeta["triangles"],
+                "sha256": gmeta["sha256"],
+                "bytes": gmeta["bytes"],
+                "bounds": gmeta["bounds"],
+            }
+        assets_out[asset_id] = {
+            "id": asset_id,
+            "role": asset["role"],
+            "category": asset["category"],
+            "revision": asset["revision"],
+            "variant": asset["variant"],
+            "passability": asset["passability"],
+            "footprint": asset["footprint"],
+            "functional": bool(asset["functional"]),
+            "mustShow": bool(asset["mustShow"]),
+            "shadow": bool(asset["shadow"]),
+            "effect": asset["effect"],
+            "anchors": asset["anchors"],
+            "bounds": asset["bounds"],
+            "dimensions": asset["dimensions"],
+            "tiers": asset["tiers"],
+            "geometry": geo_meta_out,
+        }
+    payload = {
+        "schema": manifest["schema"],
+        "revision": manifest["revision"],
+        "donorCommit": manifest.get("donorCommit"),
+        "donorRuntimeTree": manifest.get("donorRuntimeTree"),
+        "units": manifest["units"],
+        "axes": manifest["axes"],
+        "ground": manifest["ground"],
+        "tiers": tiers,
+        "defaultPalette": default_palette,
+        "pigments": manifest["pigments"],
+        "palettes": palettes,
+        "assets": assets_out,
+        "meshes": meshes_out,
+    }
+    return "const ENV_PROP_ASSETS=" + json.dumps(payload, separators=(",", ":")) + ";\n"
+
+
 def source_revision(root):
     try:
         commit = subprocess.check_output(
@@ -259,6 +401,7 @@ def render(source):
         + ";\n"
         + pack_beachhead_nature(source)
         + pack_enemy_visual_assets(source)
+        + pack_prop_assets(source)
         + js
     )
     template = (source / "index.template.html").read_text(encoding="utf-8")

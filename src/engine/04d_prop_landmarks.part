@@ -1,0 +1,1119 @@
+// ============================================================================
+// VEILWARDS — PROP-01-P02: Contextual Landmark Integration
+// Consumes SHA-256-verified PROP-01-P01-C01 assets (ENV_PROP_ASSETS) via the
+// veilwards.prop/1 contract and mounts reusable contextual compositions into
+// the four authored Act I Campaign ENV battlefields.
+//
+// Invariants:
+// - Purely static authored placements: deterministic across host/guest, quality
+//   tiers, node transitions, resets, and re-entry.
+// - Solid prop footprints are derived strictly from donor metadata and injected
+//   into buildAuthoredEnvMap() independent of graphics quality.
+// - Functional and solid landmarks (mustShow) remain visible at all tiers;
+//   low/performance tier selectively trims purely decorative clutter only.
+// - Friendly-only localized occlusion fades tall landmarks via paired
+//   transparent InstancedMeshes (0 draw calls when idle).
+// - Zero new gameplay mechanics, objectives, shadow passes, or network fields.
+// ============================================================================
+
+const ENV_PROP_SCHEMA = 'veilwards.prop/1';
+const ENV_PROP_PALETTE_ORDER = Object.freeze(['vale', 'slate', 'heath']);
+const ENV_PROP_TIER_RANK = Object.freeze({ low: 0, medium: 1, high: 2 });
+
+// Exact donor solid footprints [minX, minZ, maxX, maxZ] in local tile units (invariant across tiers).
+// Mirrors veilwards.prop/1 manifest so headless validators work identically without WebGL.
+const ENV_PROP_SOLID_FOOTPRINTS = Object.freeze({
+ 'tent-small': Object.freeze([-0.51, -0.56, 0.51, 0.56]),
+ 'tent-large': Object.freeze([-0.775, -0.725, 0.775, 0.725]),
+ 'guard-shelter': Object.freeze([-0.43, -0.38, 0.43, 0.38])
+});
+
+// Functional/mustShow metadata mirrored from veilwards.prop/1 for headless verification.
+const ENV_PROP_ROLE_CONTRACT = Object.freeze({
+ 'tent-small': Object.freeze({ passability: 'solid', functional: false, mustShow: true, occluder: true, castShadow: true }),
+ 'tent-large': Object.freeze({ passability: 'solid', functional: false, mustShow: true, occluder: true, castShadow: true }),
+ 'guard-shelter': Object.freeze({ passability: 'solid', functional: false, mustShow: true, occluder: true, castShadow: true }),
+ 'banner': Object.freeze({ passability: 'passable', functional: true, mustShow: true, occluder: true, castShadow: true }),
+ 'capture-standard': Object.freeze({ passability: 'passable', functional: true, mustShow: true, occluder: true, castShadow: true }),
+ 'medical-station': Object.freeze({ passability: 'passable', functional: true, mustShow: true, occluder: true, castShadow: true }),
+ 'extraction-beacon': Object.freeze({ passability: 'passable', functional: true, mustShow: true, occluder: true, castShadow: true }),
+ 'treasure-chest': Object.freeze({ passability: 'passable', functional: true, mustShow: true, occluder: false, castShadow: false }),
+ 'campfire': Object.freeze({ passability: 'passable', functional: false, mustShow: false, occluder: false, castShadow: false }),
+ 'bedroll': Object.freeze({ passability: 'passable', functional: false, mustShow: false, occluder: false, castShadow: false }),
+ 'cooking-pot': Object.freeze({ passability: 'passable', functional: false, mustShow: false, occluder: false, castShadow: false }),
+ 'bench': Object.freeze({ passability: 'passable', functional: false, mustShow: false, occluder: false, castShadow: false }),
+ 'crate': Object.freeze({ passability: 'passable', functional: false, mustShow: false, occluder: false, castShadow: false }),
+ 'barrel': Object.freeze({ passability: 'passable', functional: false, mustShow: false, occluder: false, castShadow: false }),
+ 'sack': Object.freeze({ passability: 'passable', functional: false, mustShow: false, occluder: false, castShadow: false }),
+ 'cart': Object.freeze({ passability: 'passable', functional: false, mustShow: false, occluder: false, castShadow: false }),
+ 'weapon-rack': Object.freeze({ passability: 'passable', functional: false, mustShow: false, occluder: false, castShadow: false })
+});
+
+// Accent/signal override codes encoded in instanceColor.g (0 = default palette).
+const ENV_PROP_ACCENT = Object.freeze({
+ DEFAULT: 0,
+ FRIENDLY: 1,
+ HOSTILE: 2,
+ CONTESTED: 3,
+ MEDICAL: 4,
+ SIGNAL_READY: 5,
+ SIGNAL_DEPARTURE: 6,
+ SIGNAL_LOCKED: 7
+});
+
+// Reusable contextual landmark composition recipes.
+// Each recipe places local offsets rotated around an anchor (ax, az) by anchorYawDeg,
+// preserving uniform scale=1 and reusing shared donor meshes across all four Act I nodes.
+function _propTransformLocal(ax, az, anchorYawDeg, lx, lz, localYawDeg) {
+ const rad = anchorYawDeg * Math.PI / 180;
+ const c = Math.cos(rad), s = Math.sin(rad);
+ return {
+  x: +(ax + c * lx + s * lz).toFixed(3),
+  z: +(az - s * lx + c * lz).toFixed(3),
+  yaw: ((anchorYawDeg + localYawDeg) % 360 + 360) % 360
+ };
+}
+
+function _propEmitRecipe(envId, landmarkId, composition, siteId, label, ax, az, anchorYawDeg, items, opts = null) {
+ const out = [];
+ const palette = opts?.palette || null;
+ for (let i = 0; i < items.length; i++) {
+  const it = items[i];
+  const contract = ENV_PROP_ROLE_CONTRACT[it.assetId];
+  if (!contract) throw Error(`Unknown prop role ${it.assetId} in ${landmarkId}`);
+  const pose = it.world ? { x: it.x, z: it.z, yaw: it.yaw || 0 } : _propTransformLocal(ax, az, anchorYawDeg, it.lx || 0, it.lz || 0, it.yaw || 0);
+  const mustShow = contract.mustShow || !!it.mustShow;
+  const minTier = mustShow ? 'low' : (it.minTier || 'low');
+  out.push(Object.freeze({
+   id: `prop:${envId}:${landmarkId}:${it.slot || (it.assetId + '-' + i)}`,
+   envId,
+   landmarkId,
+   composition,
+   siteId: siteId || null,
+   label,
+   assetId: it.assetId,
+   x: pose.x,
+   z: pose.z,
+   yaw: pose.yaw,
+   scale: it.scale ?? 1,
+   passability: contract.passability,
+   functional: contract.functional,
+   mustShow,
+   occluder: contract.occluder,
+   castShadow: contract.castShadow,
+   minTier,
+   palette: it.palette || palette,
+   accentMode: it.accentMode ?? (opts?.accentMode ?? ENV_PROP_ACCENT.DEFAULT),
+   dynamicKind: it.dynamicKind || null,
+   dynamicTargetId: it.dynamicTargetId || siteId || null
+  }));
+ }
+ return out;
+}
+
+const PROP_COMPOSITION_RECIPES = Object.freeze({
+ // 1. Military Camp: small command tent, military standard, sparse supply pieces (no continuous perimeter).
+ 'military-camp': (envId, cfg) => _propEmitRecipe(
+  envId, cfg.landmarkId, 'military-camp', cfg.siteId, cfg.label,
+  cfg.x, cfg.z, cfg.yaw || 0,
+  [
+   { slot: 'command-tent', assetId: 'tent-large', lx: 0, lz: 0, yaw: 0 },
+   { slot: 'standard', assetId: 'banner', lx: 1.28, lz: 0.62, yaw: 18, accentMode: ENV_PROP_ACCENT.FRIENDLY },
+   { slot: 'crate-a', assetId: 'crate', lx: -1.16, lz: 0.25, yaw: 14, minTier: 'low' },
+   { slot: 'barrel-a', assetId: 'barrel', lx: -1.48, lz: -0.22, yaw: 0, minTier: 'medium' },
+   ...(cfg.withFire !== false ? [{ slot: 'fire', assetId: 'campfire', lx: 1.38, lz: -0.35, yaw: 0, minTier: 'low' }] : []),
+   ...(cfg.withPot ? [{ slot: 'pot', assetId: 'cooking-pot', lx: 1.78, lz: -0.78, yaw: 30, minTier: 'medium' }] : []),
+   ...(cfg.withRack ? [{ slot: 'rack', assetId: 'weapon-rack', lx: -1.15, lz: -0.78, yaw: 165, minTier: 'high' }] : []),
+   ...(cfg.withCart ? [{ slot: 'cart', assetId: 'cart', lx: 1.42, lz: -1.18, yaw: -35, minTier: 'medium' }] : []),
+   ...(cfg.withSack ? [{ slot: 'sack', assetId: 'sack', lx: -1.12, lz: 0.72, yaw: 25, minTier: 'high' }] : [])
+  ],
+  { palette: cfg.palette || null }
+ ),
+
+ // 2. Medical Camp: reused expedition tent with restrained aid accent, medical standard, small treatment supplies.
+ 'medical-camp': (envId, cfg) => _propEmitRecipe(
+  envId, cfg.landmarkId, 'medical-camp', cfg.siteId, cfg.label,
+  cfg.x, cfg.z, cfg.yaw || 0,
+  [
+   { slot: 'aid-tent', assetId: 'tent-small', lx: 0, lz: 0, yaw: 0, accentMode: ENV_PROP_ACCENT.MEDICAL },
+   { slot: 'aid-marker', assetId: 'medical-station', lx: 1.06, lz: 0.56, yaw: -14 },
+   { slot: 'bedroll', assetId: 'bedroll', lx: -0.96, lz: 0.54, yaw: 82, minTier: 'low' },
+   { slot: 'bench', assetId: 'bench', lx: 1.02, lz: -0.36, yaw: 88, minTier: 'medium' },
+   { slot: 'crate', assetId: 'crate', lx: -0.98, lz: -0.24, yaw: 22, minTier: 'medium' },
+   { slot: 'sack', assetId: 'sack', lx: -0.96, lz: -0.68, yaw: 10, minTier: 'high' }
+  ],
+  { palette: cfg.palette || null }
+ ),
+
+ // 3. Capture Point: simple territorial flag at objective center + modest exterior passable dressing (no defensive ring).
+ 'capture-point': (envId, cfg) => _propEmitRecipe(
+  envId, cfg.landmarkId, 'capture-point', cfg.siteId, cfg.label,
+  cfg.x, cfg.z, cfg.yaw || 0,
+  [
+   {
+    slot: 'flag', assetId: 'capture-standard', lx: 0, lz: 0, yaw: 0,
+    accentMode: ENV_PROP_ACCENT.HOSTILE, dynamicKind: 'capture-objective', dynamicTargetId: cfg.siteId
+   },
+   { slot: 'supply-crate', assetId: 'crate', lx: 0.62, lz: -0.54, yaw: 28, minTier: 'medium' },
+   { slot: 'supply-sack', assetId: 'sack', lx: 0.96, lz: -0.34, yaw: 12, minTier: 'high' }
+  ],
+  { palette: cfg.palette || null }
+ ),
+
+ // 4. Extraction Point: distinct expedition signal beacon + small passable supply cache (no portal).
+ 'extraction-point': (envId, cfg) => _propEmitRecipe(
+  envId, cfg.landmarkId, 'extraction-point', cfg.siteId, cfg.label,
+  cfg.x, cfg.z, cfg.yaw || 0,
+  [
+   {
+    slot: 'beacon', assetId: 'extraction-beacon', lx: 0, lz: 0, yaw: 0,
+    dynamicKind: 'extraction-point', dynamicTargetId: cfg.siteId
+   },
+   { slot: 'cache-crate', assetId: 'crate', lx: -0.64, lz: -0.18, yaw: 18, minTier: 'low' },
+   { slot: 'cache-sack', assetId: 'sack', lx: -0.52, lz: 0.28, yaw: -15, minTier: 'medium' },
+   ...(cfg.withBarrel ? [{ slot: 'cache-barrel', assetId: 'barrel', lx: -0.98, lz: 0.08, yaw: 0, minTier: 'high' }] : [])
+  ],
+  { palette: cfg.palette || null }
+ ),
+
+ // 5. Observation Post: pairs an existing accepted ENV watchtower with guard-shelter + minimal supplies.
+ 'observation-post': (envId, cfg) => _propEmitRecipe(
+  envId, cfg.landmarkId, 'observation-post', cfg.siteId, cfg.label,
+  cfg.x, cfg.z, cfg.yaw || 0,
+  [
+   { slot: 'shelter', assetId: 'guard-shelter', lx: 0, lz: 0, yaw: 0 },
+   { slot: 'bench', assetId: 'bench', lx: 0.72, lz: 0.68, yaw: -12, minTier: 'low' },
+   { slot: 'barrel', assetId: 'barrel', lx: -0.78, lz: -0.18, yaw: 0, minTier: 'medium' },
+   { slot: 'crate', assetId: 'crate', lx: -0.72, lz: 0.32, yaw: 24, minTier: 'high' },
+   ...(cfg.withFire ? [{ slot: 'fire', assetId: 'campfire', lx: 0.92, lz: -0.35, yaw: 0, minTier: 'medium' }] : []),
+   ...(cfg.withRack ? [{ slot: 'rack', assetId: 'weapon-rack', lx: 0.05, lz: 0.78, yaw: 0, minTier: 'high' }] : [])
+  ],
+  { palette: cfg.palette || null }
+ ),
+
+ // Non-capture optional site dressing: Raider Camp (passable camp clutter, NO capture flag).
+ 'raider-camp-dressing': (envId, cfg) => _propEmitRecipe(
+  envId, cfg.landmarkId, 'raider-camp-dressing', cfg.siteId, cfg.label,
+  cfg.x, cfg.z, cfg.yaw || 0,
+  [
+   { slot: 'fire', assetId: 'campfire', lx: 0, lz: 0, yaw: 0, minTier: 'low' },
+   { slot: 'bedroll', assetId: 'bedroll', lx: 0.86, lz: 0.12, yaw: 72, minTier: 'low' },
+   { slot: 'rack', assetId: 'weapon-rack', lx: -0.82, lz: 0.16, yaw: -18, accentMode: ENV_PROP_ACCENT.HOSTILE, minTier: 'medium' },
+   { slot: 'crate', assetId: 'crate', lx: 0.45, lz: -0.58, yaw: 22, minTier: 'medium' },
+   { slot: 'pot', assetId: 'cooking-pot', lx: -0.42, lz: -0.46, yaw: 0, minTier: 'high' }
+  ],
+  { palette: cfg.palette || null }
+ ),
+
+ // Non-capture optional site dressing: Treasure / Armory cache (passable chest + modest supplies, NO capture flag).
+ 'treasure-site-dressing': (envId, cfg) => _propEmitRecipe(
+  envId, cfg.landmarkId, 'treasure-site-dressing', cfg.siteId, cfg.label,
+  cfg.x, cfg.z, cfg.yaw || 0,
+  [
+   { slot: 'chest', assetId: 'treasure-chest', lx: 0, lz: 0, yaw: 0, dynamicKind: 'treasure-site', dynamicTargetId: cfg.siteId },
+   { slot: 'crate', assetId: 'crate', lx: -0.58, lz: -0.28, yaw: 18, minTier: 'low' },
+   { slot: 'sack', assetId: 'sack', lx: 0.56, lz: -0.22, yaw: -20, minTier: 'medium' },
+   ...(cfg.withRack ? [{ slot: 'rack', assetId: 'weapon-rack', lx: 0.04, lz: -0.68, yaw: 0, minTier: 'medium' }] : []),
+   ...(cfg.withBarrel ? [{ slot: 'barrel', assetId: 'barrel', lx: -0.84, lz: 0.22, yaw: 0, minTier: 'high' }] : [])
+  ],
+  { palette: cfg.palette || null }
+ )
+});
+
+// Authoritative contextual landmark placements for all four Act I ENV battlefields.
+// Every coordinate is selected on open exterior ground around the protected gameplay core,
+// preserving deployment strips, objective centers, approach roads, gates, and cliffs.
+const AUTHORED_ACT1_PROP_LANDMARKS = Object.freeze({
+ 'beachhead-env-p05-v01': Object.freeze([
+  // Military Camp — Landing Camp (bh-mil @ 6,10), exterior south flank leaving road & extraction clear
+  Object.freeze({
+   recipe: 'military-camp', landmarkId: 'bh-mil-camp', siteId: 'bh-mil', label: 'Landing Camp',
+   x: 5.95, z: 12.05, yaw: 175, withFire: true, withCart: true, withSack: true
+  }),
+  // Medical Camp — Field Aid Tent (bh-med @ 6,7), exterior north sandy flank
+  Object.freeze({
+   recipe: 'medical-camp', landmarkId: 'bh-med-camp', siteId: 'bh-med', label: 'Field Aid Tent',
+   x: 5.3, z: 5.2, yaw: 18
+  }),
+  // Extraction Point — Landing Extraction (bh-west-extract @ 6,10), north-east road shoulder clear of starting crystal sightline
+  Object.freeze({
+   recipe: 'extraction-point', landmarkId: 'bh-west-ext', siteId: 'bh-west-extract', label: 'Landing Extraction',
+   x: 7.35, z: 9.25, yaw: -25, withBarrel: false
+  }),
+  // Extraction Point — East Trail (bh-east-extract @ 35,11), south shoulder west of Inland marker gate
+  Object.freeze({
+   recipe: 'extraction-point', landmarkId: 'bh-east-ext', siteId: 'bh-east-extract', label: 'East Trail Extraction',
+   x: 34.7, z: 12.15, yaw: -165, withBarrel: true
+  }),
+  // Observation Post — paired with existing accepted ENV Signal tower (12.5, 6.56)
+  Object.freeze({
+   recipe: 'observation-post', landmarkId: 'bh-signal-obs', siteId: 'Signal tower', label: 'Signal Tower Observation Post',
+   x: 10.65, z: 6.75, yaw: 10
+  }),
+  // Capture Point — Landing Ridge (bh-ridge @ 21,10)
+  Object.freeze({
+   recipe: 'capture-point', landmarkId: 'bh-ridge-cap', siteId: 'bh-ridge', label: 'Landing Ridge',
+   x: 21, z: 10, yaw: -25
+  }),
+  // Optional Treasure Site — Sunken Cache (bh-cache @ 27,16)
+  Object.freeze({
+   recipe: 'treasure-site-dressing', landmarkId: 'bh-cache-site', siteId: 'bh-cache', label: 'Sunken Cache',
+   x: 27, z: 16, yaw: 165, withBarrel: true
+  })
+ ]),
+
+ 'wilderness-w01-env-v01': Object.freeze([
+  // Medical Camp — Trail Aid Camp (wla-med @ 7,14), exterior east-south meadow clear of west extract & trees
+  Object.freeze({
+   recipe: 'medical-camp', landmarkId: 'wla-med-camp', siteId: 'wla-med', label: 'Trail Aid Camp',
+   x: 8.85, z: 14.15, yaw: -85
+  }),
+  // Military Camp — Forward Supply Post (wla-mil @ 25,12), exterior north clearing off main trail
+  Object.freeze({
+   recipe: 'military-camp', landmarkId: 'wla-mil-camp', siteId: 'wla-mil', label: 'Forward Supply Post',
+   x: 25.0, z: 9.75, yaw: 6, withFire: true, withPot: true, withRack: true, withCart: true
+  }),
+  // Extraction Point — West Trail (wla-west-extract @ 7,12), north-east trail shoulder clear of starting crystal
+  Object.freeze({
+   recipe: 'extraction-point', landmarkId: 'wla-west-ext', siteId: 'wla-west-extract', label: 'West Trail Extraction',
+   x: 8.35, z: 10.9, yaw: -20, withBarrel: false
+  }),
+  // Extraction Point — East Trail (wla-east-extract @ 50,12), north trail shoulder east of Timber walk
+  Object.freeze({
+   recipe: 'extraction-point', landmarkId: 'wla-east-ext', siteId: 'wla-east-extract', label: 'East Trail Extraction',
+   x: 50.2, z: 10.75, yaw: -14, withBarrel: true
+  }),
+  // Capture Point — Woodland Crossing (wla-crossing @ 40,14)
+  Object.freeze({
+   recipe: 'capture-point', landmarkId: 'wla-crossing-cap', siteId: 'wla-crossing', label: 'Woodland Crossing',
+   x: 40, z: 14, yaw: -30
+  }),
+  // Optional Raider Camp — Raider Camp (wla-raider-camp @ 21,5), north exterior nook (all passable)
+  Object.freeze({
+   recipe: 'raider-camp-dressing', landmarkId: 'wla-raider-site', siteId: 'wla-raider-camp', label: 'Raider Camp',
+   x: 20.3, z: 4.2, yaw: 14
+  }),
+  // Optional Treasure Site — Hollow Stash (wla-hollow-stash @ 31,21)
+  Object.freeze({
+   recipe: 'treasure-site-dressing', landmarkId: 'wla-stash-site', siteId: 'wla-hollow-stash', label: 'Hollow Stash',
+   x: 31, z: 21, yaw: 170, withBarrel: true
+  })
+ ]),
+
+ 'wilderness-w02-env-v01': Object.freeze([
+  // Medical Camp — Trail Aid Camp (wlb-med @ 7,14), exterior west meadow clear of deployment & staging
+  Object.freeze({
+   recipe: 'medical-camp', landmarkId: 'wlb-med-camp', siteId: 'wlb-med', label: 'Trail Aid Camp',
+   x: 5.25, z: 14.55, yaw: 70
+  }),
+  // Military Camp — Forward Supply Post (wlb-mil @ 27,12), exterior north highland clearing
+  Object.freeze({
+   recipe: 'military-camp', landmarkId: 'wlb-mil-camp', siteId: 'wlb-mil', label: 'Forward Supply Post',
+   x: 27.0, z: 9.75, yaw: -8, withFire: true, withPot: true, withSack: true
+  }),
+  // Extraction Point — West Trail (wlb-west-extract @ 6,11), south-west road shoulder clear of starting crystal
+  Object.freeze({
+   recipe: 'extraction-point', landmarkId: 'wlb-west-ext', siteId: 'wlb-west-extract', label: 'West Trail Extraction',
+   x: 4.85, z: 12.05, yaw: 40, withBarrel: false
+  }),
+  // Extraction Point — East Trail (wlb-east-extract @ 50,11), north trail shoulder
+  Object.freeze({
+   recipe: 'extraction-point', landmarkId: 'wlb-east-ext', siteId: 'wlb-east-extract', label: 'East Trail Extraction',
+   x: 49.8, z: 9.75, yaw: -16, withBarrel: true
+  }),
+  // Observation Post — paired with existing accepted ENV Signal crag watchtower (17, 7)
+  Object.freeze({
+   recipe: 'observation-post', landmarkId: 'wlb-crag-obs', siteId: 'Signal crag', label: 'Signal Crag Observation Post',
+   x: 15.35, z: 6.1, yaw: 72, withFire: true
+  }),
+  // Capture Point — Woodland Crossing (wlb-crossing @ 40,18)
+  Object.freeze({
+   recipe: 'capture-point', landmarkId: 'wlb-crossing-cap', siteId: 'wlb-crossing', label: 'Woodland Crossing',
+   x: 40, z: 18, yaw: -22
+  }),
+  // Optional Raider Camp — Raider Camp (wlb-raider-camp @ 21,5), north exterior highland shelf (all passable)
+  Object.freeze({
+   recipe: 'raider-camp-dressing', landmarkId: 'wlb-raider-site', siteId: 'wlb-raider-camp', label: 'Raider Camp',
+   x: 20.8, z: 3.9, yaw: 12
+  }),
+  // Optional Treasure Site — Hollow Stash (wlb-hollow-stash @ 27,19)
+  Object.freeze({
+   recipe: 'treasure-site-dressing', landmarkId: 'wlb-stash-site', siteId: 'wlb-hollow-stash', label: 'Hollow Stash',
+   x: 27, z: 19, yaw: 175, withBarrel: true
+  })
+ ]),
+
+ 'eastern-front-env-p05-v01': Object.freeze([
+  // Medical Camp — Outpost Aid Tent (fo-med @ 7,9), north meadow clear of Storeyard & deployment
+  Object.freeze({
+   recipe: 'medical-camp', landmarkId: 'fo-med-camp', siteId: 'fo-med', label: 'Outpost Aid Tent',
+   x: 6.55, z: 7.2, yaw: 12
+  }),
+  // Military Camp — Staging Camp (fo-mil @ 6,14), exterior southwest clearing clear of Old post ruin
+  Object.freeze({
+   recipe: 'military-camp', landmarkId: 'fo-mil-camp', siteId: 'fo-mil', label: 'Staging Camp',
+   x: 4.85, z: 15.75, yaw: 155, withFire: true, withRack: true, withCart: false, withSack: true
+  }),
+  // Extraction Point — West Staging (fo-west-extract @ 6,12), north-east road shoulder clear of starting crystal
+  Object.freeze({
+   recipe: 'extraction-point', landmarkId: 'fo-west-ext', siteId: 'fo-west-extract', label: 'West Staging Extraction',
+   x: 7.4, z: 11.1, yaw: -22, withBarrel: false
+  }),
+  // Extraction Point — Act I Exit Boundary (fo-departure @ 47,12), north road shoulder inside town lane
+  Object.freeze({
+   recipe: 'extraction-point', landmarkId: 'fo-depart-ext', siteId: 'fo-departure', label: 'Act I Exit Extraction',
+   x: 47.2, z: 11.0, yaw: -16, withBarrel: true
+  }),
+  // Observation Post — paired with existing accepted ENV Crossroads watch (16.15, 9.76)
+  Object.freeze({
+   recipe: 'observation-post', landmarkId: 'fo-crossroads-obs', siteId: 'Crossroads watch', label: 'Crossroads Watch Observation Post',
+   x: 18.05, z: 9.5, yaw: -14, withRack: true
+  }),
+  // Capture Point — Outer Bastion Gate (fo-gate @ 31,12)
+  Object.freeze({
+   recipe: 'capture-point', landmarkId: 'fo-gate-cap', siteId: 'fo-gate', label: 'Outer Bastion Gate',
+   x: 31, z: 12, yaw: -18
+  }),
+  // Capture Point — Command Citadel (fo-citadel @ 42,12)
+  Object.freeze({
+   recipe: 'capture-point', landmarkId: 'fo-citadel-cap', siteId: 'fo-citadel', label: 'Command Citadel',
+   x: 42, z: 12, yaw: -18
+  }),
+  // Optional Treasure/Armory Site — Outpost Armory (fo-armory @ 25,5)
+  Object.freeze({
+   recipe: 'treasure-site-dressing', landmarkId: 'fo-armory-site', siteId: 'fo-armory', label: 'Outpost Armory',
+   x: 25, z: 5, yaw: 10, withRack: true, withBarrel: true
+  })
+ ])
+});
+
+const _resolvedEnvPropCache = new Map();
+
+function resolveAuthoredEnvPropPlacements(envId) {
+ if (!envId) return [];
+ if (_resolvedEnvPropCache.has(envId)) return _resolvedEnvPropCache.get(envId);
+ const specs = AUTHORED_ACT1_PROP_LANDMARKS[envId];
+ if (!specs || !specs.length) {
+  const empty = Object.freeze([]);
+  _resolvedEnvPropCache.set(envId, empty);
+  return empty;
+ }
+ const list = [];
+ for (const cfg of specs) {
+  const fn = PROP_COMPOSITION_RECIPES[cfg.recipe];
+  if (!fn) throw Error(`Unknown prop composition recipe '${cfg.recipe}'`);
+  list.push(...fn(envId, cfg));
+ }
+ const frozen = Object.freeze(list);
+ _resolvedEnvPropCache.set(envId, frozen);
+ return frozen;
+}
+
+// Project ONLY solid prop footprints from donor veilwards.prop/1 metadata into the
+// authoritative ENV obstacle/occupancy OBB format. Completely independent of graphics tier.
+function envBuildPropShapes(envId) {
+ const placements = resolveAuthoredEnvPropPlacements(envId);
+ const shapes = [];
+ for (let i = 0; i < placements.length; i++) {
+  const p = placements[i];
+  const fp = (typeof ENV_PROP_ASSETS !== 'undefined' && ENV_PROP_ASSETS?.assets?.[p.assetId]?.footprint?.[0])
+   || ENV_PROP_SOLID_FOOTPRINTS[p.assetId];
+  if (!fp || p.passability !== 'solid') continue;
+  const yaw = p.yaw * Math.PI / 180;
+  const c = Math.cos(yaw), d = Math.sin(yaw);
+  const cx = (fp[0] + fp[2]) * 0.5, cz = (fp[1] + fp[3]) * 0.5;
+  const halfW = (fp[2] - fp[0]) * 0.5 * p.scale;
+  const halfD = (fp[3] - fp[1]) * 0.5 * p.scale;
+  shapes.push({
+   kind: `prop:${p.assetId}`,
+   propId: p.id,
+   assetId: p.assetId,
+   landmarkId: p.landmarkId,
+   composition: p.composition,
+   label: p.label,
+   x: p.x + p.scale * (c * cx + d * cz),
+   z: p.z + p.scale * (-d * cx + c * cz),
+   c,
+   d,
+   a: halfW,
+   b: halfD
+  });
+ }
+ return shapes;
+}
+
+function envPropHasAssetLibrary() {
+ return typeof ENV_PROP_ASSETS !== 'undefined' && !!ENV_PROP_ASSETS && ENV_PROP_ASSETS.schema === ENV_PROP_SCHEMA;
+}
+
+function envPropDecodeMesh(gkey) {
+ if (!envPropHasAssetLibrary()) return null;
+ const packed = ENV_PROP_ASSETS.meshes?.[gkey];
+ if (!packed) return null;
+ const decode = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+ const vBytes = decode(packed[0]);
+ const iBytes = decode(packed[1]);
+ const fBytes = decode(packed[2]);
+ const verts = new Float32Array(vBytes.buffer, vBytes.byteOffset, vBytes.byteLength / 4);
+ const idxs = new Uint16Array(iBytes.buffer, iBytes.byteOffset, iBytes.byteLength / 2);
+ const triCount = fBytes.length;
+ const pos = new Float32Array(triCount * 9);
+ const pigment = new Float32Array(triCount * 3);
+ const motion = new Float32Array(triCount * 3);
+ for (let t = 0; t < triCount; t++) {
+  const fb = fBytes[t];
+  const pig = fb & 31;
+  const fx = (fb >> 5) & 7;
+  const vBase = t * 3;
+  for (let k = 0; k < 3; k++) {
+   const vi = idxs[vBase + k] * 3;
+   const outOff = (vBase + k) * 3;
+   pos[outOff] = verts[vi];
+   pos[outOff + 1] = verts[vi + 1];
+   pos[outOff + 2] = verts[vi + 2];
+   pigment[vBase + k] = pig;
+   motion[vBase + k] = fx;
+  }
+ }
+ const geo = new THREE.BufferGeometry();
+ geo.name = 'ENV prop · ' + gkey;
+ geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+ geo.setAttribute('pigment', new THREE.BufferAttribute(pigment, 1));
+ geo.setAttribute('motion', new THREE.BufferAttribute(motion, 1));
+ geo.computeVertexNormals();
+ geo.computeBoundingSphere();
+ return geo;
+}
+
+function envPropCreateFadeGeo(srcGeo, capacity) {
+ const g = new THREE.BufferGeometry();
+ g.name = (srcGeo.name || 'ENV prop') + ' [fade]';
+ g.setAttribute('position', srcGeo.getAttribute('position'));
+ if (srcGeo.getAttribute('normal')) g.setAttribute('normal', srcGeo.getAttribute('normal'));
+ if (srcGeo.getAttribute('pigment')) g.setAttribute('pigment', srcGeo.getAttribute('pigment'));
+ if (srcGeo.getAttribute('motion')) g.setAttribute('motion', srcGeo.getAttribute('motion'));
+ const opArr = new Float32Array(Math.max(1, capacity));
+ opArr.fill(1);
+ const opAttr = new THREE.InstancedBufferAttribute(opArr, 1);
+ if (typeof opAttr.setUsage === 'function' && THREE.DynamicDrawUsage !== undefined) opAttr.setUsage(THREE.DynamicDrawUsage);
+ g.setAttribute('instanceOpacity', opAttr);
+ return { geo: g, opArr, opAttr };
+}
+
+function envPropSyncFadeGeoLod(fadeGeo, srcGeo) {
+ if (!fadeGeo || !srcGeo) return;
+ fadeGeo.setAttribute('position', srcGeo.getAttribute('position'));
+ if (srcGeo.getAttribute('normal')) fadeGeo.setAttribute('normal', srcGeo.getAttribute('normal'));
+ if (srcGeo.getAttribute('pigment')) fadeGeo.setAttribute('pigment', srcGeo.getAttribute('pigment'));
+ if (srcGeo.getAttribute('motion')) fadeGeo.setAttribute('motion', srcGeo.getAttribute('motion'));
+}
+
+function envPropCreateMaterial(uniforms, withShadow, withFade) {
+ const mat = withShadow
+  ? new THREE.MeshLambertMaterial({
+   side: THREE.DoubleSide, toneMapped: false,
+   transparent: !!withFade, depthTest: true, depthWrite: !withFade
+  })
+  : new THREE.MeshBasicMaterial({
+   side: THREE.DoubleSide, toneMapped: false,
+   transparent: !!withFade, depthTest: true, depthWrite: !withFade
+  });
+ mat.name = `ENV · props (${withShadow ? 'shadow' : 'unlit'}${withFade ? ' fade' : ''})`;
+ mat.customProgramCacheKey = () => `env-prop-${withShadow ? 'sh' : 'un'}-${withFade ? 'fade' : 'op'}`;
+ mat.onBeforeCompile = shader => {
+  Object.assign(shader.uniforms, uniforms);
+  shader.vertexShader = shader.vertexShader
+   .replace('#include <common>', `#include <common>
+attribute float pigment;
+attribute float motion;
+${withFade ? 'attribute float instanceOpacity;\nvarying float vInstanceOpacity;' : ''}
+uniform vec3 propTones[72];
+uniform vec3 propAccents[8];
+uniform float propTime;
+varying vec3 vPropPaint;`)
+   .replace('#include <begin_vertex>', `
+#include <begin_vertex>
+float propPalIdx = 0.0;
+float propAccCode = 0.0;
+float propAlive = 1.0;
+#ifdef USE_INSTANCING_COLOR
+ propPalIdx = instanceColor.r;
+ propAccCode = instanceColor.g;
+ propAlive = instanceColor.b;
+#endif
+int pSlot = int(clamp(floor(pigment + 0.5), 0.0, 23.0));
+int pPal = int(clamp(floor(propPalIdx + 0.5), 0.0, 2.0));
+int pAcc = int(clamp(floor(propAccCode + 0.5), 0.0, 7.0));
+vec3 pPaint = propTones[pPal * 24 + pSlot];
+if (pSlot == 13 && pAcc >= 1 && pAcc <= 4) pPaint = propAccents[pAcc];
+if (pSlot == 20 && pAcc >= 5 && pAcc <= 7) pPaint = propAccents[pAcc];
+float pPhase = propTime * 2.6 + instanceMatrix[3].x * 0.73 + instanceMatrix[3].z * 0.51;
+if (motion > 0.5 && motion < 1.5) {
+ transformed.z += propAlive * position.x * 0.11 * sin(pPhase);
+} else if (motion > 2.5 && motion < 3.5) {
+ transformed.z += propAlive * max(0.0, 1.01 - position.y) * 0.075 * sin(pPhase);
+} else if (motion > 1.5 && motion < 2.5) {
+ transformed.y += propAlive * max(0.0, position.y - 0.14) * 0.14 * sin(pPhase * 4.0 + position.x * 13.0);
+} else if (motion > 3.5) {
+ float h = fract(propTime * 0.45 + instanceMatrix[3].x * 0.13 + instanceMatrix[3].z * 0.17);
+ transformed *= 1.0 - 0.72 * h;
+ transformed.y += h * 0.34;
+ transformed.x += h * h * 0.14;
+}
+vec3 pFaceDir = normalize(mat3(instanceMatrix) * normal);
+float pKey = dot(pFaceDir, normalize(vec3(9.0, 15.0, -10.0)));
+float pShade = 0.77 + 0.29 * pKey + 0.14 * pFaceDir.y;
+if (motion > 1.5 && motion < 2.5) {
+ vPropPaint = pPaint * (1.06 + propAlive * 0.14);
+} else if (pSlot == 20) {
+ vPropPaint = pPaint * mix(0.92, 1.08, clamp(pShade, 0.0, 1.0));
+} else {
+ vPropPaint = pPaint * pShade;
+}
+${withFade ? 'vInstanceOpacity = instanceOpacity;' : ''}`);
+  shader.fragmentShader = shader.fragmentShader
+   .replace('#include <common>', `#include <common>
+varying vec3 vPropPaint;
+${withFade ? 'varying float vInstanceOpacity;' : ''}`)
+   .replace('#include <color_fragment>', 'diffuseColor.rgb = vPropPaint;');
+  if (withShadow) {
+   shader.fragmentShader = shader.fragmentShader
+    .replace('#include <shadowmap_pars_fragment>', '#include <shadowmap_pars_fragment>\n#include <shadowmask_pars_fragment>')
+    .replace('#include <opaque_fragment>', `#ifdef USE_SHADOWMAP
+outgoingLight = diffuseColor.rgb * mix(0.76, 1.0, getShadowMask());
+#else
+outgoingLight = diffuseColor.rgb;
+#endif
+${withFade ? 'diffuseColor.a *= vInstanceOpacity;' : ''}
+#include <opaque_fragment>`);
+  } else if (withFade) {
+   shader.fragmentShader = shader.fragmentShader
+    .replace('#include <opaque_fragment>', 'diffuseColor.a *= vInstanceOpacity;\n#include <opaque_fragment>');
+  }
+ };
+ return mat;
+}
+
+function envPropSeatY(p, rises, envW, envH) {
+ const cy = envSurfaceHeight(p.x, p.z, rises);
+ const asset = envPropHasAssetLibrary() ? ENV_PROP_ASSETS.assets[p.assetId] : null;
+ const b = asset?.bounds;
+ if (!b) return cy - 0.015;
+ const yaw = p.yaw * Math.PI / 180, c = Math.cos(yaw), s = Math.sin(yaw);
+ const xs = [b[0][0] * p.scale, b[1][0] * p.scale], zs = [b[0][2] * p.scale, b[1][2] * p.scale];
+ let minY = cy;
+ for (const lx of xs) {
+  for (const lz of zs) {
+   const wx = clamp(p.x + c * lx + s * lz, 0, envW - 1);
+   const wz = clamp(p.z - s * lx + c * lz, 0, envH - 1);
+   const hy = envSurfaceHeight(wx, wz, rises);
+   if (hy < minY) minY = hy;
+  }
+ }
+ // Seat firmly on gentle slopes without burying props on steep edge grades.
+ return Math.max(cy - 0.14, minY) - 0.015;
+}
+
+function envBuildPropPresentation(envData, spec, root, occluders, helpers) {
+ if (!envPropHasAssetLibrary() || typeof THREE === 'undefined') return null;
+ const placements = envData.propPlacements || resolveAuthoredEnvPropPlacements(envData.id);
+ if (!placements.length) return null;
+ const w = envData.w, h = envData.h, rises = envData.rises || [];
+ const lod = helpers.lod || envPresentationLodTier();
+ const shOn = !!helpers.shadows;
+ const HIDDEN_MAT = helpers.hiddenMatrix;
+ const transformBox = helpers.transformBox;
+ const propGroup = new THREE.Group();
+ propGroup.name = 'ENV · contextual props';
+
+ // Build shared 3x24 palette uniform array matching donor veilwards.prop/1 palettes.
+ const tones = [];
+ for (const palName of ENV_PROP_PALETTE_ORDER) {
+  const arr = ENV_PROP_ASSETS.palettes[palName] || ENV_PROP_ASSETS.palettes.vale;
+  for (let i = 0; i < 24; i++) {
+   tones.push(new THREE.Color('#' + (arr[i] || '888888')));
+  }
+ }
+ const accents = [
+  new THREE.Color('#b55138'), // 0 default fallback
+  new THREE.Color('#56c8e8'), // 1 friendly capture / allied standard
+  new THREE.Color('#d6545e'), // 2 hostile enemy / raider accent
+  new THREE.Color('#e6bd5c'), // 3 contested / neutral capture amber
+  new THREE.Color('#b54540'), // 4 medical aid tent strap accent
+  new THREE.Color('#6df2a7'), // 5 extraction signal ready
+  new THREE.Color('#f5d26b'), // 6 extraction departure gold
+  new THREE.Color('#7a828f')  // 7 extraction locked
+ ];
+ const uniforms = {
+  propTime: { value: 0 },
+  propTones: { value: tones },
+  propAccents: { value: accents }
+ };
+ const propMatShadow = envPropCreateMaterial(uniforms, true, false);
+ const propMatNoShadow = envPropCreateMaterial(uniforms, false, false);
+ const propFadeMatShadow = envPropCreateMaterial(uniforms, true, true);
+ const propFadeMatNoShadow = envPropCreateMaterial(uniforms, false, true);
+
+ const defaultPalIdx = Math.max(0, ENV_PROP_PALETTE_ORDER.indexOf(spec.palette || ENV_PROP_ASSETS.defaultPalette || 'vale'));
+ const byAsset = new Map();
+ const campfireSpots = [];
+ const dynamicCaptureRecs = [];
+ const dynamicExtractRecs = [];
+ const dynamicTreasureSiteRecs = [];
+ const coveredObjectiveIds = new Set();
+ const coveredCampIds = new Set();
+ const coveredExtractionIds = new Set();
+
+ for (let i = 0; i < placements.length; i++) {
+  const p = placements[i];
+  const asset = ENV_PROP_ASSETS.assets[p.assetId];
+  if (!asset) continue;
+  if (!byAsset.has(p.assetId)) byAsset.set(p.assetId, []);
+  const palIdx = p.palette ? Math.max(0, ENV_PROP_PALETTE_ORDER.indexOf(p.palette)) : defaultPalIdx;
+  const sy = envPropSeatY(p, rises, w, h);
+  const [wx, , wz] = world(p.x, 0, p.z);
+  const matrix = new THREE.Matrix4()
+   .makeRotationY(p.yaw * Math.PI / 180)
+   .scale(new THREE.Vector3(p.scale, p.scale, p.scale))
+   .setPosition(wx, sy, wz);
+  const occId = p.occluder ? `prop:${p.id}` : null;
+  const rec = {
+   placement: p,
+   assetId: p.assetId,
+   matrix,
+   palIdx,
+   accentCode: p.accentMode || 0,
+   alive: (p.assetId === 'campfire' || p.assetId === 'banner' || p.assetId === 'capture-standard') ? 1 : 0,
+   minRank: p.mustShow ? 0 : (ENV_PROP_TIER_RANK[p.minTier] ?? 0),
+   occId,
+   hiddenByFade: false,
+   hiddenByTier: false,
+   hiddenByDynamic: false,
+   batchIndex: -1,
+   batch: null
+  };
+  byAsset.get(p.assetId).push(rec);
+  if (p.assetId === 'campfire') {
+   campfireSpots.push({ wx, wy: sy + 0.31 * p.scale, wz, scale: p.scale, minRank: rec.minRank });
+  }
+  if (p.dynamicKind === 'capture-objective' && p.dynamicTargetId) {
+   dynamicCaptureRecs.push(rec);
+   coveredObjectiveIds.add(p.dynamicTargetId);
+  } else if (p.dynamicKind === 'extraction-point' && p.dynamicTargetId) {
+   dynamicExtractRecs.push(rec);
+   coveredExtractionIds.add(p.dynamicTargetId);
+  } else if (p.dynamicKind === 'treasure-site' && p.dynamicTargetId) {
+   dynamicTreasureSiteRecs.push(rec);
+   coveredObjectiveIds.add(p.dynamicTargetId);
+  }
+  if (p.composition === 'military-camp' || p.composition === 'medical-camp') {
+   if (p.siteId) coveredCampIds.add(p.siteId);
+  }
+  if (p.composition === 'raider-camp-dressing' && p.siteId) {
+   coveredObjectiveIds.add(p.siteId);
+  }
+  if (occId && asset.bounds) {
+   const wb = transformBox(asset.bounds[0], asset.bounds[1], matrix);
+   occluders.push({ id: occId, kind: 'prop', asset: p.assetId, label: p.label, min: wb.min, max: wb.max, boxes: null });
+  }
+ }
+
+ const propGeos = {};
+ const propBatches = new Map();
+ const propFadeBatches = new Map();
+ const propRecords = new Map();
+ const decodedByKey = new Map();
+ const tierRank = ENV_PROP_TIER_RANK[lod] ?? 1;
+
+ const ensureAssetGeos = assetId => {
+  if (propGeos[assetId]) return propGeos[assetId];
+  const asset = ENV_PROP_ASSETS.assets[assetId];
+  if (!asset) return null;
+  propGeos[assetId] = {};
+  for (const tier of ENV_PROP_ASSETS.tiers) {
+   const gkey = asset.tiers[tier];
+   if (!decodedByKey.has(gkey)) decodedByKey.set(gkey, envPropDecodeMesh(gkey));
+   propGeos[assetId][tier] = decodedByKey.get(gkey);
+  }
+  return propGeos[assetId];
+ };
+
+ let totalInstances = 0;
+ let visibleInstances = 0;
+ for (const [assetId, recs] of byAsset.entries()) {
+  const geos = ensureAssetGeos(assetId);
+  const srcGeo = geos?.[lod] || geos?.medium || geos?.low;
+  if (!srcGeo) continue;
+  const contract = ENV_PROP_ROLE_CONTRACT[assetId] || {};
+  const batch = new THREE.InstancedMesh(srcGeo, shOn ? propMatShadow : propMatNoShadow, recs.length);
+  batch.name = 'ENV prop · ' + assetId;
+  batch.frustumCulled = false;
+  batch.castShadow = !!(shOn && contract.castShadow);
+  batch.receiveShadow = shOn;
+  batch.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(recs.length * 3), 3);
+  for (let i = 0; i < recs.length; i++) {
+   const rec = recs[i];
+   rec.batchIndex = i;
+   rec.batch = batch;
+   rec.hiddenByTier = tierRank < rec.minRank;
+   batch.setMatrixAt(i, rec.hiddenByTier ? HIDDEN_MAT : rec.matrix);
+   batch.instanceColor.setXYZ(i, rec.palIdx, rec.accentCode, rec.alive);
+   if (!rec.hiddenByTier) visibleInstances++;
+  }
+  batch.count = recs.length;
+  batch.instanceMatrix.needsUpdate = true;
+  batch.instanceColor.needsUpdate = true;
+  propGroup.add(batch);
+  propBatches.set(assetId, batch);
+  propRecords.set(assetId, recs);
+  totalInstances += recs.length;
+
+  if (contract.occluder) {
+   const fg = envPropCreateFadeGeo(srcGeo, recs.length);
+   const fadeMesh = new THREE.InstancedMesh(fg.geo, shOn ? propFadeMatShadow : propFadeMatNoShadow, recs.length);
+   fadeMesh.name = 'ENV prop fade · ' + assetId;
+   fadeMesh.frustumCulled = false;
+   fadeMesh.castShadow = false;
+   fadeMesh.receiveShadow = shOn;
+   fadeMesh.renderOrder = 10;
+   fadeMesh.count = 0;
+   fadeMesh.visible = false;
+   fadeMesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(recs.length * 3), 3);
+   propGroup.add(fadeMesh);
+   propFadeBatches.set(assetId, { mesh: fadeMesh, geo: fg.geo, opArr: fg.opArr, opAttr: fg.opAttr });
+  }
+ }
+
+ // Cheap local campfire smoke puffs (1 InstancedMesh total, hidden on low/performance tier).
+ let smokeBatch = null, smokeGeo = null;
+ if (campfireSpots.length) {
+  smokeGeo = new THREE.IcosahedronGeometry(0.036, 0);
+  const vCount = smokeGeo.attributes.position.count;
+  smokeGeo.setAttribute('pigment', new THREE.Float32BufferAttribute(new Float32Array(vCount).fill(23), 1));
+  smokeGeo.setAttribute('motion', new THREE.Float32BufferAttribute(new Float32Array(vCount).fill(4), 1));
+  const puffCount = campfireSpots.length * 2;
+  smokeBatch = new THREE.InstancedMesh(smokeGeo, propMatNoShadow, puffCount);
+  smokeBatch.name = 'ENV prop · campfire smoke';
+  smokeBatch.frustumCulled = false;
+  smokeBatch.castShadow = false;
+  smokeBatch.receiveShadow = false;
+  smokeBatch.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(puffCount * 3), 3);
+  const m = new THREE.Matrix4();
+  for (let i = 0; i < campfireSpots.length; i++) {
+   const sp = campfireSpots[i];
+   for (let k = 0; k < 2; k++) {
+    const idx = i * 2 + k;
+    m.makeTranslation(sp.wx + (k ? 0.04 : -0.03), sp.wy + k * 0.14, sp.wz + (k ? -0.02 : 0.03));
+    smokeBatch.setMatrixAt(idx, m);
+    smokeBatch.instanceColor.setXYZ(idx, defaultPalIdx, 0, 1);
+   }
+  }
+  smokeBatch.count = puffCount;
+  smokeBatch.visible = tierRank >= 1;
+  smokeBatch.instanceMatrix.needsUpdate = true;
+  smokeBatch.instanceColor.needsUpdate = true;
+  propGroup.add(smokeBatch);
+ }
+
+ // Dynamic reward pickup treasure chests (1 InstancedMesh, 0 draws when no uncollected pickups visible).
+ let pickupBatch = null;
+ const pickupGeos = ensureAssetGeos('treasure-chest');
+ const pickupCap = 8;
+ if (pickupGeos) {
+  pickupBatch = new THREE.InstancedMesh(pickupGeos[lod] || pickupGeos.medium, shOn ? propMatShadow : propMatNoShadow, pickupCap);
+  pickupBatch.name = 'ENV prop · reward chests';
+  pickupBatch.frustumCulled = false;
+  pickupBatch.castShadow = false;
+  pickupBatch.receiveShadow = shOn;
+  pickupBatch.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(pickupCap * 3), 3);
+  for (let i = 0; i < pickupCap; i++) pickupBatch.instanceColor.setXYZ(i, defaultPalIdx, 0, 0);
+  pickupBatch.instanceColor.needsUpdate = true;
+  pickupBatch.count = 0;
+  pickupBatch.visible = false;
+  propGroup.add(pickupBatch);
+ }
+
+ root.add(propGroup);
+
+ const pickupMat = new THREE.Matrix4();
+ const pickupScaleVec = new THREE.Vector3(1.12, 1.12, 1.12);
+ const pickupQuat = new THREE.Quaternion();
+ const pickupPos = new THREE.Vector3();
+ const pickupAxisY = new THREE.Vector3(0, 1, 0);
+
+ const stateObj = {
+  group: propGroup,
+  placements,
+  propBatches,
+  propFadeBatches,
+  propRecords,
+  propGeos,
+  smokeBatch,
+  pickupBatch,
+  coveredObjectiveIds,
+  coveredCampIds,
+  coveredExtractionIds,
+  totalInstances,
+  visibleInstances,
+  activePropFades: 0,
+  hasActivePropFade: false,
+  lod,
+  shadows: shOn,
+  update(nextLod, nextShOn) {
+   const t = (typeof state !== 'undefined' && state?.time) ? state.time : 0;
+   uniforms.propTime.value = t;
+   const nextRank = ENV_PROP_TIER_RANK[nextLod] ?? 1;
+   const lodChanged = nextLod !== this.lod;
+   const shChanged = nextShOn !== this.shadows;
+
+   if (lodChanged || shChanged) {
+    let visCount = 0;
+    for (const [assetId, batch] of propBatches.entries()) {
+     const contract = ENV_PROP_ROLE_CONTRACT[assetId] || {};
+     if (lodChanged && propGeos[assetId]?.[nextLod]) {
+      batch.geometry = propGeos[assetId][nextLod];
+      const fb = propFadeBatches.get(assetId);
+      if (fb) envPropSyncFadeGeoLod(fb.geo, propGeos[assetId][nextLod]);
+     }
+     if (shChanged) {
+      batch.material = nextShOn ? propMatShadow : propMatNoShadow;
+      batch.castShadow = !!(nextShOn && contract.castShadow);
+      batch.receiveShadow = nextShOn;
+      const fb = propFadeBatches.get(assetId);
+      if (fb) {
+       fb.mesh.material = nextShOn ? propFadeMatShadow : propFadeMatNoShadow;
+       fb.mesh.receiveShadow = nextShOn;
+      }
+     }
+     const recs = propRecords.get(assetId) || [];
+     let dirtyM = false;
+     for (let i = 0; i < recs.length; i++) {
+      const rec = recs[i];
+      const wantHidden = nextRank < rec.minRank;
+      if (wantHidden !== rec.hiddenByTier) {
+       rec.hiddenByTier = wantHidden;
+       if (!rec.hiddenByFade && !rec.hiddenByDynamic) {
+        batch.setMatrixAt(i, wantHidden ? HIDDEN_MAT : rec.matrix);
+        dirtyM = true;
+       }
+      }
+      if (!rec.hiddenByTier && !rec.hiddenByDynamic) visCount++;
+     }
+     if (dirtyM) batch.instanceMatrix.needsUpdate = true;
+    }
+    if (smokeBatch) smokeBatch.visible = nextRank >= 1;
+    if (pickupBatch) {
+     if (lodChanged && propGeos['treasure-chest']?.[nextLod]) pickupBatch.geometry = propGeos['treasure-chest'][nextLod];
+     if (shChanged) {
+      pickupBatch.material = nextShOn ? propMatShadow : propMatNoShadow;
+      pickupBatch.receiveShadow = nextShOn;
+     }
+    }
+    this.visibleInstances = visCount;
+    this.lod = nextLod;
+    this.shadows = nextShOn;
+   }
+
+   // Sync dynamic capture-standard pennant ownership (zero extra draws or state).
+   if (dynamicCaptureRecs.length && typeof state !== 'undefined' && state?.pointControl?.objectives?.length) {
+    const objs = state.pointControl.objectives;
+    let colorDirty = false;
+    for (let i = 0; i < dynamicCaptureRecs.length; i++) {
+     const rec = dynamicCaptureRecs[i];
+     const o = objs.find(item => item.id === rec.placement.dynamicTargetId);
+     if (!o) continue;
+     const nextAcc = o.contested ? ENV_PROP_ACCENT.CONTESTED
+      : (o.owner === 'friendly' || o.cleared) ? ENV_PROP_ACCENT.FRIENDLY
+      : o.owner === 'enemy' ? ENV_PROP_ACCENT.HOSTILE
+      : ENV_PROP_ACCENT.CONTESTED;
+     if (nextAcc !== rec.accentCode) {
+      rec.accentCode = nextAcc;
+      rec.batch.instanceColor.setXYZ(rec.batchIndex, rec.palIdx, rec.accentCode, rec.alive);
+      colorDirty = true;
+     }
+    }
+    if (colorDirty) {
+     const b = propBatches.get('capture-standard');
+     if (b?.instanceColor) b.instanceColor.needsUpdate = true;
+    }
+   }
+
+   // Sync dynamic extraction-beacon signal crystal color (ready / departure / locked / default).
+   if (dynamicExtractRecs.length && typeof act1Campaign !== 'undefined' && act1Campaign?.active && state?.campaignNodeId) {
+    const ctx = act1Campaign.nodeContexts?.get(state.campaignNodeId);
+    const st = typeof evaluateExtractionStatus === 'function' ? evaluateExtractionStatus(net.slot) : null;
+    if (ctx) {
+     let colorDirty = false;
+     for (let i = 0; i < dynamicExtractRecs.length; i++) {
+      const rec = dynamicExtractRecs[i];
+      const ex = ctx.extractions?.find(item => item.id === rec.placement.dynamicTargetId);
+      if (!ex) continue;
+      const isDeparture = ex.kind === 'act-departure';
+      const locked = isDeparture && !act1Campaign.actComplete;
+      const activeReady = !!(st?.ready && st.extraction?.id === ex.id);
+      const nextAcc = locked ? ENV_PROP_ACCENT.SIGNAL_LOCKED
+       : activeReady ? ENV_PROP_ACCENT.SIGNAL_READY
+       : isDeparture ? ENV_PROP_ACCENT.SIGNAL_DEPARTURE
+       : ENV_PROP_ACCENT.DEFAULT;
+      if (nextAcc !== rec.accentCode) {
+       rec.accentCode = nextAcc;
+       rec.batch.instanceColor.setXYZ(rec.batchIndex, rec.palIdx, rec.accentCode, rec.alive);
+       colorDirty = true;
+      }
+     }
+     if (colorDirty) {
+      const b = propBatches.get('extraction-beacon');
+      if (b?.instanceColor) b.instanceColor.needsUpdate = true;
+     }
+    }
+   }
+
+   // Sync static treasure-site chests: hide once the active pickup spawns or the site is cleared.
+   if (dynamicTreasureSiteRecs.length && typeof state !== 'undefined' && state?.pointControl?.sites?.length) {
+    const sites = state.pointControl.sites;
+    let dirtyM = false;
+    for (let i = 0; i < dynamicTreasureSiteRecs.length; i++) {
+     const rec = dynamicTreasureSiteRecs[i];
+     const s = sites.find(item => item.id === rec.placement.dynamicTargetId || item.objectiveId === rec.placement.dynamicTargetId);
+     const hide = !!(s && s.cleared);
+     if (hide !== rec.hiddenByDynamic) {
+      rec.hiddenByDynamic = hide;
+      if (!rec.hiddenByTier && !rec.hiddenByFade) {
+       rec.batch.setMatrixAt(rec.batchIndex, hide ? HIDDEN_MAT : rec.matrix);
+       dirtyM = true;
+      }
+     }
+    }
+    if (dirtyM) {
+     const b = propBatches.get('treasure-chest');
+     if (b?.instanceMatrix) b.instanceMatrix.needsUpdate = true;
+    }
+   }
+
+   // Sync bobbing physical reward pickup treasure chests.
+   if (pickupBatch && typeof act1Campaign !== 'undefined' && act1Campaign?.active && state?.campaignNodeId) {
+    const ctx = act1Campaign.nodeContexts?.get(state.campaignNodeId);
+    let count = 0;
+    if (ctx?.pickups?.length) {
+     const normal = typeof isCampaignNormalMode === 'function' && isCampaignNormalMode();
+     for (const p of ctx.pickups) {
+      if (count >= pickupCap) break;
+      const entry = act1Campaign.entitlementLedger?.get(p.rewardId);
+      const visibleLocal = normal ? (!!entry && !entry.claimedBy.has(net.slot)) : !p.collected;
+      if (!visibleLocal) continue;
+      const [wx, , wz] = world(p.x, 0, p.z);
+      const gy = envSurfaceHeight(p.x, p.z, rises);
+      const bob = Math.sin(t * 3.2 + p.x) * 0.06;
+      pickupPos.set(wx, gy + 0.06 + bob, wz);
+      pickupQuat.setFromAxisAngle(pickupAxisY, t * 0.65 + p.x);
+      pickupMat.compose(pickupPos, pickupQuat, pickupScaleVec);
+      pickupBatch.setMatrixAt(count, pickupMat);
+      count++;
+     }
+    }
+    pickupBatch.count = count;
+    pickupBatch.visible = count > 0;
+    if (count > 0) pickupBatch.instanceMatrix.needsUpdate = true;
+   } else if (pickupBatch) {
+    pickupBatch.count = 0;
+    pickupBatch.visible = false;
+   }
+
+   // Friendly-only localized occlusion fade for tall landmarks (0 draw calls when idle).
+   let activeProps = 0;
+   if (envPropOpacity.size > 0 || this.hasActivePropFade) {
+    for (const [assetId, fb] of propFadeBatches.entries()) {
+     const batch = propBatches.get(assetId);
+     const recs = propRecords.get(assetId);
+     if (!batch || !recs) continue;
+     let opaqueDirty = false, fadeCount = 0;
+     for (let i = 0; i < recs.length; i++) {
+      const rec = recs[i];
+      if (rec.hiddenByTier || rec.hiddenByDynamic) continue;
+      const op = rec.occId ? envPropViewOpacity(rec.occId) : 1;
+      if (op < 0.995) {
+       if (!rec.hiddenByFade) {
+        batch.setMatrixAt(i, HIDDEN_MAT);
+        rec.hiddenByFade = true;
+        opaqueDirty = true;
+       }
+       fb.mesh.setMatrixAt(fadeCount, rec.matrix);
+       fb.mesh.instanceColor.setXYZ(fadeCount, rec.palIdx, rec.accentCode, rec.alive);
+       fb.opArr[fadeCount] = op;
+       fadeCount++;
+      } else if (rec.hiddenByFade) {
+       batch.setMatrixAt(i, rec.matrix);
+       rec.hiddenByFade = false;
+       opaqueDirty = true;
+      }
+     }
+     if (opaqueDirty) batch.instanceMatrix.needsUpdate = true;
+     fb.mesh.count = fadeCount;
+     fb.mesh.visible = fadeCount > 0;
+     if (fadeCount > 0) {
+      fb.mesh.receiveShadow = nextShOn;
+      fb.mesh.instanceMatrix.needsUpdate = true;
+      fb.mesh.instanceColor.needsUpdate = true;
+      fb.opAttr.needsUpdate = true;
+      activeProps += fadeCount;
+     }
+    }
+    this.hasActivePropFade = activeProps > 0;
+   }
+   this.activePropFades = activeProps;
+  },
+  stats() {
+   let propTris = 0, propDraws = 0, propFadeDraws = 0;
+   for (const [assetId, batch] of propBatches.entries()) {
+    const recs = propRecords.get(assetId) || [];
+    let drawn = 0;
+    for (const r of recs) if (!r.hiddenByTier && !r.hiddenByFade && !r.hiddenByDynamic) drawn++;
+    if (drawn > 0) {
+     propDraws++;
+     propTris += (batch.geometry.attributes.position.count / 3) * drawn;
+    }
+   }
+   if (smokeBatch && smokeBatch.visible && smokeBatch.count > 0) {
+    propDraws++;
+    propTris += (smokeBatch.geometry.attributes.position.count / 3) * smokeBatch.count;
+   }
+   if (pickupBatch && pickupBatch.visible && pickupBatch.count > 0) {
+    propDraws++;
+    propTris += (pickupBatch.geometry.attributes.position.count / 3) * pickupBatch.count;
+   }
+   for (const fb of propFadeBatches.values()) {
+    if (fb.mesh.visible && fb.mesh.count > 0) {
+     propFadeDraws++;
+     propTris += (fb.mesh.geometry.attributes.position.count / 3) * fb.mesh.count;
+    }
+   }
+   return {
+    propInstances: this.totalInstances,
+    propVisible: this.visibleInstances,
+    propBatches: propBatches.size,
+    propDraws,
+    propFadeDraws,
+    propTris: Math.round(propTris),
+    activePropFades: this.activePropFades,
+    lod: this.lod
+   };
+  },
+  dispose() {
+   root.remove(propGroup);
+   for (const fb of propFadeBatches.values()) {
+    fb.mesh.dispose?.();
+    fb.geo.dispose?.();
+   }
+   for (const batch of propBatches.values()) batch.dispose?.();
+   if (smokeBatch) smokeBatch.dispose?.();
+   if (pickupBatch) pickupBatch.dispose?.();
+   for (const geo of decodedByKey.values()) geo?.dispose?.();
+   if (smokeGeo) smokeGeo.dispose?.();
+   propMatShadow.dispose?.();
+   propMatNoShadow.dispose?.();
+   propFadeMatShadow.dispose?.();
+   propFadeMatNoShadow.dispose?.();
+  }
+ };
+ return stateObj;
+}

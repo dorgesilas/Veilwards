@@ -363,7 +363,9 @@ function buildAuthoredEnvMap(field,options=null){
   }
  }
  const siteShapes=(field.sites||[]).map((s,i)=>envBuildStructureShapes(s,i));
- const shapes=plantShapes.concat(...siteShapes);
+ const propPlacements=typeof resolveAuthoredEnvPropPlacements==='function'?resolveAuthoredEnvPropPlacements(field.id):[];
+ const propShapes=typeof envBuildPropShapes==='function'?envBuildPropShapes(field.id):[];
+ const shapes=plantShapes.concat(...siteShapes,propShapes);
  const buckets=Array.from({length:w*h},()=>[]);
  const maxExtraPad=0.60;
  for(const o of shapes){
@@ -426,7 +428,7 @@ function buildAuthoredEnvMap(field,options=null){
   }
  }
  const envFootprints={
-  w,h,bodyMargin,shapes,sites:siteShapes,plants:plantShapes,
+  w,h,bodyMargin,shapes,sites:siteShapes,plants:plantShapes,props:propShapes,
   nodes,edges,hit,pockets,connected,seed:{x:seedX,z:seedZ}
  };
  const envData={
@@ -436,7 +438,8 @@ function buildAuthoredEnvMap(field,options=null){
   coastalWaterBand:field.coastalWaterBand||null,
   waterCells:waterSet,
   decorativeProps,
-  surveyedPlants
+  surveyedPlants,
+  propPlacements
  };
  return {w,h,center,cliffs,heights:heightsGrid,waterCells:waterSet,envFootprints,envData};
 }
@@ -1512,6 +1515,41 @@ function validateAuthoredBattlefieldLayout(layout,options=null){
   }
  }
 
+ // 7b. Validate authored contextual prop landmarks (PROP-01-P02).
+ const propPlacements=Array.isArray(envData.propPlacements)?envData.propPlacements:[];
+ const propMetrics=[];
+ const nonPropShapes=(envFootprints.plants||[]).concat(...(envFootprints.sites||[]));
+ for(const prop of propPlacements){
+  checkUnique(prop.id,{x:prop.x,z:prop.z});
+  if(!Number.isFinite(prop.x)||!Number.isFinite(prop.z)||prop.x<0||prop.x>w-1||prop.z<0||prop.z>h-1){
+   addIssue('blocking','PROP_OOB',prop.id,{x:prop.x,z:prop.z},'in-bounds',`Prop ${prop.id} is outside map bounds.`);
+   continue;
+  }
+  const rx=Math.round(prop.x),rz=Math.round(prop.z);
+  if(cliffs.has(`${rx},${rz}`)||waterCells.has(`${rx},${rz}`)){
+   addIssue('blocking','PROP_ON_CLIFF_OR_WATER',prop.id,{x:prop.x,z:prop.z},'dry-non-cliff',`Prop ${prop.id} intersects cliff or water at (${rx},${rz}).`);
+  }
+  // Check non-prop solid overlap (cliffs/trees/boulders/architecture) against prop center or solid footprint.
+  const solidPad=prop.passability==='solid'?0.42:0.18;
+  const hitExisting=nonPropShapes.find(o=>envCrosses(o,prop.x,prop.z,0,0,solidPad));
+  if(hitExisting){
+   addIssue('blocking','PROP_OVERLAPS_ENV_SOLID',prop.id,{x:prop.x,z:prop.z},'clear-of-env-solids',`Prop ${prop.id} overlaps existing ENV solid (${hitExisting.kind}).`,{existing:hitExisting.kind});
+  }
+  // Check terrain grade under prop footprint to prevent floating or buried geometry.
+  const cy=envBenchHeight(layout.field.rises||[],prop.x,prop.z);
+  const sampleR=prop.passability==='solid'?0.55:0.25;
+  let maxSlopeDelta=0;
+  for(const [dx,dz] of [[-sampleR,0],[sampleR,0],[0,-sampleR],[0,sampleR]]){
+   const hy=envBenchHeight(layout.field.rises||[],clamp(prop.x+dx,0,w-1),clamp(prop.z+dz,0,h-1));
+   const d=Math.abs(hy-cy);
+   if(d>maxSlopeDelta)maxSlopeDelta=d;
+  }
+  if(maxSlopeDelta>0.26){
+   addIssue('blocking','PROP_STEEP_SLOPE',prop.id,{x:prop.x,z:prop.z},'slopeDelta<=0.26',`Prop ${prop.id} sits on excessive slope delta ${maxSlopeDelta.toFixed(3)}.`,{maxSlopeDelta});
+  }
+  propMetrics.push({id:prop.id,assetId:prop.assetId,composition:prop.composition,siteId:prop.siteId,x:prop.x,z:prop.z,yaw:prop.yaw,passability:prop.passability,mustShow:prop.mustShow,minTier:prop.minTier,slopeDelta:+maxSlopeDelta.toFixed(3)});
+ }
+
  return {
   ok:blocking.length===0,
   layoutId,mapId,blocking,warnings,
@@ -1526,13 +1564,17 @@ function validateAuthoredBattlefieldLayout(layout,options=null){
    trunkCount:envFootprints.plants.filter(p=>p.kind==='trunk').length,
    boulderCount:envFootprints.plants.filter(p=>p.kind==='boulder').length,
    archBoxCount:envFootprints.sites.reduce((a,b)=>a+b.length,0),
+   propBoxCount:(envFootprints.props||[]).length,
+   propCount:propPlacements.length,
+   propSolidCount:propPlacements.filter(p=>p.passability==='solid').length,
    deploymentSlots:slots.length,
    reconnectClear,
    camps:campMetrics,
    extractions:extractMetrics,
    objectives:objectiveMetrics,
    sites:siteMetrics,
-   gates:gateChecks
+   gates:gateChecks,
+   props:propMetrics
   }
  };
 }
@@ -6210,8 +6252,10 @@ function drawAct1CampaignMeshes(){
  if(!ctx)return;
  const t=state.time||0;
  const campSurfaceY=(x,z)=>typeof visibleHeight==='function'?visibleHeight(x,z):terrain(x,z);
- // Extraction beacon pylons
+ const envProps=(typeof isEnvPresentationActive==='function'&&isEnvPresentationActive()&&typeof envPresentation!=='undefined'&&envPresentation?.props)?envPresentation.props:null;
+ // Extraction beacon pylons (handled by PROP-01-P02 extraction-beacon landmarks when ENV props active)
  for(const ex of ctx.extractions){
+  if(envProps?.coveredExtractionIds?.has(ex.id))continue;
   const isDeparture=ex.kind==='act-departure';
   const locked=isDeparture&&!act1Campaign.actComplete;
   const col=locked?'#7a828f':isDeparture?'#f4d274':'#6fd6f0';
@@ -6221,8 +6265,9 @@ function drawAct1CampaignMeshes(){
   draw(cube,wx+.65,gy+.42,wz,.16,.84,.16,col);
   draw(cube,wx,gy+.88,wz,1.45,.12,.14,col);
  }
- // Field Medical & Military Camps
+ // Field Medical & Military Camps (handled by PROP-01-P02 contextual camp compositions when ENV props active)
  for(const c of ctx.camps){
+  if(envProps?.coveredCampIds?.has(c.id))continue;
   const [wx,,wz]=world(c.x,0,c.z);
   const gy=campSurfaceY(c.x,c.z);
   if(c.kind==='medical'){
@@ -6235,8 +6280,8 @@ function drawAct1CampaignMeshes(){
    draw(cube,wx-.24,gy+.96,wz,.42,.24,.06,'#e5a657');
   }
  }
- // Physical Treasure Pickups (golden bobbing crate)
- for(const p of ctx.pickups){
+ // Physical Treasure Pickups (handled by PROP-01-P02 treasure-chest pickupBatch when ENV props active)
+ if(!envProps?.pickupBatch)for(const p of ctx.pickups){
   const entry=act1Campaign.entitlementLedger?.get(p.rewardId);
   const visibleLocal=isCampaignNormalMode()?(!!entry&&!entry.claimedBy.has(net.slot)):!p.collected;
   if(!visibleLocal)continue;
@@ -6520,7 +6565,7 @@ function renderCampaignTopHud(){
    hud.addEventListener?.(ev,stopEvt,{passive:ev==='touchstart'});
   }
  }
- const buildId=(typeof BENCHMARK_BUILD!=='undefined'&&BENCHMARK_BUILD?.buildId)?BENCHMARK_BUILD.buildId:'EN-VIS-INT-01-P01';
+ const buildId=(typeof BENCHMARK_BUILD!=='undefined'&&BENCHMARK_BUILD?.buildId)?BENCHMARK_BUILD.buildId:'PROP-01-P02';
  const pc=state.pointControl;
  const isCrystal=!pc?.objectives?.length||pc.objectiveType==='crystal';
  const objSnap=isCrystal

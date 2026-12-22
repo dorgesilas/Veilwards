@@ -62,6 +62,7 @@ function createHeadlessEngineContext() {
  for (const part of [
   '02_terrain_state_draft_and_shop.part',
   '03_pathfinding_ai_and_combat.part',
+  '04d_prop_landmarks.part',
   '07a_point_control_objectives.part',
   '07g_act1_campaign.part'
  ]) {

@@ -1690,7 +1690,9 @@ function drawPointControlMeshes(){
  const pc=state?.pointControl;
  if(!pc||!pc.objectives?.length||typeof draw!=='function'||typeof cube==='undefined')return;
  const pcSurfaceY=(x,z)=>typeof visibleHeight==='function'?visibleHeight(x,z):terrain(x,z);
+ const envProps=(typeof isEnvPresentationActive==='function'&&isEnvPresentationActive()&&typeof envPresentation!=='undefined'&&envPresentation?.props)?envPresentation.props:null;
  for(const o of pc.objectives){
+  if(envProps?.coveredObjectiveIds?.has(o.id))continue;
   const site=pointControlSiteForPoint(pc,o);
   const pal=pointControlVisualPalette(o,site);
   const [px,,pz]=world(o.x,0,o.z);
