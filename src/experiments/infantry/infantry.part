@@ -84,7 +84,8 @@ function infantryStyle(matte){
 }
 function infantryPalette(type,archetype,owner,materials,appearance,flash,robe,trim,mantle,porcelain){
  const matte=!!(appearance?.cloth==='matte'&&!appearance.originalMaterials&&!flash);
- const key=[infantryChoice,type,archetype,owner,matte,flash].join('/');
+ const painted=materials===branColors;
+ const key=[infantryChoice,type,archetype,owner,matte,flash].join('/')+(painted?'/bran':'');
  let style=infantryStyles.get(key);
  if(!style){style=infantryStyle(matte);infantryStyles.set(key,style);}
  if(style.frame!==infantryFrame){
@@ -103,7 +104,7 @@ function infantryPalette(type,archetype,owner,materials,appearance,flash,robe,tr
   for(let i=1;i<colors.length;i++){
    const [group,shade]=infantrySlots[i];
    const base=teamTint(colors[i],owner,i===1);
-   const resolver=materials?.[group]??(group==='mitts'||group==='helmet'?materials?.head:null);
+   const resolver=materials?.[group]??(painted?null:(group==='mitts'||group==='helmet'?materials?.head:null));
    const resolved=resolver?.resolve(shade,base)??base;
    if(typeof resolved==='string')style.palette[i].set(resolved);
    else style.palette[i].copy(resolved.painted.color);

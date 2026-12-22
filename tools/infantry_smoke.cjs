@@ -20,7 +20,7 @@ function status(){
   const html=raw.replace('scheduleFrame();\n})();','window.groupRefs=()=>[...individualVisuals.values()];window.packed=()=>JSON.stringify(packState());window.currentLab='+status.toString()+';scheduleFrame();\n})();');
   await p.route('http://localhost:3000/',r=>r.fulfill({body:html,contentType:'text/html'}));
   await p.goto('http://localhost:3000/');
-  await p.waitForFunction(()=>window.currentLab&&document.querySelector('#infantryTrain input'));
+  await p.waitForFunction(()=>window.currentLab&&document.querySelector('#infantryTrain input[type=range]'));
   const snapshot=async name=>{
    const r=await p.evaluate(()=>currentLab());data.events.push({label,name,...r});console.log(label,name,r.scales,r.units.length);return r;
   };
@@ -33,7 +33,7 @@ function status(){
   assert(!/regiment leader|original model|animation lab/i.test(await panel.innerText()));
   assert(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1&&el.scrollHeight>el.clientHeight));
   await p.screenshot({path:out+'/views/'+label+'.png'});
-  const slider=panel.locator('#infantryTrain input');
+  const slider=panel.locator('#infantryTrain input[type=range]');
   assert.deepEqual(await slider.evaluateAll(els=>els.map(e=>[e.min,e.max,e.step])),[['70','100','1'],['100','130','1']]);
   const click=async sel=>{const el=p.locator(sel);if(touch)await el.tap();else await el.click()};
   if(touch){
@@ -42,7 +42,7 @@ function status(){
    assert.notEqual((await snapshot('touch slider')).scales[0],80);
   }
   await p.evaluate(()=>{
-   const a=document.querySelectorAll('#infantryTrain input');
+   const a=document.querySelectorAll('#infantryTrain input[type=range]');
    for(const [s,c] of [[70,100],[100,130],[80,130],[83,127]]){
     const before=packed(),groups=groupRefs();
     [s,c].forEach((v,i)=>{a[i].value=v;a[i].dispatchEvent(new Event('input'))});

@@ -178,7 +178,9 @@ def build(directory):
     change('wy=y+localY*k+bob+turnHop','wy=y+localY*k+(imported&&(mountedEquipment||banner!==true)?0:bob+turnHop)')
     change(' const bodyW=1.06, bodyH=1.00;',"""
  if(imported){
-  const style=infantryPalette(type,archetype,allyTint,materials,appearance,flash,robe,trim,mantle,porcelain);
+  const custom=captain===branKit&&!flash&&!allyTint&&
+   (branColors.uniform||branColors.head||branColors.helmet||branColors.mitts);
+  const style=infantryPalette(type,archetype,allyTint,custom?branColors:materials,appearance,flash,robe,trim,mantle,porcelain);
   socket=drawInfantry(style,x,y,z,k,angle,motion,walkPhase,gesture,outlineBoost>0,type,t,turnHop,ready);
  }else{
  const bodyW=1.06, bodyH=1.00;""")
@@ -305,6 +307,9 @@ def build(directory):
 #infantryTrain button:focus-visible,#infantryTrain input:focus-visible{outline:2px solid #f8d491}
 #infantryTrain .labGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
 #infantryTrain button[data-drill=defaults]{background:#a1decf;color:#082733}
+#branPaint summary{cursor:pointer;color:#f2d896;padding:5px 0}
+#branPaint label{display:flex;align-items:center;justify-content:space-between;gap:3px}
+#branPaint input{width:34px;min-width:0;height:32px;padding:1px}
 #infantryTrain small{font-size:11px;line-height:1.35}
 #infantryTrain output{border-top:1px solid #43606b;padding-top:6px;line-height:1.55}
 #trainingControls .trainingActions{flex-wrap:wrap}

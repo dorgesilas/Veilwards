@@ -111,8 +111,30 @@ function bindCaptainLab(panel){
  <small>Regiments stay at 100%. Group 4 in Captains and Battle is Bran in Knight gear, visual only.</small>
  <div class="labGrid"><button type="button" id="inspectCaptain">Close-up</button><button type="button" id="captainHome">Tactical</button></div>
  <button type="button" id="captainTerrain">Terrain march</button>
+ <details id="branPaint"><summary>Bran colors</summary>
+ <div class="labGrid"></div><button type="button">Reset colors</button></details>
  <output aria-label="Render statistics"></output>`;
  const [soldier,captain]=panel.querySelectorAll('input');
+ const editor=panel.querySelector('#branPaint');
+ const channels={uniform:['Coat','#e97060'],helmet:['Metal','#91a6b2'],head:['Face','#ddd4c7'],mitts:['Mitts','#ddd4c7']};
+ for(const [key,[label,hex]] of Object.entries(channels)){
+  const field=document.createElement('label');
+  field.innerHTML=label+' <input type="color" value="'+hex+'" data-channel="'+key+'">';
+  editor.querySelector('div').append(field);
+  const input=field.querySelector('input');
+  input.oninput=()=>{
+   const palette=branColors[key]??=makeColorPalette('hero',key);
+   palette.update({...colorGroupDefault(),hsl:colorHsl(input.value)});
+   dirty=true;
+  };
+ }
+ editor.querySelector('button').onclick=()=>{
+  for(const input of editor.querySelectorAll('input')){
+   const key=input.dataset.channel;
+   branColors[key]?.clear();delete branColors[key];input.value=channels[key][1];
+  }
+  dirty=true;
+ };
  function sync(){
   soldier.value=followerPercent;captain.value=captainPercent;
   $('soldierValue').textContent=followerPercent+'%';

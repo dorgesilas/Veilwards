@@ -123,6 +123,7 @@ function branTorso(base){
  geometry.setAttribute('region',new THREE.Uint8BufferAttribute(regions,1));
  return {...base,geometry};
 }
+const branColors={};
 const branStandard=captainTemplates.get('standard');
 const branKit={...branStandard,parts:[branTorso(branStandard.parts[0]),...branStandard.parts.slice(1)]};
 function captainProfile(s){
