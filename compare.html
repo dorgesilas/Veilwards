@@ -1,0 +1,71 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Veilwards · Captain arrival review</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#09171e;color:#ebf3f7;font:16px/1.5 system-ui,sans-serif}main{width:min(1120px,94%);margin:auto;padding:32px 0 56px}
+header,nav,.row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}small,b,h3{color:#efc989}small{letter-spacing:.12em;font-weight:700}a{color:#8bdbce}h1,h2{font-family:Georgia,serif;font-weight:400;margin:.35em 0}h1{font-size:clamp(2rem,5vw,3.3rem)}h2{font-size:2rem}p{max-width:82ch;color:#bdcfda;margin:.5em 0 1.2em}button,select,.play{color:#eaf5f5;font:inherit;background:#193540;border:1px solid #40606d;border-radius:7px;padding:8px 13px;cursor:pointer;text-decoration:none}button:hover,select:hover,button:focus-visible,.play{background:#88d6c6;color:#0d2633}nav{justify-content:flex-start;margin:12px 0}input{accent-color:#8bdaca;min-width:120px;flex:1}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:12px}figure{margin:0;min-width:0;background:#132b36;border-radius:9px;overflow:hidden}
+figcaption,.numbers{padding:10px 14px;font-variant-numeric:tabular-nums}.numbers{font-size:14px;color:#cedde4}
+img,video{width:100%;display:block;aspect-ratio:549/460;object-fit:contain}video{aspect-ratio:auto;border-radius:9px}
+section{border-top:1px solid #34505b;margin-top:36px;padding-top:20px}output{font-variant-numeric:tabular-nums} #caption{margin-top:14px;min-height:48px}summary{cursor:pointer;margin:15px 0}details img{aspect-ratio:auto}
+@media(max-width:660px){main{padding-top:16px}.pair{gap:5px}.numbers,figcaption{padding:8px;font-size:12px}nav,button,select{font-size:14px}button,select{padding:8px}#caption{min-height:88px}}
+</style>
+<main>
+<header><small>VEILWARDS &nbsp; / &nbsp; P07 · P01 · C03</small><a class="play" href="Veilwards_P-VIS-02-P07-P01-C03_Solo.html">Open Captain Lab ↗</a></header>
+<h1>Captain arrival review</h1>
+<p><b>Visual verdict open.</b> Both sides use 100% Soldiers and 115% Captains. The camera stays fixed. Step through Wren’s arrival or inspect the largest sole displacement when renders skip simulation ticks.</p>
+<nav><select id="view" aria-label="Arrival view"><option value="close">Wren · close</option><option value="field">Formation · tactical</option><option value="skip">Uneven cadence · tactical</option></select>
+<button id="go">Play</button><select aria-label="Playback speed" id="speed"><option value="1">1× game time</option><option value=".2">0.2× slow</option><option value=".05">0.05× study</option></select></nav>
+<div class="pair">
+<figure><figcaption>C02 &nbsp;·&nbsp; Previous</figcaption><img id="left" alt="Previous formation"><div class="numbers" id="a"></div></figure>
+<figure><figcaption>C03 &nbsp;·&nbsp; Station travel</figcaption><img id="right" alt="New formation"><div class="numbers" id="b"></div></figure>
+</div>
+<nav><button id="back" aria-label="Previous frame">◀</button><input type="range" id="frame" min="0" value="5" aria-label="Frame"><button id="next" aria-label="Next frame">▶</button><output id="count"></output></nav>
+<p id="caption"></p>
+<p>Reconstructed game time from WebGL frames. At 1×, one simulation tick lasts 1/60 second. Playback loops the short interval, so the jump back to the start is a replay boundary. Each number under the frames measures one displayed step in world units. The uneven view follows the largest sole step on each side.</p>
+<section><h2>Choose the proportions</h2>
+<p>The left side holds the 85% / 125% defaults. Change the right side to compare the slider limits at the same camera position. Soldier percentage comes first.</p>
+<nav><select id="subject" aria-label="Subject"><option value="wren">Wren · close</option><option value="field">Formation · tactical</option></select><select id="scale" aria-label="Comparison proportions"><option value="contrast">70% / 130%</option><option value="minimum">70% / 100%</option><option value="maximum">100% / 130%</option><option value="equal">100% / 100%</option></select></nav>
+<div class="pair"><figure><figcaption>85% / 125%</figcaption><img id="base" alt="Default proportions"></figure><figure><figcaption id="choice"></figcaption><img id="chosen" alt="Selected proportions"></figure></div>
+<details><summary>Kael and Bran in Knight gear · defaults and maximum contrast</summary>
+<div class="pair"><img src="views/kael-default.png" alt="Kael, defaults"><img src="views/kael-contrast.png" alt="Kael, maximum contrast"><img src="views/study-default.png" alt="Knight gear, defaults"><img src="views/study-contrast.png" alt="Knight gear, maximum contrast"></div></details>
+<details><summary>Battle at 70% / 130% and frozen Regiments</summary><div class="pair"><img src="views/battle.png" alt="Battle"><img src="views/reference.png" alt="Regiments"></div></details>
+</section>
+<section><h2>Browser move order</h2><p>Wren moves two tiles after a right click. C02 uses its original proportions and C03 uses the new defaults. This pair reconstructs the game’s capped 60 ms updates. Software WebGL took much longer to present each frame. It cannot establish hardware smoothness.</p><video controls playsinline preload="metadata" src="views/live-pair.mp4"></video></section>
+<section><h2>Training controls</h2><p>Scroll the Training Ground panel to reach the sliders on narrow screens. Group 4 wears Knight gear for comparison and plays as Bran.</p><a href="views/desktop.png"><img style="aspect-ratio:auto" alt="Training panel" src="views/desktop.png"></a><a href="views/touch.png">Touch layout ↗</a></section>
+</main>
+<script>
+const data={"straight": [[[115, 1, "Wren", 1, 1, 0.00591, 0.00835, 0.00591], [116, 1, "Wren", 1, 1, 0.00548, 0.00779, 0.00548], [117, 1, "Wren", 1, 1, 0.00504, 0.00721, 0.00504], [118, 1, "Wren", 1, 1, 0.0046, 0.00662, 0.0046], [119, 1, "Wren", 1, 1, 0.00306, 0.00442, 0.0206], [120, 1, "Wren", 0.87, 1, 0.00275, 0.00679, 0.0], [121, 1, "Wren", 0.73, 1, 0.00248, 0.00609, 0.0], [122, 1, "Wren", 0.6, 1, 0.00223, 0.00547, 0.0], [123, 1, "Wren", 0.47, 1, 0.00201, 0.00492, 0.0], [124, 1, "Wren", 0.33, 1, 0.00181, 0.00444, 0.0], [125, 1, "Wren", 0.2, 1, 0.00163, 0.00402, 0.0], [126, 1, "Wren", 0.07, 1, 0.00146, 0.00365, 0.0], [127, 1, "Wren", 0, 1, 0.00132, 0.00234, 0.0], [128, 1, "Wren", 0, 1, 0.00119, 0.00119, 0.0], [129, 1, "Wren", 0, 0.87, 0.00067, 0.00067, 0.0], [130, 1, "Wren", 0, 0.73, 0.0, 0.0, 0.0], [131, 1, "Wren", 0, 0.6, 0.0, 0.0, 0.0], [132, 1, "Wren", 0, 0.47, 0.0, 0.0, 0.0], [133, 1, "Wren", 0, 0.33, 0.0, 0.0, 0.0]], [[115, 1, "Wren", 1, 1, 0.00591, 0.0078, 0.00591], [116, 1, "Wren", 1, 1, 0.00548, 0.00774, 0.00548], [117, 1, "Wren", 1, 1, 0.00504, 0.00754, 0.00504], [118, 1, "Wren", 1, 1, 0.0046, 0.00722, 0.0046], [119, 1, "Wren", 1, 1, 0.00306, 0.00497, 0.0206], [120, 1, "Wren", 1, 1, 0.00275, 0.00458, 0.0], [121, 1, "Wren", 1, 1, 0.00248, 0.00421, 0.0], [122, 1, "Wren", 0.87, 1, 0.00223, 0.00952, 0.0], [123, 1, "Wren", 0.73, 1, 0.00201, 0.00876, 0.0], [124, 1, "Wren", 0.6, 1, 0.00181, 0.00807, 0.0], [125, 1, "Wren", 0.47, 1, 0.00163, 0.00744, 0.0], [126, 1, "Wren", 0.33, 1, 0.00146, 0.00686, 0.0], [127, 1, "Wren", 0.2, 1, 0.00132, 0.00635, 0.0], [128, 1, "Wren", 0.07, 1, 0.00119, 0.0059, 0.0], [129, 1, "Wren", 0, 0.87, 0.00067, 0.00291, 0.0], [130, 1, "Wren", 0, 0.73, 0.0, 0.0, 0.0], [131, 1, "Wren", 0, 0.6, 0.0, 0.0, 0.0], [132, 1, "Wren", 0, 0.47, 0.0, 0.0, 0.0], [133, 1, "Wren", 0, 0.33, 0.0, 0.0, 0.0]]], "uneven": [[[117, 3, "Knight study", 1, 1, 0.02581, 0.03375, 0.02581], [119, 2, "Bran", 1, 1, 0.01505, 0.01901, 0.01505], [121, 2, "Bran", 1, 1, 0.01332, 0.01742, 0.01332], [124, 3, "Kael", 0.6, 1, 0.00911, 0.02878, 0.0], [126, 2, "Kael", 0.33, 1, 0.00425, 0.0184, 0.0], [128, 2, "Knight study", 0.73, 1, 0.0058, 0.02105, 0.0], [131, 3, "Knight study", 0.33, 1, 0.00696, 0.0305, 0.0], [133, 2, "Knight study", 0.07, 1, 0.00325, 0.01894, 0.0], [135, 2, "Knight study", 0, 1, 0.0026, 0.00649, 0.0], [138, 3, "Bran", 0, 0.6, 0.0004, 0.0004, 0.0], [140, 2, "Bran", 0, 0.33, 0.0, 0.0, 0.0]], [[117, 3, "Bran", 1, 1, 0.02581, 0.03617, 0.02581], [119, 2, "Bran", 1, 1, 0.01505, 0.01652, 0.01505], [121, 2, "Bran", 1, 1, 0.01332, 0.01506, 0.01332], [124, 3, "Bran", 1, 1, 0.01672, 0.02315, 0.01672], [126, 2, "Kael", 0.73, 1, 0.00425, 0.01813, 0.0], [128, 2, "Kael", 0.47, 1, 0.0034, 0.01526, 0.0], [131, 3, "Bran", 0.6, 1, 0.00696, 0.02792, 0.0], [133, 2, "Bran", 0.33, 1, 0.00325, 0.0145, 0.0], [135, 2, "Bran", 0.07, 1, 0.0026, 0.01231, 0.0], [138, 3, "Bran", 0, 0.6, 0.0004, 0.00263, 0.0], [140, 2, "Bran", 0, 0.33, 0.0, 0.0, 0.0]]]}, el=id=>document.getElementById(id), view=el('view'), frame=el('frame'), button=el('go')
+let id=0,cache=[],group
+function draw(n){
+ frame.value=n
+ const [t,d]=group[0][n],skip=view.value==='skip'
+ el('count').value='Tick '+t+' · '+Math.round(1000*d/60)+' ms'
+ for(let i=0;i<2;i++){
+  const [,,role,gait,peer,root,foot,flag]=group[i][n]
+  el(i?'right':'left').src=cache[i][n].src
+  el(i?'b':'a').innerHTML='<b>'+role+'</b> · Gait '+gait.toFixed(2)+' · Neighbor '+peer.toFixed(2)+'<br>Root '+root.toFixed(5)+' · Sole '+foot.toFixed(5)+' · Banner '+flag.toFixed(5)
+ }
+ el('caption').textContent=skip?(t===131?'Largest skipped-render step. Watch the study in red on the right and Bran at the left. The same station travel produces different leg poses.':'Several simulation ticks can pass between pictures. Compare the root and sole distances across the same interval.'):(t<119?'Wren is approaching the last waypoint.':t===119?'The route ends. Carry preserves the displayed position while the station recovers.':t<127?'C02 starts releasing gait before the station settles. The nearby follower still has its own travel.':t<129?'C02 has reached zero gait. Wren’s station still moves.':'Wren is at the station with zero gait. Check the neighboring feet and the banner for relative movement.')
+}
+function stop(){cancelAnimationFrame(id);id=0;button.textContent='Play'}
+function load(){
+ stop();group=view.value==='skip'?data.uneven:data.straight
+ cache=group.map((rows,i)=>rows.map(([t])=>{let im=new Image();im.src='views/'+view.value+'-c0'+(i+2)+'-'+t+'.png';return im}))
+ frame.max=group[0].length-1;draw(group[0].findIndex(r=>r[0]===(view.value==='skip'?131:120)))
+}
+button.onclick=async()=>{
+ if(id)return stop()
+ await Promise.all(cache.flat().map(im=>im.decode()))
+ const start=performance.now(),first=group[0][0][0],duration=group[0].at(-1)[0]-first+1
+ button.textContent='Pause'
+ function play(t){
+  const tick=Math.floor(Math.max(0,t-start)*.06*Number(el('speed').value))%duration+first
+  draw(group[0].findLastIndex(r=>r[0]<=tick));id=requestAnimationFrame(play)
+ }
+ id=requestAnimationFrame(play)
+}
+view.onchange=load;frame.oninput=()=>{stop();draw(+frame.value)}
+for(const [key,k]of [['back',-1],['next',1]])el(key).onclick=()=>{stop();draw((+frame.value+k+group[0].length)%group[0].length)}
+function compare(){let root='views/'+el('subject').value+'-';el('base').src=root+'default.png';el('chosen').src=root+el('scale').value+'.png';el('choice').textContent=el('scale').selectedOptions[0].text}
+el('subject').onchange=el('scale').onchange=compare;compare();load()
+</script></html>
