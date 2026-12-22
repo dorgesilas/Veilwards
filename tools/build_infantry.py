@@ -1,4 +1,4 @@
-"""Assemble an isolated offline P07-P02-P01 with the pinned renderer used by the visual labs."""
+"""Assemble an isolated offline P07-P02-P01-C01 with the pinned renderer used by the visual labs."""
 import argparse
 from base64 import b64encode
 import hashlib
@@ -11,7 +11,7 @@ sys.path.insert(0, str(ROOT))
 import build as base  # noqa: E402
 
 LAB = ROOT / "src" / "experiments" / "infantry"
-BUILD_ID = "P-VIS-02-P07-P02-P01"
+BUILD_ID = "P-VIS-02-P07-P02-P01-C01"
 ARTIFACT = f"Veilwards_{BUILD_ID}_Solo.html"
 THREE_HASHES = {
     "three.core.min.js": "61ba0df005b05991361d040d8ff670e1aadfd0ce7aeebd1fdb0725957a8957de",
@@ -179,8 +179,8 @@ def build(directory):
     change(' const bodyW=1.06, bodyH=1.00;',"""
  if(imported){
   const custom=captain===branKit&&!flash&&!allyTint&&
-   (branColors.uniform||branColors.head||branColors.helmet||branColors.mitts);
-  const style=infantryPalette(type,archetype,allyTint,custom?branColors:materials,appearance,flash,robe,trim,mantle,porcelain);
+   (branColors.uniform||branColors.head||branColors.helmet||branColors.mitts||branColors.scarf);
+  const style=infantryPalette(type,archetype,allyTint,custom?branColors:materials,appearance,flash,robe,trim,mantle,porcelain,captain===branKit);
   socket=drawInfantry(style,x,y,z,k,angle,motion,walkPhase,gesture,outlineBoost>0,type,t,turnHop,ready);
  }else{
  const bodyW=1.06, bodyH=1.00;""")
@@ -269,6 +269,39 @@ def build(directory):
            "cameraRig.span=clamp(cameraRig.span,(state?.training||state?.phase==='showcase')?1:CAMERA_MIN_SPAN,CAMERA_MAX_SPAN);")
     change('clamp(old*factor,CAMERA_MIN_SPAN,CAMERA_MAX_SPAN)',
            "clamp(old*factor,infantryLab()?1:CAMERA_MIN_SPAN,CAMERA_MAX_SPAN)")
+    # Preserve the stored manual choice separately from the live Training default.
+    change('function loadDesktopCameraConfig(){', '''let trainingEdgeOverride;
+function trainingEdgeEnabled(){
+ return state?.training?(trainingEdgeOverride??isFullscreenActive()):desktopCameraNav.edgePanEnabled;
+}
+function loadDesktopCameraConfig(){''')
+    change('  if(raw)setDesktopCameraConfig(JSON.parse(raw),false);','''  if(raw){
+   const saved=JSON.parse(raw);
+   setDesktopCameraConfig(saved,false);
+   // The old default was true, including in snapshots saved for other sliders.
+   if(saved.edgePanExplicit===true&&typeof saved.edgePanEnabled==='boolean'||
+      saved.edgePanExplicit===undefined&&saved.edgePanEnabled===false)
+    trainingEdgeOverride=saved.edgePanEnabled;
+  }''')
+    change(" if(!desktopCameraNav.edgePanEnabled)return 'disabled';"," if(!trainingEdgeEnabled())return 'disabled';")
+    change(" if(edge)edge.checked=!!desktopCameraNav.edgePanEnabled;"," if(edge)edge.checked=trainingEdgeEnabled();\n if($('edgePanAuto'))$('edgePanAuto').hidden=!state?.training;")
+    change("speed.disabled=!desktopCameraNav.edgePanEnabled;","speed.disabled=!trainingEdgeEnabled();")
+    change('if(persist){\n  try{if(typeof localStorage', '''if(persist){
+  if(typeof patch.edgePanEnabled==='boolean')trainingEdgeOverride=patch.edgePanEnabled;
+  try{if(typeof localStorage''')
+    change('JSON.stringify(desktopCameraNav)','JSON.stringify({...desktopCameraNav,edgePanExplicit:trainingEdgeOverride!==undefined})')
+    change('<label for="edgePanSpeed"', '<button type="button" id="edgePanAuto" hidden>Use fullscreen default</button>\n  <label for="edgePanSpeed"')
+    change("if($('edgePanSpeed')){",'''$('edgePanAuto').onclick=()=>{
+ trainingEdgeOverride=undefined;
+ setDesktopCameraConfig({});
+};
+function syncTrainingEdgeDefault(){
+ if(!trainingEdgeEnabled())cancelDesktopEdgePan();
+ syncDesktopCameraConfigUI();
+}
+document.addEventListener('fullscreenchange',syncTrainingEdgeDefault);
+document.addEventListener('webkitfullscreenchange',syncTrainingEdgeDefault);
+if($('edgePanSpeed')){''')
     # Omit obsolete Training markup and its unguarded event bindings.
     def omit(start,end):
         first = html.index(start)
@@ -277,7 +310,7 @@ def build(directory):
     omit('<details class="trainingDetail" id="trainingMovementLab"','<section class="trainingDamage"')
     omit("$('individualAnimationMode').onchange=", "// Phase 2: training-only upgrade allocation.")
     change("$('individualDemoHint').textContent=", "if($('individualDemoHint'))$('individualDemoHint').textContent=")
-    change('trainingLogCleared=false;state.training=true;', 'trainingLogCleared=false;state.training=true;lockCaptainLab();')
+    change('trainingLogCleared=false;state.training=true;', 'trainingLogCleared=false;state.training=true;lockCaptainLab();syncTrainingEdgeDefault();')
     change('<div id="trainingControls" class="trainingControls">',
            '<div id="trainingControls" class="trainingControls"><section id="infantryTrain" class="infantryPanel"></section>')
     change('<fieldset id="showcaseControls">','<fieldset id="showcaseControls"><section id="infantryShow" class="infantryPanel"></section>')
