@@ -1,0 +1,48 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Veilwards · Warband review</title>
+<style>
+*{box-sizing:border-box}body{background:#10232d;color:#f9f6e8;font:16px/1.5 system-ui;margin:auto;max-width:1400px;padding:3vw}main{max-width:1110px;margin:auto}header,nav,.row{display:flex;align-items:center;gap:9px;flex-wrap:wrap}header,.row{justify-content:space-between}small{font-weight:650;letter-spacing:.14em;color:#efc973}h1{font:normal clamp(30px,4vw,52px) Georgia;margin:20px 0 12px}p{color:#b9cdd5;max-width:80ch}button,select{background:#213b49;color:inherit;border:1px solid #496373;font:inherit;border-radius:6px;padding:7px 12px;cursor:pointer}button[aria-pressed=true]{background:#f2d59b;color:#11242e}a{color:#94e0d1}figure{margin:0}figcaption{margin-bottom:7px}section{display:grid;grid-template-columns:repeat(2,1fr);gap:14px;margin:20px auto}section.trio{grid-template-columns:repeat(3,1fr)}img,video{display:block;width:100%;border-radius:6px}input{width:100%;accent-color:#efc973}article{padding:17px;background:#172f3b;border-radius:9px}output,dl{font-variant-numeric:tabular-nums}dl{display:grid;grid-template-columns:1fr auto;gap:5px 10px;color:#c4d8e0}dd{margin:0;color:#fff}footer{border-top:1px solid #45606c;margin-top:32px;padding-top:14px} @media(max-width:760px){section.trio{grid-template-columns:1fr 1fr}section.trio figure:first-child{order:3}dl{grid-template-columns:1fr;font-size:14px}button,select{font-size:14px}dd{margin-bottom:5px}}
+</style>
+<header><small>VEILWARDS &nbsp; / &nbsp; P07 · P01 · C02</small><a href="./">Play C02 ↗</a></header>
+<h1>Warbands at rest and in motion</h1>
+<nav><button data-m="owner-field">Four Warbands</button><button data-m="archer-wren">Wren</button><button data-m="defaults-field">Knight study</button><button data-m="reference-field">Regiments</button><button data-m="rts">Arrival</button><button data-m="live">Browser captures</button></nav>
+<p id="note"></p>
+<main>
+<article hidden id="controls">
+<div class="row"><select aria-label="Tracked Captain" id="leader"><option>Bran</option><option>Kael</option><option>Wren</option><option>Bran · Heavy study</option><option selected>Mira</option></select>
+<button id="before">← Back</button><output id="count"></output><button id="next">Next →</button></div>
+<input type="range" id="slider" aria-label="Capture index" min="0">
+<div class="row"><button id="slow">Slow replay</button><a href="views/arrival.mp4">Matched clip at simulation speed ↗</a></div>
+</article>
+<section id="views"></section>
+<p id="hint"></p>
+</main>
+<footer><a href="https://github.com/dorgesilas/Veilwards/tree/delivery/p-vis-02-p07-p01-c02/verification">Full measurements and source references</a></footer>
+<script src="steps.js"></script>
+<script>
+const $=id=>document.getElementById(id),slider=$('slider'),leader=$('leader'),ticks=Object.keys(samples.c01).map(Number);
+let timer,mode='owner-field';
+slider.max=ticks.length-1;
+const notes={'owner-field':'Bran, Wren, Kael and Mira at 100%. Wren’s four hooded Archers surround the Light Captain. The imported followers now share the same lower legs and boots as the Regiments.','archer-wren':'Wren is in the center with a provisional helmet. Compare her four followers and their bows.','defaults-field':'The fourth group is Bran in the Heavy Knight study. His followers remain Vanguard Soldiers.','reference-field':'The four frozen Regiment kits are the reference for ordinary Soldiers. Each Regiment has two detachments.',rts:'Bran, Kael, Wren, the Heavy study and Mira move together. Select a Captain to jump to the end of their route. Watch the feet and the banner on the last step.',live:'Live right-click orders to Wren using the browser frame loop. The software renderer ran slowly. These recordings preserve the sampled wall-clock intervals.'};
+function stop(){clearInterval(timer);timer=null;$('slow').textContent='Slow replay'}
+function jump(){stop();slider.value=ticks.indexOf([125,120,119,125,120][leader.selectedIndex]);show()}
+function show(){
+ const motion=mode==='rts',live=mode==='live',i=ticks[+slider.value],idx=leader.selectedIndex;
+ $('controls').hidden=!motion;$('note').textContent=notes[mode];$('count').value='Tick '+i;
+ $('views').className=motion||live?'':'trio';
+ document.querySelectorAll('[data-m]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.m===mode));
+ $('views').innerHTML=(motion||live?['c01','c02']:['c05','c01','c02']).map(v=>{
+ const name={c05:'C05 · Reference',c01:'C01 · Previous',c02:'C02 · Candidate'}[v];
+ const url='views/'+mode+'-'+v+(motion?'-'+i:'')+(live?'.mp4':'.png');
+ const media=live?'<video controls muted preload="metadata" src="'+url+'"></video>':'<a href="'+url+'"><img alt="'+name+'" src="'+url+'"></a>';
+ const stats=motion?'<dl>'+['Phase step · radians','Root · tiles','Head · tiles','Larger foot step · tiles','Follower root · tiles','Banner · tiles'].map((k,j)=>'<dt>'+k+'</dt><dd>'+samples[v][i][idx][j].toFixed(5)+'</dd>').join('')+'</dl>':'';
+ return '<figure><figcaption>'+name+'</figcaption>'+media+stats+'</figure>';
+ }).join('');
+ $('hint').textContent=motion?'Values use the previous simulation tick, even where captures are two ticks apart. Ticks 116–128 are consecutive. The banner still follows the anchor. Tap an image for full size.':live?'Use the Arrival tab for a synchronized replay at simulation speed.':'Select an image to inspect it at full size.';
+}
+document.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>{mode=b.dataset.m;jump()});
+slider.oninput=()=>{stop();show()};leader.onchange=jump;
+$('before').onclick=()=>{stop();slider.stepDown();show()};$('next').onclick=()=>{stop();slider.stepUp();show()};
+$('slow').onclick=()=>{if(timer)return stop();slider.value=0;show();$('slow').textContent='Pause';timer=setInterval(()=>{slider.stepUp();show();if(slider.value===slider.max)stop()},240)};
+jump()
+</script></html>
