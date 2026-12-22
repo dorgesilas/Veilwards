@@ -304,7 +304,7 @@ function buildBackgroundPerformanceLog(){
   schema:'veilwards-background-performance-log-v1',
   exportedAt:new Date().toISOString(),
   build:{
-   buildId:(typeof BENCHMARK_BUILD!=='undefined'&&BENCHMARK_BUILD?.buildId)?BENCHMARK_BUILD.buildId:'ENV-INT-01-P03-C02',
+   buildId:(typeof BENCHMARK_BUILD!=='undefined'&&BENCHMARK_BUILD?.buildId)?BENCHMARK_BUILD.buildId:'EN-VIS-INT-01-P01',
    buildMode:BUILD_MODE,
    protocol:typeof PROTOCOL==='number'?PROTOCOL:438,
    wireVersion:10,
@@ -638,6 +638,11 @@ function drawFrame(t){
  else{
   updateViewerFocusInput();
   if(guest)updateGuestPresentation(dt);else update(dt,frameDelta);
+  if(typeof updateEnemyOccupation==='function'){
+   const poseStarted=capture?performance.now():0;
+   updateEnemyOccupation();
+   if(capture)capture.add('enemyVisualController',performance.now()-poseStarted);
+  }
  }
  if(rescueTrace)recordRescueTraceContext();
  const cameraBegin=capture?performance.now():0;
@@ -769,6 +774,9 @@ window.__VEILWARDS_DEV__={read:()=>state,selection:()=>({ids:selectedCommandable
  exportBackgroundPerformanceLog:()=>buildBackgroundPerformanceLog(),
  envPresentation:()=>typeof envPresentationStats==='function'?envPresentationStats():null,
  setEnvDebugOverlay:on=>typeof setEnvDebugOverlay==='function'?setEnvDebugOverlay(on):undefined,
+ enemyVisual:()=>typeof enemyVisualStats==='function'?enemyVisualStats():null,
+ setEnemyContactShadows:on=>typeof setEnemyContactShadows==='function'?setEnemyContactShadows(on):false,
+ setEnemyVisualMode:mode=>typeof setEnemyVisualMode==='function'?setEnemyVisualMode(mode):false,
  playerPerf:()=>({enabled:typeof playerPerfStatsEnabled!=='undefined'&&!!playerPerfStatsEnabled,last:playerPerfState.last?{...playerPerfState.last}:null}),
  benchmark:benchmarkDev};
 function blockStoppedSessionInput(event){

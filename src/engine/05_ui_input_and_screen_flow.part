@@ -3111,8 +3111,15 @@ stage.addEventListener('keydown',event=>{
  }
 });
 
-const graphicsDialog=$('graphicsDialog'),renderResolutionSelect=$('renderResolution');
+const graphicsDialog=$('graphicsDialog'),renderResolutionSelect=$('renderResolution'),enemyContactToggle=$('enemyContactToggle');
 addRenderResolutionOptions(renderResolutionSelect);
+if(enemyContactToggle){
+ enemyContactToggle.checked=typeof enemyContactEnabled!=='undefined'?!!enemyContactEnabled:true;
+ enemyContactToggle.onchange=()=>{
+  if(net.frameFatal)return;
+  if(typeof setEnemyContactShadows==='function')setEnemyContactShadows(enemyContactToggle.checked);
+ };
+}
 for(const id of ['graphicsSettings0','graphicsSettings1','graphicsSettings2']){
  $(id).onclick=()=>{
   hudSettings.open=false;
@@ -3122,6 +3129,10 @@ for(const id of ['graphicsSettings0','graphicsSettings1','graphicsSettings2']){
   syncDeveloperModeUI();
   renderResolutionSelect.value=renderResolutionPreference;
   renderResolutionSelect.disabled=!!benchmarkRun;
+  if(enemyContactToggle){
+   enemyContactToggle.checked=typeof enemyContactEnabled!=='undefined'?!!enemyContactEnabled:true;
+   enemyContactToggle.disabled=typeof enemyVisualActive==='function'&&!enemyVisualActive();
+  }
   $('resolutionLabNote').hidden=!benchmarkRun;
   cameraDiagLog('dialog-open',{opener:id,fs:isFullscreenActive()});
   graphicsDialog.showModal();

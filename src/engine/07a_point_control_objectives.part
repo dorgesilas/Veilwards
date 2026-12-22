@@ -742,11 +742,13 @@ function pointControlEnemyMelee(e,target,dt){
   const enemyAction=beginCombatAction(e,'enemy',{source:'enemy-basic'});
   const dx=target.x-e.x,dz=target.z-e.z,dl=Math.hypot(dx,dz)||1;
   e.strikeDir={x:dx/dl,z:dz/dl};
+  if(typeof recordEnemyOccupationStrike==='function')recordEnemyOccupationStrike(e,target);
   resolveIncomingAllyDamage(enemyAction,target,enemyAction.offense.combinedATK,e);
  }
 }
 
 function pointControlEnemyHold(e,dt){
+ if(typeof observeEnemyOccupationTarget==='function')observeEnemyOccupationTarget(e,null,Infinity,1.1,'hold');
  e.route=[];
  e.moveVelocity=Math.max(0,(e.moveVelocity||0)-enemyMarchProfile(e).brake*dt);
 }
@@ -774,10 +776,13 @@ function pointControlStepTerritorialEnemy(e,dt,pc){
   const needsRecapture=!!e.pcRecapturing&&!obj.cleared;
   const closeThreat=closestActiveAlly(e,2.5-1e-7);
   if(closeThreat&&dist(closeThreat,needsRecapture?obj:home)<=6.5){
-   if(dist(e,closeThreat)<1.1)pointControlEnemyMelee(e,closeThreat,dt);
+   const d=dist(e,closeThreat);
+   if(typeof observeEnemyOccupationTarget==='function')observeEnemyOccupationTarget(e,closeThreat,d,1.1);
+   if(d<1.1)pointControlEnemyMelee(e,closeThreat,dt);
    else travel(e,closeThreat,dt);
    return true;
   }
+  if(typeof observeEnemyOccupationTarget==='function')observeEnemyOccupationTarget(e,null,Infinity,1.1,'hold');
   if(needsRecapture){
    if(dist(e,obj)>.65)travel(e,obj,dt);
    else pointControlEnemyHold(e,dt);
@@ -792,21 +797,26 @@ function pointControlStepTerritorialEnemy(e,dt,pc){
  const detectRadius=obj?Math.max(4.5,obj.radius+1.2):4;
  const leashRadius=obj?Math.max(6.5,obj.radius+3.5):6;
  if(e.pcReturning){
+  if(typeof observeEnemyOccupationTarget==='function')observeEnemyOccupationTarget(e,null,Infinity,1.1,'hold');
   if(dist(e,home)<=.55){e.pcReturning=false;pointControlEnemyHold(e,dt);}
   else travel(e,home,dt);
   return true;
  }
  if(dist(e,anchor)>leashRadius){
+  if(typeof observeEnemyOccupationTarget==='function')observeEnemyOccupationTarget(e,null,Infinity,1.1,'hold');
   e.pcReturning=true;
   travel(e,home,dt);
   return true;
  }
  const target=pointControlFindTargetInLeash(e,anchor,detectRadius,leashRadius);
  if(target){
-  if(dist(e,target)<1.1)pointControlEnemyMelee(e,target,dt);
+  const d=dist(e,target);
+  if(typeof observeEnemyOccupationTarget==='function')observeEnemyOccupationTarget(e,target,d,1.1);
+  if(d<1.1)pointControlEnemyMelee(e,target,dt);
   else travel(e,target,dt);
   return true;
  }
+ if(typeof observeEnemyOccupationTarget==='function')observeEnemyOccupationTarget(e,null,Infinity,1.1,'hold');
  if(dist(e,home)>.5)travel(e,home,dt);
  else pointControlEnemyHold(e,dt);
  return true;
@@ -963,10 +973,13 @@ function pointControlStepSiteDefender(e,dt,pc){
   const reengage=pointControlFindTargetInLeash(e,site,site.activationRadius,site.activationRadius);
   if(reengage&&dFromSite<=pursuitLimit-.5){
    e.pcReturning=false;
-   if(dist(e,reengage)<1.1)pointControlEnemyMelee(e,reengage,dt);
+   const d=dist(e,reengage);
+   if(typeof observeEnemyOccupationTarget==='function')observeEnemyOccupationTarget(e,reengage,d,1.1);
+   if(d<1.1)pointControlEnemyMelee(e,reengage,dt);
    else travel(e,reengage,dt);
    return true;
   }
+  if(typeof observeEnemyOccupationTarget==='function')observeEnemyOccupationTarget(e,null,Infinity,1.1,'hold');
   if(dFromHome<=.55){
    e.pcReturning=false;
    pointControlEnemyHold(e,dt);
@@ -977,6 +990,7 @@ function pointControlStepSiteDefender(e,dt,pc){
   return true;
  }
  if(dFromSite>pursuitLimit+POINT_CONTROL_EPSILON){
+  if(typeof observeEnemyOccupationTarget==='function')observeEnemyOccupationTarget(e,null,Infinity,1.1,'hold');
   e.pcReturning=true;
   pcRecordEvent('defender-return-start',{siteId:site.id,enemyId:e.id,reason:'pursuit-limit',distanceFromSite:Math.round(dFromSite*100)/100,hp:e.hp});
   travel(e,home,dt);
@@ -991,7 +1005,8 @@ function pointControlStepSiteDefender(e,dt,pc){
   if(d<bestDist){target=s;bestDist=d;}
  }
  if(target){
-  if(dist(e,target)<1.1){
+  if(typeof observeEnemyOccupationTarget==='function')observeEnemyOccupationTarget(e,target,bestDist,1.1);
+  if(bestDist<1.1){
    pointControlEnemyMelee(e,target,dt);
   }else{
    travel(e,target,dt);
@@ -1002,6 +1017,7 @@ function pointControlStepSiteDefender(e,dt,pc){
   }
   return true;
  }
+ if(typeof observeEnemyOccupationTarget==='function')observeEnemyOccupationTarget(e,null,Infinity,1.1,'hold');
  if(dFromHome>.55){
   e.pcReturning=true;
   pcRecordEvent('defender-return-start',{siteId:site.id,enemyId:e.id,reason:'target-beyond-pursuit',hp:e.hp});
@@ -1022,10 +1038,15 @@ function pointControlEnemyStep(e,dt){
  const home=e.pcHome||{x:e.x,z:e.z};
  const near=pointControlFindTargetInLeash(e,home,4,6);
  if(near){
-  if(dist(e,near)<1.1)pointControlEnemyMelee(e,near,dt);
+  const d=dist(e,near);
+  if(typeof observeEnemyOccupationTarget==='function')observeEnemyOccupationTarget(e,near,d,1.1);
+  if(d<1.1)pointControlEnemyMelee(e,near,dt);
   else travel(e,near,dt);
- }else if(dist(e,home)>.5)travel(e,home,dt);
- else pointControlEnemyHold(e,dt);
+ }else{
+  if(typeof observeEnemyOccupationTarget==='function')observeEnemyOccupationTarget(e,null,Infinity,1.1,'hold');
+  if(dist(e,home)>.5)travel(e,home,dt);
+  else pointControlEnemyHold(e,dt);
+ }
  return true;
 }
 
@@ -1693,7 +1714,10 @@ function drawPointControlDormantEnemies(time){
  for(const site of pc.sites){
   if(site.cleared||site.status!=='dormant')continue;
   for(const d of site.dormantEnemies||site.dormantTargets||[]){
-   if(d&&d.hp>0)drawEnemy(d,time);
+   if(d&&d.hp>0){
+    if(typeof enemyVisualHasRemodel==='function'&&enemyVisualHasRemodel(d))drawEnemyVisual(d,time,true);
+    else drawEnemy(d,time);
+   }
   }
  }
 }

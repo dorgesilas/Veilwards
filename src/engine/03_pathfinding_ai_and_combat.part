@@ -2448,9 +2448,15 @@ function updateCombatInterval(dt,uncappedDelta=dt,frameRespawns){if(net.mode==='
  }
  for(const e of state.enemies){if(e.hp<=0)continue;e.flash=Math.max(0,e.flash-dt);e.attack-=dt;e.attackPulse=Math.max(0,(e.attackPulse||0)-dt);e.motion+=dt*((e.moveVelocity||0)>.09?5.9:2.0);
  if(state.training&&e.trainingPatrol){trainingStepPatrolEnemy(e,dt);continue;}
- if(state.training&&e.trainingDummy&&!state.trainingEnemyAttacks){e.route=[];e.moveVelocity=Math.max(0,(e.moveVelocity||0)-enemyMarchProfile(e).brake*dt);continue;}
+ if(state.training&&e.trainingDummy&&!state.trainingEnemyAttacks){
+  if(typeof observeEnemyOccupationTarget==='function')observeEnemyOccupationTarget(e,null,Infinity,1.1,'hold');
+  e.route=[];e.moveVelocity=Math.max(0,(e.moveVelocity||0)-enemyMarchProfile(e).brake*dt);continue;
+ }
  if(state.pointControl&&typeof pointControlEnemyStep==='function'&&pointControlEnemyStep(e,dt))continue;
- const near=closestActiveAlly(e,(state.training?99:2.5)-1e-7);const t=near||(state.training?null:{...CRYSTAL_TILE,beacon:true});if(!t){e.route=[];continue;}const d=dist(e,t);
+ const near=closestActiveAlly(e,(state.training?99:2.5)-1e-7);const t=near||(state.training?null:{...CRYSTAL_TILE,beacon:true});
+ if(!t){if(typeof observeEnemyOccupationTarget==='function')observeEnemyOccupationTarget(e,null,Infinity,1.1,'invalid');e.route=[];continue;}
+ const d=dist(e,t);
+ if(!t.beacon&&typeof observeEnemyOccupationTarget==='function')observeEnemyOccupationTarget(e,t,d,1.1);
  if(d<1.1){
   // Engaged enemies stop marching and snap to the threat as readily as allies.
   e.route=[];e.moveVelocity=Math.max(0,(e.moveVelocity||0)-enemyMarchProfile(e).brake*dt);
@@ -2458,6 +2464,7 @@ function updateCombatInterval(dt,uncappedDelta=dt,frameRespawns){if(net.mode==='
   if(e.attack<=0){
    e.attack=e.rate;e.attackPulse=.23;const enemyAction=beginCombatAction(e,'enemy',{source:'enemy-basic'});
    const dx=t.x-e.x,dz=t.z-e.z,dl=Math.hypot(dx,dz)||1;e.strikeDir={x:dx/dl,z:dz/dl};
+   if(!t.beacon&&typeof recordEnemyOccupationStrike==='function')recordEnemyOccupationStrike(e,t);
    if(t.beacon){if(resolveBeaconHit(enemyAction))return;}
    else resolveIncomingAllyDamage(enemyAction,t,enemyAction.offense.combinedATK,e);
   }}

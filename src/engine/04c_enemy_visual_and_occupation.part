@@ -1,0 +1,1183 @@
+// EN-VIS-INT-01-P01: Integrated enemy visual, contact shadow, and occupation presentation.
+// Selectively ported from accepted donor EN-VIS-01-OPT-01-C01 (ea294180f8c1d72a1840f66da04243eea1ff74a5)
+// and adapted for Act I Campaign, ENV-INT-01 authored battlefields, dormant garrisons, and multiplayer.
+// Purely viewer-local: authoritative enemy state, 1.10 melee reach, AI, dormancy, and Wire v10 are untouched.
+
+const ENEMY_CONTACT_STORAGE_KEY='veilwards.enemyContactShadows';
+function readEnemyContactPreference(){
+ try{
+  const saved=window.localStorage.getItem(ENEMY_CONTACT_STORAGE_KEY);
+  if(saved==='0'||saved==='false')return false;
+  if(saved==='1'||saved==='true')return true;
+ }catch{}
+ return true;
+}
+let enemyContactEnabled=readEnemyContactPreference();
+let enemyContacts=null;
+const enemyContactRadius=Object.freeze({swift:.32,wisp:.31,brute:.37});
+
+function setEnemyContactShadows(on){
+ const next=!!on;
+ if(enemyContactEnabled===next)return enemyContactEnabled;
+ enemyContactEnabled=next;
+ try{window.localStorage.setItem(ENEMY_CONTACT_STORAGE_KEY,next?'1':'0');}catch{}
+ if(!next)disposeEnemyContacts();
+ if(typeof dirty!=='undefined')dirty=true;
+ return enemyContactEnabled;
+}
+
+function disposeEnemyContacts(){
+ if(!enemyContacts)return;
+ scene.remove(enemyContacts.mesh);
+ enemyContacts.mesh.geometry.dispose();
+ enemyContacts.mesh.material.dispose();
+ enemyContacts=null;
+}
+
+function createEnemyContactGeometry(capacity){
+ const geometry=new THREE.InstancedBufferGeometry();
+ // Two triangles split along (0,0)-(1,1), matching ENV-INT-01 NW-SE terrain triangulation.
+ geometry.setAttribute('position',new THREE.Float32BufferAttribute([
+  0,0,0, 1,0,0, 1,0,1, 0,0,1
+ ],3));
+ geometry.setIndex([0,2,1,0,3,2]);
+ // Stride 13 floats: rootRadius(4), bounds(4), cornerY(4: h00,h10,h11,h01), strength(1).
+ const patches=new THREE.InstancedInterleavedBuffer(new Float32Array(capacity*13),13);
+ patches.setUsage(THREE.DynamicDrawUsage);
+ geometry.setAttribute('rootRadius',new THREE.InterleavedBufferAttribute(patches,4,0));
+ geometry.setAttribute('bounds',new THREE.InterleavedBufferAttribute(patches,4,4));
+ geometry.setAttribute('cornerY',new THREE.InterleavedBufferAttribute(patches,4,8));
+ geometry.setAttribute('strength',new THREE.InterleavedBufferAttribute(patches,1,12));
+ geometry.instanceCount=0;
+ return geometry;
+}
+
+function createEnemyContacts(){
+ const geometry=createEnemyContactGeometry(64);
+ const material=new THREE.ShaderMaterial({
+  transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1,
+  vertexShader:`
+   attribute vec4 rootRadius;
+   attribute vec4 bounds;
+   attribute vec4 cornerY;
+   attribute float strength;
+   varying vec2 offset;
+   varying float opacity;
+   void main(){
+    vec2 delta=mix(bounds.xy,bounds.zw,position.xz);
+    offset=delta/(rootRadius.w*vec2(1.0,0.85));
+    opacity=strength;
+    float yBack=mix(cornerY.x,cornerY.y,position.x);
+    float yFront=mix(cornerY.w,cornerY.z,position.x);
+    float h=mix(yBack,yFront,position.z);
+    vec3 point=vec3(rootRadius.x+delta.x,h,rootRadius.z+delta.y);
+    gl_Position=projectionMatrix*modelViewMatrix*vec4(point,1.0);
+   }`,
+  fragmentShader:`
+   varying vec2 offset;
+   varying float opacity;
+   void main(){
+    float falloff=max(0.0,1.0-dot(offset,offset));
+    gl_FragColor=vec4(0.04,0.08,0.11,opacity*falloff*falloff);
+   }`
+ });
+ const mesh=new THREE.Mesh(geometry,material);
+ mesh.name='Enemy contact shadows';
+ mesh.frustumCulled=false;
+ mesh.renderOrder=7;
+ scene.add(mesh);
+ return {mesh,patches:geometry.attributes.rootRadius.data};
+}
+
+function appendEnemyContactPatch(gridX,gridZ,footY,radius,left,back,right,front,y00,y10,y11,y01,strength){
+ if(!enemyContacts)enemyContacts=createEnemyContacts();
+ const {mesh,patches}=enemyContacts;
+ const index=mesh.geometry.instanceCount;
+ if(index===patches.count){
+  const larger=createEnemyContactGeometry(index*2);
+  enemyContacts.patches=larger.attributes.rootRadius.data;
+  enemyContacts.patches.array.set(patches.array);
+  mesh.geometry.dispose();
+  mesh.geometry=larger;
+ }
+ const data=enemyContacts.patches.array,start=index*13;
+ data[start]=gridX-MAP_CENTER.x;
+ data[start+1]=footY;
+ data[start+2]=gridZ-(H-1)/2;
+ data[start+3]=radius;
+ data[start+4]=left;data[start+5]=back;
+ data[start+6]=right;data[start+7]=front;
+ data[start+8]=y00;data[start+9]=y10;
+ data[start+10]=y11;data[start+11]=y01;
+ data[start+12]=strength;
+ mesh.geometry.instanceCount=index+1;
+}
+
+function writeEnemyContact(gridX,gridZ,footY,radius,fade){
+ const depth=radius*.85;
+ const envActive=typeof isEnvPresentationActive==='function'&&isEnvPresentationActive();
+ if(envActive){
+  // Clip to integer ENV surface cells [i, i+1] x [j, j+1] so each quad matches
+  // the exact planar NW-SE barycentric triangulation of envSurfaceHeight().
+  const firstX=Math.max(0,Math.floor(gridX-radius)),lastX=Math.min(W-2,Math.floor(gridX+radius));
+  const firstZ=Math.max(0,Math.floor(gridZ-depth)),lastZ=Math.min(H-2,Math.floor(gridZ+depth));
+  for(let j=firstZ;j<=lastZ;j++)for(let i=firstX;i<=lastX;i++){
+   const left=Math.max(-radius,i-gridX),right=Math.min(radius,i+1-gridX);
+   const back=Math.max(-depth,j-gridZ),front=Math.min(depth,j+1-gridZ);
+   if(left>=right||back>=front)continue;
+   const cx=gridX+(left+right)*.5,cz=gridZ+(back+front)*.5;
+   if(blocked(Math.round(cx),Math.round(cz)))continue;
+   const lift=.006;
+   const y00=visibleHeight(gridX+left,gridZ+back)+lift;
+   const y10=visibleHeight(gridX+right,gridZ+back)+lift;
+   const y11=visibleHeight(gridX+right,gridZ+front)+lift;
+   const y01=visibleHeight(gridX+left,gridZ+front)+lift;
+   const avgY=(y00+y10+y11+y01)*.25-lift;
+   const strength=.39*fade*Math.max(0,1-Math.abs(avgY-footY)/.36);
+   if(strength<=0)continue;
+   appendEnemyContactPatch(gridX,gridZ,footY,radius,left,back,right,front,y00,y10,y11,y01,strength);
+  }
+  return;
+ }
+ const firstX=Math.max(0,Math.round(gridX-radius)),lastX=Math.min(W-1,Math.round(gridX+radius));
+ const firstZ=Math.max(0,Math.round(gridZ-depth)),lastZ=Math.min(H-1,Math.round(gridZ+depth));
+ for(let z=firstZ;z<=lastZ;z++)for(let x=firstX;x<=lastX;x++){
+  const left=Math.max(-radius,x-.4925-gridX),right=Math.min(radius,x+.4925-gridX);
+  const back=Math.max(-depth,z-.4925-gridZ),front=Math.min(depth,z+.4925-gridZ);
+  if(left>=right||back>=front)continue;
+  const height=terrain(x,z);
+  const strength=.39*fade*Math.max(0,1-Math.abs(height-footY)/.36);
+  if(strength<=0)continue;
+  const y=height-(state.terrainImpacts?.length?tileCompressionAt(x,z):0);
+  appendEnemyContactPatch(gridX,gridZ,footY,radius,left,back,right,front,y,y,y,y,strength);
+ }
+}
+
+function finishEnemyContacts(){
+ if(!enemyContacts)return;
+ const {mesh,patches}=enemyContacts;
+ const count=mesh.geometry.instanceCount;
+ if(!count){disposeEnemyContacts();return;}
+ patches.clearUpdateRanges();
+ patches.addUpdateRange(0,count*patches.stride);
+ patches.needsUpdate=true;
+}
+
+// -------- Enemy Visual Geometry, Scale & Batch Renderer --------
+const enemyVisualProfiles=Object.freeze({
+ swift:{scale:.90,count:3,stride:.42,idle:.015,delay:.034,swing:.25,collapse:.32,arm:.92,
+  cue:{prepare:.18,release:.055,follow:.07,recover:.15,makeup:.06,armLoad:.34,weight:.07}},
+ wisp:{scale:1.20,count:2,stride:.47,idle:.037,delay:.057,swing:.36,collapse:.37,arm:.55,
+  cue:{prepare:.37,release:.10,follow:.12,recover:.24,makeup:.075,armLoad:.26,weight:.10}},
+ brute:{scale:1.50,count:1,stride:.31,idle:.070,delay:0,swing:.42,collapse:.54,arm:1.52,
+  cue:{prepare:.46,release:.12,follow:.15,recover:.29,makeup:.085,armLoad:.47,weight:.17}}
+});
+// Body height of the ordinary allied soldier, measured at the crown of the head.
+const enemyVisualReferenceHeight=.515*.97;
+const enemyVisualPalette=Object.freeze({
+ body:'#292929',armor:'#494949',edge:'#767676',eye:'#ff363e'
+});
+const enemyVisualEyeRing=Array.from({length:12},(_,i)=>{
+ const angle=i*Math.PI/6;
+ return [Math.cos(angle),Math.sin(angle)];
+});
+const enemyVisualModels=new Map(),enemyVisualBatches=new Map(),enemyVisualGroups=new Map();
+// Verified final donor laboratory defaults (EN-VIS-01-OPT-01-C01).
+const enemyVisualDefaultScales=Object.freeze({swift:1.10,wisp:1.50,brute:1.80});
+const enemyVisualScales={...enemyVisualDefaultScales};
+const enemyVisualExternalModels={swift:'meshy',wisp:'meshy',brute:'meshy'};
+const enemyVisualHeavyMotion=Object.freeze({leadArm:.72,otherArm:.28});
+// Refined 80% corrective movement calibration & conservative forward occupation (donor C04/OPT-01).
+const enemyCorrectionScale=.8;
+const enemyOccupationPreset='conservative';
+let enemyVisualMode='full',enemyVisualBattleKeySaved=null,enemyVisualTime=-1,enemyVisualFrame=0;
+let enemyVisualLiving=0,enemyVisualFalling=0,enemyVisualParts=0;
+const enemyVisualProjection=typeof THREE!=='undefined'?new THREE.Vector3():null;
+const enemyVisualRoot=typeof THREE!=='undefined'?new THREE.Quaternion():null;
+const enemyVisualLimb=typeof THREE!=='undefined'?new THREE.Quaternion():null;
+const enemyVisualEuler=typeof THREE!=='undefined'?new THREE.Euler(0,0,0,'YXZ'):null;
+const enemyVisualPosition=typeof THREE!=='undefined'?new THREE.Vector3():null;
+const enemyVisualScale=typeof THREE!=='undefined'?new THREE.Vector3():null;
+const enemyVisualMatrix=typeof THREE!=='undefined'?new THREE.Matrix4():null;
+const enemyVisualSoleMatrix=typeof THREE!=='undefined'?new THREE.Matrix4():null;
+
+function enemyVisualActive(){
+ return enemyVisualMode!=='original';
+}
+
+function enemyVisualExpectedModels(e,profile=enemyVisualProfiles[e.kind]){
+ return profile?Math.ceil(profile.count*clamp(e.hp/e.maxHp,0,1)):Number(e.hp>0);
+}
+
+function enemyVisualHasRemodel(e){
+ return enemyVisualMode!=='original'&&!!e&&Object.hasOwn(enemyVisualProfiles,e.kind);
+}
+
+function enemyVisualExternalAssetsMap(){
+ return typeof ENEMY_VISUAL_ASSETS!=='undefined'&&ENEMY_VISUAL_ASSETS?ENEMY_VISUAL_ASSETS:{};
+}
+
+// Five rigid sections per model. Body, armor and eyes are vertex-painted
+// in one geometry per section. All units of an archetype share those sections.
+function buildEnemyVisualModel(kind){
+ const shell=enemyVisualPalette;
+ const results=[];
+ function section(x,y,z,build,equipment=null,sole=null){
+  const points=[],colors=[];
+  const a=new THREE.Vector3(),b=new THREE.Vector3(),normal=new THREE.Vector3();
+  function face(vertices,color,unshaded=false){
+   a.set(vertices[1][0]-vertices[0][0],vertices[1][1]-vertices[0][1],vertices[1][2]-vertices[0][2]);
+   b.set(vertices[2][0]-vertices[0][0],vertices[2][1]-vertices[0][1],vertices[2][2]-vertices[0][2]);
+   normal.crossVectors(a,b).normalize();
+   const tone=unshaded?1:clamp(.83+normal.dot(paintedUnitSun)*.23,.56,1.07);
+   const paint=new THREE.Color(color).multiplyScalar(tone);
+   for(let i=1;i<vertices.length-1;i++){
+    for(const j of [0,i,i+1]){
+     points.push(...vertices[j]);
+     colors.push(paint.r,paint.g,paint.b);
+    }
+   }
+  }
+  function plate(cx,cy,cz,w,h,d,color,{top=1,bottom=1,bevel=.20,shift=0,depthShift=0}={}){
+   const ring=(level,scale,offset,depthOffset)=>{
+    const hx=w*scale/2,hz=d*scale/2,cut=Math.min(hx,hz)*bevel;
+    return [[-hx+cut,hz],[-hx,hz-cut],[-hx,-hz+cut],[-hx+cut,-hz],
+     [hx-cut,-hz],[hx,-hz+cut],[hx,hz-cut],[hx-cut,hz]]
+     .map(([rx,rz])=>[cx+rx+offset,cy+level*h/2,cz+rz+depthOffset]);
+   };
+   const lo=ring(-1,bottom,0,0),hi=ring(1,top,shift,depthShift);
+   for(let i=0;i<8;i++){const j=(i+1)%8;face([lo[j],lo[i],hi[i],hi[j]],color);}
+   face([...hi].reverse(),color);face(lo,color);
+  }
+  function box(cx,cy,cz,w,h,d,color){
+   const l=cx-w/2,r=cx+w/2,b=cy-h/2,t=cy+h/2,n=cz-d/2,f=cz+d/2;
+   const vertices=[[l,b,f],[r,b,f],[r,t,f],[l,t,f],[l,b,n],[r,b,n],[r,t,n],[l,t,n]];
+   [[0,1,2,3],[5,4,7,6],[4,0,3,7],[1,5,6,2],[3,2,6,7],[4,5,1,0]].forEach(indices=>
+    face(indices.map(i=>vertices[i]),color));
+  }
+  function eye(y,z,radius,recess=0){
+   const ring=(scale,depth)=>enemyVisualEyeRing.map(([cx,cy])=>[cx*radius*scale,y+cy*radius*scale,depth]);
+   const inner=ring(1,z);
+   const socket=recess?ring(1.36,z+recess):null;
+   const aperture=recess?ring(1.13,z):null;
+   for(let i=0;i<inner.length;i++){
+    const next=(i+1)%inner.length;
+    face([[0,y,z],inner[i],inner[next]],shell.eye,true);
+    if(socket)face([aperture[i],socket[i],socket[next],aperture[next]],shell.body);
+   }
+  }
+  const index=build({plate,box,eye,points,colors});
+  const geometry=new THREE.BufferGeometry();
+  geometry.setAttribute('position',new THREE.Float32BufferAttribute(points,3));
+  geometry.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+  if(index)geometry.setIndex(index);
+  geometry.computeBoundingSphere();
+  // Torso (0) and both leg sections (1, 3) cast directional shadows; arms and sword stay out.
+  geometry.userData.enemyShadowCaster=results.length===0||results.length%2===1;
+  results.push({x,y,z,geometry,equipment,sole});
+ }
+ function paintSword(box,x,y,z){
+  box(x,y,z+.054,.043,.045,.152,shell.armor);
+  box(x,y,z+.124,.127,.047,.040,shell.armor);
+  box(x,y,z+.303,.075,.032,.325,shell.edge);
+ }
+ const external=enemyVisualExternalAssetsMap()[kind];
+ if(external){
+  const bytes=encoded=>Uint8Array.from(atob(encoded),c=>c.charCodeAt(0)).buffer;
+  const floats=encoded=>new Float32Array(bytes(encoded));
+  for(const part of external.parts){
+   const [x,y,z]=part.pivot;
+   section(x,y,z,({box,points,colors})=>{
+    const vertices=floats(part.positions),colorsIn=floats(part.colors),normals=floats(part.normals);
+    for(let i=0;i<vertices.length;i+=3){
+     points.push(vertices[i],vertices[i+1],vertices[i+2]);
+     const r=colorsIn[i],g=colorsIn[i+1],b=colorsIn[i+2];
+     const sun=normals[i]*paintedUnitSun.x+normals[i+1]*paintedUnitSun.y+normals[i+2]*paintedUnitSun.z;
+     const tone=r>.9&&g<.08&&b<.08?1:clamp(.83+sun*.23,.56,1.07);
+     colors.push(r*tone,g*tone,b*tone);
+    }
+    if(part.grip)paintSword(box,...part.grip);
+    if(!part.indices)return null;
+    const imported=new Uint16Array(bytes(part.indices));
+    if(!part.grip)return new THREE.BufferAttribute(imported,1);
+    // The authored sword keeps its face records and winding within the arm.
+    const added=(points.length-vertices.length)/3;
+    const indices=new Uint16Array(imported.length+added);
+    indices.set(imported);
+    for(let i=0;i<added;i++)indices[imported.length+i]=vertices.length/3+i;
+    return new THREE.BufferAttribute(indices,1);
+   },part.grip?'sword':null,part.sole);
+   results.at(-1).geometry.userData.meshySection=part.name;
+   results.at(-1).geometry.userData.meshyModel=kind;
+  }
+  return results;
+ }
+ const brute=kind==='brute',swift=kind==='swift',wisp=kind==='wisp';
+ section(0,0,0,({plate,eye})=>{
+  if(swift){
+   plate(0,.534,.019,.37,.421,.276,shell.armor,{top:1.04,bottom:.72,bevel:.49,depthShift:.015});
+   plate(0,.846,.041,.298,.308,.237,shell.body,{top:.81,bottom:.80,bevel:.52,depthShift:-.009});
+   eye(.848,.160,.077);
+  }else if(wisp){
+   plate(0,.553,.015,.456,.433,.306,shell.body,{top:1.03,bottom:.69,bevel:.54,depthShift:.021});
+   plate(-.134,.698,.051,.236,.182,.299,shell.armor,{top:.79,bottom:1.05,bevel:.41,shift:-.021});
+   plate(0,.854,.074,.324,.292,.268,shell.body,{top:.83,bottom:.83,bevel:.52,depthShift:-.014});
+   plate(0,.749,.129,.238,.098,.130,shell.armor,{top:.94,bottom:.72,bevel:.46});
+   eye(.856,.200,.089);
+  }else{
+   plate(0,.549,.010,.619,.396,.412,shell.body,{top:1.08,bottom:.74,bevel:.46,depthShift:.008});
+   plate(0,.582,.174,.529,.304,.184,shell.armor,{top:1.10,bottom:.66,bevel:.36,depthShift:.018});
+   plate(0,.845,.071,.385,.31,.276,shell.body,{top:.79,bottom:.81,bevel:.50,depthShift:-.011});
+   eye(.850,.195,.105,.018);
+  }
+ });
+ for(const side of [-1,1]){
+  const hip=brute?.172:swift?.091:.123;
+  const hipHeight=brute?.431:wisp?.405:.389;
+  section(side*hip,hipHeight,0,({plate,box})=>{
+   const w=brute?.188:swift?.118:.144;
+   const leg=hipHeight-.043;
+   plate(0,-leg/2,0,w,leg,w*1.02,shell.body,{top:1.1,bottom:.83,bevel:.49});
+   box(0,.047-hipHeight,.048,w*1.08,.094,w*1.41,shell.armor);
+  });
+  const shoulder=brute?(side<0?.299:.292):swift?.176:.218;
+  const sword=wisp&&side===1;
+  section(side*shoulder,brute?.719:swift?.680:.700,brute?.012:0,({plate,box})=>{
+   if(swift){
+    plate(side*.027,-.143,.009,.133,.350,.144,shell.armor,{top:1.13,bottom:.81,bevel:.56,shift:-side*.017});
+    box(side*.031,-.305,.025,.095,.101,.111,shell.body);
+   }else if(wisp){
+    const reach=side<0?.396:.363;
+    plate(side*.052,-reach/2,.026,.153,reach,.158,shell.body,{top:1.13,bottom:1.16,bevel:.69,depthShift:-.068});
+    if(sword)paintSword(box,.063,-.345,.042);
+    else plate(-.057,-.376,.064,.169,.128,.162,shell.body,{top:.89,bottom:.80,bevel:.46});
+   }else{
+    const heavy=side<0;
+    plate(side*.067,-.166,.005,heavy?.251:.192,.432,.220,shell.body,{top:.83,bottom:1.02,bevel:.49});
+    plate(side*.081,-.327,.080,heavy?.284:.220,.232,heavy?.283:.228,shell.armor,{top:.79,bottom:.91,bevel:.41});
+   }
+  },sword?'sword':null);
+ }
+ return results;
+}
+
+function enemyVisualBattleKey(){
+ const base=typeof individualAnimationBattleKey==='function'?individualAnimationBattleKey():'';
+ return base+':'+(state?.training?1:0)+':'+(state?.phase??'')+':'+(typeof activeMapId!=='undefined'?activeMapId:'');
+}
+
+function releaseEnemyVisualResources(){
+ // Called on WebGL context loss: release GPU buffers and cached geometries so
+ // restored frames rebuild cleanly while preserving current visual group poses.
+ disposeEnemyContacts();
+ for(const batch of enemyVisualBatches.values()){
+  try{scene.remove(batch);batch.dispose();}catch{}
+ }
+ enemyVisualBatches.clear();
+ for(const sections of enemyVisualModels.values()){
+  for(const part of sections)try{part.geometry.dispose();}catch{}
+ }
+ enemyVisualModels.clear();
+}
+
+function resetEnemyVisualPresentation(){
+ disposeEnemyContacts();
+ enemyVisualGroups.clear();
+ enemyOccupationTargets=new WeakMap();
+ enemyVisualTime=enemyOccupationTime=-1;
+ enemyVisualBattleKeySaved=null;
+ for(const batch of enemyVisualBatches.values()){
+  scene.remove(batch);
+  batch.dispose();
+ }
+ enemyVisualBatches.clear();
+}
+
+function setEnemyVisualMode(mode){
+ if(!['original','basic','full'].includes(mode)||mode===enemyVisualMode)return false;
+ enemyVisualMode=mode;
+ resetEnemyVisualPresentation();
+ if(typeof dirty!=='undefined')dirty=true;
+ return true;
+}
+
+function syncEnemyVisualBattle(time){
+ const key=enemyVisualBattleKey();
+ if(enemyVisualBattleKeySaved!==null&&(enemyVisualBattleKeySaved!==key||time<enemyVisualTime-1e-6||time<enemyOccupationTime-1e-6)){
+  resetEnemyVisualPresentation();
+ }
+ enemyVisualBattleKeySaved=key;
+}
+
+function beginEnemyVisualFrame(time){
+ syncEnemyVisualBattle(time);
+ enemyVisualTime=time;
+ if(enemyOccupationTime<0&&state?.phase==='combat')updateEnemyOccupation();
+ enemyVisualFrame++;
+ if(enemyContacts)enemyContacts.mesh.geometry.instanceCount=0;
+ enemyVisualLiving=enemyVisualFalling=enemyVisualParts=0;
+ for(const batch of enemyVisualBatches.values())batch.count=0;
+}
+
+function enemyVisualStation(index,count,external,ratio,kind){
+ if(count<2)return [0,0];
+ const side=index===0?-1:1;
+ if(count===2){
+  const stagger=external&&kind==='wisp'?.068:0;
+  const halfWidth=external?.225+Math.max(0,ratio-1)*.065:.194;
+  // The inside sword moves forward of the other Wisp's body.
+  return [side*halfWidth,side*stagger];
+ }
+ if(index===2)return [0,external?-.30:-.24];
+ return [side*.204,.105];
+}
+
+function writeEnemyVisualPart(part,scale,x,y,z,pitch,scatter,yaw=0,roll=0){
+ let batch=enemyVisualBatches.get(part.geometry);
+ if(!batch||batch.count===batch.instanceMatrix.count){
+  batch=growPaintedFigureBatch(part.geometry,batch,'EN-VIS enemy section',false);
+  enemyVisualBatches.set(part.geometry,batch);
+ }
+ enemyVisualPosition.set(part.x*(1+scatter),part.y,part.z+scatter*.12).multiplyScalar(scale);
+ enemyVisualPosition.applyQuaternion(enemyVisualRoot);
+ enemyVisualPosition.x+=x;enemyVisualPosition.y+=y;enemyVisualPosition.z+=z;
+ enemyVisualLimb.setFromEuler(enemyVisualEuler.set(pitch,yaw,roll));
+ enemyVisualLimb.premultiply(enemyVisualRoot);
+ enemyVisualMatrix.compose(enemyVisualPosition,enemyVisualLimb,enemyVisualScale.setScalar(scale));
+ batch.setMatrixAt(batch.count++,enemyVisualMatrix);
+ enemyVisualParts++;
+}
+
+function enemyVisualSwordSweep(progress){
+ const ease=value=>{const t=clamp(value,0,1);return t*t*(3-2*t);};
+ const wind=ease(progress/.24);
+ const cut=ease((progress-.24)/.38);
+ const recover=ease((progress-.62)/.38);
+ return {
+  pitch:-.14-.66*wind-.18*cut+.84*recover,
+  yaw:.30+1.02*wind-2.24*cut+1.22*recover,
+  roll:.10-.29*wind-.46*cut+.75*recover
+ };
+}
+
+const enemyVisualSwordGuard=Object.freeze(enemyVisualSwordSweep(0));
+const enemyVisualCuePose={load:0,drive:0,follow:0};
+
+function enemyVisualCueEase(progress){return easeTurn(clamp(progress,0,1));}
+
+function enemyVisualWindup(pose,cue,preparation){
+ const apex=1-cue.release/cue.prepare;
+ const drive=enemyVisualCueEase((preparation-apex)/(1-apex));
+ pose.load=enemyVisualCueEase(preparation/apex)*(1-drive);
+ // Full contact is reached only after the real combat event.
+ pose.drive=.88*drive;pose.follow=0;
+}
+
+function sampleEnemyVisualCue(m,time,profile,pose){
+ const cue=profile.cue;
+ if(time<m.contactAt){
+  enemyVisualWindup(pose,cue,m.contactPreparation);
+  if(time>m.attackAt){
+   const release=enemyVisualCueEase((time-m.attackAt)/(m.contactAt-m.attackAt));
+   pose.load*=1-release;pose.drive+=(1-pose.drive)*release;
+  }
+ }else if(time<m.contactAt+cue.follow+cue.recover){
+  const age=time-m.contactAt,passed=enemyVisualCueEase(age/cue.follow);
+  pose.load=0;pose.drive=1-passed;
+  pose.follow=passed*(1-enemyVisualCueEase((age-cue.follow)/cue.recover));
+ }else enemyVisualWindup(pose,cue,m.preparation);
+ return pose;
+}
+
+function enemyVisualBootFloor(sections,gait){
+ const m=enemyVisualSoleMatrix.makeRotationFromQuaternion(enemyVisualRoot).elements;
+ let lowest=Infinity;
+ for(let index=1;index<sections.length;index+=2){
+  const leg=sections[index],pitch=index===1?-gait:gait;
+  const sn=Math.sin(pitch),cs=Math.cos(pitch);
+  const pivot=m[1]*leg.x+m[5]*leg.y+m[9]*leg.z;
+  const y=m[5]*cs+m[9]*sn,z=m[9]*cs-m[5]*sn;
+  for(const point of leg.sole)lowest=Math.min(lowest,pivot+m[1]*point[0]+y*point[1]+z*point[2]);
+ }
+ return lowest;
+}
+
+function enemyVisualGroundY(x,z){
+ return typeof visibleHeight==='function'?visibleHeight(x,z):terrain(x,z);
+}
+
+function prepareEnemyBasicPose(e,time,profile,external,ratio){
+ const count=enemyVisualExpectedModels(e,profile);
+ if(!count&&!enemyVisualGroups.has(e.id))return null;
+ const group=enemyOccupationGroup(e,profile);
+ syncEnemyOccupationMembers(group,count,time);
+ observeEnemyBasicStrike(e,group,time);
+ const walk=walkingVisual(e,true),heading=e.heading||0;
+ group.x=e.x;group.z=e.z;
+ for(const m of group.members){
+  if(!m.visible)continue;
+  const [x,z]=enemyVisualStation(m.slot,count,external,ratio,e.kind);
+  const off=localOff(x*ratio,z*ratio,heading);
+  m.off=enemyOccupationTerrainOpen(e,off.x,off.z,enemyOccupationAnchor)?off:{x:0,z:0};
+  m.y=enemyVisualGroundY(e.x+m.off.x,e.z+m.off.z);
+  m.heading=heading;m.gait=Number(walk.moving);m.localPhase=walk.phase;
+ }
+ return group;
+}
+
+function prepareEnemyDormantPose(e,time,profile,external,ratio){
+ const count=enemyVisualExpectedModels(e,profile);
+ if(!count)return null;
+ const group=enemyOccupationGroup(e,profile);
+ syncEnemyOccupationMembers(group,count,time);
+ const heading=e.heading||0;
+ group.x=e.x;group.z=e.z;group.target=null;group.travelling=false;
+ group.external=external;group.ratio=ratio;group.heading=heading;
+ for(const m of group.members){
+  if(!m.visible)continue;
+  if(!m.initialized){
+   const [x,z]=enemyVisualStation(m.slot,count,external,ratio,e.kind);
+   const off=localOff(x*ratio,z*ratio,heading);
+   m.off=enemyOccupationTerrainOpen(e,off.x,off.z,enemyOccupationAnchor)?off:{x:0,z:0};
+   m.goalX=m.marchX=m.off.x;m.goalZ=m.marchZ=m.off.z;
+   m.y=enemyVisualGroundY(e.x+m.off.x,e.z+m.off.z);
+   m.heading=heading;m.initialized=true;
+  }
+  m.gait=0;m.vx=m.vz=m.velocity=0;m.localMoving=false;m.bank=0;m.preparation=0;m.preparationTarget=null;
+  m.y=enemyVisualGroundY(e.x+m.off.x,e.z+m.off.z);
+ }
+ return group;
+}
+
+function drawEnemyVisual(e,time,dormant=false){
+ const profile=enemyVisualProfiles[e.kind];
+ if(!profile)return;
+ const external=enemyVisualExternalModels[e.kind]==='meshy';
+ const heavy=external&&e.kind==='brute'?enemyVisualHeavyMotion:null;
+ const model=external?'meshy-'+e.kind:e.kind;
+ const scale=enemyVisualScales[e.kind]*enemyVisualReferenceHeight;
+ const ratio=enemyVisualScales[e.kind]/profile.scale;
+ const full=enemyVisualMode==='full';
+ const group=dormant?prepareEnemyDormantPose(e,time,profile,external,ratio):
+  full?prepareEnemyOccupation(e,time,0):prepareEnemyBasicPose(e,time,profile,external,ratio);
+ if(!group)return;
+ group.frame=enemyVisualFrame;
+ group.dormant=dormant;
+ const ground=enemyVisualGroundY(e.x,e.z);
+ const view=enemyVisualProjection.set(e.x-MAP_CENTER.x,ground+.25,e.z-(H-1)/2).project(camera);
+ const margin=4/cameraRig.span;
+ if(Math.abs(view.x)>=1+margin||Math.abs(view.y)>=1+margin)return;
+ let sections=enemyVisualModels.get(model);
+ if(!sections){sections=buildEnemyVisualModel(model);enemyVisualModels.set(model,sections);}
+ const envP=typeof isEnvPresentationActive==='function'&&isEnvPresentationActive();
+ for(const [index,m] of group.members.entries()){
+  const falling=time-m.fall;
+  if(!m.visible&&falling>=profile.collapse)continue;
+  if(m.visible)enemyVisualLiving++;else enemyVisualFalling++;
+  const fall=m.visible?0:clamp(falling/profile.collapse,0,1);
+  const freeze=1-fall;
+  const strikeAge=time-group.attackAt;
+  const swingProgress=!full&&m.visible&&strikeAge>=0&&strikeAge<profile.swing?strikeAge/profile.swing:0;
+  const cue=full&&m.visible&&!dormant?sampleEnemyVisualCue(m,time,profile,enemyVisualCuePose):null;
+  const load=cue?.load??0,follow=cue?.follow??0;
+  const strike=cue?.drive??Math.sin(Math.PI*swingProgress)**2;
+  const gait=Math.sin(m.localPhase)*m.gait*profile.stride*freeze*(external?.62:1);
+  const idle=full?Math.sin(time*(e.kind==='brute'?2.3:3.2)+e.id*.61+index*2.37)*profile.idle*(1-m.gait)*freeze:0;
+  const tilt=.015+m.gait*.052+strike*(full?.16:.14)+follow*.085-load*profile.cue.weight*.78+fall*fall*1.18;
+  const roll=idle*.45+m.bank*.105*freeze+profile.cue.weight*(load-.52*follow)+fall*.42*(index%2?1:-1);
+  enemyVisualRoot.setFromEuler(enemyVisualEuler.set(tilt,m.heading,roll));
+  const modelScale=scale*(1-.23*fall*fall);
+  const rawX=m.visible?e.x+m.off.x:m.fallX,rawZ=m.visible?e.z+m.off.z:m.fallZ;
+  const supported=envP&&m.visible&&typeof envSupportedRoot==='function'?envSupportedRoot(e,rawX,rawZ):null;
+  const gridX=supported?supported.x:rawX,gridZ=supported?supported.z:rawZ;
+  const baseX=gridX-MAP_CENTER.x,baseZ=gridZ-(H-1)/2;
+  const footY=supported?enemyVisualGroundY(gridX,gridZ):m.y;
+  const compression=envP?0:tileCompressionAt(Math.round(gridX),Math.round(gridZ),time);
+  const lift=external&&m.visible?-enemyVisualBootFloor(sections,gait)*modelScale:(Math.abs(gait)*.037+idle*.06)*ratio;
+  const y=footY-.85*compression+.010*ratio+lift-.118*fall*fall*ratio;
+  if(enemyContactEnabled)writeEnemyContact(gridX,gridZ,footY,modelScale*enemyContactRadius[e.kind],freeze);
+  for(let j=0;j<sections.length;j++){
+   const part=sections[j],side=j<3?-1:1;
+   if(part.equipment==='sword'){
+    const sweep=cue&&(load||strike||follow)?{
+     pitch:-.14-.64*load-.70*strike-.50*follow,
+     yaw:.30+1.07*load-.70*strike-1.25*follow,
+     roll:.10-.29*load-.57*strike-.75*follow
+    }:swingProgress?enemyVisualSwordSweep(swingProgress):enemyVisualSwordGuard;
+    if(external)writeEnemyVisualPart(part,modelScale,baseX,y,baseZ,sweep.pitch*.72+gait*.55+idle,fall,-sweep.yaw*.64,-sweep.roll*.35);
+    else writeEnemyVisualPart(part,modelScale,baseX,y,baseZ,sweep.pitch-gait*.55+idle,fall,sweep.yaw,sweep.roll);
+   }else{
+    const armPitch=heavy?(j===2?heavy.leadArm:heavy.otherArm):
+     profile.arm*(external?(j===2?1:.53)*.64:(j===4?1:.53));
+    const lead=j===(external?2:4)?1:.48;
+    const pitch=j===0?0:j%2?gait*side:
+     -gait*side*(1-.38*load-.4*strike)+profile.cue.armLoad*lead*load-armPitch*(strike+.56*follow)+idle;
+    writeEnemyVisualPart(part,modelScale,baseX,y,baseZ,pitch,fall);
+   }
+  }
+ }
+}
+
+function finishEnemyVisualFrame(time,capture){
+ for(const [id,group] of enemyVisualGroups){
+  if(group.frame!==enemyVisualFrame&&!group.dormant&&group.entity.hp<=0&&enemyVisualHasRemodel(group.entity)){
+   drawEnemyVisual(group.entity,time,false);
+  }
+  if(group.frame!==enemyVisualFrame||group.members.every(m=>!m.visible&&time-m.fall>=enemyVisualProfiles[group.entity.kind].collapse)){
+   enemyVisualGroups.delete(id);
+  }
+ }
+ finishEnemyContacts();
+ let casters=0;
+ for(const [geometry,batch] of enemyVisualBatches){
+  if(!batch.count){
+   scene.remove(batch);batch.dispose();enemyVisualBatches.delete(geometry);continue;
+  }
+  batch.castShadow=shadowsEnabled&&geometry.userData.enemyShadowCaster;
+  if(batch.castShadow)casters+=batch.count;
+  uploadFigureSphereAttribute(batch.instanceMatrix,batch.count);
+ }
+ if(capture){
+  capture.stat('enemyVisualLiving',enemyVisualLiving);
+  capture.stat('enemyVisualFalling',enemyVisualFalling);
+  capture.stat('enemyVisualInstances',enemyVisualParts);
+ }
+ return casters;
+}
+
+// -------- Enemy Occupation & Animation Controller (Allied ANIM-01 Adapter) --------
+const enemyOccupationProfiles=Object.freeze({
+ swift:{turn:11.5,cycle:10,reach:.65,spread:.35,bodyDepth:.12},
+ wisp:{turn:9,cycle:8.8,reach:.77,spread:.28,bodyDepth:.17},
+ brute:{turn:6,cycle:7.6,reach:.84,spread:0,bodyDepth:.25}
+});
+let enemyOccupationTargets=new WeakMap(),enemyOccupationTime=-1,enemyOccupationNeighbors=null;
+const enemyOccupationCandidate={x:0,z:0};
+const enemyOccupationAnchor={x:0,z:0};
+const enemyOccupationAlternates=[[0,0],[-.15,0],[.15,0],[0,-.18],[-.15,-.18],[.15,-.18]];
+const enemyOccupationCrowdAlternates=[...enemyOccupationAlternates,[-.30,0],[.30,0],[0,-.34],[-.30,-.23],[.30,-.23]];
+
+function observeEnemyOccupationTarget(enemy,target,distance,range,reason){
+ if(!enemy||!enemyVisualProfiles[enemy.kind]||enemyVisualMode!=='full')return;
+ let seen=enemyOccupationTargets.get(enemy);
+ if(!seen){seen={};enemyOccupationTargets.set(enemy,seen);}
+ seen.target=target;seen.distance=distance;seen.range=range;seen.time=state.time;
+ seen.eligible=!!target&&distance<range&&!reason;
+ seen.reason=reason;
+}
+
+function recordEnemyOccupationStrike(enemy,target){
+ if(!enemy||!target)return;
+ const seen=enemyOccupationTargets.get(enemy);
+ if(seen?.time!==state.time||seen.target!==target)return;
+ seen.strikeAt=state.time;seen.strikeTarget=target;
+ seen.strikeX=target.x;seen.strikeZ=target.z;
+}
+
+function enemyOccupationDirection(e){
+ return (e.turnProgress??1)<1&&e.route?.length?(e.turnTo??e.heading??0):e.heading||0;
+}
+
+function enemyOccupationGroup(e,profile){
+ let group=enemyVisualGroups.get(e.id);
+ if(group&&group.entity?.kind===e.kind){
+  // Seamless handoff across multiplayer guest snapshots and dormant <-> active transitions.
+  group.entity=e;
+  return group;
+ }
+ const heading=enemyOccupationDirection(e);
+ group={entity:e,x:e.x,z:e.z,heading,frame:0,lastAttack:e.attack??0,attackAt:-Infinity,guestPulse:0,
+  members:[],layout:{soldiers:[]},target:null,nextPlan:-Infinity,nextRematch:-Infinity,
+  plans:0,travelling:false,dormant:false,trail:[{x:e.x,z:e.z}]};
+ group.motion={
+  canMove:(m,x,z)=>{
+   const front=group.frontage;
+   return (!front||enemyForwardProjection(front,x,z)<=
+    Math.max(front.limit,enemyForwardProjection(front,m.off.x,m.off.z))+1e-8)&&
+    canAdvanceEnemyOccupation(group.entity,m,group,x,z);
+  },
+  move:(m,x,z,dt)=>commitEnemyOccupationStep(m,group,x,z,dt)
+ };
+ for(let slot=0;slot<profile.count;slot++)group.members.push({
+  slot,stationSlot:slot,off:{x:0,z:0},goalX:0,goalZ:0,y:enemyVisualGroundY(e.x,e.z),heading,
+  localPhase:(e.id*.61+slot*2.37)%(2*Math.PI),gait:0,localMoving:false,bank:0,
+  visible:false,initialized:false,fall:-Infinity,attackAt:-Infinity,contactAt:-Infinity,
+  preparation:0,preparationTarget:null,velocity:0,vx:0,vz:0,correctionX:0,correctionZ:0,
+  gesture:{swing:0,draw:0,cast:0}
+ });
+ enemyVisualGroups.set(e.id,group);
+ return group;
+}
+
+function syncEnemyOccupationMembers(group,count,time){
+ if(group.count===count)return false;
+ group.count=count;
+ for(const m of group.members){
+  if(m.slot<count){
+   if(!m.visible){
+    m.visible=true;m.fall=-Infinity;m.attackAt=-Infinity;m.contactAt=-Infinity;
+    m.preparation=0;m.preparationTarget=null;m.attackTarget=null;m.initialized=false;
+   }
+  }else if(m.visible){
+   m.fall=time;m.fallX=group.x+m.off.x;m.fallZ=group.z+m.off.z;m.visible=false;
+  }
+ }
+ return true;
+}
+
+function observeEnemyBasicStrike(e,group,time){
+ const pulse=e.attackPulse||0;
+ const started=pulse>0&&((e.attack??0)>group.lastAttack||pulse>group.guestPulse+.02||!Number.isFinite(group.attackAt));
+ group.lastAttack=e.attack??0;
+ group.guestPulse=pulse;
+ if(started)group.attackAt=time-(.23-pulse);
+}
+
+function observeGuestEnemyOccupation(e,time){
+ // Guests receive authoritative Wire v10 snapshots without running combat authority.
+ // Synthesize viewer-local target proximity and strike cues from existing fields only.
+ const profile=enemyVisualProfiles[e.kind];
+ if(!profile)return;
+ const group=enemyVisualGroups.get(e.id);
+ const near=typeof closestActiveAlly==='function'?closestActiveAlly(e,2.5-1e-7):null;
+ const d=near?dist(e,near):Infinity;
+ if(near)observeEnemyOccupationTarget(e,near,d,1.1);
+ else observeEnemyOccupationTarget(e,null,Infinity,1.1,'hold');
+ const pulse=e.attackPulse||0,prevPulse=group?.guestPulse??0;
+ if(group)group.guestPulse=pulse;
+ if(pulse>0&&pulse>prevPulse+.02){
+  const strikeTarget=near||(e.strikeDir?{x:e.x+e.strikeDir.x,z:e.z+e.strikeDir.z}:null);
+  if(strikeTarget){
+   if(!near)observeEnemyOccupationTarget(e,strikeTarget,1.0,1.1);
+   recordEnemyOccupationStrike(e,strikeTarget);
+  }
+ }
+}
+
+function commitEnemyOccupationStrike(group,seen,profile){
+ group.attackAt=seen.strikeAt;
+ const order=group.members.filter(m=>m.visible);
+ const distance=m=>(group.x+m.off.x-seen.strikeX)**2+(group.z+m.off.z-seen.strikeZ)**2;
+ order.sort((a,b)=>distance(a)-distance(b)||a.slot-b.slot);
+ for(let i=0;i<order.length;i++){
+  const m=order[i];
+  const prepared=m.preparationTarget===seen.strikeTarget?m.preparation:0;
+  m.attackAt=seen.strikeAt+i*profile.delay;
+  // A strike with little warning gets a short visual lead-in. Damage has
+  // already occurred, and the preparation never fabricates an impact.
+  m.contactAt=m.attackAt+(prepared>=.86?0:profile.cue.makeup*(1-.72*prepared));
+  m.contactPreparation=prepared;
+  m.attackHeading=Math.atan2(seen.strikeX-group.x-m.off.x,seen.strikeZ-group.z-m.off.z);
+  m.attackTarget=seen.strikeTarget;
+  m.preparation=0;m.preparationTarget=null;
+ }
+}
+
+function enemyOccupationTimeToStrike(e,group,target,range,span,dt){
+ let approach=Infinity;
+ if(target){
+  if(span<range)approach=0;
+  else if(dt&&target===group.approachTarget){
+   const closure=(group.approachDistance-span)/dt;
+   if(closure>.10)approach=(span-range)/closure;
+  }
+ }
+ group.approachTarget=target;group.approachDistance=span;
+ return Math.max(approach,e.attack??0,0);
+}
+
+function enemyForwardProjection(front,x,z){
+ return x*front.x+z*front.z;
+}
+
+function enemyCombatFrontage(e,count,heading,span,external,ratio){
+ if(enemyOccupationPreset==='original')return null;
+ let marchFront=0;
+ for(let slot=0;slot<count;slot++){
+  const [,depth]=enemyVisualStation(slot,count,external,ratio,e.kind);
+  marchFront=Math.max(marchFront,depth*ratio);
+ }
+ const bodyDepth=enemyOccupationProfiles[e.kind].bodyDepth*ratio;
+ const allowance=enemyOccupationPreset==='conservative'?.25*bodyDepth:0;
+ const limit=Math.min(marchFront+bodyDepth,span*.5)+allowance-bodyDepth;
+ return {x:Math.sin(heading),z:Math.cos(heading),limit,span};
+}
+
+function enemyCombatStation(index,count,span,ratio,profile,front){
+ const width=clamp(profile.spread*ratio,0,.54);
+ const reach=clamp(profile.reach+(ratio-1)*.14,.50,1.0);
+ const lane=count===1?0:count===3?index-1:index*2-1;
+ const x=lane*width;
+ // Shallow arc keeps all three Swift figures active and in reach.
+ const z=span-Math.sqrt(Math.max(.30**2,reach**2-x*x));
+ if(!front){
+  const limit=Math.min(.82,.58*ratio+.08);
+  const scale=Math.min(1,limit/Math.max(.001,Math.hypot(x,z)));
+  return [x*scale,z*scale];
+ }
+ const arcInset=count===3&&lane!==0?.06*ratio:0;
+ return [x,Math.min(z,front.limit-arcInset)];
+}
+
+function chooseEnemyCombatGoal(e,m,home,claim,neighbors,alternates,tx,tz,cs,sn,front){
+ const {off}=m,clearance=e.kind==='brute'?.52:.38;
+ let best=Infinity;
+ m.goalX=off.x;m.goalZ=off.z;
+ for(const [side,back] of alternates){
+  const x=home.x+(side*cs+back*sn),z=home.z+(-side*sn+back*cs);
+  if(front&&enemyForwardProjection(front,x,z)>front.limit+1e-8||
+     x*x+z*z>.93**2||(x-tx)**2+(z-tz)**2<clearance**2||
+     !enemyOccupationTerrainOpen(e,x,z,off)||
+     !enemyOccupationTerrainOpen(e,(x+off.x)*.5,(z+off.z)*.5,off)||
+     claim.some(other=>(x-other.goalX)**2+(z-other.goalZ)**2<.24**2))continue;
+  let score=side*side+back*back*(front?1.35:1);
+  for(const near of neighbors){
+   const overlap=near.clearance**2-(x-near.x)**2-(z-near.z)**2;
+   if(overlap>0)score+=(near.reserved?6:1.6)*overlap;
+  }
+  if(score<best){m.goalX=x;m.goalZ=z;best=score;}
+  if(best===0)break;
+ }
+ return Number.isFinite(best);
+}
+
+function enemyOccupationLocalNeighbors(e,target,ratio){
+ const cells=enemyOccupationNeighbors??=occupationNeighborGrid(),points=[];
+ const row=Math.floor(e.z/2),column=Math.floor(e.x/2);
+ let budget=20;
+ for(let z=row-1;z<=row+1;z++)for(let x=column-1;x<=column+1;x++){
+  for(const other of cells.get(x+z*32)??[]){
+   if(!budget--||points.length>=8)return points;
+   const dx=other.x-e.x,dz=other.z-e.z;
+   const distance2=dx*dx+dz*dz;
+   if(other===e||other===target||distance2>=1.65**2)continue;
+   const peer=other.kind&&other.id<e.id&&distance2<1.10**2?enemyVisualGroups.get(other.id):null;
+   if(peer?.entity===other&&peer.target){
+    const clearance=clamp(.115*(peer.ratio+ratio),.24,.40);
+    for(const m of peer.members)if(m.visible&&points.length<8)
+     points.push({x:dx+m.goalX,z:dz+m.goalZ,clearance,reserved:true});
+   }else points.push({x:dx,z:dz,clearance:other.kind==='brute'?.40:.30,reserved:false});
+  }
+ }
+ return points;
+}
+
+function planEnemyOccupation(e,group,count,heading,target,external,ratio,rematch,time,tx,tz,span){
+ const stations=group.layout.soldiers;
+ const members=group.members.filter(m=>m.visible);
+ const front=group.frontage=target?enemyCombatFrontage(e,count,heading,span,external,ratio):null;
+ const cs=front?.z??Math.cos(heading),sn=front?.x??Math.sin(heading);
+ group.forwardPreset=enemyOccupationPreset;
+ stations.length=count;
+ for(let index=0;index<count;index++){
+  if(target)stations[index]=enemyCombatStation(index,count,span,ratio,enemyOccupationProfiles[e.kind],front);
+  else{
+   const [x,z]=enemyVisualStation(index,count,external,ratio,e.kind);
+   stations[index]=[x*ratio,z*ratio];
+  }
+ }
+ if(rematch){
+  for(const m of members)if(!m.initialized){
+   const [x,z]=enemyVisualStation(m.slot,count,external,ratio,e.kind);
+   const off=localOff(x*ratio,z*ratio,heading);
+   m.off=enemyOccupationTerrainOpen(e,off.x,off.z,enemyOccupationAnchor)?off:{x:0,z:0};
+   m.y=enemyVisualGroundY(e.x+m.off.x,e.z+m.off.z);m.heading=heading;
+   m.initialized=true;m.vx=m.vz=m.velocity=0;m.gait=0;m.localMoving=m.terrainHeld=false;
+  }
+  if(count>1)assignCoordinatedStations({members,layout:group.layout},cs,sn);
+  else members[0].stationSlot=0;
+  group.heading=heading;
+  group.nextRematch=time+.32;
+ }
+ group.blocked=group.stalled=false;
+ group.planHeading=heading;
+ if(target){
+  const neighbors=enemyOccupationLocalNeighbors(e,target,ratio);
+  const alternates=front||neighbors.some(p=>p.reserved)?enemyOccupationCrowdAlternates:enemyOccupationAlternates;
+  const claimed=[];
+  for(const m of members){
+   const home=localOff(...stations[m.stationSlot],heading);
+   m.detour=null;m.triedSidestep=false;
+   if(!chooseEnemyCombatGoal(e,m,home,claimed,neighbors,alternates,tx,tz,cs,sn,front))group.blocked=true;
+   claimed.push(m);
+  }
+ }else for(const m of members){
+  const home=localOff(...stations[m.stationSlot],heading);
+  m.detour=null;m.triedSidestep=false;
+  m.goalX=m.marchX=home.x;m.goalZ=m.marchZ=home.z;
+ }
+ group.target=target;group.planX=target?.x;group.planZ=target?.z;
+ group.planAnchorX=e.x;group.planAnchorZ=e.z;group.nextPlan=time+.32;group.plans++;
+}
+
+function enemyOccupationTerrainOpen(e,x,z,from){
+ const ax=e.x+from.x,az=e.z+from.z,bx=e.x+x,bz=e.z+z;
+ const col=Math.round(ax),row=Math.round(az),nextCol=Math.round(bx),nextRow=Math.round(bz);
+ if(blocked(nextCol,nextRow))return false;
+ if(typeof isEnvPresentationActive==='function'&&isEnvPresentationActive()&&
+    typeof activeEnvFootprints!=='undefined'&&activeEnvFootprints){
+  if(bx<-.49||bx>=W-.51||bz<-.49||bz>=H-.51)return false;
+  if(activeEnvFootprints.hit(ax,az,bx,bz))return false;
+ }
+ if(col===nextCol&&row===nextRow)return true;
+ if(Math.abs(enemyVisualGroundY(bx,bz)-enemyVisualGroundY(ax,az))>.65)return false;
+ if(col===nextCol||row===nextRow)return true;
+ const crossX=(col+Math.sign(bx-ax)*.5-ax)/(bx-ax);
+ const crossZ=(row+Math.sign(bz-az)*.5-az)/(bz-az);
+ return (crossX>crossZ+1e-8||!blocked(nextCol,row))&&
+  (crossZ>crossX+1e-8||!blocked(col,nextRow));
+}
+
+function canAdvanceEnemyOccupation(e,m,group,x,z){
+ const {off}=m,clearance=.20*group.ratio;
+ if(!enemyOccupationTerrainOpen(e,x,z,off))return false;
+ for(const other of group.members){
+  if(other===m||!other.visible)continue;
+  const p=other.off;
+  const previous=(m.off.x-p.x)**2+(m.off.z-p.z)**2;
+  if((x-p.x)**2+(z-p.z)**2+1e-8<Math.min(clearance**2,previous))return false;
+ }
+ const target=group.target;
+ if(target){
+  const tx=target.x-e.x,tz=target.z-e.z;
+  const previous=(m.off.x-tx)**2+(m.off.z-tz)**2;
+  const separation=e.kind==='brute'?.52:.38;
+  if((x-tx)**2+(z-tz)**2+1e-8<Math.min(separation**2,previous))return false;
+ }
+ return true;
+}
+
+function commitEnemyOccupationStep(m,group,x,z,dt){
+ const {off}=m,{entity,motion:{limit}}=group;
+ if(x===off.x&&z===off.z&&m.vx===0&&m.vz===0){m.motionBlocked=false;return;}
+ const stationDistance=Math.hypot(x,z);
+ if(stationDistance>limit&&!m.terrainHeld&&off.x*off.x+off.z*off.z<=limit*limit){
+  x*=limit/stationDistance;z*=limit/stationDistance;
+ }
+ let vx=(x-off.x)/dt,vz=(z-off.z)/dt;
+ const requested=Math.hypot(vx,vz),cap=group.motion.speedLimit;
+ if(requested>cap){vx*=cap/requested;vz*=cap/requested;}
+ const velocityBudget=group.motion.acceleration*dt;
+ const front=group.frontage;
+ if(front&&!m.trailGoal){
+  const gap=Math.max(0,front.limit-enemyForwardProjection(front,off.x,off.z));
+  const speed=Math.sqrt(velocityBudget**2+2*group.motion.acceleration*gap)-velocityBudget;
+  const excess=enemyForwardProjection(front,vx,vz)-speed;
+  if(excess>0){vx-=front.x*excess;vz-=front.z*excess;}
+ }
+ const dx=vx-m.vx,dz=vz-m.vz,change=Math.hypot(dx,dz);
+ if(change>velocityBudget){
+  const scale=velocityBudget/change;
+  vx=m.vx+dx*scale;vz=m.vz+dz*scale;
+ }
+ let stepX=vx*dt,stepZ=vz*dt;
+ m.motionBlocked=(vx!==0||vz!==0)&&!canAdvanceEnemyOccupation(entity,m,group,off.x+stepX,off.z+stepZ);
+ if(m.motionBlocked){
+  let clear=0;
+  if(!enemyOccupationTerrainOpen(entity,off.x+stepX,off.z+stepZ,off))m.terrainHeld=true;
+  else if(m.terrainHeld){
+   const clearance=(.20*group.ratio)**2;
+   for(const other of group.members){
+    if(other===m||!other.visible)continue;
+    const rx=off.x-other.off.x,rz=off.z-other.off.z,prior=rx*rx+rz*rz;
+    if(!prior||(rx+stepX)**2+(rz+stepZ)**2+1e-8>=Math.min(clearance,prior))continue;
+    const inward=(rx*stepX+rz*stepZ)/prior;
+    if(inward<0){stepX-=rx*inward;stepZ-=rz*inward;}
+   }
+   vx=stepX/dt;vz=stepZ/dt;
+   if(canAdvanceEnemyOccupation(entity,m,group,off.x+stepX,off.z+stepZ))clear=1;
+  }
+  let blockedFrac=1;
+  for(let i=0;i<5&&clear<1;i++){
+   const fraction=(clear+blockedFrac)*.5;
+   if(canAdvanceEnemyOccupation(entity,m,group,off.x+stepX*fraction,off.z+stepZ*fraction))clear=fraction;
+   else blockedFrac=fraction;
+  }
+  vx*=clear;vz*=clear;
+ }
+ off.x+=vx*dt;off.z+=vz*dt;
+ m.vx=vx;m.vz=vz;m.velocity=Math.hypot(vx,vz);
+}
+
+function rememberEnemyOccupationTrail(e,group){
+ const {trail}=group,last=trail.at(-1);
+ if((e.x-last.x)**2+(e.z-last.z)**2<.18**2)return;
+ trail.push({x:e.x,z:e.z});
+ if(trail.length>24)trail.shift();
+}
+
+function enemyOccupationTrailGoal(e,m,group){
+ const {off,goalX,goalZ}=m,reach2=.85**2;
+ if((goalX-off.x)**2+(goalZ-off.z)**2<=reach2&&enemyOccupationTerrainOpen(e,goalX,goalZ,off)){
+  m.terrainHeld=false;
+  return null;
+ }
+ const {trail}=group;
+ for(let i=trail.length-1;i>=0;i--){
+  const x=trail[i].x-e.x,z=trail[i].z-e.z,d2=(x-off.x)**2+(z-off.z)**2;
+  if(d2>.018**2&&d2<=reach2&&enemyOccupationTerrainOpen(e,x,z,off))return {x,z};
+ }
+ return null;
+}
+
+function stepEnemyOccupationMember(e,m,group,dx,dz,dt,time,profile,aim,timeToHit){
+ const {off}=m,{travelling,motion,pace}=group;
+ const trailGoal=m.trailGoal=m.terrainHeld?enemyOccupationTrailGoal(e,m,group):null;
+ // Terrain escape keeps full budget so a corner cannot strand a slowed figure.
+ const stationScale=motion.stationScale=trailGoal?1:enemyCorrectionScale;
+ const speedLimit=motion.speedLimit=travelling?pace+.45*stationScale:Math.min(pace+.45,1.35)*stationScale;
+ motion.acceleration=coordinatedAcceleration*(1+stationScale)*.5;
+ if(travelling){
+  stepLooseMarch(e,m,group.heading,trailGoal?0:dx,trailGoal?0:dz,time,dt,true,trailGoal,null,false,motion);
+ }else if(group.target&&!trailGoal){
+  stepCoordinated(e,m,group,null,group.target,dt,false,null,speedLimit,motion);
+ }else{
+  const candidate=enemyOccupationCandidate;
+  candidate.x=off.x;candidate.z=off.z;
+  const gx=trailGoal?.x??m.goalX,gz=trailGoal?.z??m.goalZ;
+  if(!advanceFormationOffset(e,candidate,gx,gz,dt,speedLimit,.38,stationScale)&&
+     (gx-off.x)**2+(gz-off.z)**2>.02**2)m.terrainHeld=true;
+  motion.move(m,candidate.x,candidate.z,dt);
+ }
+ m.correctionX=m.vx-dx/dt;m.correctionZ=m.vz-dz/dt;
+ m.localMoving=m.velocity>(m.localMoving?.075:.145);
+ m.localPhase=(m.localPhase+m.velocity*dt*profile.cycle)%(Math.PI*2);
+ stepOccupationGait(m,dt);
+ const cue=enemyVisualProfiles[e.kind].cue;
+ const following=time<m.contactAt+cue.follow;
+ const recovering=time<m.contactAt+cue.follow+cue.recover;
+ const prep=aim&&!recovering?clamp(1-timeToHit/cue.prepare,0,1):0;
+ m.preparationTarget=aim;
+ m.preparation+=clamp(prep-m.preparation,-dt/cue.release,dt/(cue.prepare*.82));
+ let heading=travelling?(e.heading??group.heading):group.heading;
+ if(following)heading=m.attackHeading;
+ else if(group.target)heading=Math.atan2(group.target.x-e.x-off.x,group.target.z-e.z-off.z);
+ else if(m.localMoving)heading+=clamp(angleDelta(heading,Math.atan2(m.vx,m.vz)),-.35,.35);
+ const turn=angleDelta(m.heading,stepAngle(m.heading,heading,profile.turn*dt));
+ m.heading=angleDelta(0,m.heading+turn);
+ m.bank+=(clamp(turn/(profile.turn*dt),-1,1)-m.bank)*Math.min(1,dt*10);
+ const height=enemyVisualGroundY(e.x+off.x,e.z+off.z);
+ m.y+=clamp(height-m.y,-4.2*dt,5.2*dt);
+}
+
+function prepareEnemyOccupation(e,time,dt){
+ const visual=enemyVisualProfiles[e.kind],count=enemyVisualExpectedModels(e,visual);
+ let group=enemyVisualGroups.get(e.id);
+ if(!count&&!group)return null;
+ group=enemyOccupationGroup(e,visual);
+ const roster=syncEnemyOccupationMembers(group,count,time);
+ if(!count)return group;
+ const external=enemyVisualExternalModels[e.kind]==='meshy',ratio=enemyVisualScales[e.kind]/visual.scale;
+ if(!dt&&!roster&&!group.dormant&&group.external===external&&group.ratio===ratio)return group;
+ group.dormant=false;
+ const dx=e.x-group.x,dz=e.z-group.z,jump=dx*dx+dz*dz>1.15**2;
+ if(jump){
+  group.trail=[{x:e.x,z:e.z}];
+  for(const m of group.members)m.initialized=false;
+ }
+ const seen=enemyOccupationTargets.get(e);
+ const seenTarget=seen?.time===time&&!seen.reason&&seen.target;
+ const aim=seenTarget?.hp>0&&seenTarget.alive!==false&&!seenTarget.retired?seenTarget:null;
+ const turning=(e.turnProgress??1)<1,marching=(e.moveVelocity||0)>.09;
+ const travelling=!!e.route?.length&&!(e.navHostileBlocked&&!marching&&!turning);
+ const eligible=(!travelling&&seen?.eligible&&aim)||null;
+ if(eligible!==group.eligible){group.eligible=eligible;group.eligibleAt=time;}
+ const freshStrike=seen?.strikeAt>group.attackAt&&time-seen.strikeAt<=dt+1e-6;
+ const struckAim=freshStrike&&seen.strikeTarget===aim;
+ const held=group.target,aimDistance=aim?dist(e,aim):0;
+ const holding=eligible&&held?.hp>0&&held.alive!==false&&!held.retired&&
+  (held===aim?aimDistance:dist(e,held))<seen.range&&(held===aim||!struckAim);
+ const target=holding?held:eligible&&(struckAim||time-group.eligibleAt>=.10)?aim:null;
+ const tx=target?target.x-e.x:0,tz=target?target.z-e.z:0,span=target?(target===aim?aimDistance:Math.hypot(tx,tz)):0;
+ const routeHeading=enemyOccupationDirection(e),heading=target?Math.atan2(tx,tz):routeHeading;
+ const changed=group.target!==target;
+ const configuration=roster||jump||group.external!==external||group.ratio!==ratio||
+  !!target&&group.forwardPreset!==enemyOccupationPreset;
+ const rematch=configuration||changed||time>=group.nextRematch&&Math.abs(angleDelta(group.heading,heading))>.55;
+ const justDeparted=travelling&&!group.travelling,arrived=!travelling&&group.travelling;
+ const moved=target&&((target.x-group.planX)**2+(target.z-group.planZ)**2>.35**2||
+  (e.x-group.planAnchorX)**2+(e.z-group.planAnchorZ)**2>.35**2||
+  group.frontage&&span<group.frontage.span-.12);
+ group.ratio=ratio;group.motion.limit=.98+Math.max(0,ratio-1)*.35;
+ if(!jump)for(const m of group.members)if(m.visible&&m.initialized){m.off.x-=dx;m.off.z-=dz;}
+ if(justDeparted)for(const m of group.members)if(m.visible){
+  const cue=sampleEnemyVisualCue(m,time,visual,enemyVisualCuePose);
+  m.gesture.swing=cue.follow;
+  beginLooseMarch(e,m,time,false,group.motion.limit);
+  m.velocity=Math.hypot(m.vx,m.vz);
+ }
+ if(rematch||arrived||(moved||group.blocked||group.stalled)&&target&&time>=group.nextPlan){
+  planEnemyOccupation(e,group,count,heading,target,external,ratio,rematch,time,tx,tz,span);
+ }
+ group.x=e.x;group.z=e.z;group.travelling=travelling;group.external=external;
+ if(freshStrike)commitEnemyOccupationStrike(group,seen,visual);
+ if(dt&&!jump){
+  if(dx||dz)rememberEnemyOccupationTrail(e,group);
+  group.pace=enemyMarchMaxSpeed(e);
+  const timeToHit=enemyOccupationTimeToStrike(e,group,aim,seen?.range,aimDistance,dt);
+  const motion=enemyOccupationProfiles[e.kind];
+  for(const m of group.members)if(m.visible)stepEnemyOccupationMember(e,m,group,dx,dz,dt,time,motion,aim,timeToHit);
+ }
+ return group;
+}
+
+function updateEnemyOccupation(){
+ if(enemyVisualMode!=='full'||!state||state.phase!=='combat'||state.ended)return;
+ const time=state.time;
+ syncEnemyVisualBattle(time);
+ if(time===enemyOccupationTime)return;
+ const dt=enemyOccupationTime<0?0:Math.min(.18,time-enemyOccupationTime);
+ enemyOccupationTime=time;
+ enemyOccupationNeighbors=null;
+ const isGuest=typeof net!=='undefined'&&net.mode==='guest';
+ for(const e of state.enemies){
+  if(!enemyVisualHasRemodel(e))continue;
+  if(isGuest&&e.hp>0)observeGuestEnemyOccupation(e,time);
+  prepareEnemyOccupation(e,time,dt);
+ }
+ enemyOccupationNeighbors=null;
+}
+
+function enemyVisualStats(){
+ let batchDraws=0,casterBatches=0,batchCapacity=0,activeSectionInstances=0,batchColorAttrs=0;
+ for(const [geo,batch] of enemyVisualBatches){
+  if(batch.count>0){
+   batchDraws++;
+   activeSectionInstances+=batch.count;
+   if(batch.castShadow)casterBatches++;
+  }
+  batchCapacity+=batch.instanceMatrix.count;
+  if(batch.instanceColor)batchColorAttrs++;
+ }
+ const models={};
+ for(const [key,sections] of enemyVisualModels){
+  let triangles=0,vertices=0,indexedSections=0,casterSections=0;
+  for(const p of sections){
+   const g=p.geometry;
+   vertices+=g.attributes.position.count;
+   triangles+=g.index?g.index.count/3:g.attributes.position.count/3;
+   if(g.index)indexedSections++;
+   if(g.userData.enemyShadowCaster)casterSections++;
+  }
+  models[key]={sections:sections.length,triangles,vertices,indexedSections,casterSections};
+ }
+ return {
+  mode:enemyVisualMode,
+  contactShadowsEnabled:enemyContactEnabled,
+  contactPieces:enemyContacts?enemyContacts.mesh.geometry.instanceCount:0,
+  contactCapacity:enemyContacts?enemyContacts.patches.count:0,
+  contactMeshActive:!!enemyContacts,
+  scales:{...enemyVisualScales},
+  correctionScale:enemyCorrectionScale,
+  occupationPreset:enemyOccupationPreset,
+  groups:enemyVisualGroups.size,
+  livingFigures:enemyVisualLiving,
+  fallingFigures:enemyVisualFalling,
+  renderedSectionParts:enemyVisualParts,
+  activeSectionBatches:batchDraws,
+  casterBatches,
+  batchCapacity,
+  batchColorAttrs,
+  cachedModels:models
+ };
+}
