@@ -1,0 +1,231 @@
+{
+  "schema": "veilwards-experimental-delivery/1.0",
+  "status": "implemented-technically-verified-awaiting-owner-acceptance",
+  "buildId": "EN-VIS-INT-01-P01",
+  "officialReleaseVersionUnchanged": "v4.49",
+  "generatedAt": "2026-12-22T09:41:46.481Z",
+  "deliveryBranch": "delivery/en-vis-int-01-p01-experimental",
+  "source": {
+    "branch": "experiment/en-vis-int-01-p01",
+    "commit": "8925945657b25cea68ecfd46a680e502abafbe2c",
+    "parent": "cfc55a39a955033eb13c413ceff2bcf3bfa5b79e",
+    "tree": "04c02d3586fb144329e6817e0b2ff395b480c36f",
+    "srcTree": "ccd19c5f9a5ba4da497ffa420ac4ffcafba96c38",
+    "tag": "checkpoint/en-vis-int-01-p01",
+    "tagObject": "3c22e69ed8a5ca6def01ca4689e95eae834d836b",
+    "dirty": false
+  },
+  "destinationBaseline": {
+    "buildId": "ENV-INT-01-P03-C02",
+    "branch": "experiment/env-int-01-p03-c02-occlusion",
+    "commit": "cfc55a39a955033eb13c413ceff2bcf3bfa5b79e",
+    "tree": "1fb7fd0485c86e7a488acec62500f2c943cea2e2",
+    "srcTree": "4661f01946c79b4c5b3e35e3e73482efa349cd53",
+    "tag": "checkpoint/env-int-01-p03-c02",
+    "tagObject": "b2bb76910bec013518ceb6ffacf7868139b75ec7",
+    "deliveryBranch": "delivery/env-int-01-p03-c02-experimental",
+    "deliveryCommit": "97b61687a1dbc5b9b00f9af4277b50dffbb8f1c5"
+  },
+  "donor": {
+    "buildId": "EN-VIS-01-OPT-01-C01",
+    "branch": "feature/enemy-visual-opt01-c01",
+    "commit": "ea294180f8c1d72a1840f66da04243eea1ff74a5",
+    "tree": "96370a08e003c83959b8dd2cbdc373e27eb86d38",
+    "srcTree": "7eb27261abbd026f29653ca92a34479062851a63",
+    "deliveryBranch": "delivery/en-vis-01-opt-01-c01",
+    "deliveryCommit": "f6e622dc21024e7c94c2267caacbd087a188bb8b",
+    "mergeBase": "7fe2ed8ce42d6b73c4cbe5d2d3f5baf8679506aa"
+  },
+  "buildProcedure": {
+    "command": "python3 build.py",
+    "cleanBuildDeterminismVerified": true,
+    "independentCleanWorktreeRebuildBitIdentical": true,
+    "embeddedBenchmarkBuildDirty": false,
+    "packedMeshyEnemyAssets": [
+      {
+        "file": "src/assets/enemies/Veilwards_Swift_RigidSections.glb",
+        "sha256": "bd6662722ae1670a50f5eb31a45dfef3c23ca8dfdddd61609306880a57c0ad23",
+        "figuresPerArmy": 3,
+        "scale": 1.1,
+        "triangles": 454,
+        "vertices": 1362,
+        "indexed": false
+      },
+      {
+        "file": "src/assets/enemies/Veilwards_Wisp_RigidSections.glb",
+        "sha256": "83010f33c5d111c46f3e7b91005d116a787f9b6ffab0676cc4dfd46ad2bf73df",
+        "figuresPerArmy": 2,
+        "scale": 1.5,
+        "triangles": 776,
+        "vertices": 732,
+        "indices": 2328,
+        "indexed": true,
+        "swordAttached": true
+      },
+      {
+        "file": "src/assets/enemies/Veilwards_Brute_RigidSections.glb",
+        "sha256": "6d2c37613ade82f4c7ebcd504aa3e9989889115f4ece0f29af97ebb4c175edb3",
+        "figuresPerArmy": 1,
+        "scale": 1.8,
+        "triangles": 936,
+        "vertices": 2808,
+        "indexed": false
+      }
+    ]
+  },
+  "scope": {
+    "inScope": [
+      "Selective integration of EN-VIS-01-OPT-01-C01 enemy Meshy visuals, animation/occupation, selective directional casters, and terrain-clipped contact shadows into ENV-INT-01-P03-C02 Act I Campaign & Training Ground",
+      "Independent Enemy ground contact shadows toggle in #graphicsDialog (default ON)",
+      "ENV-INT-01 sloped terrain grounding, solid prop/gate visual clearance, dormant site garrisons, and Wire v10 Guest visual synthesis"
+    ],
+    "excluded": [
+      "Donor 1.42-tile laboratory enemy melee reach (destination 1.10-tile reach retained unchanged)",
+      "Donor passive retaliation AI, invulnerability toggles, scale sliders, and laboratory-only UI/map",
+      "Production merge, official release advancement past v4.49, itch.io upload, PROP-01, P-VIS-02, CORE/MERC-2, GM/Director, and enemy expansion"
+    ],
+    "enemyMeleeReachRetainedUnchanged": true,
+    "enemyMeleeReachTiles": 1.1
+  },
+  "compatibility": {
+    "protocol": 438,
+    "wireVersion": 10,
+    "campaignProgVersion": 4,
+    "campaignRouteVersion": 1,
+    "testedSameBuildMultiplayer": [
+      "EN-VIS-INT-01-P01 <-> EN-VIS-INT-01-P01 (local loopback WebRTC)"
+    ],
+    "mixedBuildInteropNote": "Protocol/wire/progression versions are unchanged from ENV-INT-01-P03-C02, but mixed P01 <-> P03-C01/C02 multiplayer was not explicitly exercised."
+  },
+  "artifacts": {
+    "solo": {
+      "file": "Veilwards_EN-VIS-INT-01-P01_Solo.html",
+      "bytes": 2222477,
+      "sha256": "990cb7ddcd8b9687bed9c4dc72bd620583f801783f354edc0a2d4ea5871659a7"
+    },
+    "multiplayer": {
+      "file": "Veilwards_EN-VIS-INT-01-P01_Itch_Multiplayer.zip",
+      "bytes": 575959,
+      "sha256": "4e519cda55feb03987da3d40bea0b6884d651da339b403562842cfd4acfbb2d7"
+    },
+    "report": {
+      "file": "REPORT.md",
+      "bytes": 17663,
+      "sha256": "3ec5bbcb4cbd9d2106abab8fbb20baceab57d46fba0d4ad7e77d4a6a2759a847"
+    }
+  },
+  "evidence": [
+    {
+      "file": "evidence/01_beachhead_tactical_all_archetypes.png",
+      "bytes": 636514,
+      "sha256": "1bdc1416b5322fba2cfbd95329a5f8a6f050defa266d8946acf3148c2ddec044"
+    },
+    {
+      "file": "evidence/02_beachhead_shadows_on_contact_off.png",
+      "bytes": 630083,
+      "sha256": "d5f80d61e89b4a520209d33db34e7e5f9d1a7c7182983d32529e6f885baef9f3"
+    },
+    {
+      "file": "evidence/03_beachhead_shadows_off_contact_on.png",
+      "bytes": 625530,
+      "sha256": "59ba54b0fcd38324249ab42cf1669578a4ed0357ff6691d594e5c6f92d104c5e"
+    },
+    {
+      "file": "evidence/04_hero_focus_active_combat.png",
+      "bytes": 629575,
+      "sha256": "6440583befb815a8a7b1d1a453cbc8a92f9ab15e61868e5f8f26f33f2aa8ebd6"
+    },
+    {
+      "file": "evidence/05_wilderness_a_slopes_and_combat.png",
+      "bytes": 698410,
+      "sha256": "ff867756a61aa350d0315cc14082a549941d61389b06474b587fcf65df215e3c"
+    },
+    {
+      "file": "evidence/06_eastern_front_gate_combat.png",
+      "bytes": 667436,
+      "sha256": "b192d48e9aee690898110c0a776d74389b591d8a60bb24bea192567a7473d81d"
+    },
+    {
+      "file": "evidence/07_wilderness_b_cliffs_and_combat.png",
+      "bytes": 626576,
+      "sha256": "a28357dcb26e3ce9418fea7d8b19b7aed065d48ca413c66a8aab24f32b8bace5"
+    },
+    {
+      "file": "evidence/08_training_ground_intact.png",
+      "bytes": 342814,
+      "sha256": "0a77603fcef6482ca74a9016f65346582877160638c5c3f4f98e8b67df87adf1"
+    },
+    {
+      "file": "evidence/09_mobile_landscape_campaign.png",
+      "bytes": 769210,
+      "sha256": "c8a5b4962b0d39f8617832afbbf9fb77f6fd4eab739b8bbce4d784cfd5342877"
+    },
+    {
+      "file": "evidence/10_webrtc_host_campaign.png",
+      "bytes": 402178,
+      "sha256": "5f0cf449fbac8075158a63f443c2c8ae9e336b976f729a063635d5a5762ac37d"
+    },
+    {
+      "file": "evidence/11_webrtc_guest_campaign_diff_settings.png",
+      "bytes": 422392,
+      "sha256": "d8e11bf172239cc1081a288a9f46bb87d8207a575d219014d4bb4fdd3d4aee1f"
+    },
+    {
+      "file": "evidence/browser_verification_report.json",
+      "bytes": 27035,
+      "sha256": "6d0080428f42f5e9c60039fb1534c5f24ac0f9f5ceba6aee9a41b3b0e71f1873"
+    },
+    {
+      "file": "evidence/paired_benchmark_dest_vs_p01.json",
+      "bytes": 20256,
+      "sha256": "638be586ca1df62f67b1afd84f10038f1aaf4b0627eb8dd86a0381a37df6efbe"
+    }
+  ],
+  "verification": {
+    "verifyPy": {
+      "regressionPass": 1147,
+      "regressionFail": 0,
+      "benchmarkPass": 32,
+      "benchmarkFail": 0,
+      "batch1Parity": "pass"
+    },
+    "specializedNodeSuites": {
+      "suites": 15,
+      "pass": 89,
+      "fail": 0,
+      "includesNewSuite": "tests/en-vis-int-01-p01.test.mjs (4/4 pass)"
+    },
+    "authoredBattlefieldValidator": {
+      "nodes": 4,
+      "blocking": 0,
+      "pass": true
+    },
+    "browserVerification": {
+      "trainingDamageContainment": {
+        "pass": 7,
+        "fail": 0
+      },
+      "enVisInt01P01Browser": {
+        "pass": 3,
+        "fail": 0,
+        "solo4NodesAndTrainingAndMobile": "pass",
+        "heroFocusActiveVerified": true,
+        "independentShadowContactTogglesVerified": true,
+        "localWebRtcHostGuest2P": "pass",
+        "pairedBenchmarkScenarios": 8,
+        "measuredFramesPerScenario": 24,
+        "visualCaptures": 11
+      },
+      "preExistingLegacyBrowserFailuresOnDestination": [
+        "tests/act1-c02-acceptance.browser.mjs (1 pass / 3 fail on pinned destination: outdated non-dev-mode selectors)",
+        "tests/silhouette-instancing.browser.mjs (1 pass / 1 fail on both destination and candidate)",
+        "tests/resource-lifecycle.browser.mjs (3 pass / 4 fail on both destination and candidate)"
+      ]
+    },
+    "unverifiedEnvironmentGaps": [
+      "Physical desktop GPU frame pacing, shader compile timings, and real-time visual review (tested under ANGLE SwiftShader software WebGL only)",
+      "Physical Android phone/tablet touch gameplay, GPU frame pacing, and long-session thermal behavior (tested in headless Chromium 844x390 emulated touch viewport only)",
+      "Live public WAN / itch.io multiplayer relay, NAT/TURN traversal, remote peer latency, and 4-player live co-op (tested over 2P local loopback WebRTC DataChannels + separate 4-squad simulation workload only)"
+    ]
+  }
+}
