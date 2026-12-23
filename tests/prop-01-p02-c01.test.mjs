@@ -332,13 +332,16 @@ test('PROP-01-P02-C01: exact 11/11 solid prop footprint parity against P02 (71ba
  assert.equal(totalC01Props, 90);
 });
 
-test('PROP-01-P02-C01: approved semantic atlas inscription vocabulary across all 4 Act I nodes, single-draw slope mesh, 180-deg flip hysteresis, and non-blocking raycast', () => {
+// PROP-01-P02-C02 intentionally supersedes C01's flat-mesh 180-deg yaw flip:
+// inscriptions now bake directly into the terrain texture via Photoshop Overlay with
+// fixed world-space orientation, curved geographical baselines, and the TREASURE role.
+test('PROP-01-P02-C01 (superseded by C02): semantic atlas vocabulary (with TREASURE), terrain-baked zero extra draw calls, and fixed world-space orientation (no yaw flip)', () => {
  const h = createC01Harness();
  const expected = {
-  beachhead: ['BASE CAMP', 'STAGING CAMP', 'SUPPLY CAMP', 'A'],
-  wilderness_a: ['BASE CAMP', 'STAGING CAMP', 'SUPPLY CAMP', 'FORWARD CAMP', 'A'],
-  wilderness_b: ['BASE CAMP', 'STAGING CAMP', 'SUPPLY CAMP', 'FORWARD CAMP', 'A'],
-  eastern_front: ['BASE CAMP', 'STAGING CAMP', 'SUPPLY CAMP', 'FORWARD CAMP', 'A', 'B']
+  beachhead: ['BASE CAMP', 'STAGING CAMP', 'SUPPLY CAMP', 'A', 'TREASURE'],
+  wilderness_a: ['BASE CAMP', 'STAGING CAMP', 'SUPPLY CAMP', 'FORWARD CAMP', 'A', 'TREASURE'],
+  wilderness_b: ['BASE CAMP', 'STAGING CAMP', 'SUPPLY CAMP', 'FORWARD CAMP', 'A', 'TREASURE'],
+  eastern_front: ['BASE CAMP', 'STAGING CAMP', 'SUPPLY CAMP', 'FORWARD CAMP', 'A', 'B', 'TREASURE']
  };
 
  for (const [nodeId, wantedTexts] of Object.entries(expected)) {
@@ -346,54 +349,35 @@ test('PROP-01-P02-C01: approved semantic atlas inscription vocabulary across all
    const b = getBuiltAuthoredEnv('${nodeId}');
    const spec = ENV_PRESENTATION_SPECS[b.envData.id];
    const records = resolveAct1AtlasInscriptions(b.envData.id);
-   const root = new THREE.Group();
-   const atlas = envBuildAtlasInscriptions(b.envData, spec, root);
+   const fakeCanvas = document.createElement('canvas');
+   fakeCanvas.width = b.envData.w * 40;
+   fakeCanvas.height = b.envData.h * 40;
+   const g = fakeCanvas.getContext('2d');
+   g.canvas = fakeCanvas;
+   const atlas = envBakeTerrainAtlasInscriptions(g, b.envData, spec, 40);
    const initialStats = atlas.stats();
-   // Check raycast is pure no-op and mesh sits on ground with renderOrder 6.1 + polygonOffset
-   const rayHits = [];
-   atlas.mesh.raycast({}, rayHits);
-   const uprightGeo = atlas.mesh.geometry;
-   // Rotate camera 180 deg -> flips to alternate geometry
-   cameraRig.yaw = ATLAS_DEFAULT_YAW + Math.PI;
+   // Rotate camera 180 deg -> fixed world-space terrain ink MUST NOT flip.
+   cameraRig.yaw = Math.atan2(16, 20) + Math.PI;
    atlas.update();
-   const flippedStats = atlas.stats();
-   const flippedGeo = atlas.mesh.geometry;
-   // Rotate back to default -> returns to upright geometry
-   cameraRig.yaw = ATLAS_DEFAULT_YAW;
+   const after180Stats = atlas.stats();
+   cameraRig.yaw = Math.atan2(16, 20);
    atlas.update();
-   const restoredStats = atlas.stats();
-   const renderOrder = atlas.mesh.renderOrder;
-   const polygonOffset = atlas.mesh.material.polygonOffset;
-   const depthWrite = atlas.mesh.material.depthWrite;
-   const raycastHits = rayHits.length;
-   const swapped = uprightGeo !== flippedGeo;
-   atlas.dispose();
    return {
     texts: records.map(r => r.text),
     roles: records.map(r => r.semanticRole),
     initialStats,
-    flipped: flippedStats.atlasFlipped,
-    restored: restoredStats.atlasFlipped,
-    swapped,
-    renderOrder,
-    polygonOffset,
-    depthWrite,
-    raycastHits,
-    disposed: uprightGeo.disposed && flippedGeo.disposed && atlas.mesh.material.disposed
+    after180Stats
    };
   })()`));
 
   assert.deepEqual(res.texts, wantedTexts, `Unexpected atlas vocabulary on ${nodeId}`);
-  assert.equal(res.initialStats.atlasDraws, 1, `Atlas must be 1 merged draw call on ${nodeId}`);
-  assert.equal(res.initialStats.atlasTextures, 1, `Atlas must be 1 shared CanvasTexture on ${nodeId}`);
-  assert.equal(res.swapped, true, `Atlas must swap upright/flipped geometry on 180-deg yaw on ${nodeId}`);
-  assert.equal(res.flipped, true);
-  assert.equal(res.restored, false);
-  assert.equal(res.renderOrder, 6.1);
-  assert.equal(res.polygonOffset, true);
-  assert.equal(res.depthWrite, false);
-  assert.equal(res.raycastHits, 0);
-  assert.equal(res.disposed, true);
+  assert.equal(res.initialStats.atlasMode, 'terrain-overlay-baked');
+  assert.equal(res.initialStats.atlasBlendMode, 'overlay');
+  assert.equal(res.initialStats.atlasDraws, 0, `C02 terrain-baked atlas adds 0 extra draw calls on ${nodeId}`);
+  assert.equal(res.initialStats.atlasTextures, 0, `C02 terrain-baked atlas adds 0 extra GPU textures on ${nodeId}`);
+  assert.equal(res.initialStats.atlasTris, 0, `C02 terrain-baked atlas adds 0 extra triangles on ${nodeId}`);
+  assert.equal(res.initialStats.atlasCameraFlip, false);
+  assert.equal(res.after180Stats.atlasFlipped, false, `Terrain-baked atlas must stay fixed in world space at 180-deg yaw on ${nodeId}`);
  }
 });
 
@@ -566,7 +550,7 @@ test('PROP-01-P02-C01: contextual camp & extraction pills appear only when occup
  // Compatibility guard
  const buildPy = readFileSync(join(ROOT, 'build.py'), 'utf8');
  assert.match(buildPy, /BUILD_ID\s*=\s*"v4\.49"/);
- assert.match(buildPy, /EXPERIMENTAL_BUILD_ID\s*=\s*"PROP-01-P02-C01"/);
+ assert.match(buildPy, /EXPERIMENTAL_BUILD_ID\s*=\s*"PROP-01-P02-C02"/);
  assert.match(readPart('06_multiplayer_transport_and_sync.part'), /const PROTOCOL=438;/);
  assert.match(readPart('06_multiplayer_transport_and_sync.part'), /wireVersion:10|const WIRE_VERSION=10|v:10/);
  assert.match(readPart('07g_act1_campaign.part'), /const CAMPAIGN_PROG_VERSION=4;/);

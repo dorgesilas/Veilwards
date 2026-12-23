@@ -1382,6 +1382,9 @@ function envBuildPresentation(envData,spec){
  g.fillStyle=spec.ground;g.fillRect(-1,-1,w+2,h+2);
  for(const [color,path] of spec.patches){g.fillStyle=color;g.fill(new Path2D(path));}
  envBakeRoads(g,spec.roads,texels,!!spec.coastalSandRoadBlend);
+ const atlasInscriptions=typeof envBakeTerrainAtlasInscriptions==='function'
+  ?envBakeTerrainAtlasInscriptions(g,envData,spec,texels)
+  :null;
  const mapTex=new THREE.CanvasTexture(mapCanvas);
  mapTex.colorSpace=THREE.SRGBColorSpace;
  mapTex.anisotropy=Math.min(4,renderer?.capabilities?.getMaxAnisotropy?.()||1);
@@ -1737,9 +1740,6 @@ function envBuildPresentation(envData,spec){
  const propPresentation=typeof envBuildPropPresentation==='function'
   ?envBuildPropPresentation(envData,spec,root,occluders,{lod,shadows:!!shadowsEnabled,hiddenMatrix:ENV_HIDDEN_MATRIX,transformBox:envTransformBox})
   :null;
- const atlasInscriptions=typeof envBuildAtlasInscriptions==='function'
-  ?envBuildAtlasInscriptions(envData,spec,root)
-  :null;
  scene.add(root);
  const buildMs=performance.now()-t0;
 
@@ -1863,7 +1863,6 @@ function envBuildPresentation(envData,spec){
     propPresentation.update(nextLod,shOn);
     activeProps=propPresentation.activePropFades||0;
    }
-   if(atlasInscriptions)atlasInscriptions.update();
    this.activeFadeCounts.cliffs=activeCliffs;
    this.activeFadeCounts.nature=activeNature;
    this.activeFadeCounts.arch=activeArch;
@@ -1943,7 +1942,7 @@ function envPresentationStats(){
  for(const fb of envPresentation.archFadeBatches?.values()||[])if(fb.mesh.visible&&fb.mesh.count>0)archFadeDraws++;
  for(const fb of envPresentation.natureFadeBatches?.values()||[])if(fb.mesh.visible&&fb.mesh.count>0)natureFadeDraws++;
  const propStats=envPresentation.props?.stats?envPresentation.props.stats():{propInstances:0,propVisible:0,propBatches:0,propDraws:0,propFadeDraws:0,propTris:0,activePropFades:0};
- const atlasStats=envPresentation.atlas?.stats?envPresentation.atlas.stats():{atlasInscriptions:0,atlasDraws:0,atlasTextures:0,atlasTris:0,atlasFlipped:false,atlasLabels:[]};
+ const atlasStats=envPresentation.atlas?.stats?envPresentation.atlas.stats():{atlasMode:'none',atlasBlendMode:null,atlasCameraFlip:false,atlasFlipped:false,atlasInscriptions:0,atlasDraws:0,atlasTextures:0,atlasTris:0,atlasBakeMs:0,atlasInkedPixels:0,atlasLabels:[]};
  return {
   mounted:true,visible:envPresentation.group.visible,envId:envPresentation.envId,
   lod:envPresentation.lod,shadows:envPresentation.shadows,texels:envPresentation.texels,
@@ -1953,8 +1952,10 @@ function envPresentationStats(){
   natureInstances:envPresentation.natureInstances,natureDraws:envPresentation.natureBatches.size,natureFadeDraws,natureTris:Math.round(natureTris),
   propInstances:propStats.propInstances,propVisible:propStats.propVisible,propBatches:propStats.propBatches,
   propDraws:propStats.propDraws,propFadeDraws:propStats.propFadeDraws,propTris:propStats.propTris,
+  atlasMode:atlasStats.atlasMode,atlasBlendMode:atlasStats.atlasBlendMode,atlasCameraFlip:atlasStats.atlasCameraFlip,
   atlasInscriptions:atlasStats.atlasInscriptions,atlasDraws:atlasStats.atlasDraws,
   atlasTextures:atlasStats.atlasTextures,atlasTris:atlasStats.atlasTris,
+  atlasBakeMs:atlasStats.atlasBakeMs,atlasInkedPixels:atlasStats.atlasInkedPixels,
   atlasFlipped:atlasStats.atlasFlipped,atlasLabels:atlasStats.atlasLabels,
   cliffGroups:envPresentation.rocks.length,hasShore:!!envPresentation.shoreMesh,
   occluderCount:envPresentation.occluders?.length||0,

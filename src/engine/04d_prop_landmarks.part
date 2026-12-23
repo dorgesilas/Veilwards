@@ -1111,17 +1111,22 @@ function envBuildPropPresentation(envData, spec, root, occluders, helpers) {
 }
 
 // ============================================================================
-// PROP-01-P02-C01: Subdued Medieval Atlas Ground Inscriptions
+// PROP-01-P02-C02: Terrain-Integrated Cartographic Inscriptions
 // - Derives capture letters (A..F) strictly from each node's actual authored
 //   capture objectives (excluding eliminate-only optional sites).
-// - Maps semantic camp/extraction roles to approved atlas vocabulary:
-//   BASE CAMP, STAGING CAMP, SUPPLY CAMP, FORWARD CAMP.
-// - Renders all inscriptions for the active battlefield using ONE cached
-//   CanvasTexture atlas + ONE merged slope-conforming mesh (1 draw call).
+// - Maps semantic roles to approved atlas vocabulary:
+//   BASE CAMP, STAGING CAMP, SUPPLY CAMP, FORWARD CAMP, TREASURE, and A..F.
+//   (TREASURE maps strictly from layout.sites with kind === 'treasure' && !hidden;
+//    unrelated optional clearance sites such as Raider Camps are excluded.)
+// - Authors local curved baselines (quadratic Bezier) flowing along nearby roads,
+//   camp edges, or natural clearings; single capture letters use local road tangents.
+// - Fixed world-space orientation: zero camera-yaw flipping or swiveling.
+// - Bakes supersampled glyph masks directly into the ENV painted terrain CanvasTexture
+//   via true Photoshop Overlay pixel blending (0 extra draw calls, 0 extra meshes,
+//   0 extra triangles, 0 extra textures; receives real slope lighting & cast shadows).
 // ============================================================================
 
 const ATLAS_CAPTURE_LETTERS = Object.freeze(['A', 'B', 'C', 'D', 'E', 'F']);
-const ATLAS_DEFAULT_YAW = Math.atan2(16, 20);
 
 function isPointControlActualCaptureObjective(o, pc = null) {
  if (!o || o.captureEnabled === false) return false;
@@ -1146,38 +1151,108 @@ function campaignCaptureLetterForObjective(o, pc = null) {
  return null;
 }
 
-// Clear local ground placement coordinates for each node's semantic atlas inscriptions.
-// Placed strictly on open local terrain outside solid prop footprints, cliffs, and water.
-const AUTHORED_ATLAS_INSCRIPTION_OFFSETS = Object.freeze({
+// Per-node geographical inscription paths in tile (x, z) coordinates.
+// Multi-character labels use local quadratic Bezier curves [[x0,z0],[cx,cz],[x1,z1]]
+// authored to flow along nearby roads, camp rims, or open clearings, clear of tents,
+// architecture, cliffs, and water. Single capture letters use local road/terrain tangents.
+const AUTHORED_ATLAS_INSCRIPTION_PATHS = Object.freeze({
  'beachhead-env-p05-v01': Object.freeze({
-  'bh-west-extract': Object.freeze({ x: 7.75, z: 10.95 }),
-  'bh-med':          Object.freeze({ x: 6.95, z: 6.35 }),
-  'bh-east-extract': Object.freeze({ x: 33.45, z: 10.45 }),
-  'bh-ridge':        Object.freeze({ x: 21.75, z: 11.15 })
+  'bh-west-extract': Object.freeze({ curve: Object.freeze([[7.25, 11.95], [8.85, 11.55], [10.40, 10.65]]) }),
+  'bh-med':          Object.freeze({ curve: Object.freeze([[5.55, 6.75], [7.25, 6.95], [8.85, 7.65]]) }),
+  'bh-east-extract': Object.freeze({ curve: Object.freeze([[31.05, 12.15], [32.95, 12.55], [34.85, 12.30]]) }),
+  'bh-ridge':        Object.freeze({ x: 21.15, z: 11.25, angleDeg: 8 }),
+  'bh-cache':        Object.freeze({ curve: Object.freeze([[24.55, 17.75], [26.25, 18.00], [27.95, 17.50]]) })
  }),
  'wilderness-w01-env-v01': Object.freeze({
-  'wla-west-extract': Object.freeze({ x: 6.75, z: 10.75 }),
-  'wla-med':          Object.freeze({ x: 7.15, z: 15.15 }),
-  'wla-mil':          Object.freeze({ x: 25.15, z: 11.95 }),
-  'wla-east-extract': Object.freeze({ x: 49.55, z: 13.05 }),
-  'wla-crossing':     Object.freeze({ x: 40.75, z: 15.15 })
+  'wla-west-extract': Object.freeze({ curve: Object.freeze([[5.80, 10.65], [7.60, 10.05], [9.45, 10.35]]) }),
+  'wla-med':          Object.freeze({ curve: Object.freeze([[5.45, 15.45], [7.25, 15.95], [9.00, 15.50]]) }),
+  'wla-mil':          Object.freeze({ curve: Object.freeze([[23.25, 12.25], [25.25, 12.95], [27.30, 13.15]]) }),
+  'wla-east-extract': Object.freeze({ curve: Object.freeze([[47.15, 14.05], [48.95, 13.55], [50.75, 13.30]]) }),
+  'wla-crossing':     Object.freeze({ x: 40.35, z: 15.35, angleDeg: -12 }),
+  'wla-hollow-stash': Object.freeze({ curve: Object.freeze([[27.25, 18.75], [29.00, 18.35], [30.75, 18.65]]) })
  }),
  'wilderness-w02-env-v01': Object.freeze({
-  'wlb-west-extract': Object.freeze({ x: 6.65, z: 10.45 }),
-  'wlb-med':          Object.freeze({ x: 7.25, z: 14.95 }),
-  'wlb-mil':          Object.freeze({ x: 27.15, z: 11.95 }),
-  'wlb-east-extract': Object.freeze({ x: 49.45, z: 12.25 }),
-  'wlb-crossing':     Object.freeze({ x: 40.75, z: 19.15 })
+  'wlb-west-extract': Object.freeze({ curve: Object.freeze([[5.45, 9.85], [7.25, 9.45], [9.10, 9.95]]) }),
+  'wlb-med':          Object.freeze({ curve: Object.freeze([[6.85, 15.35], [8.70, 15.85], [10.50, 15.75]]) }),
+  'wlb-mil':          Object.freeze({ curve: Object.freeze([[25.15, 12.65], [27.20, 13.05], [29.20, 12.65]]) }),
+  'wlb-east-extract': Object.freeze({ curve: Object.freeze([[47.55, 13.25], [49.35, 12.65], [51.20, 12.45]]) }),
+  'wlb-crossing':     Object.freeze({ x: 40.55, z: 19.25, angleDeg: -10 }),
+  'wlb-hollow-stash': Object.freeze({ curve: Object.freeze([[24.30, 17.50], [26.10, 17.10], [27.85, 17.45]]) })
  }),
  'eastern-front-env-p05-v01': Object.freeze({
-  'fo-west-extract': Object.freeze({ x: 7.55, z: 12.55 }),
-  'fo-med':          Object.freeze({ x: 6.95, z: 9.25 }),
-  'fo-mil':          Object.freeze({ x: 6.75, z: 15.05 }),
-  'fo-departure':    Object.freeze({ x: 46.75, z: 12.95 }),
-  'fo-gate':         Object.freeze({ x: 30.25, z: 13.45 }),
-  'fo-citadel':      Object.freeze({ x: 41.35, z: 13.45 })
+  'fo-west-extract': Object.freeze({ curve: Object.freeze([[6.75, 13.05], [8.70, 12.60], [10.65, 12.35]]) }),
+  'fo-med':          Object.freeze({ curve: Object.freeze([[4.95, 9.25], [6.45, 9.98], [8.30, 10.15]]) }),
+  'fo-mil':          Object.freeze({ curve: Object.freeze([[5.70, 15.10], [7.55, 14.85], [9.35, 14.20]]) }),
+  'fo-departure':    Object.freeze({ curve: Object.freeze([[45.45, 13.15], [47.30, 13.50], [49.15, 13.20]]) }),
+  'fo-gate':         Object.freeze({ x: 28.90, z: 13.85, angleDeg: 0 }),
+  'fo-citadel':      Object.freeze({ x: 40.35, z: 13.65, angleDeg: 0 }),
+  'fo-armory':       Object.freeze({ curve: Object.freeze([[23.35, 6.20], [25.25, 6.45], [27.05, 7.05]]) })
  })
 });
+
+// Evaluate quadratic Bezier curve and arc-length lookup table.
+function envAtlasBezierTable(curve, steps = 48) {
+ const [p0, p1, p2] = curve;
+ const pts = [];
+ let total = 0;
+ for (let i = 0; i <= steps; i++) {
+  const t = i / steps;
+  const mt = 1 - t;
+  const x = mt * mt * p0[0] + 2 * mt * t * p1[0] + t * t * p2[0];
+  const z = mt * mt * p0[1] + 2 * mt * t * p1[1] + t * t * p2[1];
+  const dx = 2 * mt * (p1[0] - p0[0]) + 2 * t * (p2[0] - p1[0]);
+  const dz = 2 * mt * (p1[1] - p0[1]) + 2 * t * (p2[1] - p1[1]);
+  const len = Math.hypot(dx, dz) || 1;
+  if (i > 0) total += Math.hypot(x - pts[i - 1].x, z - pts[i - 1].z);
+  pts.push({ t, s: total, x, z, tx: dx / len, tz: dz / len });
+ }
+ return { pts, length: total };
+}
+
+function envAtlasSampleTable(table, s) {
+ const pts = table.pts;
+ const target = clamp(s, 0, table.length);
+ let lo = 0, hi = pts.length - 1;
+ while (lo < hi - 1) {
+  const mid = (lo + hi) >> 1;
+  if (pts[mid].s <= target) lo = mid; else hi = mid;
+ }
+ const a = pts[lo], b = pts[hi];
+ const span = b.s - a.s;
+ const f = span > 1e-6 ? (target - a.s) / span : 0;
+ const tx = a.tx + (b.tx - a.tx) * f;
+ const tz = a.tz + (b.tz - a.tz) * f;
+ const tl = Math.hypot(tx, tz) || 1;
+ return {
+  x: a.x + (b.x - a.x) * f,
+  z: a.z + (b.z - a.z) * f,
+  tx: tx / tl,
+  tz: tz / tl,
+  angle: Math.atan2(tz, tx)
+ };
+}
+
+function envAtlasCurveMetrics(curve) {
+ const tbl = envAtlasBezierTable(curve, 48);
+ const [p0, , p2] = curve;
+ const mid = envAtlasSampleTable(tbl, tbl.length * 0.5);
+ const start = tbl.pts[0], end = tbl.pts[tbl.pts.length - 1];
+ const chord = Math.hypot(p2[0] - p0[0], p2[1] - p0[1]) || 1;
+ // Perpendicular sagitta of curve midpoint from chord line.
+ const sagitta = Math.abs((p2[0] - p0[0]) * (mid.z - p0[1]) - (p2[1] - p0[1]) * (mid.x - p0[0])) / chord;
+ const startDeg = Math.atan2(start.tz, start.tx) * 180 / Math.PI;
+ const endDeg = Math.atan2(end.tz, end.tx) * 180 / Math.PI;
+ const bendDeg = Math.abs(Math.atan2(Math.sin((endDeg - startDeg) * Math.PI / 180), Math.cos((endDeg - startDeg) * Math.PI / 180))) * 180 / Math.PI;
+ return {
+  x: +mid.x.toFixed(3),
+  z: +mid.z.toFixed(3),
+  arcLength: +tbl.length.toFixed(3),
+  sagitta: +sagitta.toFixed(3),
+  angleDeg: +(Math.atan2(mid.tz, mid.tx) * 180 / Math.PI).toFixed(1),
+  bendDeg: +bendDeg.toFixed(1),
+  curved: sagitta >= 0.04 && bendDeg >= 4
+ };
+}
 
 const _resolvedAtlasInscriptionCache = new Map();
 
@@ -1191,28 +1266,43 @@ function resolveAct1AtlasInscriptions(envId) {
   _resolvedAtlasInscriptionCache.set(envId, empty);
   return empty;
  }
- const coords = AUTHORED_ATLAS_INSCRIPTION_OFFSETS[envId] || {};
+ const paths = AUTHORED_ATLAS_INSCRIPTION_PATHS[envId] || {};
  const out = [];
  const baseExtractions = (layout.extractions || []).filter(ex => ex.kind === 'hub' || ex.kind === 'return');
+
+ const pushCurved = (id, targetId, semanticRole, kind, text, fallbackX, fallbackZ) => {
+  const spec = paths[targetId];
+  const curve = spec?.curve || Object.freeze([
+   Object.freeze([fallbackX - 1.6, fallbackZ + 1.0]),
+   Object.freeze([fallbackX, fallbackZ + 1.25]),
+   Object.freeze([fallbackX + 1.6, fallbackZ + 1.0])
+  ]);
+  const m = envAtlasCurveMetrics(curve);
+  out.push(Object.freeze({
+   id, envId, targetId, semanticRole, kind, text,
+   curve,
+   x: m.x, z: m.z,
+   angleDeg: m.angleDeg,
+   arcLength: m.arcLength,
+   sagitta: m.sagitta,
+   bendDeg: m.bendDeg,
+   curved: m.curved
+  }));
+ };
 
  // 1. Starting/base location -> BASE CAMP; Exit/forward departure -> STAGING CAMP
  for (const ex of layout.extractions || []) {
   const isBase = ex.kind === 'hub' || ex.kind === 'return';
   const isStaging = ex.kind === 'forward' || ex.kind === 'act-departure';
   if (!isBase && !isStaging) continue;
-  const pos = coords[ex.id] || { x: ex.x, z: ex.z + 1.1 };
-  out.push(Object.freeze({
-   id: `atlas:${envId}:${ex.id}`,
-   envId,
-   targetId: ex.id,
-   semanticRole: isBase ? 'base-camp' : 'staging-camp',
-   kind: 'camp',
-   text: isBase ? 'BASE CAMP' : 'STAGING CAMP',
-   x: pos.x,
-   z: pos.z,
-   width: 3.45,
-   height: 0.66
-  }));
+  pushCurved(
+   `atlas:${envId}:${ex.id}`,
+   ex.id,
+   isBase ? 'base-camp' : 'staging-camp',
+   'camp',
+   isBase ? 'BASE CAMP' : 'STAGING CAMP',
+   ex.x, ex.z
+  );
  }
 
  // 2. Minor healing camp -> SUPPLY CAMP; distinct minor recruitment/hiring camp -> FORWARD CAMP
@@ -1221,19 +1311,14 @@ function resolveAct1AtlasInscriptions(envId) {
   const colocatedWithBase = camp.kind === 'military' && baseExtractions.some(ex => Math.hypot(ex.x - camp.x, ex.z - camp.z) <= 1.5);
   if (colocatedWithBase) continue;
   const isMedical = camp.kind === 'medical';
-  const pos = coords[camp.id] || { x: camp.x, z: camp.z + 1.1 };
-  out.push(Object.freeze({
-   id: `atlas:${envId}:${camp.id}`,
-   envId,
-   targetId: camp.id,
-   semanticRole: isMedical ? 'supply-camp' : 'forward-camp',
-   kind: 'camp',
-   text: isMedical ? 'SUPPLY CAMP' : 'FORWARD CAMP',
-   x: pos.x,
-   z: pos.z,
-   width: 3.45,
-   height: 0.66
-  }));
+  pushCurved(
+   `atlas:${envId}:${camp.id}`,
+   camp.id,
+   isMedical ? 'supply-camp' : 'forward-camp',
+   'camp',
+   isMedical ? 'SUPPLY CAMP' : 'FORWARD CAMP',
+   camp.x, camp.z
+  );
  }
 
  // 3. Actual capture objectives -> A, B, C, ... in authored objective order (never optional non-capture sites).
@@ -1241,7 +1326,10 @@ function resolveAct1AtlasInscriptions(envId) {
  for (const obj of layout.objectives || []) {
   const letter = ATLAS_CAPTURE_LETTERS[capIdx] || String(capIdx + 1);
   capIdx++;
-  const pos = coords[obj.id] || { x: obj.x + 0.75, z: obj.z + 1.15 };
+  const spec = paths[obj.id];
+  const x = Number.isFinite(spec?.x) ? spec.x : obj.x + 0.35;
+  const z = Number.isFinite(spec?.z) ? spec.z : obj.z + 1.25;
+  const angleDeg = Number.isFinite(spec?.angleDeg) ? spec.angleDeg : 0;
   out.push(Object.freeze({
    id: `atlas:${envId}:${obj.id}`,
    envId,
@@ -1249,11 +1337,27 @@ function resolveAct1AtlasInscriptions(envId) {
    semanticRole: 'capture-point',
    kind: 'capture',
    text: letter,
-   x: pos.x,
-   z: pos.z,
-   width: 1.18,
-   height: 1.18
+   curve: null,
+   x, z,
+   angleDeg,
+   arcLength: 0,
+   sagitta: 0,
+   bendDeg: 0,
+   curved: false
   }));
+ }
+
+ // 4. Actual treasure sites -> TREASURE (strictly kind === 'treasure' && !hidden; excludes clearance camps).
+ for (const site of layout.sites || []) {
+  if (site.kind !== 'treasure' || site.hidden === true) continue;
+  pushCurved(
+   `atlas:${envId}:${site.id}`,
+   site.id,
+   'treasure',
+   'treasure',
+   'TREASURE',
+   site.x, site.z
+  );
  }
 
  const frozen = Object.freeze(out);
@@ -1261,194 +1365,228 @@ function resolveAct1AtlasInscriptions(envId) {
  return frozen;
 }
 
-const ATLAS_BIOME_INK = Object.freeze({
- vale:  Object.freeze({ ink: '#29241b', halo: 'rgba(240, 232, 208, 0.36)', opacity: 0.78 }),
- heath: Object.freeze({ ink: '#1a2016', halo: 'rgba(228, 224, 200, 0.34)', opacity: 0.80 }),
- slate: Object.freeze({ ink: '#1b2126', halo: 'rgba(228, 230, 220, 0.34)', opacity: 0.78 })
-});
+// Exact Photoshop Overlay blend mode per color channel (B, S in [0, 1]).
+function envOverlayBlendChannel(base, ink) {
+ return base < 0.5 ? (2 * base * ink) : (1 - 2 * (1 - base) * (1 - ink));
+}
 
-function envBuildAtlasInscriptions(envData, spec, root) {
- if (typeof THREE === 'undefined' || typeof document === 'undefined' || typeof document.createElement !== 'function') return null;
+// Bake terrain-integrated curved cartographic inscriptions directly into the ENV painted
+// ground CanvasTexture via Photoshop Overlay substrate blending.
+// Produces 0 extra draw calls, 0 extra meshes, 0 extra GPU textures, fixed world-space
+// orientation (never flips with camera yaw), exact continuous terrain slope conformity,
+// and full participation in Three.js terrain slope lighting and directional cast shadows.
+function envBakeTerrainAtlasInscriptions(g, envData, spec, texels) {
+ if (!g || !envData?.id || typeof document === 'undefined' || typeof document.createElement !== 'function') return null;
  const records = resolveAct1AtlasInscriptions(envData.id);
  if (!records.length) return null;
- const w = envData.w, h = envData.h, rises = envData.rises || [];
- const style = ATLAS_BIOME_INK[spec?.palette] || ATLAS_BIOME_INK.vale;
 
- // 1. Bake all inscriptions for this battlefield into ONE shared 512x512 atlas CanvasTexture.
- const atlasW = 512, rows = Math.max(1, records.length);
- const rowH = 64, atlasH = Math.pow(2, Math.ceil(Math.log2(rows * rowH)));
- const canvas = document.createElement('canvas');
- canvas.width = atlasW;
- canvas.height = atlasH;
- const ctx = canvas.getContext('2d');
- ctx.clearRect(0, 0, atlasW, atlasH);
-
+ const bakeT0 = typeof performance !== 'undefined' ? performance.now() : 0;
+ const canvasW = g.canvas?.width || Math.round((envData.w || 41) * texels);
+ const canvasH = g.canvas?.height || Math.round((envData.h || 21) * texels);
+ const hasPixelAccess = typeof g.getImageData === 'function' && typeof g.putImageData === 'function';
+ const ss = 2; // 2x supersampled glyph mask for crisp anti-aliased curved serif strokes
  const serifStack = 'Georgia, "Palatino Linotype", "Book Antiqua", "Times New Roman", serif';
- const drawTracked = (text, cx, cy, letterSpacingPx) => {
-  if (!letterSpacingPx || text.length <= 1) {
-   ctx.strokeText(text, cx, cy);
-   ctx.fillText(text, cx, cy);
-   return;
-  }
-  const chars = [...text];
-  const widths = chars.map(ch => ctx.measureText(ch).width);
-  const totalW = widths.reduce((a, b) => a + b, 0) + letterSpacingPx * (chars.length - 1);
-  let x = cx - totalW * 0.5;
-  for (let i = 0; i < chars.length; i++) {
-   const cw = widths[i];
-   ctx.strokeText(chars[i], x + cw * 0.5, cy);
-   ctx.fillText(chars[i], x + cw * 0.5, cy);
-   x += cw + letterSpacingPx;
-  }
- };
+ const toCanvasX = tx => (tx + 0.5) * texels;
+ const toCanvasY = tz => (tz + 0.5) * texels;
 
- const uvRects = [];
- for (let i = 0; i < records.length; i++) {
-  const rec = records[i];
-  const y0 = i * rowH;
-  const cy = y0 + rowH * 0.54;
-  ctx.save();
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillStyle = style.ink;
-  ctx.strokeStyle = style.halo;
-  ctx.lineJoin = 'round';
-  if (rec.kind === 'capture') {
-   ctx.font = `700 46px ${serifStack}`;
-   ctx.lineWidth = 3.4;
-   drawTracked(rec.text, atlasW * 0.5, cy, 0);
-   // Subtle small square-ish crop around the single serif letter
-   uvRects.push({ u0: 0.34, u1: 0.66, v0: 1 - (y0 + rowH) / atlasH, v1: 1 - y0 / atlasH });
+ // Restrained pigment-dependent Overlay ink strength per biome.
+ const biomeBaseStrength = { vale: 0.60, heath: 0.54, slate: 0.58 }[spec?.palette] || 0.56;
+ const labelTelemetry = [];
+ let totalInkedPixels = 0;
+
+ for (const rec of records) {
+  const isCapture = rec.kind === 'capture';
+  const fontPx = isCapture
+   ? Math.max(22, Math.round(0.92 * texels * ss))
+   : Math.max(15, Math.round(0.45 * texels * ss));
+  const weight = isCapture ? 700 : 600;
+  const trackingPx = isCapture ? 0 : Math.round(0.08 * texels * ss);
+  const padPx = Math.ceil((isCapture ? 0.85 : 0.65) * texels);
+
+  // Compute tight pixel bounding box on mapCanvas.
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  let pxCurve = null;
+  let tbl = null;
+  if (rec.curve) {
+   pxCurve = rec.curve.map(([x, z]) => [toCanvasX(x), toCanvasY(z)]);
+   tbl = envAtlasBezierTable(pxCurve, 64);
+   for (const pt of tbl.pts) {
+    if (pt.x < minX) minX = pt.x;
+    if (pt.z < minY) minY = pt.z;
+    if (pt.x > maxX) maxX = pt.x;
+    if (pt.z > maxY) maxY = pt.z;
+   }
   } else {
-   ctx.font = `700 31px ${serifStack}`;
-   ctx.lineWidth = 2.8;
-   drawTracked(rec.text, atlasW * 0.5, cy, 3.2);
-   uvRects.push({ u0: 0.04, u1: 0.96, v0: 1 - (y0 + rowH) / atlasH, v1: 1 - y0 / atlasH });
+   const cx = toCanvasX(rec.x), cy = toCanvasY(rec.z);
+   minX = cx; maxX = cx; minY = cy; maxY = cy;
   }
-  ctx.restore();
- }
 
- const texture = new THREE.CanvasTexture(canvas);
- texture.colorSpace = THREE.SRGBColorSpace;
- texture.minFilter = THREE.LinearFilter;
- texture.magFilter = THREE.LinearFilter;
- texture.generateMipmaps = false;
- if (typeof renderer !== 'undefined' && renderer?.capabilities?.getMaxAnisotropy) {
-  texture.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy() || 1);
- }
- texture.needsUpdate = true;
+  const bx0 = clamp(Math.floor(minX - padPx), 0, Math.max(0, canvasW - 1));
+  const by0 = clamp(Math.floor(minY - padPx), 0, Math.max(0, canvasH - 1));
+  const bx1 = clamp(Math.ceil(maxX + padPx), bx0 + 1, canvasW);
+  const by1 = clamp(Math.ceil(maxY + padPx), by0 + 1, canvasH);
+  const bw = Math.max(1, bx1 - bx0);
+  const bh = Math.max(1, by1 - by0);
 
- // 2. Build merged slope-conforming subdivided quads (1 draw call for all inscriptions).
- // Pre-compute upright (default camera hemisphere) and 180-deg flipped UV geometry to stay
- // legible if camera rotates around, with zero continuous spinning or per-frame churn.
- const buildGeo = (flipped) => {
-  const yaw = ATLAS_DEFAULT_YAW + (flipped ? Math.PI : 0);
-  const rx = Math.cos(yaw), rz = -Math.sin(yaw); // screen-right in world XZ
-  const dx = Math.sin(yaw), dz = Math.cos(yaw);  // screen-down in world XZ
-  const segX = 6, segY = 2;
-  const positions = [], uvs = [], indices = [];
-  let baseVert = 0;
+  let proof = null;
+  if (hasPixelAccess) {
+   // 1. Rasterize supersampled glyph mask strictly along local curve tangent (or single-letter angle).
+   const maskCanvas = document.createElement('canvas');
+   maskCanvas.width = bw * ss;
+   maskCanvas.height = bh * ss;
+   const mCtx = maskCanvas.getContext('2d', { willReadFrequently: true });
+   if (mCtx) {
+    mCtx.clearRect(0, 0, maskCanvas.width, maskCanvas.height);
+    mCtx.font = `${weight} ${fontPx}px ${serifStack}`;
+    mCtx.fillStyle = '#ffffff';
+    mCtx.textAlign = 'center';
+    mCtx.textBaseline = 'middle';
 
-  for (let idx = 0; idx < records.length; idx++) {
-   const rec = records[idx];
-   const uv = uvRects[idx];
-   for (let j = 0; j <= segY; j++) {
-    const tv = j / segY; // 0 = top of text, 1 = bottom of text
-    const lz = (tv - 0.5) * rec.height;
-    const texV = uv.v1 + (uv.v0 - uv.v1) * tv;
-    for (let i = 0; i <= segX; i++) {
-     const tu = i / segX; // 0 = left, 1 = right
-     const lx = (tu - 0.5) * rec.width;
-     const texU = uv.u0 + (uv.u1 - uv.u0) * tu;
-     const tx = clamp(rec.x + rx * lx + dx * lz, 0, w - 1);
-     const tz = clamp(rec.z + rz * lx + dz * lz, 0, h - 1);
-     const sy = envSurfaceHeight(tx, tz, rises) + 0.025;
-     const [wx, , wz] = world(tx, 0, tz);
-     positions.push(wx, sy, wz);
-     uvs.push(texU, texV);
+    if (rec.curve && tbl) {
+     const chars = [...rec.text];
+     const adv = chars.map(ch => Math.max(4, mCtx.measureText(ch).width));
+     const totalW = adv.reduce((a, b) => a + b, 0) + trackingPx * Math.max(0, chars.length - 1);
+     const curveLenSS = tbl.length * ss;
+     // Fit smoothly along authored baseline without stretching glyphs.
+     const scaleSpan = totalW > curveLenSS * 0.96 ? (curveLenSS * 0.96) / Math.max(1, totalW) : 1;
+     let cursor = (curveLenSS - totalW * scaleSpan) * 0.5;
+     for (let i = 0; i < chars.length; i++) {
+      const ch = chars[i];
+      const wScaled = adv[i] * scaleSpan;
+      const sMid = (cursor + wScaled * 0.5) / ss;
+      if (ch !== ' ') {
+       const sample = envAtlasSampleTable(tbl, sMid);
+       const lx = (sample.x - bx0) * ss;
+       const ly = (sample.z - by0) * ss;
+       mCtx.save();
+       mCtx.translate(lx, ly);
+       mCtx.rotate(sample.angle);
+       mCtx.fillText(ch, 0, 0);
+       mCtx.restore();
+      }
+      cursor += (adv[i] + trackingPx) * scaleSpan;
+     }
+    } else {
+     const lx = (toCanvasX(rec.x) - bx0) * ss;
+     const ly = (toCanvasY(rec.z) - by0) * ss;
+     mCtx.save();
+     mCtx.translate(lx, ly);
+     mCtx.rotate((rec.angleDeg || 0) * Math.PI / 180);
+     mCtx.fillText(rec.text, 0, 0);
+     mCtx.restore();
+    }
+
+    // 2. Apply Photoshop Overlay pixel-by-pixel directly onto the underlying baked terrain pixels.
+    const maskData = typeof mCtx.getImageData === 'function' ? mCtx.getImageData(0, 0, bw * ss, bh * ss)?.data : null;
+    const dst = g.getImageData(bx0, by0, bw, bh);
+    const dd = dst?.data;
+    if (maskData && dd) {
+     const baseStrength = isCapture ? Math.min(0.62, biomeBaseStrength + 0.08) : biomeBaseStrength;
+     const maskStride = bw * ss * 4;
+     let inked = 0, bSumL = 0, aSumL = 0, bMinL = 1, bMaxL = 0, aMinL = 1, aMaxL = 0;
+
+     for (let py = 0; py < bh; py++) {
+      const my0 = py * ss;
+      for (let px = 0; px < bw; px++) {
+       const mx0 = px * ss;
+       // 2x2 box downsample alpha coverage from supersampled glyph mask.
+       const a00 = maskData[my0 * maskStride + mx0 * 4 + 3];
+       const a10 = maskData[my0 * maskStride + (mx0 + 1) * 4 + 3];
+       const a01 = maskData[(my0 + 1) * maskStride + mx0 * 4 + 3];
+       const a11 = maskData[(my0 + 1) * maskStride + (mx0 + 1) * 4 + 3];
+       const cov = (a00 + a10 + a01 + a11) / (4 * 255);
+       if (cov <= 0.004) continue;
+
+       const di = (py * bw + px) * 4;
+       const br = dd[di] / 255;
+       const bg = dd[di + 1] / 255;
+       const bb = dd[di + 2] / 255;
+       const luma = 0.2126 * br + 0.7152 * bg + 0.0722 * bb;
+
+       // Adaptive ink polarity: neutral dark Overlay ink on open terrain; soft light Overlay on very dark pockets.
+       const ink = luma < 0.24 ? 0.94 : 0.025;
+       // Balance perceived contrast across bright coastal sand and deeper Heath/Slate turf while keeping pure Overlay hue.
+       const lumaFactor = luma < 0.24 ? 0.85 : clamp(0.68 + (luma - 0.48) * 1.15, 0.54, 1.24);
+       const mixT = clamp(cov * baseStrength * lumaFactor, 0, 0.82);
+
+       const or = br + (envOverlayBlendChannel(br, ink) - br) * mixT;
+       const og = bg + (envOverlayBlendChannel(bg, ink) - bg) * mixT;
+       const ob = bb + (envOverlayBlendChannel(bb, ink) - bb) * mixT;
+
+       dd[di]     = clamp(Math.round(or * 255), 0, 255);
+       dd[di + 1] = clamp(Math.round(og * 255), 0, 255);
+       dd[di + 2] = clamp(Math.round(ob * 255), 0, 255);
+
+       if (cov >= 0.5) {
+        const outLuma = 0.2126 * or + 0.7152 * og + 0.0722 * ob;
+        inked++;
+        bSumL += luma; aSumL += outLuma;
+        if (luma < bMinL) bMinL = luma;
+        if (luma > bMaxL) bMaxL = luma;
+        if (outLuma < aMinL) aMinL = outLuma;
+        if (outLuma > aMaxL) aMaxL = outLuma;
+       }
+      }
+     }
+     g.putImageData(dst, bx0, by0);
+     totalInkedPixels += inked;
+     if (inked > 0) {
+      proof = {
+       inkedPixels: inked,
+       beforeMeanLuma: +(bSumL / inked).toFixed(4),
+       afterMeanLuma: +(aSumL / inked).toFixed(4),
+       deltaLuma: +((bSumL - aSumL) / inked).toFixed(4),
+       beforeLumaSpan: +(bMaxL - bMinL).toFixed(4),
+       afterLumaSpan: +(aMaxL - aMinL).toFixed(4)
+      };
+     }
     }
    }
-   const stride = segX + 1;
-   for (let j = 0; j < segY; j++) {
-    for (let i = 0; i < segX; i++) {
-     const a = baseVert + j * stride + i;
-     const b = a + 1;
-     const c = a + stride;
-     const d = c + 1;
-     indices.push(a, c, b, b, c, d);
-    }
-   }
-   baseVert += (segX + 1) * (segY + 1);
   }
-  const geo = new THREE.BufferGeometry();
-  geo.name = `ENV · atlas inscriptions (${flipped ? 'flipped' : 'upright'})`;
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-  geo.setIndex(indices);
-  geo.computeBoundingSphere();
-  return geo;
- };
 
- const geoUpright = buildGeo(false);
- const geoFlipped = buildGeo(true);
- const mat = new THREE.MeshBasicMaterial({
-  map: texture,
-  transparent: true,
-  opacity: style.opacity,
-  depthTest: true,
-  depthWrite: false,
-  side: THREE.DoubleSide,
-  toneMapped: false,
-  polygonOffset: true,
-  polygonOffsetFactor: -1,
-  polygonOffsetUnits: -2
- });
- mat.name = 'ENV · atlas ground ink';
+  labelTelemetry.push({
+   id: rec.id,
+   targetId: rec.targetId,
+   role: rec.semanticRole,
+   kind: rec.kind,
+   text: rec.text,
+   x: rec.x,
+   z: rec.z,
+   angleDeg: rec.angleDeg,
+   arcLength: rec.arcLength,
+   sagitta: rec.sagitta,
+   bendDeg: rec.bendDeg,
+   curved: rec.curved,
+   curve: rec.curve ? rec.curve.map(([x, z]) => [x, z]) : null,
+   pixelBounds: [bx0, by0, bw, bh],
+   substrateProof: proof
+  });
+ }
 
- const mesh = new THREE.Mesh(geoUpright, mat);
- mesh.name = 'ENV · atlas ground inscriptions';
- mesh.renderOrder = 6.1;
- mesh.frustumCulled = false;
- mesh.castShadow = false;
- mesh.receiveShadow = false;
- mesh.raycast = () => {}; // Pure presentation: never consumes pointer/touch picks.
- root.add(mesh);
-
- let isFlipped = false;
- const triCount = (geoUpright.index?.count || 0) / 3;
-
+ const atlasBakeMs = +((typeof performance !== 'undefined' ? performance.now() : 0) - bakeT0).toFixed(2);
  return {
   records,
-  mesh,
-  update() {
-   if (typeof cameraRig !== 'undefined' && Number.isFinite(cameraRig?.yaw)) {
-    const c = Math.cos(cameraRig.yaw - ATLAS_DEFAULT_YAW);
-    if (!isFlipped && c < -0.18) {
-     isFlipped = true;
-     mesh.geometry = geoFlipped;
-    } else if (isFlipped && c > 0.18) {
-     isFlipped = false;
-     mesh.geometry = geoUpright;
-    }
-   }
-  },
+  mode: 'terrain-overlay-baked',
+  atlasBakeMs,
+  totalInkedPixels,
+  update() {}, // Fixed world-space terrain ink: zero per-frame work and zero camera-yaw flip.
   stats() {
    return {
+    atlasMode: 'terrain-overlay-baked',
+    atlasBlendMode: 'overlay',
+    atlasCameraFlip: false,
+    atlasFlipped: false,
     atlasInscriptions: records.length,
-    atlasDraws: mesh.visible ? 1 : 0,
-    atlasTextures: 1,
-    atlasTris: Math.round(triCount),
-    atlasFlipped: isFlipped,
-    atlasLabels: records.map(r => ({ id: r.id, targetId: r.targetId, role: r.semanticRole, text: r.text, x: r.x, z: r.z }))
+    atlasDraws: 0,
+    atlasTextures: 0,
+    atlasTris: 0,
+    atlasBakeMs,
+    atlasInkedPixels: totalInkedPixels,
+    atlasLabels: labelTelemetry
    };
   },
-  dispose() {
-   root.remove(mesh);
-   geoUpright.dispose?.();
-   geoFlipped.dispose?.();
-   mat.dispose?.();
-   texture.dispose?.();
-  }
+  dispose() {} // Baked into terrain mapTex which envBuildPresentation already disposes.
  };
 }
+
 
