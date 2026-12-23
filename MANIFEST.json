@@ -1,0 +1,534 @@
+{
+  "schema": "veilwards.experimental-delivery/1",
+  "candidateId": "PROP-01-P02-C02",
+  "officialBuildId": "v4.49",
+  "status": "experimental-pending-owner-acceptance",
+  "sourceBranch": "experiment/prop-01-p02-c02-terrain-inscriptions",
+  "sourceCommit": "41737d09c162de035c202983f5b37f551ee1ae1b",
+  "sourceTree": "b67813ee47442bb12df5e4bf1cf7142e38473c3a",
+  "runtimeSrcTree": "23f3a098ce4afab754452be61c26df9e7d090cca",
+  "parentBranch": "experiment/prop-01-p02-c01-atlas-refinement",
+  "parentCommit": "1b647ba29bae12d11d274373c98ca78d3288352d",
+  "p02ParentCommit": "71ba289fa44cf386d5c264045620fc6dd44c1d89",
+  "destinationBaseCommit": "8925945657b25cea68ecfd46a680e502abafbe2c",
+  "deliveryBranch": "delivery/prop-01-p02-c02-experimental",
+  "compatibility": {
+    "officialBuildId": "v4.49",
+    "protocol": 438,
+    "wireVersion": 10,
+    "campaignProgVersion": 4,
+    "campaignRouteVersion": 1,
+    "propPlacementsTotal": 90,
+    "propPlacementsByNode": {
+      "beachhead": 21,
+      "wilderness_a": 21,
+      "wilderness_b": 24,
+      "eastern_front": 24
+    },
+    "solidPropFootprintsCount": 11,
+    "propPlacementsIdenticalToC01": true
+  },
+  "inscriptionArchitecture": {
+    "mode": "terrain-overlay-baked",
+    "blendMode": "photoshop-overlay-pixel-channel",
+    "cameraYawFlip": false,
+    "extraDrawCalls": 0,
+    "extraTriangles": 0,
+    "extraGpuTextures": 0,
+    "extraGeometries": 0,
+    "supersampling": "2x"
+  },
+  "semanticVocabulary": {
+    "beachhead": [
+      "BASE CAMP",
+      "STAGING CAMP",
+      "SUPPLY CAMP",
+      "A",
+      "TREASURE"
+    ],
+    "wilderness_a": [
+      "BASE CAMP",
+      "STAGING CAMP",
+      "SUPPLY CAMP",
+      "FORWARD CAMP",
+      "A",
+      "TREASURE"
+    ],
+    "wilderness_b": [
+      "BASE CAMP",
+      "STAGING CAMP",
+      "SUPPLY CAMP",
+      "FORWARD CAMP",
+      "A",
+      "TREASURE"
+    ],
+    "eastern_front": [
+      "BASE CAMP",
+      "STAGING CAMP",
+      "SUPPLY CAMP",
+      "FORWARD CAMP",
+      "A",
+      "B",
+      "TREASURE"
+    ],
+    "treasureSitesMapped": [
+      {
+        "node": "beachhead",
+        "siteId": "bh-cache",
+        "kind": "treasure",
+        "label": "TREASURE"
+      },
+      {
+        "node": "wilderness_a",
+        "siteId": "wla-hollow-stash",
+        "kind": "treasure",
+        "label": "TREASURE"
+      },
+      {
+        "node": "wilderness_b",
+        "siteId": "wlb-hollow-stash",
+        "kind": "treasure",
+        "label": "TREASURE"
+      },
+      {
+        "node": "eastern_front",
+        "siteId": "fo-armory",
+        "kind": "treasure",
+        "label": "TREASURE"
+      }
+    ],
+    "excludedOptionalSites": [
+      {
+        "node": "wilderness_a",
+        "siteId": "wla-raider-camp",
+        "kind": "clearance",
+        "reason": "Optional combat clearance camp, not a treasure site"
+      },
+      {
+        "node": "wilderness_b",
+        "siteId": "wlb-raider-camp",
+        "kind": "clearance",
+        "reason": "Optional combat clearance camp, not a treasure site"
+      }
+    ]
+  },
+  "artifacts": {
+    "soloHtml": {
+      "filename": "Veilwards_PROP-01-P02-C02_Solo.html",
+      "bytes": 2639949,
+      "sha256": "5bde9603ea4a731c64aaa171facdfb54b504d4d9386bf3d19eb049b88276eb4e",
+      "reproducibleCleanWorktree": true
+    },
+    "multiplayerZip": {
+      "filename": "Veilwards_PROP-01-P02-C02_Itch_Multiplayer.zip",
+      "bytes": 659117,
+      "sha256": "90558935f92cdf0afe76b464c20559cd39f89b72145e7b4d06fc9c60f1b2757e",
+      "reproducibleCleanWorktree": true
+    }
+  },
+  "benchmarksC01VsC02": {
+    "beachhead-low": {
+      "c01": {
+        "frameMs": {
+          "n": 28,
+          "mean": 272.59,
+          "median": 266.6,
+          "p95": 300.1,
+          "p99": 350,
+          "min": 166.6,
+          "max": 466.6
+        },
+        "calls": 139,
+        "triangles": 66045,
+        "geometries": 126,
+        "textures": 5,
+        "atlasDraws": 1,
+        "atlasTextures": 1,
+        "atlasTris": 96,
+        "atlasBakeMs": 0,
+        "bakeMs": 615
+      },
+      "c02": {
+        "frameMs": {
+          "n": 28,
+          "mean": 281.39,
+          "median": 266.7,
+          "p95": 300.1,
+          "p99": 312.5,
+          "min": 116.7,
+          "max": 566.5
+        },
+        "calls": 137,
+        "triangles": 65853,
+        "geometries": 125,
+        "textures": 4,
+        "atlasDraws": 0,
+        "atlasTextures": 0,
+        "atlasTris": 0,
+        "atlasBakeMs": 39.3,
+        "bakeMs": 657.6
+      },
+      "delta": {
+        "calls": -2,
+        "triangles": -192,
+        "geometries": -1,
+        "textures": -1,
+        "atlasDraws": -1,
+        "atlasTris": -96,
+        "medianFrameMs": 0.1,
+        "p95FrameMs": 0
+      }
+    },
+    "beachhead-medium": {
+      "c01": {
+        "frameMs": {
+          "n": 28,
+          "mean": 307.17,
+          "median": 300.1,
+          "p95": 333.3,
+          "p99": 333.3,
+          "min": 100,
+          "max": 500.1
+        },
+        "calls": 140,
+        "triangles": 115713,
+        "geometries": 90,
+        "textures": 5,
+        "atlasDraws": 1,
+        "atlasTextures": 1,
+        "atlasTris": 96,
+        "atlasBakeMs": 0,
+        "bakeMs": 383.7
+      },
+      "c02": {
+        "frameMs": {
+          "n": 28,
+          "mean": 301.91,
+          "median": 299.9,
+          "p95": 333.2,
+          "p99": 366.6,
+          "min": 270.4,
+          "max": 433.3
+        },
+        "calls": 138,
+        "triangles": 115521,
+        "geometries": 89,
+        "textures": 4,
+        "atlasDraws": 0,
+        "atlasTextures": 0,
+        "atlasTris": 0,
+        "atlasBakeMs": 36.5,
+        "bakeMs": 632.9
+      },
+      "delta": {
+        "calls": -2,
+        "triangles": -192,
+        "geometries": -1,
+        "textures": -1,
+        "atlasDraws": -1,
+        "atlasTris": -96,
+        "medianFrameMs": -0.2,
+        "p95FrameMs": -0.1
+      }
+    },
+    "beachhead-high": {
+      "c01": {
+        "frameMs": {
+          "n": 28,
+          "mean": 513.58,
+          "median": 500,
+          "p95": 566.7,
+          "p99": 583.4,
+          "min": 449.9,
+          "max": 614
+        },
+        "calls": 140,
+        "triangles": 220057,
+        "geometries": 124,
+        "textures": 5,
+        "atlasDraws": 1,
+        "atlasTextures": 1,
+        "atlasTris": 96,
+        "atlasBakeMs": 0,
+        "bakeMs": 355
+      },
+      "c02": {
+        "frameMs": {
+          "n": 28,
+          "mean": 485.34,
+          "median": 466.7,
+          "p95": 516.5,
+          "p99": 516.6,
+          "min": 433.3,
+          "max": 750
+        },
+        "calls": 138,
+        "triangles": 219865,
+        "geometries": 123,
+        "textures": 4,
+        "atlasDraws": 0,
+        "atlasTextures": 0,
+        "atlasTris": 0,
+        "atlasBakeMs": 34.6,
+        "bakeMs": 638
+      },
+      "delta": {
+        "calls": -2,
+        "triangles": -192,
+        "geometries": -1,
+        "textures": -1,
+        "atlasDraws": -1,
+        "atlasTris": -96,
+        "medianFrameMs": -33.3,
+        "p95FrameMs": -50.2
+      }
+    },
+    "beachhead-shadows-off": {
+      "c01": {
+        "frameMs": {
+          "n": 28,
+          "mean": 237,
+          "median": 233.3,
+          "p95": 250,
+          "p99": 252.9,
+          "min": 200,
+          "max": 483.3
+        },
+        "calls": 94,
+        "triangles": 63346,
+        "geometries": 90,
+        "textures": 5,
+        "atlasDraws": 1,
+        "atlasTextures": 1,
+        "atlasTris": 96,
+        "atlasBakeMs": 0,
+        "bakeMs": 601.8
+      },
+      "c02": {
+        "frameMs": {
+          "n": 28,
+          "mean": 225.51,
+          "median": 233.3,
+          "p95": 233.4,
+          "p99": 266.7,
+          "min": 50,
+          "max": 416.6
+        },
+        "calls": 92,
+        "triangles": 63154,
+        "geometries": 89,
+        "textures": 4,
+        "atlasDraws": 0,
+        "atlasTextures": 0,
+        "atlasTris": 0,
+        "atlasBakeMs": 49.1,
+        "bakeMs": 645.3
+      },
+      "delta": {
+        "calls": -2,
+        "triangles": -192,
+        "geometries": -1,
+        "textures": -1,
+        "atlasDraws": -1,
+        "atlasTris": -96,
+        "medianFrameMs": 0,
+        "p95FrameMs": -16.6
+      }
+    },
+    "wilderness-a": {
+      "c01": {
+        "frameMs": {
+          "n": 28,
+          "mean": 550.93,
+          "median": 533.3,
+          "p95": 616.7,
+          "p99": 633.3,
+          "min": 466.7,
+          "max": 666.7
+        },
+        "calls": 155,
+        "triangles": 354152,
+        "geometries": 91,
+        "textures": 10,
+        "atlasDraws": 1,
+        "atlasTextures": 1,
+        "atlasTris": 120,
+        "atlasBakeMs": 0,
+        "bakeMs": 80.9
+      },
+      "c02": {
+        "frameMs": {
+          "n": 28,
+          "mean": 483.16,
+          "median": 466.7,
+          "p95": 533.3,
+          "p99": 533.3,
+          "min": 450,
+          "max": 566.6
+        },
+        "calls": 153,
+        "triangles": 353912,
+        "geometries": 90,
+        "textures": 9,
+        "atlasDraws": 0,
+        "atlasTextures": 0,
+        "atlasTris": 0,
+        "atlasBakeMs": 28.7,
+        "bakeMs": 119.1
+      },
+      "delta": {
+        "calls": -2,
+        "triangles": -240,
+        "geometries": -1,
+        "textures": -1,
+        "atlasDraws": -1,
+        "atlasTris": -120,
+        "medianFrameMs": -66.6,
+        "p95FrameMs": -83.4
+      }
+    },
+    "wilderness-b": {
+      "c01": {
+        "frameMs": {
+          "n": 28,
+          "mean": 459.38,
+          "median": 450,
+          "p95": 499.9,
+          "p99": 599.9,
+          "min": 166.6,
+          "max": 766.7
+        },
+        "calls": 159,
+        "triangles": 252967,
+        "geometries": 125,
+        "textures": 11,
+        "atlasDraws": 1,
+        "atlasTextures": 1,
+        "atlasTris": 120,
+        "atlasBakeMs": 0,
+        "bakeMs": 74.9
+      },
+      "c02": {
+        "frameMs": {
+          "n": 28,
+          "mean": 446.64,
+          "median": 439.6,
+          "p95": 483.3,
+          "p99": 483.3,
+          "min": 383.3,
+          "max": 533.3
+        },
+        "calls": 157,
+        "triangles": 252727,
+        "geometries": 124,
+        "textures": 10,
+        "atlasDraws": 0,
+        "atlasTextures": 0,
+        "atlasTris": 0,
+        "atlasBakeMs": 48.7,
+        "bakeMs": 134.8
+      },
+      "delta": {
+        "calls": -2,
+        "triangles": -240,
+        "geometries": -1,
+        "textures": -1,
+        "atlasDraws": -1,
+        "atlasTris": -120,
+        "medianFrameMs": -10.4,
+        "p95FrameMs": -16.6
+      }
+    },
+    "eastern-front": {
+      "c01": {
+        "frameMs": {
+          "n": 28,
+          "mean": 391.63,
+          "median": 383.3,
+          "p95": 433.3,
+          "p99": 433.3,
+          "min": 350,
+          "max": 533.4
+        },
+        "calls": 157,
+        "triangles": 171940,
+        "geometries": 120,
+        "textures": 9,
+        "atlasDraws": 1,
+        "atlasTextures": 1,
+        "atlasTris": 144,
+        "atlasBakeMs": 0,
+        "bakeMs": 126.4
+      },
+      "c02": {
+        "frameMs": {
+          "n": 28,
+          "mean": 350.7,
+          "median": 349.9,
+          "p95": 383.3,
+          "p99": 400,
+          "min": 316.6,
+          "max": 466.7
+        },
+        "calls": 155,
+        "triangles": 171652,
+        "geometries": 119,
+        "textures": 8,
+        "atlasDraws": 0,
+        "atlasTextures": 0,
+        "atlasTris": 0,
+        "atlasBakeMs": 34.9,
+        "bakeMs": 143.6
+      },
+      "delta": {
+        "calls": -2,
+        "triangles": -288,
+        "geometries": -1,
+        "textures": -1,
+        "atlasDraws": -1,
+        "atlasTris": -144,
+        "medianFrameMs": -33.4,
+        "p95FrameMs": -50
+      }
+    }
+  },
+  "verification": {
+    "verifyPy": {
+      "regression": "1147/1147 PASS",
+      "benchmark": "32/32 PASS",
+      "batch1Numerical": "PASS"
+    },
+    "specializedNodeSuites": "100/100 PASS (all 18 suites including prop-01-p02-c02.test.mjs)",
+    "authoredBattlefieldValidator": "4/4 PASS (0 blocking)",
+    "trainingBrowserContainment": "7/7 PASS",
+    "c02BrowserSuite": "3/3 PASS (Browser 1 matched C01 vs C02 4-node/TREASURE/180-deg-static/mobile/GPU, Browser 2 WebRTC 2P, Browser 3 C01 vs C02 Benchmark)",
+    "supersededC01Assertion": "tests/prop-01-p02-c01.test.mjs 180-deg yaw-flip assertion replaced with fixed world-space no-flip stability + TREASURE check per PROP-01-P02-C02 Section 5",
+    "carriedForwardLegacyBrowserFailures": [
+      "tests/act1-c02-acceptance.browser.mjs",
+      "tests/silhouette-instancing.browser.mjs",
+      "tests/resource-lifecycle.browser.mjs"
+    ]
+  },
+  "evidenceFiles": [
+    "evidence/01_before_c01_beachhead_overview.png",
+    "evidence/02_after_c02_beachhead_overview.png",
+    "evidence/03_before_c01_beachhead_camps_closeup.png",
+    "evidence/04_after_c02_beachhead_camps_closeup.png",
+    "evidence/05_after_c02_beachhead_treasure_sloped.png",
+    "evidence/06_after_c02_beachhead_treasure_collected.png",
+    "evidence/07_after_c02_capture_a_check.png",
+    "evidence/08_after_c02_camera_rotated_180_static.png",
+    "evidence/09_before_c01_wilderness_a_forward_camp.png",
+    "evidence/10_after_c02_wilderness_a_forward_camp.png",
+    "evidence/11_after_c02_wilderness_a_treasure.png",
+    "evidence/12_before_c01_wilderness_b_slope.png",
+    "evidence/13_after_c02_wilderness_b_slope.png",
+    "evidence/14_before_c01_eastern_front_ab.png",
+    "evidence/15_after_c02_eastern_front_ab.png",
+    "evidence/16_after_c02_mobile_landscape.png",
+    "evidence/17_after_c02_webrtc_host_high.png",
+    "evidence/18_after_c02_webrtc_guest_low.png",
+    "evidence/browser_verification_report.json",
+    "evidence/validator_report.json"
+  ]
+}
