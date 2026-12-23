@@ -1752,14 +1752,102 @@ function pointControlObjectiveLabelText(o,site,ratio){
  return parts.join(' · ');
 }
 
-// ENV-INT-01-P03-C02: Emit depth-tested 3D ground rings, progress arcs, and world-anchored
-// label billboards into worldMarkerRenderer so opaque scenery & friendly figures occlude them.
+// PROP-01-P02-C01: Semantic visual state for Act I capture markers.
+// Returns { mode: 'inactive'|'capturing'|'contested'|'neutralizing'|'captured'|'optional-dormant'|'optional-active'|'optional-cleared',
+//           letter, ringColor, ringAlpha, fillColor, lineWidthScale, dashed, showProgress, progressColor, pillText, pillBorder, pillTextCol, pillBg, pillScale, pillOpacity }.
+function pointControlCaptureVisualState(o,site,ratio,letter,hovered=false){
+ const pct=Math.round(ratio*100);
+ const rem=site?(site.remainingDefenders??Math.max(0,(site.assignedEnemyIds?.length||0)-(site.defeatedEnemyIds?.length||0))):0;
+ if(!letter){
+  // Optional eliminate-only site (never labeled with a capture letter).
+  const isTreasure=(site?.kind||o.kind)==='treasure';
+  const cleared=!!(o.cleared||site?.cleared);
+  const active=!cleared&&site?.status==='active';
+  if(cleared){
+   return {
+    mode:'optional-cleared',letter:null,
+    ringColor:'#6b9f91',ringAlpha:.26,fillColor:'rgba(107, 159, 145, 0.02)',
+    lineWidthScale:1.4,dashed:true,showProgress:false,progressColor:null,
+    pillText:null
+   };
+  }
+  if(active){
+   const ring=isTreasure?'#e0bc63':'#e57a7e';
+   return {
+    mode:'optional-active',letter:null,
+    ringColor:ring,ringAlpha:.76,fillColor:isTreasure?'rgba(224, 188, 99, 0.08)':'rgba(229, 122, 126, 0.08)',
+    lineWidthScale:2.1,dashed:true,showProgress:false,progressColor:null,
+    pillText:rem>0?`${rem}F`:null,pillBorder:ring,pillTextCol:'#f6efe2',pillBg:'rgba(16, 30, 42, 0.86)',pillScale:.94,pillOpacity:.90
+   };
+  }
+  const ring=isTreasure?'#b59855':'#b56e70';
+  return {
+   mode:'optional-dormant',letter:null,
+   ringColor:ring,ringAlpha:.35,fillColor:isTreasure?'rgba(181, 152, 85, 0.025)':'rgba(181, 110, 112, 0.025)',
+   lineWidthScale:1.5,dashed:true,showProgress:false,progressColor:null,
+   pillText:hovered&&rem>0?`${rem}F`:null,pillBorder:ring,pillTextCol:'#e6dfd1',pillBg:'rgba(16, 30, 42, 0.82)',pillScale:.90,pillOpacity:.86
+  };
+ }
+
+ // Actual capture objective (A, B, C, ...).
+ // Check contested / reversing BEFORE captured so any contest or recapture immediately clears the captured confirmation pill.
+ const contested=!!o.contested;
+ const reversing=!contested&&o.enemyPowerEffective>0&&(ratio>0||o.owner==='friendly');
+ const capturing=!contested&&!reversing&&!o.cleared&&(o.friendlyPowerEffective>0||(ratio>0&&ratio<1));
+ const captured=!contested&&!reversing&&(o.cleared||(o.owner==='friendly'&&ratio>=1));
+
+ if(contested){
+  return {
+   mode:'contested',letter,
+   ringColor:'#ffd166',ringAlpha:.94,fillColor:'rgba(255, 209, 102, 0.12)',
+   lineWidthScale:2.7,dashed:true,showProgress:ratio>0,progressColor:'#ffd166',
+   pillText:`${letter} · CONTESTED ${pct}%`,pillBorder:'#ffd166',pillTextCol:'#ffe89e',pillBg:'rgba(22, 28, 38, 0.90)',pillScale:1.0,pillOpacity:.95
+  };
+ }
+ if(reversing){
+  return {
+   mode:'neutralizing',letter,
+   ringColor:'#f08074',ringAlpha:.90,fillColor:'rgba(240, 128, 116, 0.11)',
+   lineWidthScale:2.6,dashed:false,showProgress:ratio>0,progressColor:'#f08074',
+   pillText:`${letter} · −${pct}%`,pillBorder:'#f08074',pillTextCol:'#ffd0ca',pillBg:'rgba(24, 22, 32, 0.90)',pillScale:1.0,pillOpacity:.94
+  };
+ }
+ if(capturing){
+  return {
+   mode:'capturing',letter,
+   ringColor:'#6be8c4',ringAlpha:.88,fillColor:'rgba(107, 232, 196, 0.11)',
+   lineWidthScale:2.6,dashed:false,showProgress:ratio>0,progressColor:'#7cf5d4',
+   pillText:pct>0?`${letter} · ${pct}%`:(rem>0?`${letter} · ${rem}F`:`${letter} · 0%`),
+   pillBorder:'#6be8c4',pillTextCol:'#e6fff6',pillBg:'rgba(14, 30, 40, 0.90)',pillScale:1.0,pillOpacity:.94
+  };
+ }
+ if(captured){
+  return {
+   mode:'captured',letter,
+   ringColor:'#6ea898',ringAlpha:.36,fillColor:'rgba(110, 168, 152, 0.032)',
+   lineWidthScale:1.65,dashed:false,showProgress:false,progressColor:null,
+   pillText:`${letter} \u2713`,pillBorder:'#78cfa9',pillTextCol:'#c8f5e4',pillBg:'rgba(15, 32, 42, 0.88)',pillScale:.94,pillOpacity:.92
+  };
+ }
+ // Inactive / uncaptured: subdued ground ring, ground atlas letter owns identity, no permanent floating label.
+ const idleRing=o.owner==='enemy'?'#b86c6e':'#7c9aa3';
+ return {
+  mode:'inactive',letter,
+  ringColor:idleRing,ringAlpha:.40,fillColor:o.owner==='enemy'?'rgba(184, 108, 110, 0.035)':'rgba(124, 154, 163, 0.03)',
+  lineWidthScale:1.7,dashed:false,showProgress:false,progressColor:null,
+  pillText:hovered?(rem>0?`${letter} · ${rem}F`:`${letter} · Capture`):null,
+  pillBorder:idleRing,pillTextCol:'#f0e8da',pillBg:'rgba(16, 30, 42, 0.82)',pillScale:.92,pillOpacity:.86
+ };
+}
+
+// ENV-INT-01-P03-C02 + PROP-01-P02-C01: Emit depth-tested 3D ground rings, progress arcs, and
+// contextual world-anchored pills into worldMarkerRenderer so opaque scenery & friendly figures occlude them.
 function syncPointControlWorldMarkers3D(scale=1){
  const pc=state?.pointControl;
  if(!pc||!pc.objectives?.length)return;
+ const useAtlasMode=typeof isEnvPresentationActive==='function'&&isEnvPresentationActive()&&typeof campaignCaptureLetterForObjective==='function';
  for(const o of pc.objectives){
   const site=pointControlSiteForPoint(pc,o);
-  const pal=pointControlVisualPalette(o,site);
   const ratio=o.capacity>0?clamp(o.progress/o.capacity,0,1):0;
   const r=o.radius||pc.config?.captureRadius||3;
 
@@ -1767,10 +1855,30 @@ function syncPointControlWorldMarkers3D(scale=1){
   if(site&&!site.cleared&&site.status==='dormant'){
    const actR=Math.max(r,site.activationRadius||pc.config?.activationRadius||8.5);
    const sx=Number.isFinite(site.x)?site.x:o.x,sz=Number.isFinite(site.z)?site.z:o.z;
-   const actStyle=(site.kind||o.kind)==='treasure'?'rgba(224, 188, 99, 0.36)':'rgba(229, 107, 111, 0.34)';
-   pushWorldMarkerArc(sx,sz,actR,1.6*scale,actStyle,1,0,Math.PI*2,true,true);
+   const actStyle=useAtlasMode
+    ?((site.kind||o.kind)==='treasure'?'rgba(210, 178, 96, 0.26)':'rgba(212, 104, 108, 0.25)')
+    :((site.kind||o.kind)==='treasure'?'rgba(224, 188, 99, 0.36)':'rgba(229, 107, 111, 0.34)');
+   pushWorldMarkerArc(sx,sz,actR,(useAtlasMode?1.4:1.6)*scale,actStyle,1,0,Math.PI*2,true,true);
   }
 
+  if(useAtlasMode){
+   const letter=campaignCaptureLetterForObjective(o,pc);
+   const hovered=typeof hover!=='undefined'&&hover&&Number.isFinite(hover.x)&&Number.isFinite(hover.z)&&Math.hypot(hover.x-o.x,hover.z-o.z)<=Math.max(2.1,r*.72);
+   const vis=pointControlCaptureVisualState(o,site,ratio,letter,hovered);
+   pushWorldMarkerDisc(o.x,o.z,r,vis.fillColor,1);
+   pushWorldMarkerArc(o.x,o.z,r,vis.lineWidthScale*scale,vis.ringColor,vis.ringAlpha,0,Math.PI*2,!!vis.dashed,vis.mode==='inactive'||vis.mode==='captured'||vis.mode==='optional-dormant'||vis.mode==='optional-cleared');
+   if(vis.showProgress&&ratio>0){
+    const innerR=r*.90;
+    pushWorldMarkerArc(o.x,o.z,innerR,3.4*scale,vis.progressColor||'#7cf5d4',.96,-Math.PI/2,ratio*Math.PI*2,false,false);
+   }
+   if(vis.pillText){
+    const yOff=vis.mode==='captured'?1.92:(o.role==='mandatory'?2.12:1.78);
+    pushWorldMarkerLabel(o.x,yOff,o.z,vis.pillText,vis.pillBorder,vis.pillTextCol,vis.pillBg,scale*(vis.pillScale||1),vis.pillOpacity||.92,true);
+   }
+   continue;
+  }
+
+  const pal=pointControlVisualPalette(o,site);
   // 1. Ground ring fill & perimeter
   const ringAlpha=o.cleared?.48:o.contested?.95:.85;
   pushWorldMarkerDisc(o.x,o.z,r,pal.fill,1);
@@ -1797,12 +1905,16 @@ function drawPointControlOverlay(scale=1){
  if(!pc||!pc.objectives?.length||typeof fxCtx==='undefined')return;
  const pcSurfaceY=(x,z)=>typeof visibleHeight==='function'?visibleHeight(x,z):terrain(x,z);
  const use3DMarkers=typeof worldMarker3DReady==='function'&&worldMarker3DReady();
+ const useAtlasMode=typeof isEnvPresentationActive==='function'&&isEnvPresentationActive()&&typeof campaignCaptureLetterForObjective==='function';
  const segments=40;
  if(!use3DMarkers)for(const o of pc.objectives){
   const site=pointControlSiteForPoint(pc,o);
   const pal=pointControlVisualPalette(o,site);
   const ratio=o.capacity>0?clamp(o.progress/o.capacity,0,1):0;
   const r=o.radius||pc.config?.captureRadius||3;
+  const letter=useAtlasMode?campaignCaptureLetterForObjective(o,pc):null;
+  const hovered=useAtlasMode&&typeof hover!=='undefined'&&hover&&Number.isFinite(hover.x)&&Number.isFinite(hover.z)&&Math.hypot(hover.x-o.x,hover.z-o.z)<=Math.max(2.1,r*.72);
+  const vis=useAtlasMode?pointControlCaptureVisualState(o,site,ratio,letter,hovered):null;
 
   // 0. Site Clearance dormant activation perimeter (PC-15.1 presentation; 3D defenders render via drawPointControlDormantEnemies)
   if(site&&!site.cleared&&site.status==='dormant'){
@@ -1818,8 +1930,8 @@ function drawPointControlOverlay(scale=1){
     if(i===0)fxCtx.moveTo(pt.x,pt.y);else fxCtx.lineTo(pt.x,pt.y);
    }
    fxCtx.closePath();
-   fxCtx.strokeStyle=(site.kind||o.kind)==='treasure'?'rgba(224, 188, 99, 0.36)':'rgba(229, 107, 111, 0.34)';
-   fxCtx.lineWidth=1.5*scale;
+   fxCtx.strokeStyle=(site.kind||o.kind)==='treasure'?'rgba(224, 188, 99, 0.30)':'rgba(229, 107, 111, 0.28)';
+   fxCtx.lineWidth=1.45*scale;
    fxCtx.setLineDash([5*scale,6*scale]);
    fxCtx.stroke();
    fxCtx.restore();
@@ -1835,17 +1947,17 @@ function drawPointControlOverlay(scale=1){
    if(i===0)fxCtx.moveTo(pt.x,pt.y);else fxCtx.lineTo(pt.x,pt.y);
   }
   fxCtx.closePath();
-  fxCtx.fillStyle=pal.fill;
+  fxCtx.fillStyle=vis?vis.fillColor:pal.fill;
   fxCtx.fill();
-  fxCtx.strokeStyle=pal.ring;
-  fxCtx.lineWidth=(o.role==='mandatory'?2.8:2.1)*scale;
-  fxCtx.globalAlpha=o.cleared?.48:o.contested?.95:.85;
-  if(pal.dashed)fxCtx.setLineDash([7*scale,5*scale]);
+  fxCtx.strokeStyle=vis?vis.ringColor:pal.ring;
+  fxCtx.lineWidth=(vis?vis.lineWidthScale:(o.role==='mandatory'?2.8:2.1))*scale;
+  fxCtx.globalAlpha=vis?vis.ringAlpha:(o.cleared?.48:o.contested?.95:.85);
+  if(vis?vis.dashed:pal.dashed)fxCtx.setLineDash([7*scale,5*scale]);
   fxCtx.stroke();
   fxCtx.restore();
 
   // 2. Contextual progress arc whenever capturing, partially captured, or contested (skipped for eliminate-only sites)
-  const showProgress=!o.cleared&&o.captureEnabled!==false&&((ratio>0&&ratio<1)||o.contested||o.friendlyPowerEffective>0||o.enemyPowerEffective>0);
+  const showProgress=vis?vis.showProgress:(!o.cleared&&o.captureEnabled!==false&&((ratio>0&&ratio<1)||o.contested||o.friendlyPowerEffective>0||o.enemyPowerEffective>0));
   if(showProgress&&ratio>0){
    const arcSegs=Math.max(4,Math.round(segments*ratio));
    const innerR=r*.90;
@@ -1857,7 +1969,7 @@ function drawPointControlOverlay(scale=1){
     const pt=project(gx,pcSurfaceY(gx,gz)+.10,gz);
     if(i===0)fxCtx.moveTo(pt.x,pt.y);else fxCtx.lineTo(pt.x,pt.y);
    }
-   fxCtx.strokeStyle=o.contested?'#ffd166':'#7cf5d4';
+   fxCtx.strokeStyle=vis?(vis.progressColor||'#7cf5d4'):(o.contested?'#ffd166':'#7cf5d4');
    fxCtx.lineWidth=3.4*scale;
    fxCtx.lineCap='round';
    fxCtx.globalAlpha=.96;
@@ -1866,22 +1978,24 @@ function drawPointControlOverlay(scale=1){
   }
 
   // 3. Contextual label pill above pylon
-  const anchorY=pcSurfaceY(o.x,o.z)+(o.role==='mandatory'?2.15:1.78);
-  const at=project(o.x,anchorY,o.z);
-  const label=pointControlObjectiveLabelText(o,site,ratio);
-  fxCtx.save();
-  const font=Math.max(10,Math.round(11*scale));
-  fxCtx.font=`800 ${font}px system-ui, sans-serif`;
-  fxCtx.textAlign='center';fxCtx.textBaseline='middle';
-  const w=Math.ceil(fxCtx.measureText(label).width)+12,h=font+7;
-  fxCtx.globalAlpha=.92;
-  fxCtx.fillStyle='#102231';
-  fxCtx.strokeStyle=pal.ring;
-  fxCtx.lineWidth=1.5;
-  fxCtx.beginPath();fxCtx.roundRect(at.x-w/2,at.y-h/2,w,h,5);fxCtx.fill();fxCtx.stroke();
-  fxCtx.fillStyle=o.cleared?'#a8e6d8':o.contested?'#ffe596':'#f5ede0';
-  fxCtx.fillText(label,at.x,at.y+.3);
-  fxCtx.restore();
+  const label=vis?vis.pillText:pointControlObjectiveLabelText(o,site,ratio);
+  if(label){
+   const anchorY=pcSurfaceY(o.x,o.z)+(o.role==='mandatory'?2.15:1.78);
+   const at=project(o.x,anchorY,o.z);
+   fxCtx.save();
+   const font=Math.max(10,Math.round(11*scale*(vis?.pillScale||1)));
+   fxCtx.font=`800 ${font}px system-ui, sans-serif`;
+   fxCtx.textAlign='center';fxCtx.textBaseline='middle';
+   const w=Math.ceil(fxCtx.measureText(label).width)+12,h=font+7;
+   fxCtx.globalAlpha=vis?vis.pillOpacity:.92;
+   fxCtx.fillStyle=vis?vis.pillBg:'#102231';
+   fxCtx.strokeStyle=vis?vis.pillBorder:pal.ring;
+   fxCtx.lineWidth=1.5;
+   fxCtx.beginPath();fxCtx.roundRect(at.x-w/2,at.y-h/2,w,h,5);fxCtx.fill();fxCtx.stroke();
+   fxCtx.fillStyle=vis?vis.pillTextCol:(o.cleared?'#a8e6d8':o.contested?'#ffe596':'#f5ede0');
+   fxCtx.fillText(label,at.x,at.y+.3);
+   fxCtx.restore();
+  }
  }
 
  // 4. Off-screen viewport edge directional indicators for active enemies & uncaptured objectives

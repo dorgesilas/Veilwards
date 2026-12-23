@@ -294,7 +294,8 @@ test('PROP-01-P02: authored placement determinism, 4-node validator PASS, 5 appr
 
   // Quality-independent collision & deterministic Host/Guest placement parity
   assert.deepEqual(hostData, guestData, `Host (high) vs Guest (performance) mismatch on ${nodeId}`);
-  assert.ok(hostData.props.length >= 30 && hostData.props.length <= 45, `Expected restrained sparse count on ${nodeId}, got ${hostData.props.length}`);
+  // PROP-01-P02-C01 trimmed purely decorative passable clutter (31-37 -> 21-24 per node) while keeping all 11 solid props identical.
+  assert.ok(hostData.props.length >= 20 && hostData.props.length <= 45, `Expected restrained sparse count on ${nodeId}, got ${hostData.props.length}`);
   assert.ok(hostData.solidBoxes.length >= 2 && hostData.solidBoxes.length <= 4, `Expected 2-4 solid props on ${nodeId}, got ${hostData.solidBoxes.length}`);
 
   for (const p of hostData.props) {
@@ -389,10 +390,10 @@ test('PROP-01-P02: quality-tier decorative thinning preserves mustShow landmarks
  assert.equal(tierCheck.enemyOnlyHitCount, 0, 'Enemy-only presence must never fade props');
 });
 
-test('PROP-01-P02: preserves official v4.49, protocol 438, wire 10, Campaign prog 4 / route 1, and PROP-01-P02 build ID', () => {
+test('PROP-01-P02: preserves official v4.49, protocol 438, wire 10, Campaign prog 4 / route 1, and active experimental build ID', () => {
  const buildPy = readFileSync(join(ROOT, 'build.py'), 'utf8');
  assert.match(buildPy, /BUILD_ID\s*=\s*"v4\.49"/);
- assert.match(buildPy, /EXPERIMENTAL_BUILD_ID\s*=\s*"PROP-01-P02"/);
+ assert.match(buildPy, /EXPERIMENTAL_BUILD_ID\s*=\s*"PROP-01-P02-C01"/);
  const mp = readPart('06_multiplayer_transport_and_sync.part');
  assert.match(mp, /const PROTOCOL=438;/);
  assert.match(mp, /wireVersion:10|const WIRE_VERSION=10|v:10/);

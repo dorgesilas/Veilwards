@@ -6334,33 +6334,107 @@ function drawCampaignLabel(x,z,yOff,text,color,scale=1){
  fxCtx.restore();
 }
 
+function act1OwnSquadNear(x,z,rad,injuredOnly=false){
+ if(!state?.squads)return false;
+ for(const sq of state.squads){
+  if(!sq||!sq.alive||sq.retired||!owns(sq.id))continue;
+  if(Math.hypot(sq.x-x,sq.z-z)>rad)continue;
+  if(!injuredOnly)return true;
+  if(sq.hp<sq.maxHp||(sq.aliveCount!=null&&sq.size!=null&&sq.aliveCount<sq.size))return true;
+ }
+ return false;
+}
+
+function act1HoverNear(x,z,rad=2.1){
+ return typeof hover!=='undefined'&&hover&&Number.isFinite(hover.x)&&Number.isFinite(hover.z)&&Math.hypot(hover.x-x,hover.z-z)<=rad;
+}
+
+function act1ExtractionContextualTag(ex,st,locked,activeReady,near,hovered){
+ const isDeparture=ex.kind==='act-departure';
+ if(activeReady)return isDeparture?'\u2713 Act Exit Ready':'\u2713 Travel Ready';
+ if(near){
+  if(locked)return 'Locked · Clear Main';
+  if(ex.kind!=='hub'&&st?.reason){
+   const reasonMap={
+    'rally-all-armies':'Rally All Squads',
+    'in-combat':'In Combat',
+    'combat-cooldown':'Leaving Combat',
+    'objectives-incomplete':'Clear Main Objective',
+    'node-entry-cooldown':'Preparing Trail'
+   };
+   return reasonMap[st.reason]||'Rally to Travel';
+  }
+  return null;
+ }
+ if(hovered)return locked?`${ex.label} (Locked)`:ex.label;
+ return null;
+}
+
+function act1CampContextualTag(ctx,c,r,near,hovered){
+ if(c.kind==='medical'){
+  if(near)return act1OwnSquadNear(c.x,c.z,r,true)?'✚ Healing':'✚ Aid Ready';
+  if(hovered)return '✚ Supply & Healing';
+  return null;
+ }
+ const unlocked=!isCampaignNormalMode()||isCampaignMilitaryCampUnlocked(ctx.nodeId,net.slot);
+ if(near)return isCampaignNormalMode()?(unlocked?'⚔ Shop Ready':'⚔ Unlock Camp'):'⚔ Recruit Ready';
+ if(hovered)return isCampaignNormalMode()?(unlocked?'⚔ Shop & Recruit':'⚔ Unlock Camp'):'⚔ Recruitment';
+ return null;
+}
+
 function syncAct1CampaignWorldMarkers3D(scale=1){
  if(!act1Campaign?.active||!state?.campaignNodeId)return;
  const ctx=act1Campaign.nodeContexts.get(state.campaignNodeId);
  if(!ctx)return;
+ const useAtlasMode=typeof isEnvPresentationActive==='function'&&isEnvPresentationActive()&&typeof resolveAct1AtlasInscriptions==='function';
  const st=evaluateExtractionStatus(net.slot);
  const pushRing=(cx,cz,radius,color,strokeAlpha,fillAlpha,dashed=false)=>{
   if(fillAlpha>0)pushWorldMarkerDisc(cx,cz,radius,color,fillAlpha);
   pushWorldMarkerArc(cx,cz,radius,(dashed?1.45:2.0)*scale,color,strokeAlpha,0,Math.PI*2,dashed,dashed&&fillAlpha<=.03);
  };
- // Extraction inner + expanded rally rings + world-anchored label
+ const emittedExtractionAnchors=[];
+ // Extraction inner + expanded rally rings + contextual world-anchored label
  for(const ex of ctx.extractions){
   const isDeparture=ex.kind==='act-departure';
   const locked=isDeparture&&!act1Campaign.actComplete;
   const activeReady=st.ready&&st.extraction?.id===ex.id;
-  const col=locked?'#8a95a6':activeReady?'#6df2a7':isDeparture?'#f5d26b':'#6cd6f5';
-  pushRing(ex.x,ex.z,ACT1_CAMPAIGN_CONFIG.innerExtractionRadius,col,activeReady?.9:.72,.09,false);
-  pushRing(ex.x,ex.z,ACT1_CAMPAIGN_CONFIG.rallyExtractionRadius,col,activeReady?.65:.35,.02,true);
-  const tag=locked?`${ex.label} (LOCKED)`:activeReady?`✓ ${ex.label} · READY`:ex.label;
-  pushWorldMarkerLabel(ex.x,1.35,ex.z,tag,col,col,'rgba(12,18,28,0.82)',scale,.94,false);
+  if(useAtlasMode){
+   const near=act1OwnSquadNear(ex.x,ex.z,ACT1_CAMPAIGN_CONFIG.innerExtractionRadius+.9);
+   const hovered=act1HoverNear(ex.x,ex.z,2.2);
+   const col=locked?'#7e8896':activeReady?'#6df2a7':isDeparture?'#c8b272':'#6ea8bc';
+   pushRing(ex.x,ex.z,ACT1_CAMPAIGN_CONFIG.innerExtractionRadius,col,activeReady?.88:near?.62:.36,activeReady?.085:near?.05:.025,false);
+   pushRing(ex.x,ex.z,ACT1_CAMPAIGN_CONFIG.rallyExtractionRadius,col,activeReady?.52:near?.30:.16,0,true);
+   const tag=act1ExtractionContextualTag(ex,st,locked,activeReady,near,hovered);
+   if(tag){
+    const yOff=ex.kind==='hub'?2.35:1.45;
+    pushWorldMarkerLabel(ex.x,yOff,ex.z,tag,col,activeReady?'#c8f7dc':col,'rgba(12,18,28,0.88)',scale,.94,true);
+    emittedExtractionAnchors.push(ex);
+   }
+  }else{
+   const col=locked?'#8a95a6':activeReady?'#6df2a7':isDeparture?'#f5d26b':'#6cd6f5';
+   pushRing(ex.x,ex.z,ACT1_CAMPAIGN_CONFIG.innerExtractionRadius,col,activeReady?.9:.72,.09,false);
+   pushRing(ex.x,ex.z,ACT1_CAMPAIGN_CONFIG.rallyExtractionRadius,col,activeReady?.65:.35,.02,true);
+   const tag=locked?`${ex.label} (LOCKED)`:activeReady?`✓ ${ex.label} · READY`:ex.label;
+   pushWorldMarkerLabel(ex.x,1.35,ex.z,tag,col,col,'rgba(12,18,28,0.82)',scale,.94,false);
+  }
  }
- // Medical & Military camp rings + world-anchored labels
+ // Medical & Military camp rings + contextual world-anchored labels
  for(const c of ctx.camps){
-  const col=c.kind==='medical'?'#6be8a7':'#f0ba67';
   const r=c.kind==='medical'?ACT1_CAMPAIGN_CONFIG.medicalHealRadius:(isCampaignNormalMode()?ACT1_CAMPAIGN_CONFIG.physicalInteractRadius:ACT1_CAMPAIGN_CONFIG.campInteractRadius);
-  pushRing(c.x,c.z,r,col,.48,.05,true);
-  const milTag=isCampaignNormalMode()&&c.kind==='military'?(isCampaignMilitaryCampUnlocked(ctx.nodeId,net.slot)?`⚔ ${c.label} · Shop`:`⚔ ${c.label} (Unlock)`):`⚔ ${c.label}`;
-  pushWorldMarkerLabel(c.x,1.05,c.z,c.kind==='medical'?`✚ ${c.label}`:milTag,col,col,'rgba(12,18,28,0.82)',scale,.94,false);
+  if(useAtlasMode){
+   const col=c.kind==='medical'?'#6cc796':'#caa062';
+   const near=act1OwnSquadNear(c.x,c.z,r+.45);
+   const hovered=act1HoverNear(c.x,c.z,2.1);
+   pushRing(c.x,c.z,r,col,near?.66:.28,near?.055:.02,true);
+   const tag=act1CampContextualTag(ctx,c,r,near,hovered);
+   const sharesHubAnchor=emittedExtractionAnchors.some(ex=>Math.hypot(ex.x-c.x,ex.z-c.z)<=1.5);
+   if(tag&&!sharesHubAnchor)pushWorldMarkerLabel(c.x,1.18,c.z,tag,col,col,'rgba(12,18,28,0.86)',scale*.94,.92,true);
+  }else{
+   const col=c.kind==='medical'?'#6be8a7':'#f0ba67';
+   pushRing(c.x,c.z,r,col,.48,.05,true);
+   const milTag=isCampaignNormalMode()&&c.kind==='military'?(isCampaignMilitaryCampUnlocked(ctx.nodeId,net.slot)?`⚔ ${c.label} · Shop`:`⚔ ${c.label} (Unlock)`):`⚔ ${c.label}`;
+   pushWorldMarkerLabel(c.x,1.05,c.z,c.kind==='medical'?`✚ ${c.label}`:milTag,col,col,'rgba(12,18,28,0.82)',scale,.94,false);
+  }
  }
  // Active 20s Timed Reinforcement Recovery channels
  if(ctx.timedRecoveries?.size){
@@ -6389,6 +6463,7 @@ function drawAct1CampaignOverlay(scale=1){
  const ctx=act1Campaign.nodeContexts.get(state.campaignNodeId);
  if(!ctx)return;
  const use3DMarkers=typeof worldMarker3DReady==='function'&&worldMarker3DReady();
+ const useAtlasMode=typeof isEnvPresentationActive==='function'&&isEnvPresentationActive()&&typeof resolveAct1AtlasInscriptions==='function';
  if(!use3DMarkers){
   const st=evaluateExtractionStatus(net.slot);
   // Extraction inner + expanded rally rings
@@ -6396,19 +6471,38 @@ function drawAct1CampaignOverlay(scale=1){
    const isDeparture=ex.kind==='act-departure';
    const locked=isDeparture&&!act1Campaign.actComplete;
    const activeReady=st.ready&&st.extraction?.id===ex.id;
-   const col=locked?'#8a95a6':activeReady?'#6df2a7':isDeparture?'#f5d26b':'#6cd6f5';
-   drawCampaignGroundRing(ex.x,ex.z,ACT1_CAMPAIGN_CONFIG.innerExtractionRadius,col,activeReady?.9:.72,.09,false);
-   drawCampaignGroundRing(ex.x,ex.z,ACT1_CAMPAIGN_CONFIG.rallyExtractionRadius,col,activeReady?.65:.35,.02,true);
-   const tag=locked?`${ex.label} (LOCKED)`:activeReady?`✓ ${ex.label} · READY`:ex.label;
-   drawCampaignLabel(ex.x,ex.z,1.35,tag,col,scale);
+   if(useAtlasMode){
+    const near=act1OwnSquadNear(ex.x,ex.z,ACT1_CAMPAIGN_CONFIG.innerExtractionRadius+.9);
+    const hovered=act1HoverNear(ex.x,ex.z,2.2);
+    const col=locked?'#7e8896':activeReady?'#6df2a7':isDeparture?'#c8b272':'#6ea8bc';
+    drawCampaignGroundRing(ex.x,ex.z,ACT1_CAMPAIGN_CONFIG.innerExtractionRadius,col,activeReady?.88:near?.62:.36,activeReady?.085:near?.05:.025,false);
+    drawCampaignGroundRing(ex.x,ex.z,ACT1_CAMPAIGN_CONFIG.rallyExtractionRadius,col,activeReady?.52:near?.30:.16,0,true);
+    const tag=act1ExtractionContextualTag(ex,st,locked,activeReady,near,hovered);
+    if(tag)drawCampaignLabel(ex.x,ex.z,1.35,tag,col,scale);
+   }else{
+    const col=locked?'#8a95a6':activeReady?'#6df2a7':isDeparture?'#f5d26b':'#6cd6f5';
+    drawCampaignGroundRing(ex.x,ex.z,ACT1_CAMPAIGN_CONFIG.innerExtractionRadius,col,activeReady?.9:.72,.09,false);
+    drawCampaignGroundRing(ex.x,ex.z,ACT1_CAMPAIGN_CONFIG.rallyExtractionRadius,col,activeReady?.65:.35,.02,true);
+    const tag=locked?`${ex.label} (LOCKED)`:activeReady?`✓ ${ex.label} · READY`:ex.label;
+    drawCampaignLabel(ex.x,ex.z,1.35,tag,col,scale);
+   }
   }
   // Medical & Military camp rings
   for(const c of ctx.camps){
-   const col=c.kind==='medical'?'#6be8a7':'#f0ba67';
    const r=c.kind==='medical'?ACT1_CAMPAIGN_CONFIG.medicalHealRadius:(isCampaignNormalMode()?ACT1_CAMPAIGN_CONFIG.physicalInteractRadius:ACT1_CAMPAIGN_CONFIG.campInteractRadius);
-   drawCampaignGroundRing(c.x,c.z,r,col,.48,.05,true);
-   const milTag=isCampaignNormalMode()&&c.kind==='military'?(isCampaignMilitaryCampUnlocked(ctx.nodeId,net.slot)?`⚔ ${c.label} · Shop`:`⚔ ${c.label} (Unlock)`):`⚔ ${c.label}`;
-   drawCampaignLabel(c.x,c.z,1.05,c.kind==='medical'?`✚ ${c.label}`:milTag,col,scale);
+   if(useAtlasMode){
+    const col=c.kind==='medical'?'#6cc796':'#caa062';
+    const near=act1OwnSquadNear(c.x,c.z,r+.45);
+    const hovered=act1HoverNear(c.x,c.z,2.1);
+    drawCampaignGroundRing(c.x,c.z,r,col,near?.66:.28,near?.055:.02,true);
+    const tag=act1CampContextualTag(ctx,c,r,near,hovered);
+    if(tag)drawCampaignLabel(c.x,c.z,1.08,tag,col,scale);
+   }else{
+    const col=c.kind==='medical'?'#6be8a7':'#f0ba67';
+    drawCampaignGroundRing(c.x,c.z,r,col,.48,.05,true);
+    const milTag=isCampaignNormalMode()&&c.kind==='military'?(isCampaignMilitaryCampUnlocked(ctx.nodeId,net.slot)?`⚔ ${c.label} · Shop`:`⚔ ${c.label} (Unlock)`):`⚔ ${c.label}`;
+    drawCampaignLabel(c.x,c.z,1.05,c.kind==='medical'?`✚ ${c.label}`:milTag,col,scale);
+   }
   }
   // Active 20s Timed Reinforcement Recovery channels
   if(ctx.timedRecoveries?.size){
@@ -6565,7 +6659,7 @@ function renderCampaignTopHud(){
    hud.addEventListener?.(ev,stopEvt,{passive:ev==='touchstart'});
   }
  }
- const buildId=(typeof BENCHMARK_BUILD!=='undefined'&&BENCHMARK_BUILD?.buildId)?BENCHMARK_BUILD.buildId:'PROP-01-P02';
+ const buildId=(typeof BENCHMARK_BUILD!=='undefined'&&BENCHMARK_BUILD?.buildId)?BENCHMARK_BUILD.buildId:'PROP-01-P02-C01';
  const pc=state.pointControl;
  const isCrystal=!pc?.objectives?.length||pc.objectiveType==='crystal';
  const objSnap=isCrystal

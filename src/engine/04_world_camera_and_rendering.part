@@ -1737,6 +1737,9 @@ function envBuildPresentation(envData,spec){
  const propPresentation=typeof envBuildPropPresentation==='function'
   ?envBuildPropPresentation(envData,spec,root,occluders,{lod,shadows:!!shadowsEnabled,hiddenMatrix:ENV_HIDDEN_MATRIX,transformBox:envTransformBox})
   :null;
+ const atlasInscriptions=typeof envBuildAtlasInscriptions==='function'
+  ?envBuildAtlasInscriptions(envData,spec,root)
+  :null;
  scene.add(root);
  const buildMs=performance.now()-t0;
 
@@ -1747,6 +1750,7 @@ function envBuildPresentation(envData,spec){
   archGroup,archBatches,archFadeBatches,archRecords,archGeos,archMatShadow,archMatNoShadow,archFadeMatShadow,archFadeMatNoShadow,
   natureGroup,natureBatches,natureFadeBatches,natureRecords,natureLevels,natureMat,natureFadeMat,stoneMat,mapTex,
   props:propPresentation,
+  atlas:atlasInscriptions,
   lod,shadows:!!shadowsEnabled,buildMs,bakeMs,archModules,natureInstances,
   hasActivePropFade:false,
   activeFadeCounts:{cliffs:0,nature:0,arch:0,props:0,total:0},
@@ -1859,6 +1863,7 @@ function envBuildPresentation(envData,spec){
     propPresentation.update(nextLod,shOn);
     activeProps=propPresentation.activePropFades||0;
    }
+   if(atlasInscriptions)atlasInscriptions.update();
    this.activeFadeCounts.cliffs=activeCliffs;
    this.activeFadeCounts.nature=activeNature;
    this.activeFadeCounts.arch=activeArch;
@@ -1872,6 +1877,7 @@ function envBuildPresentation(envData,spec){
   },
   dispose(){
    if(propPresentation)propPresentation.dispose();
+   if(atlasInscriptions)atlasInscriptions.dispose();
    scene.remove(root);
    const geos=new Set(),mats=new Set([stoneMat,archMatShadow,archMatNoShadow,archFadeMatShadow,archFadeMatNoShadow,natureMat,natureFadeMat,groundMat]);
    for(const r of rocks)if(r.fade)mats.add(r.fade);
@@ -1937,6 +1943,7 @@ function envPresentationStats(){
  for(const fb of envPresentation.archFadeBatches?.values()||[])if(fb.mesh.visible&&fb.mesh.count>0)archFadeDraws++;
  for(const fb of envPresentation.natureFadeBatches?.values()||[])if(fb.mesh.visible&&fb.mesh.count>0)natureFadeDraws++;
  const propStats=envPresentation.props?.stats?envPresentation.props.stats():{propInstances:0,propVisible:0,propBatches:0,propDraws:0,propFadeDraws:0,propTris:0,activePropFades:0};
+ const atlasStats=envPresentation.atlas?.stats?envPresentation.atlas.stats():{atlasInscriptions:0,atlasDraws:0,atlasTextures:0,atlasTris:0,atlasFlipped:false,atlasLabels:[]};
  return {
   mounted:true,visible:envPresentation.group.visible,envId:envPresentation.envId,
   lod:envPresentation.lod,shadows:envPresentation.shadows,texels:envPresentation.texels,
@@ -1946,6 +1953,9 @@ function envPresentationStats(){
   natureInstances:envPresentation.natureInstances,natureDraws:envPresentation.natureBatches.size,natureFadeDraws,natureTris:Math.round(natureTris),
   propInstances:propStats.propInstances,propVisible:propStats.propVisible,propBatches:propStats.propBatches,
   propDraws:propStats.propDraws,propFadeDraws:propStats.propFadeDraws,propTris:propStats.propTris,
+  atlasInscriptions:atlasStats.atlasInscriptions,atlasDraws:atlasStats.atlasDraws,
+  atlasTextures:atlasStats.atlasTextures,atlasTris:atlasStats.atlasTris,
+  atlasFlipped:atlasStats.atlasFlipped,atlasLabels:atlasStats.atlasLabels,
   cliffGroups:envPresentation.rocks.length,hasShore:!!envPresentation.shoreMesh,
   occluderCount:envPresentation.occluders?.length||0,
   activeFades:{...(envPresentation.activeFadeCounts||{cliffs:0,nature:0,arch:0,props:0,total:0})},
@@ -4346,8 +4356,16 @@ function getWorldMarkerLabelTexture(text,borderColor,textColor,bgColor,fontPx,ro
  const pCtx=probeCanvas.getContext('2d');
  const weight=rounded?800:700;
  pCtx.font=`${weight} ${fontPx}px system-ui, sans-serif`;
- const textW=Math.ceil(pCtx.measureText(text).width);
- const cssW=textW+14,cssH=rounded?(fontPx+9):20;
+ const hasCheck=text.includes('\u2713');
+ const checkSize=Math.max(8,Math.round(fontPx*.86));
+ const tokens=hasCheck?text.split(/(\u2713)/).filter(Boolean):[text];
+ let textW=0;
+ const tokenWidths=tokens.map(tok=>{
+  const w=tok==='\u2713'?checkSize:pCtx.measureText(tok).width;
+  textW+=w;
+  return w;
+ });
+ const cssW=Math.ceil(textW)+14,cssH=rounded?(fontPx+9):20;
  const canvas=document.createElement('canvas');
  canvas.width=Math.max(4,Math.ceil(cssW*dpr));
  canvas.height=Math.max(4,Math.ceil(cssH*dpr));
@@ -4364,16 +4382,43 @@ function getWorldMarkerLabelTexture(text,borderColor,textColor,bgColor,fontPx,ro
   ctx.strokeRect(pad,pad,cssW-pad*2,cssH-pad*2);
  }
  ctx.font=`${weight} ${fontPx}px system-ui, sans-serif`;
- ctx.textAlign='center';ctx.textBaseline='middle';
+ ctx.textBaseline='middle';
  ctx.fillStyle=textColor;
- ctx.fillText(text,cssW*.5,cssH*.5+.3);
+ if(!hasCheck){
+  ctx.textAlign='center';
+  ctx.fillText(text,cssW*.5,cssH*.5+.3);
+ }else{
+  ctx.textAlign='left';
+  let curX=(cssW-textW)*.5;
+  const midY=cssH*.5+.2;
+  for(let i=0;i<tokens.length;i++){
+   const tok=tokens[i],tw=tokenWidths[i];
+   if(tok==='\u2713'){
+    const cx=curX+tw*.5,cy=midY,sz=checkSize;
+    ctx.save();
+    ctx.strokeStyle=textColor;
+    ctx.lineWidth=Math.max(1.75,sz*.19);
+    ctx.lineCap='round';
+    ctx.lineJoin='round';
+    ctx.beginPath();
+    ctx.moveTo(cx-sz*.36,cy+sz*.04);
+    ctx.lineTo(cx-sz*.06,cy+sz*.34);
+    ctx.lineTo(cx+sz*.40,cy-sz*.30);
+    ctx.stroke();
+    ctx.restore();
+   }else{
+    ctx.fillText(tok,curX,midY);
+   }
+   curX+=tw;
+  }
+ }
  const texture=new THREE.CanvasTexture(canvas);
  texture.colorSpace=THREE.SRGBColorSpace;
  texture.minFilter=THREE.LinearFilter;
  texture.magFilter=THREE.LinearFilter;
  texture.generateMipmaps=false;
  texture.needsUpdate=true;
- entry={texture,cssW,cssH};
+ entry={texture,cssW,cssH,vectorCheck:hasCheck};
  worldMarkerLabelCache.set(key,entry);
  return entry;
 }
@@ -4418,6 +4463,8 @@ function pushWorldMarkerLabel(x,yOff,z,text,borderColor,textColor,bgColor='#1022
  sprite.visible=true;
  wm.activeLabels++;
  wm.lastCounts.labels++;
+ if(!wm.activeLabelTexts)wm.activeLabelTexts=[];
+ wm.activeLabelTexts.push(text);
 }
 function syncBattlefieldWorldMarkers(){
  const wm=ensureWorldMarkerRenderer();
@@ -4425,6 +4472,7 @@ function syncBattlefieldWorldMarkers(){
  wm.base.count=0;
  wm.bright.count=0;
  wm.activeLabels=0;
+ wm.activeLabelTexts=[];
  wm.lastCounts.rings=0;
  wm.lastCounts.arcs=0;
  wm.lastCounts.labels=0;
@@ -4451,6 +4499,7 @@ function worldMarkerRendererStats(){
   baseDepthTest:wm.base.material.depthTest,baseDepthWrite:wm.base.material.depthWrite,baseRenderOrder:wm.base.mesh.renderOrder,
   brightDepthTest:wm.bright.material.depthTest,brightDepthWrite:wm.bright.material.depthWrite,brightRenderOrder:wm.bright.mesh.renderOrder,
   activeLabels:wm.activeLabels,pooledLabels:wm.labelPool.length,cachedLabelTextures:worldMarkerLabelCache.size,
+  activeLabelTexts:[...(wm.activeLabelTexts||[])],
   labelDepthTest:firstLabel?firstLabel.material.depthTest:true,
   labelDepthWrite:firstLabel?firstLabel.material.depthWrite:false,
   labelRenderOrder:firstLabel?firstLabel.renderOrder:9,

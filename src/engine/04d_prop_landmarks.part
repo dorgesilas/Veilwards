@@ -112,40 +112,34 @@ function _propEmitRecipe(envId, landmarkId, composition, siteId, label, ax, az, 
 }
 
 const PROP_COMPOSITION_RECIPES = Object.freeze({
- // 1. Military Camp: small command tent, military standard, sparse supply pieces (no continuous perimeter).
+ // 1. Military Camp (C01 refined): command tent, military standard, campfire, and restrained supply accent.
  'military-camp': (envId, cfg) => _propEmitRecipe(
   envId, cfg.landmarkId, 'military-camp', cfg.siteId, cfg.label,
   cfg.x, cfg.z, cfg.yaw || 0,
   [
    { slot: 'command-tent', assetId: 'tent-large', lx: 0, lz: 0, yaw: 0 },
    { slot: 'standard', assetId: 'banner', lx: 1.28, lz: 0.62, yaw: 18, accentMode: ENV_PROP_ACCENT.FRIENDLY },
-   { slot: 'crate-a', assetId: 'crate', lx: -1.16, lz: 0.25, yaw: 14, minTier: 'low' },
-   { slot: 'barrel-a', assetId: 'barrel', lx: -1.48, lz: -0.22, yaw: 0, minTier: 'medium' },
    ...(cfg.withFire !== false ? [{ slot: 'fire', assetId: 'campfire', lx: 1.38, lz: -0.35, yaw: 0, minTier: 'low' }] : []),
-   ...(cfg.withPot ? [{ slot: 'pot', assetId: 'cooking-pot', lx: 1.78, lz: -0.78, yaw: 30, minTier: 'medium' }] : []),
-   ...(cfg.withRack ? [{ slot: 'rack', assetId: 'weapon-rack', lx: -1.15, lz: -0.78, yaw: 165, minTier: 'high' }] : []),
-   ...(cfg.withCart ? [{ slot: 'cart', assetId: 'cart', lx: 1.42, lz: -1.18, yaw: -35, minTier: 'medium' }] : []),
-   ...(cfg.withSack ? [{ slot: 'sack', assetId: 'sack', lx: -1.12, lz: 0.72, yaw: 25, minTier: 'high' }] : [])
+   { slot: 'crate-a', assetId: 'crate', lx: -1.16, lz: 0.25, yaw: 14, minTier: 'medium' },
+   ...(cfg.withCart ? [{ slot: 'cart', assetId: 'cart', lx: 1.42, lz: -1.18, yaw: -35, minTier: 'high' }] : [{ slot: 'barrel-a', assetId: 'barrel', lx: -1.48, lz: -0.22, yaw: 0, minTier: 'high' }])
   ],
   { palette: cfg.palette || null }
  ),
 
- // 2. Medical Camp: reused expedition tent with restrained aid accent, medical standard, small treatment supplies.
+ // 2. Medical Camp (C01 refined): softened aid tent, unmistakable medical standard, and minimal treatment detail.
  'medical-camp': (envId, cfg) => _propEmitRecipe(
   envId, cfg.landmarkId, 'medical-camp', cfg.siteId, cfg.label,
   cfg.x, cfg.z, cfg.yaw || 0,
   [
    { slot: 'aid-tent', assetId: 'tent-small', lx: 0, lz: 0, yaw: 0, accentMode: ENV_PROP_ACCENT.MEDICAL },
    { slot: 'aid-marker', assetId: 'medical-station', lx: 1.06, lz: 0.56, yaw: -14 },
-   { slot: 'bedroll', assetId: 'bedroll', lx: -0.96, lz: 0.54, yaw: 82, minTier: 'low' },
-   { slot: 'bench', assetId: 'bench', lx: 1.02, lz: -0.36, yaw: 88, minTier: 'medium' },
-   { slot: 'crate', assetId: 'crate', lx: -0.98, lz: -0.24, yaw: 22, minTier: 'medium' },
-   { slot: 'sack', assetId: 'sack', lx: -0.96, lz: -0.68, yaw: 10, minTier: 'high' }
+   { slot: 'bedroll', assetId: 'bedroll', lx: -0.96, lz: 0.54, yaw: 82, minTier: 'medium' },
+   { slot: 'crate', assetId: 'crate', lx: -0.98, lz: -0.24, yaw: 22, minTier: 'high' }
   ],
   { palette: cfg.palette || null }
  ),
 
- // 3. Capture Point: simple territorial flag at objective center + modest exterior passable dressing (no defensive ring).
+ // 3. Capture Point (C01 refined): territorial capture standard + single restrained exterior supply crate at high tier.
  'capture-point': (envId, cfg) => _propEmitRecipe(
   envId, cfg.landmarkId, 'capture-point', cfg.siteId, cfg.label,
   cfg.x, cfg.z, cfg.yaw || 0,
@@ -154,13 +148,12 @@ const PROP_COMPOSITION_RECIPES = Object.freeze({
     slot: 'flag', assetId: 'capture-standard', lx: 0, lz: 0, yaw: 0,
     accentMode: ENV_PROP_ACCENT.HOSTILE, dynamicKind: 'capture-objective', dynamicTargetId: cfg.siteId
    },
-   { slot: 'supply-crate', assetId: 'crate', lx: 0.62, lz: -0.54, yaw: 28, minTier: 'medium' },
-   { slot: 'supply-sack', assetId: 'sack', lx: 0.96, lz: -0.34, yaw: 12, minTier: 'high' }
+   { slot: 'supply-crate', assetId: 'crate', lx: 0.62, lz: -0.54, yaw: 28, minTier: 'high' }
   ],
   { palette: cfg.palette || null }
  ),
 
- // 4. Extraction Point: distinct expedition signal beacon + small passable supply cache (no portal).
+ // 4. Extraction Point (C01 refined): distinct expedition signal beacon + compact passable supply cache.
  'extraction-point': (envId, cfg) => _propEmitRecipe(
   envId, cfg.landmarkId, 'extraction-point', cfg.siteId, cfg.label,
   cfg.x, cfg.z, cfg.yaw || 0,
@@ -169,52 +162,44 @@ const PROP_COMPOSITION_RECIPES = Object.freeze({
     slot: 'beacon', assetId: 'extraction-beacon', lx: 0, lz: 0, yaw: 0,
     dynamicKind: 'extraction-point', dynamicTargetId: cfg.siteId
    },
-   { slot: 'cache-crate', assetId: 'crate', lx: -0.64, lz: -0.18, yaw: 18, minTier: 'low' },
-   { slot: 'cache-sack', assetId: 'sack', lx: -0.52, lz: 0.28, yaw: -15, minTier: 'medium' },
-   ...(cfg.withBarrel ? [{ slot: 'cache-barrel', assetId: 'barrel', lx: -0.98, lz: 0.08, yaw: 0, minTier: 'high' }] : [])
+   { slot: 'cache-crate', assetId: 'crate', lx: -0.64, lz: -0.18, yaw: 18, minTier: 'medium' },
+   ...(cfg.withBarrel ? [{ slot: 'cache-sack', assetId: 'sack', lx: -0.52, lz: 0.28, yaw: -15, minTier: 'high' }] : [])
   ],
   { palette: cfg.palette || null }
  ),
 
- // 5. Observation Post: pairs an existing accepted ENV watchtower with guard-shelter + minimal supplies.
+ // 5. Observation Post (C01 refined): pairs existing accepted ENV watchtower with guard-shelter + restrained supplies.
  'observation-post': (envId, cfg) => _propEmitRecipe(
   envId, cfg.landmarkId, 'observation-post', cfg.siteId, cfg.label,
   cfg.x, cfg.z, cfg.yaw || 0,
   [
    { slot: 'shelter', assetId: 'guard-shelter', lx: 0, lz: 0, yaw: 0 },
-   { slot: 'bench', assetId: 'bench', lx: 0.72, lz: 0.68, yaw: -12, minTier: 'low' },
-   { slot: 'barrel', assetId: 'barrel', lx: -0.78, lz: -0.18, yaw: 0, minTier: 'medium' },
-   { slot: 'crate', assetId: 'crate', lx: -0.72, lz: 0.32, yaw: 24, minTier: 'high' },
-   ...(cfg.withFire ? [{ slot: 'fire', assetId: 'campfire', lx: 0.92, lz: -0.35, yaw: 0, minTier: 'medium' }] : []),
-   ...(cfg.withRack ? [{ slot: 'rack', assetId: 'weapon-rack', lx: 0.05, lz: 0.78, yaw: 0, minTier: 'high' }] : [])
+   { slot: 'bench', assetId: 'bench', lx: 0.72, lz: 0.68, yaw: -12, minTier: 'medium' },
+   { slot: 'barrel', assetId: 'barrel', lx: -0.78, lz: -0.18, yaw: 0, minTier: 'high' }
   ],
   { palette: cfg.palette || null }
  ),
 
- // Non-capture optional site dressing: Raider Camp (passable camp clutter, NO capture flag).
+ // Non-capture optional site dressing: Raider Camp (passable camp cue, NO capture flag).
  'raider-camp-dressing': (envId, cfg) => _propEmitRecipe(
   envId, cfg.landmarkId, 'raider-camp-dressing', cfg.siteId, cfg.label,
   cfg.x, cfg.z, cfg.yaw || 0,
   [
    { slot: 'fire', assetId: 'campfire', lx: 0, lz: 0, yaw: 0, minTier: 'low' },
-   { slot: 'bedroll', assetId: 'bedroll', lx: 0.86, lz: 0.12, yaw: 72, minTier: 'low' },
-   { slot: 'rack', assetId: 'weapon-rack', lx: -0.82, lz: 0.16, yaw: -18, accentMode: ENV_PROP_ACCENT.HOSTILE, minTier: 'medium' },
-   { slot: 'crate', assetId: 'crate', lx: 0.45, lz: -0.58, yaw: 22, minTier: 'medium' },
-   { slot: 'pot', assetId: 'cooking-pot', lx: -0.42, lz: -0.46, yaw: 0, minTier: 'high' }
+   { slot: 'bedroll', assetId: 'bedroll', lx: 0.86, lz: 0.12, yaw: 72, minTier: 'medium' },
+   { slot: 'rack', assetId: 'weapon-rack', lx: -0.82, lz: 0.16, yaw: -18, accentMode: ENV_PROP_ACCENT.HOSTILE, minTier: 'medium' }
   ],
   { palette: cfg.palette || null }
  ),
 
- // Non-capture optional site dressing: Treasure / Armory cache (passable chest + modest supplies, NO capture flag).
+ // Non-capture optional site dressing: Treasure / Armory cache (passable chest + restrained crate, NO capture flag).
  'treasure-site-dressing': (envId, cfg) => _propEmitRecipe(
   envId, cfg.landmarkId, 'treasure-site-dressing', cfg.siteId, cfg.label,
   cfg.x, cfg.z, cfg.yaw || 0,
   [
    { slot: 'chest', assetId: 'treasure-chest', lx: 0, lz: 0, yaw: 0, dynamicKind: 'treasure-site', dynamicTargetId: cfg.siteId },
-   { slot: 'crate', assetId: 'crate', lx: -0.58, lz: -0.28, yaw: 18, minTier: 'low' },
-   { slot: 'sack', assetId: 'sack', lx: 0.56, lz: -0.22, yaw: -20, minTier: 'medium' },
-   ...(cfg.withRack ? [{ slot: 'rack', assetId: 'weapon-rack', lx: 0.04, lz: -0.68, yaw: 0, minTier: 'medium' }] : []),
-   ...(cfg.withBarrel ? [{ slot: 'barrel', assetId: 'barrel', lx: -0.84, lz: 0.22, yaw: 0, minTier: 'high' }] : [])
+   { slot: 'crate', assetId: 'crate', lx: -0.58, lz: -0.28, yaw: 18, minTier: 'medium' },
+   ...(cfg.withRack ? [{ slot: 'rack', assetId: 'weapon-rack', lx: 0.04, lz: -0.68, yaw: 0, minTier: 'high' }] : [])
   ],
   { palette: cfg.palette || null }
  )
@@ -626,22 +611,29 @@ function envBuildPropPresentation(envData, spec, root, occluders, helpers) {
  const propGroup = new THREE.Group();
  propGroup.name = 'ENV · contextual props';
 
- // Build shared 3x24 palette uniform array matching donor veilwards.prop/1 palettes.
+ // PROP-01-P02-C01: Soften camp/tent canvas, reduce beam-vs-canvas contrast, and harmonize
+ // accessories with each biome's softer ENV palette while keeping signal/aid cues legible.
+ const C01_PALETTE_SOFTEN = {
+  vale:  { 4: '7f6c5c', 5: '947a60', 11: 'd2cab0', 12: 'bfb08f', 13: '9f5e4b', 17: '8c7457', 18: '4a473f', 21: '9e8565' },
+  slate: { 4: '6e6358', 5: '87745e', 11: 'c6c4b5', 12: 'aba897', 13: '4b6e80', 17: '807360', 18: '434646', 21: '917f67' },
+  heath: { 4: '766856', 5: '8e785c', 11: 'ccc8ae', 12: 'b1aa8b', 13: '5c7256', 17: '867458', 18: '45473e', 21: '948163' }
+ };
  const tones = [];
  for (const palName of ENV_PROP_PALETTE_ORDER) {
   const arr = ENV_PROP_ASSETS.palettes[palName] || ENV_PROP_ASSETS.palettes.vale;
+  const ov = C01_PALETTE_SOFTEN[palName] || {};
   for (let i = 0; i < 24; i++) {
-   tones.push(new THREE.Color('#' + (arr[i] || '888888')));
+   tones.push(new THREE.Color('#' + (ov[i] || arr[i] || '888888')));
   }
  }
  const accents = [
-  new THREE.Color('#b55138'), // 0 default fallback
-  new THREE.Color('#56c8e8'), // 1 friendly capture / allied standard
-  new THREE.Color('#d6545e'), // 2 hostile enemy / raider accent
-  new THREE.Color('#e6bd5c'), // 3 contested / neutral capture amber
-  new THREE.Color('#b54540'), // 4 medical aid tent strap accent
-  new THREE.Color('#6df2a7'), // 5 extraction signal ready
-  new THREE.Color('#f5d26b'), // 6 extraction departure gold
+  new THREE.Color('#9f5e4b'), // 0 default fallback (softened)
+  new THREE.Color('#58a9c4'), // 1 friendly capture / allied standard (harmonized cyan-slate)
+  new THREE.Color('#c45c62'), // 2 hostile enemy / raider accent
+  new THREE.Color('#d9b25a'), // 3 contested / neutral capture amber
+  new THREE.Color('#9e5850'), // 4 medical aid tent strap accent (muted brick-rose)
+  new THREE.Color('#66d99a'), // 5 extraction signal ready
+  new THREE.Color('#e6c465'), // 6 extraction departure gold
   new THREE.Color('#7a828f')  // 7 extraction locked
  ];
  const uniforms = {
@@ -1117,3 +1109,346 @@ function envBuildPropPresentation(envData, spec, root, occluders, helpers) {
  };
  return stateObj;
 }
+
+// ============================================================================
+// PROP-01-P02-C01: Subdued Medieval Atlas Ground Inscriptions
+// - Derives capture letters (A..F) strictly from each node's actual authored
+//   capture objectives (excluding eliminate-only optional sites).
+// - Maps semantic camp/extraction roles to approved atlas vocabulary:
+//   BASE CAMP, STAGING CAMP, SUPPLY CAMP, FORWARD CAMP.
+// - Renders all inscriptions for the active battlefield using ONE cached
+//   CanvasTexture atlas + ONE merged slope-conforming mesh (1 draw call).
+// ============================================================================
+
+const ATLAS_CAPTURE_LETTERS = Object.freeze(['A', 'B', 'C', 'D', 'E', 'F']);
+const ATLAS_DEFAULT_YAW = Math.atan2(16, 20);
+
+function isPointControlActualCaptureObjective(o, pc = null) {
+ if (!o || o.captureEnabled === false) return false;
+ const sites = pc?.sites || (typeof state !== 'undefined' ? state?.pointControl?.sites : null);
+ const site = Array.isArray(sites) ? sites.find(s => s.objectiveId === o.id || s.id === o.id) : null;
+ if (site && site.completionMode === 'eliminate-only') return false;
+ return true;
+}
+
+// Stable per-node capture letter mapping (A..F) derived from authored objective ordering.
+// Returns null for non-capture optional sites (caches, raider camps, armory).
+function campaignCaptureLetterForObjective(o, pc = null) {
+ const ctrl = pc || (typeof state !== 'undefined' ? state?.pointControl : null);
+ if (!o || !ctrl?.objectives?.length) return null;
+ if (!isPointControlActualCaptureObjective(o, ctrl)) return null;
+ let idx = 0;
+ for (const item of ctrl.objectives) {
+  if (!isPointControlActualCaptureObjective(item, ctrl)) continue;
+  if (item.id === o.id) return ATLAS_CAPTURE_LETTERS[idx] || String(idx + 1);
+  idx++;
+ }
+ return null;
+}
+
+// Clear local ground placement coordinates for each node's semantic atlas inscriptions.
+// Placed strictly on open local terrain outside solid prop footprints, cliffs, and water.
+const AUTHORED_ATLAS_INSCRIPTION_OFFSETS = Object.freeze({
+ 'beachhead-env-p05-v01': Object.freeze({
+  'bh-west-extract': Object.freeze({ x: 7.75, z: 10.95 }),
+  'bh-med':          Object.freeze({ x: 6.95, z: 6.35 }),
+  'bh-east-extract': Object.freeze({ x: 33.45, z: 10.45 }),
+  'bh-ridge':        Object.freeze({ x: 21.75, z: 11.15 })
+ }),
+ 'wilderness-w01-env-v01': Object.freeze({
+  'wla-west-extract': Object.freeze({ x: 6.75, z: 10.75 }),
+  'wla-med':          Object.freeze({ x: 7.15, z: 15.15 }),
+  'wla-mil':          Object.freeze({ x: 25.15, z: 11.95 }),
+  'wla-east-extract': Object.freeze({ x: 49.55, z: 13.05 }),
+  'wla-crossing':     Object.freeze({ x: 40.75, z: 15.15 })
+ }),
+ 'wilderness-w02-env-v01': Object.freeze({
+  'wlb-west-extract': Object.freeze({ x: 6.65, z: 10.45 }),
+  'wlb-med':          Object.freeze({ x: 7.25, z: 14.95 }),
+  'wlb-mil':          Object.freeze({ x: 27.15, z: 11.95 }),
+  'wlb-east-extract': Object.freeze({ x: 49.45, z: 12.25 }),
+  'wlb-crossing':     Object.freeze({ x: 40.75, z: 19.15 })
+ }),
+ 'eastern-front-env-p05-v01': Object.freeze({
+  'fo-west-extract': Object.freeze({ x: 7.55, z: 12.55 }),
+  'fo-med':          Object.freeze({ x: 6.95, z: 9.25 }),
+  'fo-mil':          Object.freeze({ x: 6.75, z: 15.05 }),
+  'fo-departure':    Object.freeze({ x: 46.75, z: 12.95 }),
+  'fo-gate':         Object.freeze({ x: 30.25, z: 13.45 }),
+  'fo-citadel':      Object.freeze({ x: 41.35, z: 13.45 })
+ })
+});
+
+const _resolvedAtlasInscriptionCache = new Map();
+
+function resolveAct1AtlasInscriptions(envId) {
+ if (!envId) return [];
+ if (_resolvedAtlasInscriptionCache.has(envId)) return _resolvedAtlasInscriptionCache.get(envId);
+ if (typeof AUTHORED_BATTLEFIELD_LAYOUTS === 'undefined' || !AUTHORED_BATTLEFIELD_LAYOUTS) return [];
+ const layout = Object.values(AUTHORED_BATTLEFIELD_LAYOUTS).find(l => l?.field?.id === envId);
+ if (!layout) {
+  const empty = Object.freeze([]);
+  _resolvedAtlasInscriptionCache.set(envId, empty);
+  return empty;
+ }
+ const coords = AUTHORED_ATLAS_INSCRIPTION_OFFSETS[envId] || {};
+ const out = [];
+ const baseExtractions = (layout.extractions || []).filter(ex => ex.kind === 'hub' || ex.kind === 'return');
+
+ // 1. Starting/base location -> BASE CAMP; Exit/forward departure -> STAGING CAMP
+ for (const ex of layout.extractions || []) {
+  const isBase = ex.kind === 'hub' || ex.kind === 'return';
+  const isStaging = ex.kind === 'forward' || ex.kind === 'act-departure';
+  if (!isBase && !isStaging) continue;
+  const pos = coords[ex.id] || { x: ex.x, z: ex.z + 1.1 };
+  out.push(Object.freeze({
+   id: `atlas:${envId}:${ex.id}`,
+   envId,
+   targetId: ex.id,
+   semanticRole: isBase ? 'base-camp' : 'staging-camp',
+   kind: 'camp',
+   text: isBase ? 'BASE CAMP' : 'STAGING CAMP',
+   x: pos.x,
+   z: pos.z,
+   width: 3.45,
+   height: 0.66
+  }));
+ }
+
+ // 2. Minor healing camp -> SUPPLY CAMP; distinct minor recruitment/hiring camp -> FORWARD CAMP
+ for (const camp of layout.facilities?.camps || []) {
+  // Avoid duplicating BASE CAMP when a starting military camp is co-located with the hub extraction (e.g. Beachhead 6,10).
+  const colocatedWithBase = camp.kind === 'military' && baseExtractions.some(ex => Math.hypot(ex.x - camp.x, ex.z - camp.z) <= 1.5);
+  if (colocatedWithBase) continue;
+  const isMedical = camp.kind === 'medical';
+  const pos = coords[camp.id] || { x: camp.x, z: camp.z + 1.1 };
+  out.push(Object.freeze({
+   id: `atlas:${envId}:${camp.id}`,
+   envId,
+   targetId: camp.id,
+   semanticRole: isMedical ? 'supply-camp' : 'forward-camp',
+   kind: 'camp',
+   text: isMedical ? 'SUPPLY CAMP' : 'FORWARD CAMP',
+   x: pos.x,
+   z: pos.z,
+   width: 3.45,
+   height: 0.66
+  }));
+ }
+
+ // 3. Actual capture objectives -> A, B, C, ... in authored objective order (never optional non-capture sites).
+ let capIdx = 0;
+ for (const obj of layout.objectives || []) {
+  const letter = ATLAS_CAPTURE_LETTERS[capIdx] || String(capIdx + 1);
+  capIdx++;
+  const pos = coords[obj.id] || { x: obj.x + 0.75, z: obj.z + 1.15 };
+  out.push(Object.freeze({
+   id: `atlas:${envId}:${obj.id}`,
+   envId,
+   targetId: obj.id,
+   semanticRole: 'capture-point',
+   kind: 'capture',
+   text: letter,
+   x: pos.x,
+   z: pos.z,
+   width: 1.18,
+   height: 1.18
+  }));
+ }
+
+ const frozen = Object.freeze(out);
+ _resolvedAtlasInscriptionCache.set(envId, frozen);
+ return frozen;
+}
+
+const ATLAS_BIOME_INK = Object.freeze({
+ vale:  Object.freeze({ ink: '#29241b', halo: 'rgba(240, 232, 208, 0.36)', opacity: 0.78 }),
+ heath: Object.freeze({ ink: '#1a2016', halo: 'rgba(228, 224, 200, 0.34)', opacity: 0.80 }),
+ slate: Object.freeze({ ink: '#1b2126', halo: 'rgba(228, 230, 220, 0.34)', opacity: 0.78 })
+});
+
+function envBuildAtlasInscriptions(envData, spec, root) {
+ if (typeof THREE === 'undefined' || typeof document === 'undefined' || typeof document.createElement !== 'function') return null;
+ const records = resolveAct1AtlasInscriptions(envData.id);
+ if (!records.length) return null;
+ const w = envData.w, h = envData.h, rises = envData.rises || [];
+ const style = ATLAS_BIOME_INK[spec?.palette] || ATLAS_BIOME_INK.vale;
+
+ // 1. Bake all inscriptions for this battlefield into ONE shared 512x512 atlas CanvasTexture.
+ const atlasW = 512, rows = Math.max(1, records.length);
+ const rowH = 64, atlasH = Math.pow(2, Math.ceil(Math.log2(rows * rowH)));
+ const canvas = document.createElement('canvas');
+ canvas.width = atlasW;
+ canvas.height = atlasH;
+ const ctx = canvas.getContext('2d');
+ ctx.clearRect(0, 0, atlasW, atlasH);
+
+ const serifStack = 'Georgia, "Palatino Linotype", "Book Antiqua", "Times New Roman", serif';
+ const drawTracked = (text, cx, cy, letterSpacingPx) => {
+  if (!letterSpacingPx || text.length <= 1) {
+   ctx.strokeText(text, cx, cy);
+   ctx.fillText(text, cx, cy);
+   return;
+  }
+  const chars = [...text];
+  const widths = chars.map(ch => ctx.measureText(ch).width);
+  const totalW = widths.reduce((a, b) => a + b, 0) + letterSpacingPx * (chars.length - 1);
+  let x = cx - totalW * 0.5;
+  for (let i = 0; i < chars.length; i++) {
+   const cw = widths[i];
+   ctx.strokeText(chars[i], x + cw * 0.5, cy);
+   ctx.fillText(chars[i], x + cw * 0.5, cy);
+   x += cw + letterSpacingPx;
+  }
+ };
+
+ const uvRects = [];
+ for (let i = 0; i < records.length; i++) {
+  const rec = records[i];
+  const y0 = i * rowH;
+  const cy = y0 + rowH * 0.54;
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = style.ink;
+  ctx.strokeStyle = style.halo;
+  ctx.lineJoin = 'round';
+  if (rec.kind === 'capture') {
+   ctx.font = `700 46px ${serifStack}`;
+   ctx.lineWidth = 3.4;
+   drawTracked(rec.text, atlasW * 0.5, cy, 0);
+   // Subtle small square-ish crop around the single serif letter
+   uvRects.push({ u0: 0.34, u1: 0.66, v0: 1 - (y0 + rowH) / atlasH, v1: 1 - y0 / atlasH });
+  } else {
+   ctx.font = `700 31px ${serifStack}`;
+   ctx.lineWidth = 2.8;
+   drawTracked(rec.text, atlasW * 0.5, cy, 3.2);
+   uvRects.push({ u0: 0.04, u1: 0.96, v0: 1 - (y0 + rowH) / atlasH, v1: 1 - y0 / atlasH });
+  }
+  ctx.restore();
+ }
+
+ const texture = new THREE.CanvasTexture(canvas);
+ texture.colorSpace = THREE.SRGBColorSpace;
+ texture.minFilter = THREE.LinearFilter;
+ texture.magFilter = THREE.LinearFilter;
+ texture.generateMipmaps = false;
+ if (typeof renderer !== 'undefined' && renderer?.capabilities?.getMaxAnisotropy) {
+  texture.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy() || 1);
+ }
+ texture.needsUpdate = true;
+
+ // 2. Build merged slope-conforming subdivided quads (1 draw call for all inscriptions).
+ // Pre-compute upright (default camera hemisphere) and 180-deg flipped UV geometry to stay
+ // legible if camera rotates around, with zero continuous spinning or per-frame churn.
+ const buildGeo = (flipped) => {
+  const yaw = ATLAS_DEFAULT_YAW + (flipped ? Math.PI : 0);
+  const rx = Math.cos(yaw), rz = -Math.sin(yaw); // screen-right in world XZ
+  const dx = Math.sin(yaw), dz = Math.cos(yaw);  // screen-down in world XZ
+  const segX = 6, segY = 2;
+  const positions = [], uvs = [], indices = [];
+  let baseVert = 0;
+
+  for (let idx = 0; idx < records.length; idx++) {
+   const rec = records[idx];
+   const uv = uvRects[idx];
+   for (let j = 0; j <= segY; j++) {
+    const tv = j / segY; // 0 = top of text, 1 = bottom of text
+    const lz = (tv - 0.5) * rec.height;
+    const texV = uv.v1 + (uv.v0 - uv.v1) * tv;
+    for (let i = 0; i <= segX; i++) {
+     const tu = i / segX; // 0 = left, 1 = right
+     const lx = (tu - 0.5) * rec.width;
+     const texU = uv.u0 + (uv.u1 - uv.u0) * tu;
+     const tx = clamp(rec.x + rx * lx + dx * lz, 0, w - 1);
+     const tz = clamp(rec.z + rz * lx + dz * lz, 0, h - 1);
+     const sy = envSurfaceHeight(tx, tz, rises) + 0.025;
+     const [wx, , wz] = world(tx, 0, tz);
+     positions.push(wx, sy, wz);
+     uvs.push(texU, texV);
+    }
+   }
+   const stride = segX + 1;
+   for (let j = 0; j < segY; j++) {
+    for (let i = 0; i < segX; i++) {
+     const a = baseVert + j * stride + i;
+     const b = a + 1;
+     const c = a + stride;
+     const d = c + 1;
+     indices.push(a, c, b, b, c, d);
+    }
+   }
+   baseVert += (segX + 1) * (segY + 1);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.name = `ENV · atlas inscriptions (${flipped ? 'flipped' : 'upright'})`;
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeBoundingSphere();
+  return geo;
+ };
+
+ const geoUpright = buildGeo(false);
+ const geoFlipped = buildGeo(true);
+ const mat = new THREE.MeshBasicMaterial({
+  map: texture,
+  transparent: true,
+  opacity: style.opacity,
+  depthTest: true,
+  depthWrite: false,
+  side: THREE.DoubleSide,
+  toneMapped: false,
+  polygonOffset: true,
+  polygonOffsetFactor: -1,
+  polygonOffsetUnits: -2
+ });
+ mat.name = 'ENV · atlas ground ink';
+
+ const mesh = new THREE.Mesh(geoUpright, mat);
+ mesh.name = 'ENV · atlas ground inscriptions';
+ mesh.renderOrder = 6.1;
+ mesh.frustumCulled = false;
+ mesh.castShadow = false;
+ mesh.receiveShadow = false;
+ mesh.raycast = () => {}; // Pure presentation: never consumes pointer/touch picks.
+ root.add(mesh);
+
+ let isFlipped = false;
+ const triCount = (geoUpright.index?.count || 0) / 3;
+
+ return {
+  records,
+  mesh,
+  update() {
+   if (typeof cameraRig !== 'undefined' && Number.isFinite(cameraRig?.yaw)) {
+    const c = Math.cos(cameraRig.yaw - ATLAS_DEFAULT_YAW);
+    if (!isFlipped && c < -0.18) {
+     isFlipped = true;
+     mesh.geometry = geoFlipped;
+    } else if (isFlipped && c > 0.18) {
+     isFlipped = false;
+     mesh.geometry = geoUpright;
+    }
+   }
+  },
+  stats() {
+   return {
+    atlasInscriptions: records.length,
+    atlasDraws: mesh.visible ? 1 : 0,
+    atlasTextures: 1,
+    atlasTris: Math.round(triCount),
+    atlasFlipped: isFlipped,
+    atlasLabels: records.map(r => ({ id: r.id, targetId: r.targetId, role: r.semanticRole, text: r.text, x: r.x, z: r.z }))
+   };
+  },
+  dispose() {
+   root.remove(mesh);
+   geoUpright.dispose?.();
+   geoFlipped.dispose?.();
+   mat.dispose?.();
+   texture.dispose?.();
+  }
+ };
+}
+
