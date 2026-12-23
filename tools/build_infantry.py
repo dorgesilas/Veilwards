@@ -104,9 +104,15 @@ def build(directory):
     # only the final local draw offset and corresponding terrain/occlusion sample.
     change(' const continuousMarch=usesContinuousAnimation()&&occupation?.travelling;',"""
  const centerMember=infantryAnchor(s,occupation);
+ const spearBand=s.type==='lancer'&&warbandKit(s.type,s.archetype)&&formationSpears&&
+  captainProfile(s)===kaelKit&&occupation?.captainStep;
  const lanceGroup=finalSoldiers&&scaledSoldiers&&infantryChoice==='equipped'&&infantryLab()&&
-  s.archetype==='regiment'&&s.type==='lancer'?occupation:null;
+  (s.archetype==='regiment'||spearBand)&&s.type==='lancer'?occupation:null;
  const ready=lanceGroup?spearReady(lanceGroup,t):0;
+ const captainReady=spearBand&&lanceGroup?memberSpearReady(lanceGroup,spearBand,null,
+  occupation.hero.x+vd.x*lungeWave(s.attackPulse||0,.12,.11,.34),
+  occupation.hero.z+vd.z*lungeWave(s.attackPulse||0,.12,.11,.34),
+  body,null,vd,t,ready,s.formation,true,lungeWave(s.attackPulse,.12,1)):0;
  const continuousMarch=usesContinuousAnimation()&&occupation?.travelling;""")
     change('  const dx=individual?.x||0,dz=individual?.z||0,gesture=individual?.gesture;',"""
   const gesture=individual?.gesture;
@@ -122,7 +128,7 @@ def build(directory):
   }
   const memberReady=lanceGroup&&formationSpears&&!isArcher&&individual?
    memberSpearReady(lanceGroup,individual,i,off.x+dx+vd.x*lunge,off.z+dz+vd.z*lunge,
-    individual.heading??body,centerMember,vd,t,ready,s.formation):ready;""")
+    individual.heading??body,centerMember,vd,t,ready,s.formation,!!spearBand):ready;""")
     change('   const gx=s.x+off.x+(pose?.x||0),gz=s.z+off.z+(pose?.z||0);',"""
    let gx=s.x+off.x+(pose?.x||0),gz=s.z+off.z+(pose?.z||0);
    const anchor=infantryAnchor(s,occupation);
@@ -382,7 +388,7 @@ scheduleFrame();
     # The only opt-in site is the real drawSquad leader call.
     change('function figurePaint(color){',(LAB/'captains.part').read_text()+'\nfunction figurePaint(color){')
     change('releasedArrow=false,ready=0){','releasedArrow=false,ready=0,leader=null){')
-    change('plant,planted?lunge*1.85:0);','plant,planted?lunge*1.85:0,null,false,false,0,s);')
+    change('plant,planted?lunge*1.85:0);','plant,planted?lunge*1.85:0,null,false,false,captainReady,s);')
     change(' const imported=ordinary&&',""" const captain=leader&&hero&&!enemy&&captainProfile(leader);
  if(captain){
   // Reuse Soldier weapon dimensions. Preserve the original leader root and lunge.
@@ -392,7 +398,7 @@ scheduleFrame();
   hero=false;scale=1;
   const pulse=lungeWave(leader.attackPulse, .12,1);
   gesture={swing:pulse,draw:pulse,cast:pulse};
-  ready=type==='lancer'?pulse:0;
+  if(captain!==kaelKit)ready=type==='lancer'?pulse:0;
  }
  const imported=!!captain||ordinary&&""")
     change('  const style=infantryPalette(type,archetype,allyTint,','  let style=infantryPalette(type,archetype,allyTint,')

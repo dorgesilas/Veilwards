@@ -76,7 +76,32 @@ function spearBlocked(group,slot,x,z,heading,anchor,dir,scale,held){
  }
  return false;
 }
-function memberSpearReady(group,m,slot,x,z,heading,anchor,dir,t,ready,formation){
+// Warbands have a separate leader station and no Regiment center inset.
+// Test the same swept lane against each peer's displayed radius.
+function warbandBlocked(group,slot,x,z,heading,dir,held){
+ const leader=slot===null,scale=(leader?captainPercent:followerPercent)/100;
+ const cos=Math.cos(heading),sin=Math.sin(heading);
+ const end=(leader?.68:.64)*scale;
+ function intersects(px,pz,lunge,peerScale){
+  const dx=px+dir.x*lunge-x,dz=pz+dir.z*lunge-z;
+  const along=dx*sin+dz*cos;
+  if(along<=.055*scale)return false;
+  const lateral=dx*cos-dz*sin+.135*scale,over=Math.max(0,along-end);
+  const width=.14*peerScale+(held?.05:.02)*scale;
+  return lateral*lateral+over*over<width*width;
+ }
+ if(!leader&&group.hero){
+  const pulse=group.captainStep?.squad.attackPulse||0;
+  if(intersects(group.hero.x,group.hero.z,lungeWave(pulse,.12,.11,.34),captainPercent/100))return true;
+ }
+ for(const id of group.slots){
+  if(id===slot)continue;
+  const peer=group.members.get(id);
+  if(peer&&intersects(peer.off.x+(peer.x||0),peer.off.z+(peer.z||0),peer.lunge,followerPercent/100))return true;
+ }
+ return false;
+}
+function memberSpearReady(group,m,slot,x,z,heading,anchor,dir,t,ready,formation,warband=false,strokeCue=m.gesture?.swing||0){
  const active=spearEngaged(group);
  let choice=spearChoices.get(m);
  if(!active){
@@ -90,7 +115,7 @@ function memberSpearReady(group,m,slot,x,z,heading,anchor,dir,t,ready,formation)
   choice.result=Math.min(choice.result,ready);
   return choice.result;
  }
- const swing=m.gesture?.swing||0;
+ const swing=strokeCue;
  if(!choice){
   choice={time:-Infinity,next:t,until:t,locked:false,blocked:false,blend:0};
   spearChoices.set(m,choice);
@@ -104,7 +129,8 @@ function memberSpearReady(group,m,slot,x,z,heading,anchor,dir,t,ready,formation)
  const entering=stroke&&!choice.locked;
  if(!choice.locked&&(entering||t>=choice.next||choice.target!==group.target.id||
     choice.count!==group.slots.length||choice.backup!==group.backup||choice.formation!==formation)){
-  choice.blocked=spearBlocked(group,slot,x,z,heading,anchor,dir,smallSoldierScale,choice.blocked);
+  choice.blocked=warband?warbandBlocked(group,slot,x,z,heading,dir,choice.blocked):
+   spearBlocked(group,slot,x,z,heading,anchor,dir,smallSoldierScale,choice.blocked);
   choice.target=group.target.id;
   choice.count=group.slots.length;
   choice.backup=group.backup;
