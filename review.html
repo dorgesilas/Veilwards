@@ -1,0 +1,27 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Veilwards · Warband review</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#10202a;color:#ebf2f6;font:16px/1.5 system-ui,sans-serif}main{max-width:1120px;width:94%;margin:auto;padding:28px 0 44px}small{color:#efc694;letter-spacing:.14em}
+h1,h2{font:normal clamp(2.3rem,5vw,3.6rem) Georgia,serif;margin:.35em 0}h2{font-size:1.9rem}p{color:#b6cad5;margin:.4em 0 1em}header,nav{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}nav{justify-content:flex-start;margin:20px 0 12px}a,button{color:inherit;background:#223b48;border:1px solid #476776;border-radius:7px;padding:8px 12px;font:inherit;cursor:pointer;text-decoration:none}button[aria-pressed=true],a{background:#92d7c1;color:#0d2532}.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}figure{margin:0;background:#1b333f;overflow:hidden;border-radius:8px}img{width:100%;display:block;height:auto}figcaption{padding:8px 12px}section{border-top:1px solid #385664;margin-top:28px;padding-top:17px}@media(max-width:600px){.pair{gap:4px}figcaption{font-size:13px;padding:7px}button,a{padding:5px 8px;font-size:14px}}
+</style>
+<main><header><small>VEILWARDS · P07 · P02 · P02</small><a href="Veilwards_P-VIS-02-P07-P02-P02_Solo.html">Play Solo ↗</a></header>
+<h1>Kael, Wren and Bran</h1><p>Matched cameras show Captains at 130%, Warband Soldiers at 80% and the reference Regiment at 100%.</p>
+<nav aria-label="Comparison views" id="views"></nav>
+<div class="pair">
+<figure><figcaption>C02 · Previous</figcaption><img id="a" alt="Previous build"></figure>
+<figure><figcaption>P02 · Candidate</figcaption><img id="b" alt="Candidate build"></figure>
+</div><p id="notes"></p>
+</main><script>
+const list=[["Kael-front", "Kael · front", "Look for the swept hair, fur mantle and dark grip."], ["Kael-side", "Kael · side", "Look for the swept hair, fur mantle and dark grip."], ["Kael-rear", "Kael · rear", "Look for the swept hair, fur mantle and dark grip."], ["Kael-attack", "Kael · attack", "Look for the swept hair, fur mantle and dark grip."], ["Wren-front", "Wren · front", "Compare the headwrap, shoulder leather, sash and recurved limbs."], ["Wren-side", "Wren · side", "Compare the headwrap, shoulder leather, sash and recurved limbs."], ["Wren-rear", "Wren · rear", "Compare the headwrap, shoulder leather, sash and recurved limbs."], ["Wren-attack", "Wren · attack", "Compare the headwrap, shoulder leather, sash and recurved limbs."], ["Bran-front", "Bran · front", "The sword is 6% shorter and the wrist is slightly forward."], ["Bran-side", "Bran · side", "The sword is 6% shorter and the wrist is slightly forward."], ["Bran-rear", "Bran · rear", "The sword is 6% shorter and the wrist is slightly forward."], ["Bran-attack", "Bran · attack", "The sword is 6% shorter and the wrist is slightly forward."], ["line", "Tactical", "Default lineup with Knight study and Mira."], ["march", "March", "Compare all three Warbands in motion."], ["battle", "Battle", "The same Training encounter in both builds."], ["cooldown", "Recovery", "The front rank has clear lanes. The Captain has a friendly figure ahead."], ["study", "Knight", "Heavy study on Vanguard."], ["reg", "Regiments", "Reference formations at 100%."]]
+for(const [key,label,note]of list){
+ const btn=document.createElement('button')
+ btn.textContent=label
+ document.querySelector('#views').append(btn)
+ btn.onclick=()=>{
+  for(const ctrl of document.querySelectorAll('nav button'))ctrl.setAttribute('aria-pressed',ctrl===btn)
+  document.querySelector('#a').src='views/old-'+key+'.png'
+  document.querySelector('#b').src='views/kw-'+key+'.png'
+  document.querySelector('#notes').textContent=note
+ }
+ if(key==='Kael-front')btn.click()
+}
+</script></html>
