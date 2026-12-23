@@ -1,4 +1,4 @@
-"""Assemble an isolated offline P07-P02-P03 with the pinned renderer used by the visual labs."""
+"""Assemble an isolated offline P07-P02-P03-C01 with the pinned renderer used by the visual labs."""
 import argparse
 from base64 import b64encode
 import hashlib
@@ -11,7 +11,7 @@ sys.path.insert(0, str(ROOT))
 import build as base  # noqa: E402
 
 LAB = ROOT / "src" / "experiments" / "infantry"
-BUILD_ID = "P-VIS-02-P07-P02-P03"
+BUILD_ID = "P-VIS-02-P07-P02-P03-C01"
 ARTIFACT = f"Veilwards_{BUILD_ID}_Solo.html"
 THREE_HASHES = {
     "three.core.min.js": "61ba0df005b05991361d040d8ff670e1aadfd0ce7aeebd1fdb0725957a8957de",
@@ -247,7 +247,10 @@ def build(directory):
   weapon(cube,wx,.725+lift""")
     change('  part(ball,wx,.545+lift,wz,.063,.067,.063,', '  } if(!socket)part(ball,wx,.545+lift,wz,.063,.067,.063,')
     change('  const swordPart=swordPose?',"""  const swordPart=socket?(m,px,py,pz,sx,sy,sz,c,group,shade,region)=>{
-   const a=socket.swordRoll??(-.43-roll),b=socket.swordYaw??(.76+yaw),dy=py-(refined?SWORD_GRIP_ANCHOR:.655);
+   const a=socket.swordRoll??(-.43-roll),b=socket.swordYaw??(.76+yaw);
+   // Align the usable handle midpoint in sword space before rotation and equipment scaling.
+   const mid=captain===branKit&&refined?(SWORD_JOINS.guardTop+SWORD_JOINS.pommel)/2:0;
+   const dy=py-(refined?SWORD_GRIP_ANCHOR:.655)-mid;
    part(m,socket.x-dy*Math.sin(a)*Math.cos(b),socket.y+dy*Math.cos(a),
     socket.z+dy*Math.sin(a)*Math.sin(b),sx,sy,sz,c,group,shade,region,b,a);
   }:swordPose?""")
