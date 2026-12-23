@@ -98,7 +98,7 @@ function infantryPalette(type,archetype,owner,materials,appearance,flash,robe,tr
   style.archerCarry=type==='archer'&&finalKit&&correctedArcherCarry();
   style.compact=compactFinish&&infantryChoice==='equipped'&&finalKit;
   const silhouette=style.compact&&silhouetteFinish||rosterHealer(type,archetype);
-  style.parts=silhouette?slenderParts:style.compact?compactParts:infantryParts;
+  style.parts=kit===healerFollowers?kit.parts:silhouette?slenderParts:style.compact?compactParts:infantryParts;
   style.torso=kit===healerFollowers?kit.torso:infantryChoice==='equipped'?equippedTorso(type,silhouette):infantryParts[0];
   const colors=['#ffffff',robe,trim,mantle,porcelain,porcelain,porcelain,
    '#91a6b2','#516776','#c3d2d6'];
