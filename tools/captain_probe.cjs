@@ -1,7 +1,7 @@
 // Matched C05 / C03. No changes to the saved artifacts or simulation code.
 const fs=require('fs'),assert=require('node:assert/strict'),{chromium}=require('playwright-core');
 const hash=s=>require('crypto').createHash('sha256').update(s).digest('hex');
-const files=['../p6c5-delivery/Veilwards_P-VIS-02-P06-C05_Solo.html','dist/Veilwards_P-VIS-02-P07-P02-P01-C02_Solo.html'];
+const files=['../p6c5-delivery/Veilwards_P-VIS-02-P06-C05_Solo.html','dist/Veilwards_P-VIS-02-P07-P02-P02_Solo.html'];
 const mode=process.argv[2]||'check',out=process.argv[3]||'../v';
 const source=fs.readFileSync('tools/infantry_review.cjs','utf8');
 const shared=source.slice(source.indexOf('function probe(){'),source.indexOf('async function run(){')).replaceAll('performance.now()','clock()');

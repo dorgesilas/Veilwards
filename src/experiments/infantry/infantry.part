@@ -60,19 +60,19 @@ const slenderParts=compactParts.slice();
 let infantryParts=refinedParts;
 // One set of shared geometry. Resolve palettes once per visible style per frame.
 // The vertex shader evaluates the existing four paint bands in world orientation.
-function infantryStyle(matte,bran=false){
+function infantryStyle(matte,kit=null){
  const palette=infantrySlots.map(()=>new THREE.Color());
- if(bran)palette.push(new THREE.Color(),new THREE.Color());
+ if(kit)for(const accent of kit.accents)palette.push(new THREE.Color());
  const Material=matte?THREE.MeshLambertMaterial:THREE.MeshBasicMaterial;
  const material=new Material({side:THREE.DoubleSide,vertexColors:true,toneMapped:false});
- material.customProgramCacheKey=()=> 'infantry-c01-'+matte+'-'+bran;
+ material.customProgramCacheKey=()=> 'infantry-c01-'+matte+'-'+kit?.name;
  material.onBeforeCompile=shader=>{
   shader.uniforms.infantryPalette={value:palette};
   shader.vertexShader='attribute float region; uniform vec3 infantryPalette['+palette.length+']; varying float clothMask;\n'+
    shader.vertexShader.replace('#include <color_vertex>',`
    #include <color_vertex>
    vColor.rgb *= infantryPalette[int(region)];
-   clothMask = (region >= 1. && region <= 3.)${bran?' || region == 10.':''} ? 1. : 0.;
+   clothMask = (region >= 1. && region <= 3.)${kit?' || region == 10.':''} ? 1. : 0.;
    vec3 n = normalize(mat3(instanceMatrix) * normal);
    float lit = dot(n,normalize(vec3(9.,15.,-10.)));
    float paint = lit>.50 ? 1. : lit>.10 ? .92 : lit>-.36 ? .83 : .75;
@@ -83,12 +83,12 @@ function infantryStyle(matte,bran=false){
  };
  return {material,palette,batches:[],frame:-1};
 }
-function infantryPalette(type,archetype,owner,materials,appearance,flash,robe,trim,mantle,porcelain,bran=false){
+function infantryPalette(type,archetype,owner,materials,appearance,flash,robe,trim,mantle,porcelain,kit=null){
  const matte=!!(appearance?.cloth==='matte'&&!appearance.originalMaterials&&!flash);
- const painted=materials===branColors;
- const key=[infantryChoice,type,archetype,owner,matte,flash].join('/')+(bran?'/bran':'');
+ const painted=kit&&materials===kit.colors;
+ const key=[infantryChoice,type,archetype,owner,matte,flash].join('/')+(kit?'/'+kit.name:'');
  let style=infantryStyles.get(key);
- if(!style){style=infantryStyle(matte,bran);infantryStyles.set(key,style);}
+ if(!style){style=infantryStyle(matte,kit);infantryStyles.set(key,style);}
  if(style.frame!==infantryFrame){
   style.frame=infantryFrame;
   const finalKit=archetype==='regiment'||warbandKit(type,archetype);
@@ -110,12 +110,14 @@ function infantryPalette(type,archetype,owner,materials,appearance,flash,robe,tr
    if(typeof resolved==='string')style.palette[i].set(resolved);
    else style.palette[i].copy(resolved.painted.color);
   }
-  if(bran){
-   for(const [key,color,slot] of branAccents){
+  if(kit){
+   let slot=infantrySlots.length;
+   for(const [key,label,color] of kit.accents){
     const base=teamTint(color,owner,false);
-    const edited=painted?branColors[key]?.resolve('main',base):null;
+    const edited=painted?kit.colors[key]?.resolve('main',base):null;
     if(edited)style.palette[slot].copy(edited.painted.color);
     else style.palette[slot].set(base);
+    slot++;
    }
   }
   if(infantryChoice==='equipped'&&refinedInfantry)unifyHelmetMetal(style.palette);

@@ -64,7 +64,7 @@ const BRAN_SCARF='#4c5358',BRAN_HAIR='#63493c';
 const BRAN_SCARF_REGION=infantrySlots.length,BRAN_HAIR_REGION=BRAN_SCARF_REGION+1;
 // Bran's coat, half cuirass, cape and head are a single rigid
 // section in the Standard torso pivot space. Slots use the existing palette.
-function branTorso(base){
+function captainTorso(base,kit){
  const positions=[],normals=[],colors=[],regions=[],indices=[];
  function face(a,b,c,slot,shade){
   const u=new THREE.Vector3().fromArray(a),v=new THREE.Vector3().fromArray(b);
@@ -94,38 +94,63 @@ function branTorso(base){
    prior=ring;
   });
  }
- const leather=[.145,.061,.027],edge=[.32,.166,.063];
- // Dark undercoat beneath the open front and rolled waist.
- shell([[-.265,.16,.132,2,.62],[-.03,.133,.112,1,1],[.122,.169,.114,1,.94],[.185,.103,.083]]);
- shell([[-.276,.181,.153,1,.98],[-.045,.147,.126]],16,true);
- shell([[-.066,.15,.128,2,.86],[-.036,.154,.13,0,leather],
-  [.018,.15,.129,0,edge],[.026,.147,.127]]);
- // A tapered breastplate with a bright turned lip. Leave the waist exposed.
- shell([[.037,.107,.096,8,.53,0,.038],[.067,.141,.119,7,.81,0,.021],
-  [.146,.155,.111,9,1.23,0,.01],[.158,.148,.107,8,.64,0,.01],[.181,.092,.076]]);
- // Free shoulder carries the wider, stepped guard.
- shell([[.07,.083,.103,0,leather,.17],[.087,.09,.11,9,1.18,.17],
-  [.10,.09,.11,7,.77,.17],[.16,.074,.087,7,.98,.16],[.195,.033,.044,8,.71,.142],[.20,.003,.003,7,1,.14]],10);
- shell([[.101,.06,.081,0,leather,-.151],[.146,.06,.082,0,edge,-.151],[.174,.03,.052,0,leather,-.14],[.18,.002,.002,0,leather,-.14]],9);
- // The low collar feeds a stole over the free shoulder. Its last row
- // follows the rear tunic just above the hem, clear of the moving legs.
- const scarf=BRAN_SCARF_REGION;
- shell([[.151,.103,.101,scarf,.78],[.171,.124,.119,scarf,1.08],
-  [.183,.116,.109,scarf,.87],[.20,.086,.082]]);
- const drape=[
-  [[.047,.179,.087],[.088,.173,.092],[.124,.168,.095],[.157,.157,.094]],
-  [[.057,.201,-.003],[.10,.206,-.008],[.139,.207,-.007],[.182,.192,-.012]],
-  [[-.081,.153,-.095],[.012,.171,-.129],[.094,.171,-.121],[.19,.134,-.096]],
-  [[-.113,.006,-.099],[-.004,.024,-.151],[.093,.049,-.134],[.17,.064,-.112]],
-  [[-.127,-.248,-.125],[-.016,-.26,-.173],[.085,-.231,-.149],[.151,-.194,-.116]]
- ];
- for(let row=1;row<drape.length;row++){
-  const top=drape[row-1],bottom=drape[row];
-  for(let col=0;col<top.length-1;col++){
-   const shade=[.94,1.06,.84][col];
-   face(top[col],top[col+1],bottom[col],scarf,shade);
-   face(bottom[col],top[col+1],bottom[col+1],scarf,shade);
+ if(kit==='bran'){
+  const leather=[.145,.061,.027],edge=[.32,.166,.063];
+  // Dark undercoat beneath the open front and rolled waist.
+  shell([[-.265,.16,.132,2,.62],[-.03,.133,.112,1,1],[.122,.169,.114,1,.94],[.185,.103,.083]]);
+  shell([[-.276,.181,.153,1,.98],[-.045,.147,.126]],16,true);
+  shell([[-.066,.15,.128,2,.86],[-.036,.154,.13,0,leather],
+   [.018,.15,.129,0,edge],[.026,.147,.127]]);
+  // A tapered breastplate with a bright turned lip. Leave the waist exposed.
+  shell([[.037,.107,.096,8,.53,0,.038],[.067,.141,.119,7,.81,0,.021],
+   [.146,.155,.111,9,1.23,0,.01],[.158,.148,.107,8,.64,0,.01],[.181,.092,.076]]);
+  // Free shoulder carries the wider, stepped guard.
+  shell([[.07,.083,.103,0,leather,.17],[.087,.09,.11,9,1.18,.17],
+   [.10,.09,.11,7,.77,.17],[.16,.074,.087,7,.98,.16],[.195,.033,.044,8,.71,.142],[.20,.003,.003,7,1,.14]],10);
+  shell([[.101,.06,.081,0,leather,-.151],[.146,.06,.082,0,edge,-.151],[.174,.03,.052,0,leather,-.14],[.18,.002,.002,0,leather,-.14]],9);
+  // The low collar feeds a stole over the free shoulder. Its last row
+  // follows the rear tunic just above the hem, clear of the moving legs.
+  const scarf=BRAN_SCARF_REGION;
+  shell([[.151,.103,.101,scarf,.78],[.171,.124,.119,scarf,1.08],
+   [.183,.116,.109,scarf,.87],[.20,.086,.082]]);
+  const drape=[
+   [[.047,.179,.087],[.088,.173,.092],[.124,.168,.095],[.157,.157,.094]],
+   [[.057,.201,-.003],[.10,.206,-.008],[.139,.207,-.007],[.182,.192,-.012]],
+   [[-.081,.153,-.095],[.012,.171,-.129],[.094,.171,-.121],[.19,.134,-.096]],
+   [[-.113,.006,-.099],[-.004,.024,-.151],[.093,.049,-.134],[.17,.064,-.112]],
+   [[-.127,-.248,-.125],[-.016,-.26,-.173],[.085,-.231,-.149],[.151,-.194,-.116]]
+  ];
+  for(let row=1;row<drape.length;row++){
+   const top=drape[row-1],bottom=drape[row];
+   for(let col=0;col<top.length-1;col++){
+    const shade=[.94,1.06,.84][col];
+    face(top[col],top[col+1],bottom[col],scarf,shade);
+    face(bottom[col],top[col+1],bottom[col+1],scarf,shade);
+   }
   }
+ }else if(kit==='kael'){
+  // Reinforced jerkin, dark waist and a scalloped hide across the shoulders.
+  shell([[-.26,.176,.144,1,.96],[-.128,.152,.13,2,.83],[-.106,.15,.13,12,.79],
+   [-.062,.145,.129,12,.61],[-.024,.15,.132,12,1],[.119,.178,.124,12,.88],[.18,.109,.092]],14,true);
+  shell([[-.114,.151,.132,3,.95],[-.091,.155,.135]]);
+  for(let i=0;i<14;i++){
+   const mantle=(j,w,y,d)=>[w*Math.sin(j*Math.PI/7),y,d*Math.cos(j*Math.PI/7)];
+   const a=mantle(i,.225,.105-.034*(i%2),.154),b=mantle(i+1,.225,.105-.034*((i+1)%2),.154);
+   const c=mantle(i,.229,.148,.158),d=mantle(i+1,.229,.148,.158);
+   const e=mantle(i,.083,.204,.09),f=mantle(i+1,.083,.204,.09);
+   face(a,b,c,10,.71);face(c,b,d,10,.91);
+   face(c,d,e,10,1.04);face(e,d,f,10,1.12);
+  }
+ }else{
+  // Light coat, raised sash and a single guard opposite the bow hand.
+  shell([[-.244,.145,.124,1,1],[-.22,.144,.126,2,.96],[-.06,.119,.107,1,1],
+   [.115,.14,.104,3,.94],[.19,.072,.069]]);
+  shell([[-.082,.134,.12,11,.75],[-.056,.14,.122,11,1.1],[-.01,.132,.12,11,.89],[.004,.13,.117]]);
+  shell([[.058,.073,.088,12,.7,-.136],[.082,.078,.096,12,1,-.136],
+   [.143,.068,.084,12,1.15,-.132],[.182,.024,.041,12,.92,-.12],[.185,.002,.003,12,1,-.12]],10);
+  shell([[.158,.097,.086,2,.84],[.202,.069,.064]]);
+  shell([[.386,.153,.154,10,.78],[.405,.163,.159,10,1.12],[.428,.152,.155,10,.84],
+   [.44,.156,.154,10,1],[.471,.132,.127,10,.91],[.503,.086,.082,10,1.07],[.511,0,0]],16);
  }
  // Skin and hair share one spherical surface. Move the transition ring
  // around the brow and nape without changing the head center or poles.
@@ -134,7 +159,7 @@ function branTorso(base){
   const ring=[];
   for(let i=0;i<count;i++){
    const angle=i*2*Math.PI/count,front=Math.cos(angle),side=Math.sin(angle);
-   const line=.13+.36*front+.24*side*Math.max(0,front);
+   const line=kit==='kael'?.23+.32*front:.13+.36*front+.24*side*Math.max(0,front);
    const latitude=[-1.25,-.94,-.63,(-.63+line)/2,line,(line+.98)/2,.98,1.29][band];
    const relief=band>4?.003*(1+.45*side)*Math.cos(latitude):0;
    const width=(radius+relief)*Math.cos(latitude);
@@ -147,12 +172,19 @@ function branTorso(base){
   face([0,center-radius,0],rings[0][next],rings[0][i],4,1);
   for(let band=0;band<rings.length-1;band++){
    const lower=rings[band],upper=rings[band+1],hair=band>=4;
-   const slot=hair?BRAN_HAIR_REGION:4;
+   const slot=kit==='wren'?4:hair?BRAN_HAIR_REGION:4;
    const shade=hair?.97+.06*Math.cos(i*2*Math.PI/count-band*.45):1;
    face(lower[i],lower[next],upper[i],slot,shade);
    face(upper[i],lower[next],upper[next],slot,shade);
   }
-  face(rings[7][i],rings[7][next],[0,center+radius,0],BRAN_HAIR_REGION,1);
+  face(rings[7][i],rings[7][next],[0,center+radius,0],kit==='wren'?4:BRAN_HAIR_REGION,1);
+  if(kit==='kael'&&i>=3&&i<13){
+   // Continue the temple ring into swept panels down to the mantle.
+   const lock=j=>[.155*Math.sin(j*Math.PI/8),.171+.018*(j%2),.128*Math.cos(j*Math.PI/8)-.044];
+   const a=lock(i),b=lock(next);
+   face(a,b,rings[4][i],11,.8);
+   face(rings[4][i],b,rings[4][next],11,.97);
+  }
  }
  const geometry=new THREE.BufferGeometry();
  geometry.setIndex(indices);
@@ -161,14 +193,22 @@ function branTorso(base){
  geometry.setAttribute('region',new THREE.Uint8BufferAttribute(regions,1));
  return {...base,geometry};
 }
-const branAccents=[['scarf',BRAN_SCARF,BRAN_SCARF_REGION],['hair',BRAN_HAIR,BRAN_HAIR_REGION]];
-const branColors={};
-const branStandard=captainTemplates.get('standard');
-const branKit={...branStandard,parts:[branTorso(branStandard.parts[0]),...branStandard.parts.slice(1)]};
+function artKit(name,profile,accents){
+ const base=captainTemplates.get(profile);
+ const torso=captainTorso(base.parts[0],name);
+ return {...base,name,accents,colors:{},parts:[torso,...base.parts.slice(1)]};
+}
+const branKit=artKit('bran','standard',[['scarf','Scarf/Cape',BRAN_SCARF],['hair','Hair',BRAN_HAIR]]);
+const kaelKit=artKit('kael','standard',[['fur','Mantle','#827568'],['hair','Hair','#bf894e'],['leather','Leather','#74412b']]);
+const wrenKit=artKit('wren','light',[['wrap','Headwrap','#628784'],['sash','Sash','#d3954c'],['leather','Leather','#744436']]);
+const captainArt={vanguard:branKit,lancer:kaelKit,archer:wrenKit};
+const kaelPoint=lathe([[.035,0],[.039,.048],[.066,.116],[.045,.192],[0,.33]],8);
+const wrenBow=curveTube([[-.04,.50],[-.025,.561],[.056,.602],[.14,.69],[.181,.807],
+ [.19,.99],[.181,1.143],[.14,1.26],[.056,1.348],[-.025,1.389],[-.04,1.45]],.029,7);
 function captainProfile(s){
  if(!captainFinish||!state.training||state.phase!=='combat'||!infantryEnabled||
     infantryChoice!=='equipped'||s.archetype!=='hero'||!Object.hasOwn(captainDefaults,s.type))return null;
- if(s.type==='vanguard'&&!knightStudies.has(s)&&!captainOverrides.has(s))return branKit;
+ if(captainArt[s.type]&&!knightStudies.has(s)&&!captainOverrides.has(s))return captainArt[s.type];
  const id=captainOverrides.get(s)??captainDefaults[knightStudies.has(s)?'knight':s.type];
  return captainTemplates.get(id)??captainTemplates.get('standard');
 }

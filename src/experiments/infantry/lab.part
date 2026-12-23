@@ -98,7 +98,7 @@ function lockCaptainLab(){
  selectInfantryModel('equipped');
 }
 function bindCaptainLab(panel){
- panel.innerHTML=`<strong>CAPTAIN LAB · P07 P02 P01 C02</strong>
+ panel.innerHTML=`<strong>CAPTAIN LAB · P07 P02 P02</strong>
  <label class="roleScale"><span>Warband Soldier <b id="soldierValue"></b></span>
  <input type="range" aria-label="Warband Soldier scale" min="70" max="100" step="1"></label>
  <label class="roleScale"><span>Captain <b id="captainValue"></b></span>
@@ -111,30 +111,34 @@ function bindCaptainLab(panel){
  <small>Regiments stay at 100%. Group 4 in Captains and Battle is Bran in Knight gear, visual only.</small>
  <div class="labGrid"><button type="button" id="inspectCaptain">Close-up</button><button type="button" id="captainHome">Tactical</button></div>
  <button type="button" id="captainTerrain">Terrain march</button>
- <details id="branPaint"><summary>Bran colors</summary>
- <div class="labGrid"></div><button type="button">Reset colors</button></details>
+ ${Object.values(captainArt).map(kit=>`<details class="kitPaint" id="${kit.name}Paint"><summary>${kit.name[0].toUpperCase()+kit.name.slice(1)} colors</summary>
+ <div class="labGrid"></div><button type="button">Reset colors</button></details>`).join('')}
  <output aria-label="Render statistics"></output>`;
  const [soldier,captain]=panel.querySelectorAll('input');
- const editor=panel.querySelector('#branPaint');
- const channels={uniform:['Coat','#e97060'],scarf:['Scarf/Cape',BRAN_SCARF],hair:['Hair',BRAN_HAIR],helmet:['Metal','#91a6b2'],head:['Face','#ddd4c7'],mitts:['Mitts','#ddd4c7']};
- for(const [key,[label,hex]] of Object.entries(channels)){
-  const field=document.createElement('label');
-  field.innerHTML=label+' <input type="color" value="'+hex+'" data-channel="'+key+'">';
-  editor.querySelector('div').append(field);
-  const input=field.querySelector('input');
-  input.oninput=()=>{
-   const palette=branColors[key]??=makeColorPalette('hero',key);
-   palette.update({...colorGroupDefault(),hsl:colorHsl(input.value)});
+ for(const kit of Object.values(captainArt)){
+  const editor=panel.querySelector('#'+kit.name+'Paint');
+  const channels={uniform:['Coat','#e97060'],head:['Face','#ddd4c7'],mitts:['Mitts','#ddd4c7']};
+  if(kit===branKit)channels.helmet=['Metal','#91a6b2'];
+  for(const [key,label,color] of kit.accents)channels[key]=[label,color];
+  for(const [key,[label,hex]] of Object.entries(channels)){
+   const field=document.createElement('label');
+   field.innerHTML=label+' <input type="color" value="'+hex+'" data-channel="'+key+'">';
+   editor.querySelector('div').append(field);
+   const input=field.querySelector('input');
+   input.oninput=()=>{
+    const palette=kit.colors[key]??=makeColorPalette('hero',key);
+    palette.update({...colorGroupDefault(),hsl:colorHsl(input.value)});
+    dirty=true;
+   };
+  }
+  editor.querySelector('button').onclick=()=>{
+   for(const input of editor.querySelectorAll('input')){
+    const key=input.dataset.channel;
+    kit.colors[key]?.clear();delete kit.colors[key];input.value=channels[key][1];
+   }
    dirty=true;
   };
  }
- editor.querySelector('button').onclick=()=>{
-  for(const input of editor.querySelectorAll('input')){
-   const key=input.dataset.channel;
-   branColors[key]?.clear();delete branColors[key];input.value=channels[key][1];
-  }
-  dirty=true;
- };
  function sync(){
   soldier.value=followerPercent;captain.value=captainPercent;
   $('soldierValue').textContent=followerPercent+'%';

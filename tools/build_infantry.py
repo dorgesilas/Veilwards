@@ -1,4 +1,4 @@
-"""Assemble an isolated offline P07-P02-P01-C02 with the pinned renderer used by the visual labs."""
+"""Assemble an isolated offline P07-P02-P02 with the pinned renderer used by the visual labs."""
 import argparse
 from base64 import b64encode
 import hashlib
@@ -11,7 +11,7 @@ sys.path.insert(0, str(ROOT))
 import build as base  # noqa: E402
 
 LAB = ROOT / "src" / "experiments" / "infantry"
-BUILD_ID = "P-VIS-02-P07-P02-P01-C02"
+BUILD_ID = "P-VIS-02-P07-P02-P02"
 ARTIFACT = f"Veilwards_{BUILD_ID}_Solo.html"
 THREE_HASHES = {
     "three.core.min.js": "61ba0df005b05991361d040d8ff670e1aadfd0ce7aeebd1fdb0725957a8957de",
@@ -178,9 +178,9 @@ def build(directory):
     change('wy=y+localY*k+bob+turnHop','wy=y+localY*k+(imported&&(mountedEquipment||banner!==true)?0:bob+turnHop)')
     change(' const bodyW=1.06, bodyH=1.00;',"""
  if(imported){
-  const custom=captain===branKit&&!flash&&!allyTint&&
-   (branColors.uniform||branColors.head||branColors.helmet||branColors.mitts||branColors.scarf||branColors.hair);
-  const style=infantryPalette(type,archetype,allyTint,custom?branColors:materials,appearance,flash,robe,trim,mantle,porcelain,captain===branKit);
+  const kit=captain?.accents?captain:null;
+  const custom=kit&&!flash&&!allyTint&&Object.keys(kit.colors).length;
+  const style=infantryPalette(type,archetype,allyTint,custom?kit.colors:materials,appearance,flash,robe,trim,mantle,porcelain,kit);
   socket=drawInfantry(style,x,y,z,k,angle,motion,walkPhase,gesture,outlineBoost>0,type,t,turnHop,ready);
  }else{
  const bodyW=1.06, bodyH=1.00;""")
@@ -245,7 +245,8 @@ def build(directory):
    // Seat the shortened shaft just inside the head without moving either endpoint.
    const join=socket.lanceLength ? .045 : 0;
    mounted(shaft,.690+join/2,.038,1.46+join,.038,customShaft?'#ffffff':'#e0d3c0');
-   mounted(spearTip,1.455,1,1,1,'#f6efe2','light','tip');
+   if(captain===kaelKit)mounted(cube,socket.lanceGrip,.053,.34,.053,'#49352a','dark','handle');
+   mounted(captain===kaelKit?kaelPoint:spearTip,1.455,1,1,1,'#f6efe2','light','tip');
    mounted(ball,1.416,.061,.044,.061,trim,'dark','tip');
   }else{
   if(customShaft)part(shaft,wx,.690""")
@@ -340,9 +341,9 @@ if($('edgePanSpeed')){''')
 #infantryTrain button:focus-visible,#infantryTrain input:focus-visible{outline:2px solid #f8d491}
 #infantryTrain .labGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
 #infantryTrain button[data-drill=defaults]{background:#a1decf;color:#082733}
-#branPaint summary{cursor:pointer;color:#f2d896;padding:5px 0}
-#branPaint label{display:flex;align-items:center;justify-content:space-between;gap:3px}
-#branPaint input{width:34px;min-width:0;height:32px;padding:1px}
+.kitPaint summary{cursor:pointer;color:#f2d896;padding:5px 0}
+.kitPaint label{display:flex;align-items:center;justify-content:space-between;gap:3px}
+.kitPaint input{width:34px;min-width:0;height:32px;padding:1px}
 #infantryTrain small{font-size:11px;line-height:1.35}
 #infantryTrain output{border-top:1px solid #43606b;padding-top:6px;line-height:1.55}
 #trainingControls .trainingActions{flex-wrap:wrap}
@@ -409,6 +410,9 @@ scheduleFrame();
    i===2?profile.grips[type]:null):bow||knight||healer?""")
     change(' const signal=forward?',""" if(profile&&type==='lancer')pose.lanceGrip=.438;
  const signal=forward?""")
+    change('weapon(curvedBow,wx', 'weapon(captain===wrenKit?wrenBow:curvedBow,wx')
+    change('const factor=socket.equipmentScale;', 'const factor=socket.equipmentScale*(captain===branKit?.94:1);')
+    change('i===2 ? .020*cue', 'i===2 ? .020*cue+(profile===branKit?.018:0)')
     license_text=(directory.parent/'LICENSE').read_text()
     change('</head>', '<!--\n'+license_text+'\n-->\n</head>')
     return html.encode()
