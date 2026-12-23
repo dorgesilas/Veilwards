@@ -1,0 +1,27 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Veilwards · Warband review</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#10202a;color:#ebf2f6;font:16px/1.5 system-ui,sans-serif}main{max-width:1120px;width:94%;margin:auto;padding:28px 0 44px}small{color:#efc694;letter-spacing:.14em}
+h1,h2{font:normal clamp(2.3rem,5vw,3.6rem) Georgia,serif;margin:.35em 0}h2{font-size:1.9rem}p{color:#b6cad5;margin:.4em 0 1em}header,nav{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}nav{justify-content:flex-start;margin:20px 0 12px}a,button{color:inherit;background:#223b48;border:1px solid #476776;border-radius:7px;padding:8px 12px;font:inherit;cursor:pointer;text-decoration:none}button[aria-pressed=true],a{background:#92d7c1;color:#0d2532}.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}figure{margin:0;background:#1b333f;overflow:hidden;border-radius:8px}img{width:100%;display:block;height:auto}figcaption{padding:8px 12px}section{border-top:1px solid #385664;margin-top:28px;padding-top:17px}@media(max-width:600px){.pair{gap:4px}figcaption{font-size:13px;padding:7px}button,a{padding:5px 8px;font-size:14px}}
+</style>
+<main><header><small>VEILWARDS · P07 · P02 · P03</small><a href="Veilwards_P-VIS-02-P07-P02-P03_Solo.html">Play Solo ↗</a></header>
+<h1>Mira and Kael</h1><p>In Solo, choose Battle to see Mira heal the fourth group and Kael engage. Choose Captains to return to the lineup. Default scales are 80% for followers, 130% for Captains and 100% for Regiments.</p>
+<nav aria-label="Comparison views" id="views"></nav>
+<div class="pair">
+<figure><figcaption>P02 · Previous</figcaption><img id="a" alt="Previous build"></figure>
+<figure><figcaption>P03 · Candidate</figcaption><img id="b" alt="Candidate build"></figure>
+</div><p id="notes"></p>
+</main><script>
+const list=[["portrait", "Mira", "Compare the open bob and lowered hood with the four raised hoods."], ["staff", "Staff", "The wooden crook and turquoise crystal travel with Mira’s palm."], ["front", "Front", "The front view shows the sash and layered hem. The banner can obscure the staff."], ["side", "Side", "Compare the sleeve and the hood behind the head."], ["rear", "Rear", "The camera looks toward the back of the robe and bob."], ["kael", "Kael", "The shaft and grip are 33% thinner. The spearhead retains its dimensions."], ["line", "Tactical", "Bran, Kael, Wren, the Heavy study and Mira."], ["march", "March", "The same movement order in both versions."], ["move", "Moving", "Mira and her four followers during the march."], ["turn", "Reversal", "The Warband changes direction."], ["battle", "Battle", "The same four enemies and the same injured ally."], ["heal", "Heal", "Mira’s first casting motion."], ["attack", "Thrust", "Kael’s first stroke at default scales."], ["cooldown", "Cooldown", "Watch the spear between strokes."], ["second", "Second strike", "The same target remains in range for the second visible stroke."], ["recovery", "Recovery", "Compare the resting grip after the healing pulse."], ["minimum", "70 / 100", "Minimum follower and Captain scales."], ["maximum", "100 / 130", "Maximum follower and Captain scales."], ["reg", "Regiments", "Vanguard, Lancer and Archer at the frozen 100% scale."]]
+for(const [key,label,note]of list){
+ const btn=document.createElement('button')
+ btn.textContent=label
+ document.querySelector('#views').append(btn)
+ btn.onclick=()=>{
+  for(const ctrl of document.querySelectorAll('nav button'))ctrl.setAttribute('aria-pressed',ctrl===btn)
+  document.querySelector('#a').src='views/old-'+key+'.png'
+  document.querySelector('#b').src='views/mi-'+key+'.png'
+  document.querySelector('#notes').textContent=note
+ }
+ if(key==='portrait')btn.click()
+}
+</script></html>
