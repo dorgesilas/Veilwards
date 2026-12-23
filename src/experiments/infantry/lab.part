@@ -98,7 +98,7 @@ function lockCaptainLab(){
  selectInfantryModel('equipped');
 }
 function bindCaptainLab(panel){
- panel.innerHTML=`<strong>CAPTAIN LAB · P07 P02 P02</strong>
+ panel.innerHTML=`<strong>CAPTAIN LAB · P07 P02 P03</strong>
  <label class="roleScale"><span>Warband Soldier <b id="soldierValue"></b></span>
  <input type="range" aria-label="Warband Soldier scale" min="70" max="100" step="1"></label>
  <label class="roleScale"><span>Captain <b id="captainValue"></b></span>
@@ -118,6 +118,7 @@ function bindCaptainLab(panel){
  for(const kit of Object.values(captainArt)){
   const editor=panel.querySelector('#'+kit.name+'Paint');
   const channels={uniform:['Coat','#e97060'],head:['Face','#ddd4c7'],mitts:['Mitts','#ddd4c7']};
+  if(kit===miraKit)channels.uniform=['Faction trim',colors.healer];
   if(kit===branKit)channels.helmet=['Metal','#91a6b2'];
   for(const [key,label,color] of kit.accents)channels[key]=[label,color];
   for(const [key,[label,hex]] of Object.entries(channels)){

@@ -101,7 +101,7 @@ function warbandBlocked(group,slot,x,z,heading,dir,held){
  }
  return false;
 }
-function memberSpearReady(group,m,slot,x,z,heading,anchor,dir,t,ready,formation,warband=false,strokeCue=m.gesture?.swing||0){
+function memberSpearReady(group,m,slot,x,z,heading,anchor,dir,t,ready,formation,warband=false,strokeCue=m.gesture?.swing||0,clearance=null){
  const active=spearEngaged(group);
  let choice=spearChoices.get(m);
  if(!active){
@@ -129,7 +129,7 @@ function memberSpearReady(group,m,slot,x,z,heading,anchor,dir,t,ready,formation,
  const entering=stroke&&!choice.locked;
  if(!choice.locked&&(entering||t>=choice.next||choice.target!==group.target.id||
     choice.count!==group.slots.length||choice.backup!==group.backup||choice.formation!==formation)){
-  choice.blocked=warband?warbandBlocked(group,slot,x,z,heading,dir,choice.blocked):
+  choice.blocked=clearance?clearance(choice.blocked):warband?warbandBlocked(group,slot,x,z,heading,dir,choice.blocked):
    spearBlocked(group,slot,x,z,heading,anchor,dir,smallSoldierScale,choice.blocked);
   choice.target=group.target.id;
   choice.count=group.slots.length;
@@ -143,7 +143,7 @@ function memberSpearReady(group,m,slot,x,z,heading,anchor,dir,t,ready,formation,
  choice.result=Math.min(ready,b*b*(3-2*b));
  return choice.result;
 }
-function drawFigurine(style,x,y,z,base,angle,motion,phase,gesture,outline,type,hop,ready=0){
+function drawFigurine(style,x,y,z,base,angle,motion,phase,gesture,outline,type,hop,ready=0,measure=false){
  const equipped=infantryChoice==='equipped',parts=style?.parts??infantryParts;
  // Build the exact stable locomotion pose first. The new cue never enters
  // the old stroke blend or the blade orientation. Keep legacy modes intact.
@@ -233,7 +233,7 @@ function drawFigurine(style,x,y,z,base,angle,motion,phase,gesture,outline,type,h
    roll+=(aimRoll-roll)*weight;
    pitch+=(aimPitch-pitch)*weight;
   }
-  submitInfantry(style,i,x+k*(px*co+pz*si),y+k*py,z+k*(pz*co-px*si),k,angle,pitch,outline,roll);
+  if(!measure)submitInfantry(style,i,x+k*(px*co+pz*si),y+k*py,z+k*(pz*co-px*si),k,angle,pitch,outline,roll);
   if(grip){
    const cr=Math.cos(roll),sr=Math.sin(roll),ca=Math.cos(pitch),sa=Math.sin(pitch);
    const gy=grip[0]*sr+grip[1]*cr;
@@ -246,4 +246,44 @@ function drawFigurine(style,x,y,z,base,angle,motion,phase,gesture,outline,type,h
   }
  }
  return pose;
+}
+
+// Keep only the current Warband's submitted torso instances. Their transforms
+// already include terrain, tile compression, gait, lean, hop and strike lunge.
+function recordSpearPeer(station,batch){
+ const peers=station.peers??=[];
+ const index=station.peerCount++;
+ const peer=peers[index]??={matrix:new THREE.Matrix4(),box:new THREE.Box3()};
+ batch.getMatrixAt(batch.count-1,peer.matrix);
+ const geometry=batch.geometry;
+ if(!geometry.boundingBox)geometry.computeBoundingBox();
+ peer.box.copy(geometry.boundingBox).applyMatrix4(peer.matrix);
+}
+function kaelBlocked(station,style,x,y,z,k,angle,motion,phase,hop,held){
+ // Measure both ends of the lowered stroke using the normal socket equations.
+ // These samples submit no instances and never consume the chosen stance.
+ const rest=drawFigurine(style,x,y,z,k,angle,motion,phase,{swing:0},false,'lancer',hop,1,true);
+ const peak=drawFigurine(style,x,y,z,k,angle,motion,phase,{swing:1},false,'lancer',hop,1,true);
+ const unit=k*rest.equipmentScale;
+ const reach=k*peak.z+(1.455+.33-rest.lanceGrip)*rest.lanceLength*unit*Math.sin(rest.lanceTilt);
+ const start=k*rest.z,axis=k*rest.x,slope=1/Math.tan(rest.lanceTilt);
+ const sin=Math.sin(angle),cos=Math.cos(angle);
+ const margin=unit*(held?.025:.006);
+ for(let i=0;i<station.peerCount;i++){
+  const {min,max}=station.peers[i].box;
+  const dx=(min.x+max.x)/2-x,dz=(min.z+max.z)/2-z;
+  const along=dx*sin+dz*cos,lateral=dx*cos-dz*sin-axis;
+  const halfX=(max.x-min.x)/2,halfZ=(max.z-min.z)/2;
+  const depth=Math.abs(sin)*halfX+Math.abs(cos)*halfZ;
+  const near=Math.max(start,along-depth),far=Math.min(reach,along+depth);
+  const headStart=start+(1.455-rest.lanceGrip)*rest.lanceLength*unit*Math.sin(rest.lanceTilt);
+  const radius=unit*(far>=headStart?.066:.027)+margin;
+  const width=Math.abs(cos)*halfX+Math.abs(sin)*halfZ+radius;
+  const low=y+k*rest.y+Math.max(0,near-start)*slope-radius;
+  const high=y+k*peak.y+Math.max(0,far-k*peak.z)*slope+radius;
+  const bottom=min.y,top=max.y;
+  const overlap=near<=far+radius&&Math.abs(lateral)<=width&&top>=low&&bottom<=high;
+  if(overlap)return true;
+ }
+ return false;
 }

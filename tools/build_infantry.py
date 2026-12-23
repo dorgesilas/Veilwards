@@ -1,4 +1,4 @@
-"""Assemble an isolated offline P07-P02-P02 with the pinned renderer used by the visual labs."""
+"""Assemble an isolated offline P07-P02-P03 with the pinned renderer used by the visual labs."""
 import argparse
 from base64 import b64encode
 import hashlib
@@ -11,7 +11,7 @@ sys.path.insert(0, str(ROOT))
 import build as base  # noqa: E402
 
 LAB = ROOT / "src" / "experiments" / "infantry"
-BUILD_ID = "P-VIS-02-P07-P02-P02"
+BUILD_ID = "P-VIS-02-P07-P02-P03"
 ARTIFACT = f"Veilwards_{BUILD_ID}_Solo.html"
 THREE_HASHES = {
     "three.core.min.js": "61ba0df005b05991361d040d8ff670e1aadfd0ce7aeebd1fdb0725957a8957de",
@@ -109,10 +109,7 @@ def build(directory):
  const lanceGroup=finalSoldiers&&scaledSoldiers&&infantryChoice==='equipped'&&infantryLab()&&
   (s.archetype==='regiment'||spearBand)&&s.type==='lancer'?occupation:null;
  const ready=lanceGroup?spearReady(lanceGroup,t):0;
- const captainReady=spearBand&&lanceGroup?memberSpearReady(lanceGroup,spearBand,null,
-  occupation.hero.x+vd.x*lungeWave(s.attackPulse||0,.12,.11,.34),
-  occupation.hero.z+vd.z*lungeWave(s.attackPulse||0,.12,.11,.34),
-  body,null,vd,t,ready,s.formation,true,lungeWave(s.attackPulse,.12,1)):0;
+ if(spearBand)spearBand.peerCount=0;
  const continuousMarch=usesContinuousAnimation()&&occupation?.travelling;""")
     change('  const dx=individual?.x||0,dz=individual?.z||0,gesture=individual?.gesture;',"""
   const gesture=individual?.gesture;
@@ -147,7 +144,7 @@ def build(directory):
     change("s.archetype==='regiment'&&i===0?1.09:1","s.archetype==='regiment'&&i===0&&!nativeCenter?1.09:1")
     change('strikeLean=0,gesture=null){','strikeLean=0,gesture=null,ordinary=false,releasedArrow=false,ready=0){')
     change('s.flash>0,null,0,0,gesture);',
-           "s.flash>0,null,0,0,gesture,nativeCenter||!isArcher&&!(s.archetype==='regiment'&&i===0),!!individual?.arrow,memberReady);")
+           "s.flash>0,null,0,0,gesture,nativeCenter||!isArcher&&!(s.archetype==='regiment'&&i===0),!!individual?.arrow,memberReady,null,spearBand);")
     # The first edit has no existing slot. applyShowcaseAppearance creates it
     # and refreshes geometry, including lance views, in setRenderWeaponPalette.
     change(""" if(hsl)paintColorSlot(weaponSlots[family][key],hsl,0);
@@ -184,10 +181,17 @@ def build(directory):
     change('wy=y+localY*k+bob+turnHop','wy=y+localY*k+(imported&&(mountedEquipment||banner!==true)?0:bob+turnHop)')
     change(' const bodyW=1.06, bodyH=1.00;',"""
  if(imported){
-  const kit=captain?.accents?captain:null;
+  const follower=ordinary&&parityFinish&&rosterHealer(type,archetype)&&squadId!=null;
+  const kit=captain?.accents?captain:follower?healerFollowers:null;
   const custom=kit&&!flash&&!allyTint&&Object.keys(kit.colors).length;
   const style=infantryPalette(type,archetype,allyTint,custom?kit.colors:materials,appearance,flash,robe,trim,mantle,porcelain,kit);
+  if(station&&captain===kaelKit){
+   const group=individualVisuals.get(leader.id);
+   ready=memberSpearReady(group,station,null,x,z,angle,null,null,t,ready,leader.formation,true,gesture.swing,
+    held=>kaelBlocked(station,style,x,y,z,k,angle,motion,walkPhase,turnHop,held));
+  }
   socket=drawInfantry(style,x,y,z,k,angle,motion,walkPhase,gesture,outlineBoost>0,type,t,turnHop,ready);
+  if(station&&!captain)recordSpearPeer(station,style.batches[0]);
  }else{
  const bodyW=1.06, bodyH=1.00;""")
     change(" const weapon=(m,px,py,pz,sx,sy,sz,c,shade,region)=>part(", " }\n mountedEquipment=true;\n const weapon=(m,px,py,pz,sx,sy,sz,c,shade,region)=>part(")
@@ -234,7 +238,14 @@ def build(directory):
    socket?.z??(.09+(gesture?.gripZ||0)),.05,.90,.05,'#d4d4c4','weapons','light',null,0,roll);""")
     change("  const wx=hero?.145:.18,wz=(hero?.115:.10)+(gesture?.gripZ||0),lift=(gesture?.cast||0)*.18;",
            "  const wx=socket?.x??(hero?.145:.18),wz=socket?.z??((hero?.115:.10)+(gesture?.gripZ||0)),lift=socket?socket.y-.545:(gesture?.cast||0)*.18;")
-    change('  part(ball,wx,.545+lift,wz,.063,.067,.063,', '  if(!socket)part(ball,wx,.545+lift,wz,.063,.067,.063,')
+    change("  weapon(cube,wx,.725+lift", """  if(captain===miraKit){
+   const accent=([key,,base])=>!flash&&!allyTint&&miraKit.colors[key]?
+    '#'+miraKit.colors[key].resolve('main',base).painted.color.getHexString():base;
+   weapon(miraStaff,wx,lift,wz,1,1,1,accent(miraKit.accents[3]),'main','handle');
+   weapon(ball,wx+.009,1.373+lift,wz,.046,.055,.046,accent(miraKit.accents[4]),'main','orb');
+  }else{
+  weapon(cube,wx,.725+lift""")
+    change('  part(ball,wx,.545+lift,wz,.063,.067,.063,', '  } if(!socket)part(ball,wx,.545+lift,wz,.063,.067,.063,')
     change('  const swordPart=swordPose?',"""  const swordPart=socket?(m,px,py,pz,sx,sy,sz,c,group,shade,region)=>{
    const a=socket.swordRoll??(-.43-roll),b=socket.swordYaw??(.76+yaw),dy=py-(refined?SWORD_GRIP_ANCHOR:.655);
    part(m,socket.x-dy*Math.sin(a)*Math.cos(b),socket.y+dy*Math.cos(a),
@@ -250,8 +261,9 @@ def build(directory):
    };
    // Seat the shortened shaft just inside the head without moving either endpoint.
    const join=socket.lanceLength ? .045 : 0;
-   mounted(shaft,.690+join/2,.038,1.46+join,.038,customShaft?'#ffffff':'#e0d3c0');
-   if(captain===kaelKit)mounted(cube,socket.lanceGrip,.053,.34,.053,'#49352a','dark','handle');
+   const diameter=captain===kaelKit?.038*.67:.038;
+   mounted(shaft,.690+join/2,diameter,1.46+join,diameter,customShaft?'#ffffff':'#e0d3c0');
+   if(captain===kaelKit)mounted(cube,socket.lanceGrip,.053*.67,.34,.053*.67,'#49352a','dark','handle');
    mounted(captain===kaelKit?kaelPoint:spearTip,1.455,1,1,1,'#f6efe2','light','tip');
    mounted(ball,1.416,.061,.044,.061,trim,'dark','tip');
   }else{
@@ -387,8 +399,8 @@ scheduleFrame();
    stepCaptainStation(s,group,hero,t,dt,travelling);''')
     # The only opt-in site is the real drawSquad leader call.
     change('function figurePaint(color){',(LAB/'captains.part').read_text()+'\nfunction figurePaint(color){')
-    change('releasedArrow=false,ready=0){','releasedArrow=false,ready=0,leader=null){')
-    change('plant,planted?lunge*1.85:0);','plant,planted?lunge*1.85:0,null,false,false,captainReady,s);')
+    change('releasedArrow=false,ready=0){','releasedArrow=false,ready=0,leader=null,station=null){')
+    change('plant,planted?lunge*1.85:0);','plant,planted?lunge*1.85:0,null,false,false,ready,s,spearBand);')
     change(' const imported=ordinary&&',""" const captain=leader&&hero&&!enemy&&captainProfile(leader);
  if(captain){
   // Reuse Soldier weapon dimensions. Preserve the original leader root and lunge.
@@ -402,7 +414,7 @@ scheduleFrame();
  }
  const imported=!!captain||ordinary&&""")
     change('  const style=infantryPalette(type,archetype,allyTint,','  let style=infantryPalette(type,archetype,allyTint,')
-    change('  socket=drawInfantry(style,','  if(captain)style=captainView(style,captain,type);\n  socket=drawInfantry(style,')
+    change('  if(station&&captain===kaelKit){','  if(captain)style=captainView(style,captain,type);\n  if(station&&captain===kaelKit){')
     change(' return {material,palette,batches:[],frame:-1};',
            ' const batches=[];return {material,palette,batches,groups:[batches],frame:-1};')
     change('for(const b of style.batches)b.count=0;', 'for(const group of style.groups)for(const b of group)b.count=0;')

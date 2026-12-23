@@ -141,6 +141,43 @@ function captainTorso(base,kit){
    face(a,b,c,10,.71);face(c,b,d,10,.91);
    face(c,d,e,10,1.04);face(e,d,f,10,1.12);
   }
+ }else if(kit==='mira'||kit==='acolyte'){
+  const raised=kit==='acolyte';
+  // Flared double hem, short mantle and a broad rose sash.
+  shell([[-.284,.184,.157,11,.84],[-.256,.187,.159,10,1],
+   [-.10,.143,.124,10,.94],[-.018,.116,.102,10,1],[.108,.143,.115,10,1.05],[.183,.074,.069]],16);
+  shell([[-.093,.151,.132,1,.96],[-.076,.148,.131,11,1],
+   [-.029,.138,.121,11,1.12],[-.014,.127,.114]],16);
+  shell([[.107,.157,.127,11,.9],[.147,.152,.121,11,1.12],[.19,.076,.079]]);
+  if(!raised){
+   shell([[.015,.022,.02,11,.72,0,-.107],[.074,.116,.048,11,.85,0,-.103],
+    [.143,.149,.075,11,1,0,-.088],[.183,.128,.067,10,1.1,0,-.079],
+    [.17,.09,.047,11,.68,0,-.073],[.125,.03,.025,11,.7,0,-.07]],16);
+  }
+  // Rings run from the face toward the nape. The hood surrounds a
+  // circular opening. The bob dips at the temples and curls under.
+  const n=20,center=.344,r=raised?.14:.153;
+  let prior;
+  for(let row=0;row<=10;row++){
+   const ring=[];
+   for(let i=0;i<n;i++){
+    const a=i*2*Math.PI/n,u=Math.sin(a),v=Math.cos(a);
+    const brow=.43+.075*Math.cos(5*a);
+    const edge=raised?1.08:1.25+(1-v)*.32-brow*Math.max(0,v);
+    const angle=row<=4?edge*row/4:edge+(Math.PI-edge)*(row-4)/6;
+    const depth=Math.cos(angle),spread=Math.sin(angle);
+    const fold=[0,0,0,0,0,.018,.026,.027,.021,.01,0][row];
+    const drop=raised?0:row===10?.026:Math.max(0,1-v)*[0,0,0,0,0,.012,.027,.033,.034,.026,.02][row];
+    ring.push([(r+fold)*spread*u,center+(r+fold)*spread*v-drop,(r+fold)*depth]);
+   }
+   if(prior)for(let i=0;i<n;i++){
+    const j=(i+1)%n,slot=row<=4?4:raised?10:12;
+    const shade=row<=4?1:row===5?1.06:row>=8?.86:1;
+    if(row>1)face(prior[i],prior[j],ring[i],slot,shade);
+    if(row<10)face(ring[i],prior[j],ring[j],slot,shade);
+   }
+   prior=ring;
+  }
  }else{
   // Light coat, raised sash and a single guard opposite the bow hand.
   shell([[-.244,.145,.124,1,1],[-.22,.144,.126,2,.96],[-.06,.119,.107,1,1],
@@ -152,38 +189,40 @@ function captainTorso(base,kit){
   shell([[.386,.153,.154,10,.78],[.405,.163,.159,10,1.12],[.428,.152,.155,10,.84],
    [.44,.156,.154,10,1],[.471,.132,.127,10,.91],[.503,.086,.082,10,1.07],[.511,0,0]],16);
  }
- // Skin and hair share one spherical surface. Move the transition ring
- // around the brow and nape without changing the head center or poles.
- const count=16,radius=.146,center=.343,rings=[];
- for(let band=0;band<8;band++){
-  const ring=[];
+ if(kit!=='mira'&&kit!=='acolyte'){
+  // Skin and hair share one spherical surface. Move the transition ring
+  // around the brow and nape without changing the head center or poles.
+  const count=16,radius=.146,center=.343,rings=[];
+  for(let band=0;band<8;band++){
+   const ring=[];
+   for(let i=0;i<count;i++){
+    const angle=i*2*Math.PI/count,front=Math.cos(angle),side=Math.sin(angle);
+    const line=kit==='kael'?.23+.32*front:.13+.36*front+.24*side*Math.max(0,front);
+    const latitude=[-1.25,-.94,-.63,(-.63+line)/2,line,(line+.98)/2,.98,1.29][band];
+    const relief=band>4?.003*(1+.45*side)*Math.cos(latitude):0;
+    const width=(radius+relief)*Math.cos(latitude);
+    ring.push([width*side,center+radius*Math.sin(latitude),width*front]);
+   }
+   rings.push(ring);
+  }
   for(let i=0;i<count;i++){
-   const angle=i*2*Math.PI/count,front=Math.cos(angle),side=Math.sin(angle);
-   const line=kit==='kael'?.23+.32*front:.13+.36*front+.24*side*Math.max(0,front);
-   const latitude=[-1.25,-.94,-.63,(-.63+line)/2,line,(line+.98)/2,.98,1.29][band];
-   const relief=band>4?.003*(1+.45*side)*Math.cos(latitude):0;
-   const width=(radius+relief)*Math.cos(latitude);
-   ring.push([width*side,center+radius*Math.sin(latitude),width*front]);
-  }
-  rings.push(ring);
- }
- for(let i=0;i<count;i++){
-  const next=(i+1)%count;
-  face([0,center-radius,0],rings[0][next],rings[0][i],4,1);
-  for(let band=0;band<rings.length-1;band++){
-   const lower=rings[band],upper=rings[band+1],hair=band>=4;
-   const slot=kit==='wren'?4:hair?BRAN_HAIR_REGION:4;
-   const shade=hair?.97+.06*Math.cos(i*2*Math.PI/count-band*.45):1;
-   face(lower[i],lower[next],upper[i],slot,shade);
-   face(upper[i],lower[next],upper[next],slot,shade);
-  }
-  face(rings[7][i],rings[7][next],[0,center+radius,0],kit==='wren'?4:BRAN_HAIR_REGION,1);
-  if(kit==='kael'&&i>=3&&i<13){
-   // Continue the temple ring into swept panels down to the mantle.
-   const lock=j=>[.155*Math.sin(j*Math.PI/8),.171+.018*(j%2),.128*Math.cos(j*Math.PI/8)-.044];
-   const a=lock(i),b=lock(next);
-   face(a,b,rings[4][i],11,.8);
-   face(rings[4][i],b,rings[4][next],11,.97);
+   const next=(i+1)%count;
+   face([0,center-radius,0],rings[0][next],rings[0][i],4,1);
+   for(let band=0;band<rings.length-1;band++){
+    const lower=rings[band],upper=rings[band+1],hair=band>=4;
+    const slot=kit==='wren'?4:hair?BRAN_HAIR_REGION:4;
+    const shade=hair?.97+.06*Math.cos(i*2*Math.PI/count-band*.45):1;
+    face(lower[i],lower[next],upper[i],slot,shade);
+    face(upper[i],lower[next],upper[next],slot,shade);
+   }
+   face(rings[7][i],rings[7][next],[0,center+radius,0],kit==='wren'?4:BRAN_HAIR_REGION,1);
+   if(kit==='kael'&&i>=3&&i<13){
+    // Continue the temple ring into swept panels down to the mantle.
+    const lock=j=>[.155*Math.sin(j*Math.PI/8),.171+.018*(j%2),.128*Math.cos(j*Math.PI/8)-.044];
+    const a=lock(i),b=lock(next);
+    face(a,b,rings[4][i],11,.8);
+    face(rings[4][i],b,rings[4][next],11,.97);
+   }
   }
  }
  const geometry=new THREE.BufferGeometry();
@@ -201,7 +240,27 @@ function artKit(name,profile,accents){
 const branKit=artKit('bran','standard',[['scarf','Scarf/Cape',BRAN_SCARF],['hair','Hair',BRAN_HAIR]]);
 const kaelKit=artKit('kael','standard',[['fur','Mantle','#827568'],['hair','Hair','#bf894e'],['leather','Leather','#74412b']]);
 const wrenKit=artKit('wren','light',[['wrap','Headwrap','#628784'],['sash','Sash','#d3954c'],['leather','Leather','#744436']]);
-const captainArt={vanguard:branKit,lancer:kaelKit,archer:wrenKit};
+const miraKit=artKit('mira','light',[['robe','Robe','#fff0cf'],['rose','Sash / hood','#bb687b'],
+ ['hair','Hair','#784437'],['wood','Staff','#925735'],['gem','Crystal','#58c8be']]);
+const healerFollowers={name:'acolyte',colors:miraKit.colors,accents:miraKit.accents.slice(0,2),
+ torso:captainTorso(slenderParts[0],'acolyte')};
+// Round the cloth only. Keep the mitten vertices and the Light socket fixed.
+for(const i of [2,4]){
+ const arm=miraKit.parts[i],geometry=arm.geometry.clone();
+ const {position,region}=geometry.attributes;
+ for(let j=0;j<position.count;j++){
+  const slot=region.getX(j);
+  if(slot<1||slot>3)continue;
+  const fullness=1+.26*Math.min(1,Math.abs(position.getY(j))/.14);
+  position.setZ(j,position.getZ(j)*fullness);
+  region.setX(j,slot===2?11:10);
+ }
+ geometry.computeVertexNormals();
+ miraKit.parts[i]={...arm,geometry};
+}
+const miraStaff=curveTube([[0,.055],[0,1.23],[-.018,1.299],[-.06,1.34],[-.064,1.395],
+ [-.033,1.439],[.02,1.452],[.066,1.426],[.077,1.395]],.021,8);
+const captainArt={vanguard:branKit,lancer:kaelKit,archer:wrenKit,healer:miraKit};
 const kaelPoint=lathe([[.035,0],[.039,.048],[.066,.116],[.045,.192],[0,.33]],8);
 const wrenBow=curveTube([[-.04,.50],[-.025,.561],[.056,.602],[.14,.69],[.181,.807],
  [.19,.99],[.181,1.143],[.14,1.26],[.056,1.348],[-.025,1.389],[-.04,1.45]],.029,7);
