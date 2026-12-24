@@ -58,8 +58,8 @@ function mountedRoster(count,backup){
    // Restored preview slots enter from the outside. Never reseed survivors.
    m.x=count===1?0:m.id===2?(count===3?0:.28):m.id===0?-.28:.28;
    m.z=count===3?(m.id===2?-.26:.14):0;
-   if(count===3&&m.id===2&&previous===1)m.x=.20;
-   if(count===3&&m.id===1&&backup&&previous===2)m.z=.35;
+   if(count===3&&m.id===2&&previous===1){m.x=.14;m.z=-.36}
+   if(count===3&&m.id===1&&backup&&previous===2){m.x=.32;m.z=.36}
    for(const foot of m.feet)foot.stance=false;
    m.wx=m.wz=undefined;m.speed=m.trot=0;
   }
@@ -99,8 +99,11 @@ function rideStep(f,dt){
    const tx=f.count===1?0:(f.count===3&&m.id===2?0:side*(wide+.013*swing));
    const tz=(f.count===3?(m.id===2?-.178:.093):0)+.033*swing;
    // Surviving slots approach their new stations without reseeding gait.
-   m.x+=clamp((tx-m.x)*8*dt,-.56*dt,.56*dt);
-   m.z+=clamp((tz-m.z)*8*dt,-.56*dt,.56*dt);
+   // Let survivors clear the center while a restored slot approaches.
+   const entering=f.count===3&&(m.id===2&&m.z<-.178||m.id===1&&m.z>.14);
+   const lateral=(entering?.19:.56)*dt,longitudinal=(entering?.36:.56)*dt;
+   m.x+=clamp((tx-m.x)*8*dt,-lateral,lateral);
+   m.z+=clamp((tz-m.z)*8*dt,-longitudinal,longitudinal);
    const x=g.x+m.x*co+m.z*si,z=g.z+m.z*co-m.x*si;
    const dist=Math.hypot(x-(m.wx??x),z-(m.wz??z));
    // Inside riders backstep during a pivot. Limit lateral travel to keep
