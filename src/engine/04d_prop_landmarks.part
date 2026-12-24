@@ -1184,8 +1184,8 @@ const AUTHORED_ATLAS_INSCRIPTION_PATHS = Object.freeze({
   'fo-med':          Object.freeze({ curve: Object.freeze([[4.95, 9.25], [6.45, 9.98], [8.30, 10.15]]) }),
   'fo-mil':          Object.freeze({ curve: Object.freeze([[5.70, 15.10], [7.55, 14.85], [9.35, 14.20]]) }),
   'fo-departure':    Object.freeze({ curve: Object.freeze([[45.45, 13.15], [47.30, 13.50], [49.15, 13.20]]) }),
-  'fo-gate':         Object.freeze({ x: 29.45, z: 13.50, angleDeg: 0 }),
-  'fo-citadel':      Object.freeze({ x: 44.35, z: 12.55, angleDeg: 0 }),
+  'fo-gate':         Object.freeze({ x: 29.05, z: 13.35, angleDeg: 0 }),
+  'fo-citadel':      Object.freeze({ x: 39.70, z: 11.00, angleDeg: 0 }),
   'fo-armory':       Object.freeze({ curve: Object.freeze([[23.35, 6.20], [25.25, 6.45], [27.05, 7.05]]) })
  })
 });
@@ -1609,7 +1609,8 @@ function envBuildCampLetters(envData, root) {
  const camps = resolveAct1AtlasInscriptions(envData.id).filter(r => r.kind === 'camp');
  if (!camps.length) return null;
  const canvas = document.createElement('canvas');
- canvas.width = canvas.height = 512;
+ canvas.width = 640;
+ canvas.height = 512;
  const ctx = canvas.getContext('2d');
  ctx.font = 'bold 88px ' + ENV_ATLAS_SERIF;
  ctx.fillStyle = '#fff';
@@ -1633,7 +1634,7 @@ function envBuildCampLetters(envData, root) {
    const ch = camp.text[i];
    if (ch === ' ') continue;
    if (!glyphs.has(ch)) {
-    const u = glyphs.size % 4, v = Math.floor(glyphs.size / 4);
+    const u = glyphs.size % 5, v = Math.floor(glyphs.size / 5);
     ctx.fillText(ch, 64 + u * 128, 64 + v * 128);
     glyphs.set(ch, { u, v });
    }
@@ -1645,7 +1646,7 @@ function envBuildCampLetters(envData, root) {
     const along = (a - .5) * 124 * scale, down = (b - .5) * 124 * scale;
     positions.push(...world(p.x + along*p.tx - down*.8*p.tz, y - down*.6, p.z + along*p.tz + down*.8*p.tx));
     colors.push(1,1,1,label.alpha);
-    uv.push((u*128 + 2 + a*124)/512, 1 - (v*128 + 2 + b*124)/512);
+    uv.push((u*128 + 2 + a*124)/canvas.width, 1 - (v*128 + 2 + b*124)/canvas.height);
    }
    indices.push(base,base+2,base+1,base,base+3,base+2);
   }

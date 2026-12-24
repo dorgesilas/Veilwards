@@ -254,3 +254,30 @@ test('C03 camp fade footprint rotates with the baseline and retains a boundary m
  assert.equal(ctx.campLetterOccupied(label,[squad],[{x:10,z:5,hp:0}]),false);
  assert.ok(ctx.campLetterOccupied(label,[],[{x:10,z:5,hp:2}]));
 });
+
+test('C03 all camp glyphs fit their shared texture, including R, W and D on four-camp maps',()=>{
+ const ctx=loadC02Context();
+ const ink=new Set();
+ let mesh;
+ ctx.document={createElement:()=>({getContext:()=>({
+  measureText:t=>({width:t.length*60}),
+  fillText(ch,x,y){ink.add(ch);assert.ok(x>0&&x<640&&y>0&&y<512);}
+ })})};
+ ctx.world=(...p)=>p;
+ ctx.envSurfaceHeight=()=>0;
+ ctx.THREE={
+  BufferGeometry:class{setAttribute(key,value){this[key]=value;}setIndex(i){this.index=i;}},
+  Float32BufferAttribute:class{constructor(values){this.array=values;}setUsage(){return this;}},
+  CanvasTexture:class{},MeshBasicMaterial:class{},
+  Mesh:class{constructor(geometry){this.geometry=geometry;}}
+ };
+ for(const layout of Object.values(ctx.AUTHORED_BATTLEFIELD_LAYOUTS)){
+  ink.clear();
+  const batch=ctx.envBuildCampLetters(layout.field,{add:m=>{mesh=m;}});
+  const letters=batch.stats().labels.map(l=>l.text).join('').replaceAll(' ','');
+  assert.deepEqual(ink,new Set(letters));
+  assert.equal(mesh.geometry.index.length,letters.length*6);
+  assert.ok(mesh.geometry.uv.array.every(value=>value>0&&value<1));
+  if(layout.field.id!=='beachhead-env-p05-v01')assert.ok(letters.includes('FORWARD'));
+ }
+});
