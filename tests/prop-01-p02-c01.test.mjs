@@ -459,7 +459,7 @@ test('PROP-01-P02-C01: capture marker hierarchy transitions (inactive -> capturi
  // Idle state: muted ring, no floating pills at all on Beachhead when squads are away from camps/extractions
  assert.equal(transitionCheck.visInactive.mode, 'inactive');
  assert.equal(transitionCheck.visInactive.pillText, null);
- assert.ok(transitionCheck.visInactive.ringAlpha <= 0.45);
+ assert.equal(transitionCheck.visInactive.ringAlpha, .66); // C03 strengthens idle visibility.
  assert.equal(transitionCheck.sInactive.activeLabels, 0, `Expected 0 permanent floating labels while idle, got ${JSON.stringify(transitionCheck.sInactive.activeLabelTexts)}`);
 
  // Capturing state
@@ -505,7 +505,7 @@ test('PROP-01-P02-C01: capture marker hierarchy transitions (inactive -> capturi
  assert.ok(h.canvasOps.some(op => op.op === 'moveTo') && h.canvasOps.some(op => op.op === 'lineTo'), 'Expected vector path strokes for checkmark');
 });
 
-test('PROP-01-P02-C01: contextual camp & extraction pills appear only when occupied/ready/hovered, and compatibility versions remain untouched', () => {
+test('PROP-01-P02-C01: C03 retains healing and recovery without readiness duplicates, and compatibility versions remain untouched', () => {
  const h = createC01Harness();
  h.run(`
   startAct1Campaign({ players: [0], startingGold: 50 });
@@ -528,7 +528,7 @@ test('PROP-01-P02-C01: contextual camp & extraction pills appear only when occup
   syncBattlefieldWorldMarkers();
   const medLabels = worldMarkerRendererStats().activeLabelTexts;
 
-  // Move squad into Military camp -> contextual "⚔ Shop Ready" pill
+  // Move squad into Military camp -> no duplicate readiness pill
   sq.x = mil.x; sq.z = mil.z; sq.hp = sq.maxHp;
   syncBattlefieldWorldMarkers();
   const milLabels = worldMarkerRendererStats().activeLabelTexts;
@@ -544,15 +544,34 @@ test('PROP-01-P02-C01: contextual camp & extraction pills appear only when occup
 
  assert.equal(campCheck.idleLabels.length, 0, 'Idle camps & extractions must not emit floating labels');
  assert.ok(campCheck.medLabels.some(t => t.includes('Healing')), `Expected medical contextual pill, got ${JSON.stringify(campCheck.medLabels)}`);
- assert.ok(campCheck.milLabels.some(t => t.includes('Shop') || t.includes('Unlock') || t.includes('Recruit')), `Expected military contextual pill, got ${JSON.stringify(campCheck.milLabels)}`);
+ assert.ok(!campCheck.milLabels.some(t => /Ready|Shop|Recruit/.test(t)), `Unexpected duplicate readiness, got ${JSON.stringify(campCheck.milLabels)}`);
  assert.ok(campCheck.recLabels.some(t => t.includes('RECOVERING P1')), `Expected timed recovery pill, got ${JSON.stringify(campCheck.recLabels)}`);
 
  // Compatibility guard
  const buildPy = readFileSync(join(ROOT, 'build.py'), 'utf8');
  assert.match(buildPy, /BUILD_ID\s*=\s*"v4\.49"/);
- assert.match(buildPy, /EXPERIMENTAL_BUILD_ID\s*=\s*"PROP-01-P02-C02"/);
+ assert.match(buildPy, /EXPERIMENTAL_BUILD_ID\s*=\s*"PROP-01-P02-C03"/);
  assert.match(readPart('06_multiplayer_transport_and_sync.part'), /const PROTOCOL=438;/);
  assert.match(readPart('06_multiplayer_transport_and_sync.part'), /wireVersion:10|const WIRE_VERSION=10|v:10/);
  assert.match(readPart('07g_act1_campaign.part'), /const CAMPAIGN_PROG_VERSION=4;/);
  assert.match(readPart('07g_act1_campaign.part'), /const CAMPAIGN_ROUTE_VERSION=1;/);
+});
+
+test('C03 discovered treasure is compact and disappears independently per claimant', () => {
+ const h=createC01Harness();
+ h.run(`
+  startAct1Campaign({players:[0,1],startingGold:50});
+  act1Campaign.sessionMode='normal';
+  state.phase='combat';
+  const markerTexts=()=>{syncBattlefieldWorldMarkers();return worldMarkerRendererStats().activeLabelTexts};
+ `);
+ assert.equal(h.run("markerTexts().includes('!')"),false);
+ h.run(`
+  const cache = state.pointControl.sites.find(s=>s.kind==='treasure');
+  const drop = spawnCampaignTreasurePickup(act1Campaign.nodeContexts.get(state.campaignNodeId),cache);
+ `);
+ assert.ok(h.run("markerTexts().includes('!')"));
+ assert.ok(h.run("claimCampaignEntitlement(0,drop.rewardId,'physical').claimed"));
+ assert.equal(h.run("markerTexts().includes('!')"),false);
+ assert.ok(h.run("net.slot=1; markerTexts().includes('!')"));
 });

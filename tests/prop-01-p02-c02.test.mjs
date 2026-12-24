@@ -208,7 +208,11 @@ test('PROP-01-P02-C02: true Photoshop Overlay pixel blending preserves substrate
 
  const envData = ctx.AUTHORED_BATTLEFIELD_LAYOUTS.beachhead.field;
  const spec = ctx.ENV_PRESENTATION_SPECS[envData.id];
- const baked = ctx.envBakeTerrainAtlasInscriptions(g, envData, spec, texels);
+ // C03 keeps C02's full bake recoverable, but ships only the objective layer.
+ const current = ctx.envBakeTerrainAtlasInscriptions(g, envData, spec, texels).stats();
+ assert.deepEqual(Array.from(current.atlasLabels,l=>l.text),['A']);
+ assert.ok(current.atlasInkedPixels > 0);
+ const baked = ctx.envBakeTerrainAtlasInscriptions(g, envData, spec, texels, ctx.resolveAct1AtlasInscriptions(envData.id));
  const stats = baked.stats();
 
  assert.equal(stats.atlasMode, 'terrain-overlay-baked');
@@ -230,9 +234,23 @@ test('PROP-01-P02-C02: true Photoshop Overlay pixel blending preserves substrate
  // Verify compatibility & build ID
  const buildPy = readFileSync(join(ROOT, 'build.py'), 'utf8');
  assert.match(buildPy, /BUILD_ID\s*=\s*"v4\.49"/);
- assert.match(buildPy, /EXPERIMENTAL_BUILD_ID\s*=\s*"PROP-01-P02-C02"/);
+ assert.match(buildPy, /EXPERIMENTAL_BUILD_ID\s*=\s*"PROP-01-P02-C03"/);
  assert.match(readPart('06_multiplayer_transport_and_sync.part'), /const PROTOCOL=438;/);
  assert.match(readPart('06_multiplayer_transport_and_sync.part'), /wireVersion:10|const WIRE_VERSION=10|v:10/);
  assert.match(readPart('07g_act1_campaign.part'), /const CAMPAIGN_PROG_VERSION=4;/);
  assert.match(readPart('07g_act1_campaign.part'), /const CAMPAIGN_ROUTE_VERSION=1;/);
+});
+
+test('C03 camp fade footprint rotates with the baseline and retains a boundary margin',()=>{
+ const ctx=loadC02Context();
+ const label={x:10,z:5,tx:0,tz:1,halfLength:2,occupied:false};
+ const squad={alive:true,x:10,z:7};
+ assert.ok(ctx.campLetterOccupied(label,[squad],[]));
+ squad.x=10.75;
+ assert.equal(ctx.campLetterOccupied(label,[squad],[]),false);
+ label.occupied=true;
+ assert.ok(ctx.campLetterOccupied(label,[squad],[]));
+ squad.retired=true;
+ assert.equal(ctx.campLetterOccupied(label,[squad],[{x:10,z:5,hp:0}]),false);
+ assert.ok(ctx.campLetterOccupied(label,[],[{x:10,z:5,hp:2}]));
 });

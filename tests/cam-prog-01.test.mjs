@@ -1212,3 +1212,31 @@ test('HUD-STATE-01-C01 Army Card Status Indicators: Combat Precedence, 3s Genuin
  assert.equal(afterReset.timing.ticks, 0);
 });
 
+
+test('C03 travel controls follow the last operational squad at either exit, including shared guest view', () => {
+ const h = createHarness();
+ h.run(`
+  net.mode="host"; startAct1CampaignDraft([0,1],{allowHost:true});
+  draftPick(0,"hero"); draftPick(1,"hero");
+  act1Campaign.unlockedNodes.push("wilderness_a");
+ `);
+ const show = (slot,x) => {
+  h.run(`
+   net.slot=${slot};
+   for(const s of state.squads){s.x=18;s.z=11;}
+   state.squads[0].x=${x};
+   renderCampaignActionBar();
+  `);
+  return h.$('campaignActionBar').children.some(b=>b.dataset.campAction==='travel');
+ };
+ for (const slot of [0,1]) {
+  assert.equal(show(slot,35),true);
+  assert.equal(show(slot,29.5),true);
+  assert.equal(show(slot,29.49),false);
+  assert.ok(h.run('evaluateExtractionStatus(net.slot).extraction'), 'Fallback remains available to route evaluation');
+  assert.equal(show(slot,6),true);
+  assert.equal(show(slot,18),false);
+  assert.equal(show(slot,35),true);
+  assert.equal(show(slot,18),false);
+ }
+});

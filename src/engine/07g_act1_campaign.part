@@ -5622,7 +5622,9 @@ function renderCampaignActionBar(){
  const isHost=me===0;
  const isCoop=(act1Campaign.players?.length||1)>1;
  const isShared=act1Campaign.occupancyMode!=='independent';
- const showTravelSection=!!ext.extraction&&!selfSuspended;
+ // Both evaluators fall back to the first exit even with nobody in range.
+ // Use their operational outer-ring count for this contextual control only.
+ const showTravelSection=!!ext.extraction&&ext.ralliedCount>0&&!selfSuspended;
  const canShowActExit=showTravelSection&&ctx.nodeId===campaignActExitNodeId()&&act1Campaign.actComplete&&ext.extraction?.kind==='act-departure';
  const wipedAllies=isCoop&&!selfSuspended?[...(act1Campaign.wipedOwners||[])].filter(p=>p!==me&&!isCampaignOwnerSuspended(p)).sort((a,b)=>a-b):[];
  const milCamp=wipedAllies.length?findOwnerMilitaryCamp(me):null;
@@ -6309,7 +6311,7 @@ function drawCampaignGroundRing(cx,cz,radius,color,strokeAlpha,fillAlpha,dashed=
  if(fillAlpha>0){fxCtx.fillStyle=color;fxCtx.globalAlpha=fillAlpha;fxCtx.fill();}
  fxCtx.strokeStyle=color;
  fxCtx.globalAlpha=strokeAlpha;
- fxCtx.lineWidth=dashed?1.4:2.0;
+ fxCtx.lineWidth=dashed?2.1:2.55;
  fxCtx.setLineDash(dashed?[6,5]:[]);
  fxCtx.stroke();
  fxCtx.restore();
@@ -6345,41 +6347,14 @@ function act1OwnSquadNear(x,z,rad,injuredOnly=false){
  return false;
 }
 
-function act1HoverNear(x,z,rad=2.1){
- return typeof hover!=='undefined'&&hover&&Number.isFinite(hover.x)&&Number.isFinite(hover.z)&&Math.hypot(hover.x-x,hover.z-z)<=rad;
+function act1ExtractionContextualTag(locked,near){
+ return near&&locked?'Locked · Clear Main':null;
 }
 
-function act1ExtractionContextualTag(ex,st,locked,activeReady,near,hovered){
- const isDeparture=ex.kind==='act-departure';
- if(activeReady)return isDeparture?'\u2713 Act Exit Ready':'\u2713 Travel Ready';
- if(near){
-  if(locked)return 'Locked · Clear Main';
-  if(ex.kind!=='hub'&&st?.reason){
-   const reasonMap={
-    'rally-all-armies':'Rally All Squads',
-    'in-combat':'In Combat',
-    'combat-cooldown':'Leaving Combat',
-    'objectives-incomplete':'Clear Main Objective',
-    'node-entry-cooldown':'Preparing Trail'
-   };
-   return reasonMap[st.reason]||'Rally to Travel';
-  }
-  return null;
- }
- if(hovered)return locked?`${ex.label} (Locked)`:ex.label;
- return null;
-}
-
-function act1CampContextualTag(ctx,c,r,near,hovered){
- if(c.kind==='medical'){
-  if(near)return act1OwnSquadNear(c.x,c.z,r,true)?'✚ Healing':'✚ Aid Ready';
-  if(hovered)return '✚ Supply & Healing';
-  return null;
- }
- const unlocked=!isCampaignNormalMode()||isCampaignMilitaryCampUnlocked(ctx.nodeId,net.slot);
- if(near)return isCampaignNormalMode()?(unlocked?'⚔ Shop Ready':'⚔ Unlock Camp'):'⚔ Recruit Ready';
- if(hovered)return isCampaignNormalMode()?(unlocked?'⚔ Shop & Recruit':'⚔ Unlock Camp'):'⚔ Recruitment';
- return null;
+function act1CampContextualTag(ctx,c,r,near){
+ if(!near)return null;
+ if(c.kind==='medical')return act1OwnSquadNear(c.x,c.z,r,true)?'✚ Healing':null;
+ return isCampaignNormalMode()&&!isCampaignMilitaryCampUnlocked(ctx.nodeId,net.slot)?'⚔ Unlock Camp':null;
 }
 
 function syncAct1CampaignWorldMarkers3D(scale=1){
@@ -6390,7 +6365,7 @@ function syncAct1CampaignWorldMarkers3D(scale=1){
  const st=evaluateExtractionStatus(net.slot);
  const pushRing=(cx,cz,radius,color,strokeAlpha,fillAlpha,dashed=false)=>{
   if(fillAlpha>0)pushWorldMarkerDisc(cx,cz,radius,color,fillAlpha);
-  pushWorldMarkerArc(cx,cz,radius,(dashed?1.45:2.0)*scale,color,strokeAlpha,0,Math.PI*2,dashed,dashed&&fillAlpha<=.03);
+  pushWorldMarkerArc(cx,cz,radius,(dashed?2.4:2.75)*Math.max(.85,scale),color,strokeAlpha,0,Math.PI*2,dashed,dashed&&fillAlpha<=.03);
  };
  const emittedExtractionAnchors=[];
  // Extraction inner + expanded rally rings + contextual world-anchored label
@@ -6400,11 +6375,13 @@ function syncAct1CampaignWorldMarkers3D(scale=1){
   const activeReady=st.ready&&st.extraction?.id===ex.id;
   if(useAtlasMode){
    const near=act1OwnSquadNear(ex.x,ex.z,ACT1_CAMPAIGN_CONFIG.innerExtractionRadius+.9);
-   const hovered=act1HoverNear(ex.x,ex.z,2.2);
    const col=locked?'#7e8896':activeReady?'#6df2a7':isDeparture?'#c8b272':'#6ea8bc';
-   pushRing(ex.x,ex.z,ACT1_CAMPAIGN_CONFIG.innerExtractionRadius,col,activeReady?.88:near?.62:.36,activeReady?.085:near?.05:.025,false);
-   pushRing(ex.x,ex.z,ACT1_CAMPAIGN_CONFIG.rallyExtractionRadius,col,activeReady?.52:near?.30:.16,0,true);
-   const tag=act1ExtractionContextualTag(ex,st,locked,activeReady,near,hovered);
+   pushRing(ex.x,ex.z,ACT1_CAMPAIGN_CONFIG.innerExtractionRadius,col,activeReady?.90:near?.76:.62,activeReady?.085:near?.05:.025,false);
+   pushRing(ex.x,ex.z,ACT1_CAMPAIGN_CONFIG.rallyExtractionRadius,col,activeReady?.68:near?.54:.40,0,true);
+   // Physical channel differs from both travel radii. A shared military camp draws its own.
+   if(isCampaignNormalMode()&&!ctx.camps.some(c=>c.kind==='military'&&c.x===ex.x&&c.z===ex.z))
+    pushRing(ex.x,ex.z,ACT1_CAMPAIGN_CONFIG.physicalInteractRadius,'#d8b477',near?.74:.55,0,true);
+   const tag=act1ExtractionContextualTag(locked,near);
    if(tag){
     const yOff=ex.kind==='hub'?2.35:1.45;
     pushWorldMarkerLabel(ex.x,yOff,ex.z,tag,col,activeReady?'#c8f7dc':col,'rgba(12,18,28,0.88)',scale,.94,true);
@@ -6424,11 +6401,10 @@ function syncAct1CampaignWorldMarkers3D(scale=1){
   if(useAtlasMode){
    const col=c.kind==='medical'?'#6cc796':'#caa062';
    const near=act1OwnSquadNear(c.x,c.z,r+.45);
-   const hovered=act1HoverNear(c.x,c.z,2.1);
-   pushRing(c.x,c.z,r,col,near?.66:.28,near?.055:.02,true);
-   const tag=act1CampContextualTag(ctx,c,r,near,hovered);
+   pushRing(c.x,c.z,r,col,near?.80:.64,near?.055:.02,true);
+   const tag=act1CampContextualTag(ctx,c,r,near);
    const sharesHubAnchor=emittedExtractionAnchors.some(ex=>Math.hypot(ex.x-c.x,ex.z-c.z)<=1.5);
-   if(tag&&!sharesHubAnchor)pushWorldMarkerLabel(c.x,1.18,c.z,tag,col,col,'rgba(12,18,28,0.86)',scale*.94,.92,true);
+   if(tag&&!sharesHubAnchor)pushWorldMarkerLabel(c.x,2.42,c.z,tag,col,col,'rgba(12,18,28,0.86)',scale*.94,.92,true);
   }else{
    const col=c.kind==='medical'?'#6be8a7':'#f0ba67';
    pushRing(c.x,c.z,r,col,.48,.05,true);
@@ -6454,7 +6430,7 @@ function syncAct1CampaignWorldMarkers3D(scale=1){
   const visibleLocal=isCampaignNormalMode()?(!!entry&&!entry.claimedBy.has(net.slot)):!p.collected;
   if(!visibleLocal)continue;
   pushRing(p.x,p.z,ACT1_CAMPAIGN_CONFIG.treasurePickupRadius,'#ffd86b',.88,.12,false);
-  pushWorldMarkerLabel(p.x,1.15,p.z,isCampaignNormalMode()?`✦ ${p.title}`:`✦ ${p.title} (COLLECT)`,'#ffe184','#ffe184','rgba(12,18,28,0.84)',scale,.95,false);
+  pushWorldMarkerLabel(p.x,1.15,p.z,useAtlasMode&&p.siteId?'!':isCampaignNormalMode()?`✦ ${p.title}`:`✦ ${p.title} (COLLECT)`,'#ffe184','#ffe184','rgba(12,18,28,0.84)',scale,.95,false);
  }
 }
 
@@ -6473,11 +6449,13 @@ function drawAct1CampaignOverlay(scale=1){
    const activeReady=st.ready&&st.extraction?.id===ex.id;
    if(useAtlasMode){
     const near=act1OwnSquadNear(ex.x,ex.z,ACT1_CAMPAIGN_CONFIG.innerExtractionRadius+.9);
-    const hovered=act1HoverNear(ex.x,ex.z,2.2);
     const col=locked?'#7e8896':activeReady?'#6df2a7':isDeparture?'#c8b272':'#6ea8bc';
-    drawCampaignGroundRing(ex.x,ex.z,ACT1_CAMPAIGN_CONFIG.innerExtractionRadius,col,activeReady?.88:near?.62:.36,activeReady?.085:near?.05:.025,false);
-    drawCampaignGroundRing(ex.x,ex.z,ACT1_CAMPAIGN_CONFIG.rallyExtractionRadius,col,activeReady?.52:near?.30:.16,0,true);
-    const tag=act1ExtractionContextualTag(ex,st,locked,activeReady,near,hovered);
+    drawCampaignGroundRing(ex.x,ex.z,ACT1_CAMPAIGN_CONFIG.innerExtractionRadius,col,activeReady?.90:near?.76:.62,activeReady?.085:near?.05:.025,false);
+    drawCampaignGroundRing(ex.x,ex.z,ACT1_CAMPAIGN_CONFIG.rallyExtractionRadius,col,activeReady?.68:near?.54:.40,0,true);
+    // Physical channel differs from both travel radii. A shared military camp draws its own.
+    if(isCampaignNormalMode()&&!ctx.camps.some(c=>c.kind==='military'&&c.x===ex.x&&c.z===ex.z))
+     drawCampaignGroundRing(ex.x,ex.z,ACT1_CAMPAIGN_CONFIG.physicalInteractRadius,'#d8b477',near?.74:.55,0,true);
+    const tag=act1ExtractionContextualTag(locked,near);
     if(tag)drawCampaignLabel(ex.x,ex.z,1.35,tag,col,scale);
    }else{
     const col=locked?'#8a95a6':activeReady?'#6df2a7':isDeparture?'#f5d26b':'#6cd6f5';
@@ -6493,10 +6471,9 @@ function drawAct1CampaignOverlay(scale=1){
    if(useAtlasMode){
     const col=c.kind==='medical'?'#6cc796':'#caa062';
     const near=act1OwnSquadNear(c.x,c.z,r+.45);
-    const hovered=act1HoverNear(c.x,c.z,2.1);
-    drawCampaignGroundRing(c.x,c.z,r,col,near?.66:.28,near?.055:.02,true);
-    const tag=act1CampContextualTag(ctx,c,r,near,hovered);
-    if(tag)drawCampaignLabel(c.x,c.z,1.08,tag,col,scale);
+    drawCampaignGroundRing(c.x,c.z,r,col,near?.80:.64,near?.055:.02,true);
+    const tag=act1CampContextualTag(ctx,c,r,near);
+    if(tag)drawCampaignLabel(c.x,c.z,2.42,tag,col,scale);
    }else{
     const col=c.kind==='medical'?'#6be8a7':'#f0ba67';
     drawCampaignGroundRing(c.x,c.z,r,col,.48,.05,true);
@@ -6522,7 +6499,7 @@ function drawAct1CampaignOverlay(scale=1){
    const visibleLocal=isCampaignNormalMode()?(!!entry&&!entry.claimedBy.has(net.slot)):!p.collected;
    if(!visibleLocal)continue;
    drawCampaignGroundRing(p.x,p.z,ACT1_CAMPAIGN_CONFIG.treasurePickupRadius,'#ffd86b',.88,.12,false);
-   drawCampaignLabel(p.x,p.z,1.15,isCampaignNormalMode()?`✦ ${p.title}`:`✦ ${p.title} (COLLECT)`,'#ffe184',scale);
+   drawCampaignLabel(p.x,p.z,1.15,useAtlasMode&&p.siteId?'!':isCampaignNormalMode()?`✦ ${p.title}`:`✦ ${p.title} (COLLECT)`,'#ffe184',scale);
   }
  }
  drawAct1EnvDebugOverlay(ctx,scale);
@@ -6659,7 +6636,7 @@ function renderCampaignTopHud(){
    hud.addEventListener?.(ev,stopEvt,{passive:ev==='touchstart'});
   }
  }
- const buildId=(typeof BENCHMARK_BUILD!=='undefined'&&BENCHMARK_BUILD?.buildId)?BENCHMARK_BUILD.buildId:'PROP-01-P02-C02';
+ const buildId=(typeof BENCHMARK_BUILD!=='undefined'&&BENCHMARK_BUILD?.buildId)?BENCHMARK_BUILD.buildId:'PROP-01-P02-C03';
  const pc=state.pointControl;
  const isCrystal=!pc?.objectives?.length||pc.objectiveType==='crystal';
  const objSnap=isCrystal

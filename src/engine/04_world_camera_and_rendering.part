@@ -1740,6 +1740,7 @@ function envBuildPresentation(envData,spec){
  const propPresentation=typeof envBuildPropPresentation==='function'
   ?envBuildPropPresentation(envData,spec,root,occluders,{lod,shadows:!!shadowsEnabled,hiddenMatrix:ENV_HIDDEN_MATRIX,transformBox:envTransformBox})
   :null;
+ const campLetters=envBuildCampLetters(envData,root);
  scene.add(root);
  const buildMs=performance.now()-t0;
 
@@ -1750,11 +1751,12 @@ function envBuildPresentation(envData,spec){
   archGroup,archBatches,archFadeBatches,archRecords,archGeos,archMatShadow,archMatNoShadow,archFadeMatShadow,archFadeMatNoShadow,
   natureGroup,natureBatches,natureFadeBatches,natureRecords,natureLevels,natureMat,natureFadeMat,stoneMat,mapTex,
   props:propPresentation,
-  atlas:atlasInscriptions,
+  atlas:atlasInscriptions,campLetters,
   lod,shadows:!!shadowsEnabled,buildMs,bakeMs,archModules,natureInstances,
   hasActivePropFade:false,
   activeFadeCounts:{cliffs:0,nature:0,arch:0,props:0,total:0},
   update(receiversOn){
+   campLetters?.update();
    const nextLod=envPresentationLodTier();
    const shOn=!!shadowsEnabled;
    receiver.visible=!!receiversOn;
@@ -1876,6 +1878,7 @@ function envBuildPresentation(envData,spec){
   },
   dispose(){
    if(propPresentation)propPresentation.dispose();
+   campLetters?.dispose();
    if(atlasInscriptions)atlasInscriptions.dispose();
    scene.remove(root);
    const geos=new Set(),mats=new Set([stoneMat,archMatShadow,archMatNoShadow,archFadeMatShadow,archFadeMatNoShadow,natureMat,natureFadeMat,groundMat]);
@@ -1952,6 +1955,7 @@ function envPresentationStats(){
   natureInstances:envPresentation.natureInstances,natureDraws:envPresentation.natureBatches.size,natureFadeDraws,natureTris:Math.round(natureTris),
   propInstances:propStats.propInstances,propVisible:propStats.propVisible,propBatches:propStats.propBatches,
   propDraws:propStats.propDraws,propFadeDraws:propStats.propFadeDraws,propTris:propStats.propTris,
+  campLetters:envPresentation.campLetters?.stats(),
   atlasMode:atlasStats.atlasMode,atlasBlendMode:atlasStats.atlasBlendMode,atlasCameraFlip:atlasStats.atlasCameraFlip,
   atlasInscriptions:atlasStats.atlasInscriptions,atlasDraws:atlasStats.atlasDraws,
   atlasTextures:atlasStats.atlasTextures,atlasTris:atlasStats.atlasTris,
@@ -3793,7 +3797,9 @@ function drawDefensiveCircle(area,preview=false,inner=false){
  fxCtx.closePath();fxCtx.fillStyle='#80b9d1';fxCtx.strokeStyle='#80b9d1';
  if(!inner){fxCtx.globalAlpha=preview?.012:.018;fxCtx.fill();}
  fxCtx.setLineDash(inner?DEFENSE_DETECTION_DASH:DEFENSE_SOLID_DASH);
- fxCtx.globalAlpha=inner?.12:preview?.18:.24;fxCtx.lineWidth=1;fxCtx.stroke();fxCtx.restore();
+ fxCtx.strokeStyle='#142d45';fxCtx.globalAlpha=inner?.32:.48;
+ fxCtx.lineWidth=inner?3:4;fxCtx.stroke();
+ fxCtx.strokeStyle='#91d8ff';fxCtx.globalAlpha=inner?.60:preview?.68:.84;fxCtx.lineWidth=inner?1.5:2.25;fxCtx.stroke();fxCtx.restore();
 }
 function drawDefensiveAreas(){
  const assigned=defensiveAreaIndicator();drawDefensiveCircle(assigned);

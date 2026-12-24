@@ -1783,8 +1783,8 @@ function pointControlCaptureVisualState(o,site,ratio,letter,hovered=false){
   const ring=isTreasure?'#b59855':'#b56e70';
   return {
    mode:'optional-dormant',letter:null,
-   ringColor:ring,ringAlpha:.35,fillColor:isTreasure?'rgba(181, 152, 85, 0.025)':'rgba(181, 110, 112, 0.025)',
-   lineWidthScale:1.5,dashed:true,showProgress:false,progressColor:null,
+   ringColor:ring,ringAlpha:.54,fillColor:isTreasure?'rgba(181, 152, 85, 0.025)':'rgba(181, 110, 112, 0.025)',
+   lineWidthScale:2,dashed:true,showProgress:false,progressColor:null,
    pillText:hovered&&rem>0?`${rem}F`:null,pillBorder:ring,pillTextCol:'#e6dfd1',pillBg:'rgba(16, 30, 42, 0.82)',pillScale:.90,pillOpacity:.86
   };
  }
@@ -1833,8 +1833,8 @@ function pointControlCaptureVisualState(o,site,ratio,letter,hovered=false){
  const idleRing=o.owner==='enemy'?'#b86c6e':'#7c9aa3';
  return {
   mode:'inactive',letter,
-  ringColor:idleRing,ringAlpha:.40,fillColor:o.owner==='enemy'?'rgba(184, 108, 110, 0.035)':'rgba(124, 154, 163, 0.03)',
-  lineWidthScale:1.7,dashed:false,showProgress:false,progressColor:null,
+  ringColor:idleRing,ringAlpha:.66,fillColor:o.owner==='enemy'?'rgba(184, 108, 110, 0.035)':'rgba(124, 154, 163, 0.03)',
+  lineWidthScale:2.35,dashed:false,showProgress:false,progressColor:null,
   pillText:hovered?(rem>0?`${letter} · ${rem}F`:`${letter} · Capture`):null,
   pillBorder:idleRing,pillTextCol:'#f0e8da',pillBg:'rgba(16, 30, 42, 0.82)',pillScale:.92,pillOpacity:.86
  };
@@ -1866,7 +1866,7 @@ function syncPointControlWorldMarkers3D(scale=1){
    const hovered=typeof hover!=='undefined'&&hover&&Number.isFinite(hover.x)&&Number.isFinite(hover.z)&&Math.hypot(hover.x-o.x,hover.z-o.z)<=Math.max(2.1,r*.72);
    const vis=pointControlCaptureVisualState(o,site,ratio,letter,hovered);
    pushWorldMarkerDisc(o.x,o.z,r,vis.fillColor,1);
-   pushWorldMarkerArc(o.x,o.z,r,vis.lineWidthScale*scale,vis.ringColor,vis.ringAlpha,0,Math.PI*2,!!vis.dashed,vis.mode==='inactive'||vis.mode==='captured'||vis.mode==='optional-dormant'||vis.mode==='optional-cleared');
+   pushWorldMarkerArc(o.x,o.z,r,vis.lineWidthScale*Math.max(.85,scale),vis.ringColor,vis.ringAlpha,0,Math.PI*2,!!vis.dashed,vis.mode==='inactive'||vis.mode==='captured'||vis.mode==='optional-dormant'||vis.mode==='optional-cleared');
    if(vis.showProgress&&ratio>0){
     const innerR=r*.90;
     pushWorldMarkerArc(o.x,o.z,innerR,3.4*scale,vis.progressColor||'#7cf5d4',.96,-Math.PI/2,ratio*Math.PI*2,false,false);

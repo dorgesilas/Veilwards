@@ -1160,7 +1160,7 @@ const AUTHORED_ATLAS_INSCRIPTION_PATHS = Object.freeze({
   'bh-west-extract': Object.freeze({ curve: Object.freeze([[7.25, 11.95], [8.85, 11.55], [10.40, 10.65]]) }),
   'bh-med':          Object.freeze({ curve: Object.freeze([[5.55, 6.75], [7.25, 6.95], [8.85, 7.65]]) }),
   'bh-east-extract': Object.freeze({ curve: Object.freeze([[31.05, 12.15], [32.95, 12.55], [34.85, 12.30]]) }),
-  'bh-ridge':        Object.freeze({ x: 21.15, z: 11.25, angleDeg: 8 }),
+  'bh-ridge':        Object.freeze({ x: 19.55, z: 11.65, angleDeg: 8 }),
   'bh-cache':        Object.freeze({ curve: Object.freeze([[24.55, 17.75], [26.25, 18.00], [27.95, 17.50]]) })
  }),
  'wilderness-w01-env-v01': Object.freeze({
@@ -1168,7 +1168,7 @@ const AUTHORED_ATLAS_INSCRIPTION_PATHS = Object.freeze({
   'wla-med':          Object.freeze({ curve: Object.freeze([[5.45, 15.45], [7.25, 15.95], [9.00, 15.50]]) }),
   'wla-mil':          Object.freeze({ curve: Object.freeze([[23.25, 12.25], [25.25, 12.95], [27.30, 13.15]]) }),
   'wla-east-extract': Object.freeze({ curve: Object.freeze([[47.15, 14.05], [48.95, 13.55], [50.75, 13.30]]) }),
-  'wla-crossing':     Object.freeze({ x: 40.35, z: 15.35, angleDeg: -12 }),
+  'wla-crossing':     Object.freeze({ x: 38.65, z: 15.65, angleDeg: -12 }),
   'wla-hollow-stash': Object.freeze({ curve: Object.freeze([[27.25, 18.75], [29.00, 18.35], [30.75, 18.65]]) })
  }),
  'wilderness-w02-env-v01': Object.freeze({
@@ -1176,7 +1176,7 @@ const AUTHORED_ATLAS_INSCRIPTION_PATHS = Object.freeze({
   'wlb-med':          Object.freeze({ curve: Object.freeze([[6.85, 15.35], [8.70, 15.85], [10.50, 15.75]]) }),
   'wlb-mil':          Object.freeze({ curve: Object.freeze([[25.15, 12.65], [27.20, 13.05], [29.20, 12.65]]) }),
   'wlb-east-extract': Object.freeze({ curve: Object.freeze([[47.55, 13.25], [49.35, 12.65], [51.20, 12.45]]) }),
-  'wlb-crossing':     Object.freeze({ x: 40.55, z: 19.25, angleDeg: -10 }),
+  'wlb-crossing':     Object.freeze({ x: 38.75, z: 19.70, angleDeg: -10 }),
   'wlb-hollow-stash': Object.freeze({ curve: Object.freeze([[24.30, 17.50], [26.10, 17.10], [27.85, 17.45]]) })
  }),
  'eastern-front-env-p05-v01': Object.freeze({
@@ -1184,8 +1184,8 @@ const AUTHORED_ATLAS_INSCRIPTION_PATHS = Object.freeze({
   'fo-med':          Object.freeze({ curve: Object.freeze([[4.95, 9.25], [6.45, 9.98], [8.30, 10.15]]) }),
   'fo-mil':          Object.freeze({ curve: Object.freeze([[5.70, 15.10], [7.55, 14.85], [9.35, 14.20]]) }),
   'fo-departure':    Object.freeze({ curve: Object.freeze([[45.45, 13.15], [47.30, 13.50], [49.15, 13.20]]) }),
-  'fo-gate':         Object.freeze({ x: 28.90, z: 13.85, angleDeg: 0 }),
-  'fo-citadel':      Object.freeze({ x: 40.35, z: 13.65, angleDeg: 0 }),
+  'fo-gate':         Object.freeze({ x: 29.45, z: 13.50, angleDeg: 0 }),
+  'fo-citadel':      Object.freeze({ x: 44.35, z: 12.55, angleDeg: 0 }),
   'fo-armory':       Object.freeze({ curve: Object.freeze([[23.35, 6.20], [25.25, 6.45], [27.05, 7.05]]) })
  })
 });
@@ -1375,9 +1375,10 @@ function envOverlayBlendChannel(base, ink) {
 // Produces 0 extra draw calls, 0 extra meshes, 0 extra GPU textures, fixed world-space
 // orientation (never flips with camera yaw), exact continuous terrain slope conformity,
 // and full participation in Three.js terrain slope lighting and directional cast shadows.
-function envBakeTerrainAtlasInscriptions(g, envData, spec, texels) {
+const ENV_ATLAS_SERIF = 'Georgia, "Palatino Linotype", "Book Antiqua", "Times New Roman", serif';
+function envBakeTerrainAtlasInscriptions(g, envData, spec, texels, records = null) {
  if (!g || !envData?.id || typeof document === 'undefined' || typeof document.createElement !== 'function') return null;
- const records = resolveAct1AtlasInscriptions(envData.id);
+ records ??= resolveAct1AtlasInscriptions(envData.id).filter(r => r.kind === 'capture');
  if (!records.length) return null;
 
  const bakeT0 = typeof performance !== 'undefined' ? performance.now() : 0;
@@ -1385,7 +1386,7 @@ function envBakeTerrainAtlasInscriptions(g, envData, spec, texels) {
  const canvasH = g.canvas?.height || Math.round((envData.h || 21) * texels);
  const hasPixelAccess = typeof g.getImageData === 'function' && typeof g.putImageData === 'function';
  const ss = 2; // 2x supersampled glyph mask for crisp anti-aliased curved serif strokes
- const serifStack = 'Georgia, "Palatino Linotype", "Book Antiqua", "Times New Roman", serif';
+
  const toCanvasX = tx => (tx + 0.5) * texels;
  const toCanvasY = tz => (tz + 0.5) * texels;
 
@@ -1437,7 +1438,7 @@ function envBakeTerrainAtlasInscriptions(g, envData, spec, texels) {
    const mCtx = maskCanvas.getContext('2d', { willReadFrequently: true });
    if (mCtx) {
     mCtx.clearRect(0, 0, maskCanvas.width, maskCanvas.height);
-    mCtx.font = `${weight} ${fontPx}px ${serifStack}`;
+    mCtx.font = `${weight} ${fontPx}px ${ENV_ATLAS_SERIF}`;
     mCtx.fillStyle = '#ffffff';
     mCtx.textAlign = 'center';
     mCtx.textBaseline = 'middle';
@@ -1590,3 +1591,96 @@ function envBakeTerrainAtlasInscriptions(g, envData, spec, texels) {
 }
 
 
+
+// C03. One immutable batch of tangent-aligned glyphs. Only vertex alpha
+// changes during play. Placement and fade distances are in map cells.
+function campLetterOccupied(label, squads, enemies) {
+ const pad = label.occupied ? .24 : 0;
+ const inside = unit => {
+  const dx = unit.x - label.x, dz = unit.z - label.z;
+  return Math.abs(dx * label.tx + dz * label.tz) <= label.halfLength + .25 + pad &&
+   Math.abs(dz * label.tx - dx * label.tz) <= .62 + pad;
+ };
+ return squads.some(s => s.alive && !s.retired && inside(s)) ||
+  enemies.some(e => e.hp > 0 && inside(e));
+}
+
+function envBuildCampLetters(envData, root) {
+ const camps = resolveAct1AtlasInscriptions(envData.id).filter(r => r.kind === 'camp');
+ if (!camps.length) return null;
+ const canvas = document.createElement('canvas');
+ canvas.width = canvas.height = 512;
+ const ctx = canvas.getContext('2d');
+ ctx.font = 'bold 88px ' + ENV_ATLAS_SERIF;
+ ctx.fillStyle = '#fff';
+ ctx.textAlign = 'center';
+ ctx.textBaseline = 'middle';
+ const glyphs = new Map();
+ const positions = [], colors = [], uv = [], indices = [], labels = [];
+ for (const camp of camps) {
+  // Clear the landing crystal and tent without changing the archived bake.
+  const curve = camp.targetId === 'bh-west-extract' ? [[8.65,13.25],[10.30,12.94],[11.8,12.10]]
+   : camp.targetId === 'bh-med' ? [[7.60,7.75],[9.34,8.20],[11.12,8.14]] : camp.curve;
+  const path = envAtlasBezierTable(curve);
+  const scale = path.length / ctx.measureText(camp.text).width;
+  const elevation = camp.semanticRole === 'supply-camp' ? 1.18 : 1.48;
+  const center = envAtlasSampleTable(path, path.length / 2);
+  const y = envSurfaceHeight(center.x, center.z, envData.rises || []) + elevation;
+  const label = { text: camp.text, ...center,
+   y, halfLength: path.length / 2, start: positions.length / 3, occupied: false, alpha: .63 };
+  labels.push(label);
+  for (let i = 0; i < camp.text.length; i++) {
+   const ch = camp.text[i];
+   if (ch === ' ') continue;
+   if (!glyphs.has(ch)) {
+    const u = glyphs.size % 4, v = Math.floor(glyphs.size / 4);
+    ctx.fillText(ch, 64 + u * 128, 64 + v * 128);
+    glyphs.set(ch, { u, v });
+   }
+   const {u, v} = glyphs.get(ch);
+   const advance = ctx.measureText(camp.text.slice(0, i + 1)).width - ctx.measureText(ch).width / 2;
+   const p = envAtlasSampleTable(path, advance * scale);
+   const base = positions.length / 3;
+   for (const [a,b] of [[0,0],[1,0],[1,1],[0,1]]) {
+    const along = (a - .5) * 124 * scale, down = (b - .5) * 124 * scale;
+    positions.push(...world(p.x + along*p.tx - down*.8*p.tz, y - down*.6, p.z + along*p.tz + down*.8*p.tx));
+    colors.push(1,1,1,label.alpha);
+    uv.push((u*128 + 2 + a*124)/512, 1 - (v*128 + 2 + b*124)/512);
+   }
+   indices.push(base,base+2,base+1,base,base+3,base+2);
+  }
+  label.end = positions.length / 3;
+ }
+ const map = new THREE.CanvasTexture(canvas);
+ const geo = new THREE.BufferGeometry();
+ const color = new THREE.Float32BufferAttribute(colors,4).setUsage(THREE.DynamicDrawUsage);
+ geo.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+ geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+ geo.setAttribute('color',color);
+ geo.setIndex(indices);
+ const mat = new THREE.MeshBasicMaterial({map,color:0x291c13,vertexColors:true,transparent:true,
+  depthWrite:false,side:THREE.DoubleSide,toneMapped:false});
+ mat.forceSinglePass = true;
+ const mesh = new THREE.Mesh(geo,mat);
+ mesh.raycast = () => {};
+ mesh.renderOrder = 6;
+ root.add(mesh);
+ let last = performance.now();
+ return {
+  update() {
+   const now = performance.now(), blend = 1 - Math.exp(-Math.min(100,now-last)/135);
+   last = now;
+   for (const label of labels) {
+    label.occupied = campLetterOccupied(label,state?.squads || [],state?.enemies || []);
+    const target = label.occupied ? .12 : .63;
+    if (label.alpha === target) continue;
+    label.alpha = Math.abs(target-label.alpha)<.002 ? target : label.alpha + blend*(target-label.alpha);
+    for (let i=label.start;i<label.end;i++) color.setW(i,label.alpha);
+    color.needsUpdate = true;
+   }
+  },
+  stats: () => ({labels:labels.map(l=>({...l})),triangles:indices.length/3}),
+  // The environment root owns geometry and material disposal.
+  dispose: () => map.dispose()
+ };
+}

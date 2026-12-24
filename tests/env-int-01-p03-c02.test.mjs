@@ -384,7 +384,7 @@ test('ENV-INT-01-P03-C02: 3D depth-tested worldMarkerRenderer owns objective/sit
 
 test('ENV-INT-01-P03-C02: preserves compatibility guard (v4 / proto 438), buildId ENV-INT-01-P03-C02, and 4-node authored validator PASS', () => {
  const buildPy = readFileSync(join(ROOT, 'build.py'), 'utf8');
- assert.match(buildPy, /EXPERIMENTAL_BUILD_ID\s*=\s*"PROP-01-P02-C02"/);
+ assert.match(buildPy, /EXPERIMENTAL_BUILD_ID\s*=\s*"PROP-01-P02-C03"/);
  const h = createC02Harness();
  assert.equal(h.run('CAMPAIGN_PROG_VERSION'), 4);
  const all = h.plain(h.run('validateAllAuthoredBattlefieldLayouts()'));
