@@ -177,7 +177,7 @@ async function run(){
   const page=await browser.newPage({viewport,offline:true});
   page.on('pageerror',e=>{console.error(e);errors.push(e.message);});
   page.on('console',m=>{if(m.type()==='error'){console.error(m.text());errors.push(m.text());}});
-  const file=path.join(__dirname,'../dist/Veilwards_P-VIS-02-P07-P02-P03-C01_Solo.html');
+  const file=path.join(__dirname,'../dist/Veilwards_P-VIS-02-P07-P02-P03-C02_Solo.html');
   const html=fs.readFileSync(file,'utf8');
   let test=html.replace('let scaledSoldiers=true,', 'let scaledSoldiers=false,').replace('let archerCorrection=true;', 'let archerCorrection=false;').replace('let rosterFinish=true;', 'let rosterFinish=false;').replace('let silhouetteFinish=true;', 'let silhouetteFinish=false;').replace('scheduleFrame();\n})();',()=> '('+probe.toString()+')();\n})();');
   assert.notEqual(test,html);

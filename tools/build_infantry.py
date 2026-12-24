@@ -1,4 +1,4 @@
-"""Assemble an isolated offline P07-P02-P03-C01 with the pinned renderer used by the visual labs."""
+"""Assemble an isolated offline P07-P02-P03-C02 with the pinned renderer used by the visual labs."""
 import argparse
 from base64 import b64encode
 import hashlib
@@ -11,7 +11,7 @@ sys.path.insert(0, str(ROOT))
 import build as base  # noqa: E402
 
 LAB = ROOT / "src" / "experiments" / "infantry"
-BUILD_ID = "P-VIS-02-P07-P02-P03-C01"
+BUILD_ID = "P-VIS-02-P07-P02-P03-C02"
 ARTIFACT = f"Veilwards_{BUILD_ID}_Solo.html"
 THREE_HASHES = {
     "three.core.min.js": "61ba0df005b05991361d040d8ff670e1aadfd0ce7aeebd1fdb0725957a8957de",
@@ -248,11 +248,16 @@ def build(directory):
     change('  part(ball,wx,.545+lift,wz,.063,.067,.063,', '  } if(!socket)part(ball,wx,.545+lift,wz,.063,.067,.063,')
     change('  const swordPart=swordPose?',"""  const swordPart=socket?(m,px,py,pz,sx,sy,sz,c,group,shade,region)=>{
    const a=socket.swordRoll??(-.43-roll),b=socket.swordYaw??(.76+yaw);
-   // Align the usable handle midpoint in sword space before rotation and equipment scaling.
-   const mid=captain===branKit&&refined?(SWORD_JOINS.guardTop+SWORD_JOINS.pommel)/2:0;
-   const dy=py-(refined?SWORD_GRIP_ANCHOR:.655)-mid;
+   // Offset in facing space before part() applies the equipment scale and heading.
+   // Ordinary palms sit closer to the guard than Bran's centered socket.
+   const soldierGrip=!captain&&ordinary&&state.training&&infantryChoice==='equipped'&&
+    (archetype==='hero'||archetype==='regiment');
+   const forward=refined&&(captain===branKit||soldierGrip)?.029:0;
+   const seat=refined&&captain===branKit?(SWORD_JOINS.guardTop+SWORD_JOINS.pommel)/2:
+    refined&&soldierGrip?.025:0;
+   const dy=py-(refined?SWORD_GRIP_ANCHOR:.655)-seat;
    part(m,socket.x-dy*Math.sin(a)*Math.cos(b),socket.y+dy*Math.cos(a),
-    socket.z+dy*Math.sin(a)*Math.sin(b),sx,sy,sz,c,group,shade,region,b,a);
+    socket.z+forward+dy*Math.sin(a)*Math.sin(b),sx,sy,sz,c,group,shade,region,b,a);
   }:swordPose?""")
     change('  swordPart(ball,wx,.600','  if(!socket)swordPart(ball,wx,.600')
     change('  if(customShaft)part(shaft,wx,.690',"""  if(socket){

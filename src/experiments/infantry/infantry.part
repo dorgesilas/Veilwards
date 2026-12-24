@@ -67,15 +67,26 @@ function infantryStyle(matte,kit=null){
  const material=new Material({side:THREE.DoubleSide,vertexColors:true,toneMapped:false});
  material.customProgramCacheKey=()=> 'infantry-c01-'+matte+'-'+kit?.name;
  material.onBeforeCompile=shader=>{
+  // Mira's long sleeve facets span shoulder to wrist. Interpolate distance
+  // along the mirrored Light arms to cut a crisp cuff without extra triangles.
+  const cuffs=kit?.name==='mira';
+  if(cuffs){
+   shader.vertexShader='varying vec4 cuff;\n'+shader.vertexShader;
+   shader.fragmentShader='varying vec4 cuff;\n'+shader.fragmentShader.replace(
+    '#include <color_fragment>', 'diffuseColor.rgb *= cuff.w > .176 ? cuff.rgb : vColor.rgb;');
+  }
   shader.uniforms.infantryPalette={value:palette};
   shader.vertexShader='attribute float region; uniform vec3 infantryPalette['+palette.length+']; varying float clothMask;\n'+
    shader.vertexShader.replace('#include <color_vertex>',`
    #include <color_vertex>
-   vColor.rgb *= infantryPalette[int(region)];
+   ${cuffs?`float wrist = region == 3. ? dot(vec2(abs(position.x),-position.y),vec2(.55,.835)) : 0.;
+   cuff = vec4(vColor.rgb * infantryPalette[11],wrist);`:''}
+   vColor.rgb *= infantryPalette[${cuffs?'region == 3. ? 10 : ':''}int(region)];
    clothMask = (region >= 1. && region <= 3.)${kit?' || region == 10.':''} ? 1. : 0.;
    vec3 n = normalize(mat3(instanceMatrix) * normal);
    float lit = dot(n,normalize(vec3(9.,15.,-10.)));
    float paint = lit>.50 ? 1. : lit>.10 ? .92 : lit>-.36 ? .83 : .75;
+   ${cuffs?'cuff.rgb *= paint;':''}
    vColor.rgb *= ${matte?'mix(paint,1.,clothMask)':'paint'};
   `);
   if(matte)shader.fragmentShader='varying float clothMask;\n'+shader.fragmentShader.replace(

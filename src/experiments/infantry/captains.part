@@ -268,7 +268,7 @@ const branKit=artKit('bran','standard',[['scarf','Scarf/Cape',BRAN_SCARF],['hair
 branKit.grips={...branKit.grips,vanguard:[-.14,-.229,-.002]};
 const kaelKit=artKit('kael','standard',[['fur','Mantle','#827568'],['hair','Hair','#bf894e'],['leather','Leather','#74412b']]);
 const wrenKit=artKit('wren','light',[['wrap','Headwrap','#628784'],['sash','Sash','#d3954c'],['leather','Leather','#744436']]);
-const miraKit=artKit('mira','light',[['robe','Robe / hood','#79508e'],['rose','Sash / sleeves','#f2e8d2'],
+const miraKit=artKit('mira','light',[['robe','Robe / hood','#79508e'],['rose','Sash / cuffs','#f2e8d2'],
  ['hair','Hair','#784437'],['wood','Staff','#925735'],['gem','Crystal','#58c8be']]);
 const healerFollowers={parts:slenderParts.slice(),name:'acolyte',colors:miraKit.colors,accents:miraKit.accents.slice(0,2),
  torso:captainTorso(slenderParts[0],'acolyte')};
@@ -281,7 +281,8 @@ for(const kit of [miraKit,healerFollowers])for(const i of [2,4]){
   if(slot<1||slot>3)continue;
   const fullness=1+(kit===miraKit?.26:.12)*Math.min(1,Math.abs(position.getY(j))/.14);
   position.setZ(j,position.getZ(j)*fullness);
-  region.setX(j,11);
+  // Slot 2 is the turned-in lip. Reserve uniform-light for Mira's sleeve walls.
+  region.setX(j,kit===miraKit&&slot!==2?3:11);
  }
  geometry.computeVertexNormals();
  kit.parts[i]={...arm,geometry};
