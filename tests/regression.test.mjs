@@ -3956,13 +3956,13 @@ test('v4.43 modes: assigned behavior and anchor survive shop/wave suspension but
  const checkpoint=h.a.captureRunCheckpoint();assert.equal(checkpoint.squads[0].tacticalMode,undefined);
  const restored=h.a.restoreRosterForEncounter(checkpoint,[0])[0];assert.equal(restored.tacticalOrder,undefined);assert.equal(restored.tacticalMode,undefined);
 });
-test('v4.43 visual: selected circle samples the exact configured world radius and faint style',()=>{
+test('v4.43 visual: selected circle samples the exact configured world radius and C03 outlined style',()=>{
  const h=tacticalHarness();h.issue();const before=JSON.stringify(h.a.getState()),points=[];
  h.ctx.project=(x,y,z)=>{points.push({x,z});return {x,y:z}};
  h.draws.length=0;runInContext('drawDefensiveCircle(defensiveAreaIndicator())',h.ctx);
  assert.equal(points.length,65);for(const v of points)assert.ok(Math.abs(Math.hypot(v.x-8,v.z-6)-4.5)<1e-8);
- const fill=h.draws.find(d=>d.kind==='fill'),stroke=h.draws.find(d=>d.kind==='stroke');
- assert.equal(fill.alpha,.018);assert.equal(stroke.alpha,.24);assert.equal(stroke.color,'#80b9d1');
+ const fill=h.draws.find(d=>d.kind==='fill'),strokes=h.draws.filter(d=>d.kind==='stroke');
+ assert.equal(fill.alpha,.018);assert.deepEqual(strokes.map(d=>[d.alpha,d.color]),[[.48,'#142d45'],[.84,'#91d8ff']]);
  assert.equal(JSON.stringify(h.a.getState()),before,'the indicator is read-only');
 });
 test('v4.43 visual: changing pursuit configuration changes both host restriction and displayed radius',()=>{
@@ -4315,7 +4315,7 @@ test('v4.44 visual: detection dashes and pursuit perimeter use the configured fi
  const h=tacticalHarness();h.issue();const points=[];h.ctx.project=(x,y,z)=>{points.push({x,z});return {x,y:z}};
  h.draws.length=0;runInContext('drawDefensiveAreas()',h.ctx);assert.equal(points.length,130);
  for(const [part,radius] of [[points.slice(0,65),4.5],[points.slice(65),3]])for(const point of part)assert.ok(Math.abs(Math.hypot(point.x-8,point.z-6)-radius)<1e-8);
- assert.equal(h.draws.filter(d=>d.kind==='fill').length,1);assert.ok(h.draws.some(d=>d.kind==='dashed-stroke'&&d.alpha===.12));
+ assert.equal(h.draws.filter(d=>d.kind==='fill').length,1);assert.deepEqual(h.draws.filter(d=>d.kind==='dashed-stroke').map(d=>d.alpha),[.32,.60]);
  h.config().defensiveDetectionRadius=2;h.config().defensivePursuitRadius=4;assert.equal(area(h).detectionRadius,2);assert.equal(area(h).radius,4);
  h.u.x=9;assert.deepEqual(plain(area(h).anchor),{x:8,z:6});
 });
@@ -4605,7 +4605,7 @@ test('v4.45 HUD: every selected owned squad contributes to the existing outline 
 });
 test('v4.45 HUD: defensive circles show only the focused defender and never all selected boundaries',()=>{
  const h=groupControls(),second=h.add();h.choose([0,second],second);h.dom.arm('defend');h.a.issueArmedBattlefieldOrder({type:'tactical',mode:'defend',x:12,z:6});
- h.draws.length=0;runInContext('drawDefensiveAreas()',h.ctx);assert.equal(h.draws.filter(d=>d.kind==='stroke').length,1);assert.equal(h.draws.filter(d=>d.kind==='dashed-stroke').length,1);
+ h.draws.length=0;runInContext('drawDefensiveAreas()',h.ctx);for(const kind of ['stroke','dashed-stroke'])assert.deepEqual(h.draws.filter(d=>d.kind===kind).map(d=>d.color),['#142d45','#91d8ff']);
  assert.deepEqual(plain(area(h).anchor),plain(h.a.getUnit(second).tacticalOrder.anchor));
 });
 test('v4.45 skills: multi-selection casts only the focused hero while keeping all squad orders and cooldowns independent',()=>{
