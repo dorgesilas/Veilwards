@@ -867,24 +867,8 @@ test('PROP-01-P02-C03 Browser 2: Local 2P WebRTC Host (High, Shadows ON) vs Gues
 });
 
 test('PROP-01-P02-C03 Browser 3: Paired Comparative Performance Benchmark (C02 Baseline 41737d0 vs C03 Candidate)', { skip: !RUN_BENCHMARK || !BASELINE_C02_SOLO }, async () => {
- async function runWindow(urlPath, scenario, opts = {}) {
-  const ctx = await browser.newContext({ viewport: { width: 960, height: 540 }, deviceScaleFactor: 1 });
-  const page = await ctx.newPage();
-  try {
-   await attachOfflineRoutes(page);
-   await page.goto(`http://127.0.0.1:${serverObj.port}${urlPath}`, { waitUntil: 'domcontentloaded' });
-   await page.waitForSelector('#startSolo', { state: 'visible', timeout: 20000 });
-   await startSoloCampaign(page, { pickLone: true });
-
-   if (opts.nodeId === 'wilderness_a') {
-    await travelToNodeViaUI(page, 'wilderness_a');
-   } else if (opts.nodeId === 'wilderness_b') {
-    await travelToNodeViaUI(page, 'wilderness_b');
-   } else if (opts.nodeId === 'eastern_front') {
-    await travelToNodeViaUI(page, 'wilderness_a');
-    await travelToNodeViaUI(page, 'eastern_front');
-   }
-
+ async function measure(page, opts) {
+   const scenario = opts.id;
    await setQuality(page, opts.resolution || 'auto', opts.shadows !== false);
 
    await page.evaluate(({ scenario }) => {
@@ -902,7 +886,7 @@ test('PROP-01-P02-C03 Browser 3: Paired Comparative Performance Benchmark (C02 B
     }
    }, { scenario });
 
-   await waitFrames(page, 8);
+   await waitFrames(page, 3);
    if (scenario==='beachhead-combat') {
     await page.evaluate(()=>Object.assign(window.__VEILWARDS_DEV__.read().squads[0],{x:21,z:10,route:[]}));
    }
@@ -910,10 +894,9 @@ test('PROP-01-P02-C03 Browser 3: Paired Comparative Performance Benchmark (C02 B
     const pt=await page.evaluate(()=>window.__VEILWARDS_DEV__.project(5,0,10));
     await page.mouse.click(pt.x,pt.y,{button:'right'});
    }
-   const sample = await page.evaluate(() => new Promise(resolve => {
+   const sample = await page.evaluate(frames => new Promise(resolve => {
     const dts = [];
     let last = null;
-    const frames = Number(process.env.C03_FRAMES || 28);
     const positions=[];
     const step = (now) => {
      if(last!==null)dts.push(now - last);
@@ -925,7 +908,7 @@ test('PROP-01-P02-C03 Browser 3: Paired Comparative Performance Benchmark (C02 B
       const info = dev.rendererInstance?.info || {};
       const env = dev.envPresentation?.() || {};
       resolve({
-       dts,positions,
+       dts,positions,lod:env.lod,shadows:env.shadows,
        calls: info.render?.calls || 0,
        triangles: info.render?.triangles || 0,
        geometries: info.memory?.geometries || 0,
@@ -941,9 +924,9 @@ test('PROP-01-P02-C03 Browser 3: Paired Comparative Performance Benchmark (C02 B
      }
     };
     requestAnimationFrame(step);
-   }));
+   }), Number(process.env.C03_FRAMES || 28));
    return {
-    positions:sample.positions,frameMs: percentiles(sample.dts),
+    lod:sample.lod,shadows:sample.shadows,positions:sample.positions,frameMs: percentiles(sample.dts),
     calls: sample.calls,
     triangles: sample.triangles,
     geometries: sample.geometries,
@@ -954,9 +937,30 @@ test('PROP-01-P02-C03 Browser 3: Paired Comparative Performance Benchmark (C02 B
     atlasBakeMs: sample.atlasBakeMs,
     bakeMs: sample.bakeMs
    };
-  } finally {
-   await ctx.close();
-  }
+ }
+
+ // Run each build in isolation so the second tab cannot consume GPU time.
+ async function sweep(urlPath) {
+  const ctx=await browser.newContext({viewport:{width:960,height:540},deviceScaleFactor:1});
+  const page=await ctx.newPage();
+  const results={};
+  try {
+   await attachOfflineRoutes(page);
+   await page.goto(`http://127.0.0.1:${serverObj.port}${urlPath}`,{waitUntil:'domcontentloaded'});
+   await startSoloCampaign(page);
+   for(const row of matrix) {
+    console.log(urlPath,row.id);
+    if(row.nodeId==='wilderness_b' || row.nodeId==='wilderness_a') {
+     await returnToMenuViaUI(page);
+     await startSoloCampaign(page);
+    }
+    if(row.nodeId!=='beachhead')await travelToNodeViaUI(page,row.nodeId);
+    results[row.id]=await measure(page,row);
+    assert.equal(results[row.id].shadows,row.shadows);
+    assert.equal(results[row.id].lod,({performance:'low',auto:'medium',high:'high'})[row.resolution]);
+   }
+   return results;
+  } finally { await ctx.close(); }
  }
 
  const matrix = [
@@ -967,15 +971,15 @@ test('PROP-01-P02-C03 Browser 3: Paired Comparative Performance Benchmark (C02 B
   { id: 'beachhead-movement', nodeId: 'beachhead', resolution: 'auto', shadows: true },
   { id: 'beachhead-combat', nodeId: 'beachhead', resolution: 'auto', shadows: true },
   { id: 'wilderness-a', nodeId: 'wilderness_a', resolution: 'auto', shadows: true },
-  { id: 'wilderness-b', nodeId: 'wilderness_b', resolution: 'auto', shadows: true },
-  { id: 'eastern-front', nodeId: 'eastern_front', resolution: 'auto', shadows: true }
+  { id: 'eastern-front', nodeId: 'eastern_front', resolution: 'auto', shadows: true },
+  { id: 'wilderness-b', nodeId: 'wilderness_b', resolution: 'auto', shadows: true }
  ];
 
  const results = {};
- for (const m of matrix) {
-  console.log('Paired capture',m.id);
-  const c02 = await runWindow('/baseline.html', m.id, m);
-  const c03 = await runWindow('/solo.html', m.id, m);
+ const before=await sweep('/baseline.html');
+ const after=await sweep('/solo.html');
+ for(const m of matrix){
+  const c02=before[m.id],c03=after[m.id];
   results[m.id] = {
    c02,
    c03,
