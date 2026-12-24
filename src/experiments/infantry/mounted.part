@@ -1,0 +1,344 @@
+// Display only. Nothing in this module is added to state, navigation or the wire.
+let mounted=null,mountedParts=null;
+const horseScale=.83,rideTau=Math.PI*2,rideBeats=[0,.5,.75,.25];
+const rideSpec={type:'knight',archetype:'regiment',formation:'balanced',speed:specs[0].speed};
+const rideTeam=new THREE.Color(),rideWhite=new THREE.Color(0xffffff);
+const rideCasters=new Set(['barrel','neck','thigh','shin','hoof','knight','archer','sword']);
+const rideUp=new THREE.Vector3(0,1,0);
+function rideSlot(x,z,id){
+ return {x,z,id,strideDir:1,phase:id*.29,speed:0,trot:0,active:true,gesture:{swing:0,draw:0,cast:0},
+  slot:id,order:id,off:{x:0,z:0},feet:Array.from({length:4},()=>({})),
+  body:new THREE.Matrix4(),neck:new THREE.Matrix4(),arm:new THREE.Matrix4()};
+}
+function rideGroup(i){
+ return {id:900000+i,type:'knight',archetype:'regiment',heading:0,
+  slots:[rideSlot(-.256,.093,0),rideSlot(.256,.093,1),rideSlot(0,-.178,2)]};
+}
+function mountedStart(){
+ if(!state.training||state.phase!=='combat')return;
+ const save=mounted?.save??{x:cameraRig.x,z:cameraRig.z,yaw:cameraRig.yaw,span:cameraRig.span};
+ mounted={battle:state,save,x:0,z:2,yaw:0,speed:0,clock:0,last:state.time,
+  groups:Array.from({length:16},(_,i)=>rideGroup(i)),pairs:2,count:3,backup:false,
+  pace:1,goal:null,cue:null,flash:0,terrain:0,paused:false,mode:'idle'};
+ mountedFocus(4.15,.46);
+ mountedUI();
+}
+function mountedStop(){
+ if(!mounted)return;
+ if(mounted.battle===state){Object.assign(cameraRig,mounted.save);resize()}
+ if(mountedParts)for(const b of mountedParts.values()){b.count=0;b.visible=false}
+ mounted=null;mountedUI();dirty=true;
+}
+function mountedFocus(span,yaw){
+ const f=mounted;
+ cancelCameraCenter();stopCameraFollow(false);
+ Object.assign(cameraRig,{x:f.x-.43*Math.sin(yaw),z:f.z-.43*Math.cos(yaw),span:Math.max(span,span*1.27*canvas.clientHeight/canvas.clientWidth),yaw});
+ resize();dirty=true;
+}
+function mountedOrder(x,z){
+ const f=mounted;
+ if(f.terrain){x=clamp(x,-1.5,1.5);z=clamp(z,1,4)}
+ f.goal={x:clamp(x,-7,7),z:clamp(z,-5,5)};f.cue=null;f.mode='march';f.paused=false;
+}
+function mountedAttack(){
+ const f=mounted;
+ f.goal=null;f.mode='combat';f.paused=false;
+ f.cue={at:f.clock,interval:2,opening:false};
+}
+function mountedRoster(count,backup){
+ const f=mounted;
+ const previous=f.count;
+ f.count=count;f.backup=backup;
+ for(const g of f.groups)for(const m of g.slots){
+  const active=count===3||(backup?m.id===2||count===2&&m.id===0:m.id<count);
+  if(active!==m.active||m.isBackup!==(backup&&m.id===2)){
+   m.arrow=m.arrowCue=null;m.gesture.swing=m.gesture.draw=0;
+  }
+  if(active&&!m.active){
+   // Restored preview slots enter from the outside. Never reseed survivors.
+   m.x=count===1?0:m.id===2?(count===3?0:.28):m.id===0?-.28:.28;
+   m.z=count===3?(m.id===2?-.26:.14):0;
+   if(count===3&&m.id===2&&previous===1)m.x=.20;
+   if(count===3&&m.id===1&&backup&&previous===2)m.z=.35;
+   for(const foot of m.feet)foot.stance=false;
+   m.wx=m.wz=undefined;m.speed=m.trot=0;
+  }
+  m.active=active;m.isBackup=backup&&m.id===2;
+  m.profile=m.isBackup?occupationProfiles.archer:occupationProfiles.knight;
+  m.order=m.id===2?count-1:m.id;
+ }
+ f.refresh=true;
+}
+function rideFloor(f,x,z){
+ // The optional shallow review ramp is a display mesh on the flat Training map.
+ return groundAtWorld(x,z)+(f.terrain&&Math.abs(x)<=3&&z>=0&&z<=5?.025+f.terrain*z:0);
+}
+function rideStep(f,dt){
+ f.clock+=dt;f.flash=Math.max(0,f.flash-dt);
+ const goal=f.goal,dx=goal?goal.x-f.x:0,dz=goal?goal.z-f.z:0,d=Math.hypot(dx,dz);
+ const profile=marchProfile(rideSpec),speed=marchMaxSpeed(rideSpec)*f.pace;
+ const face=d>.001?Math.atan2(dx,dz):f.yaw;
+ f.yaw=stepAngle(f.yaw,face,Math.min(2.45,Math.PI/profile.turn)*dt);
+ const desired=Math.min(speed,Math.sqrt(2*profile.brake*d))*Math.max(0,Math.cos(face-f.yaw))**4;
+ f.speed+=clamp(desired-f.speed,-profile.brake*dt,profile.accel*dt);
+ const advance=Math.min(d,dt*f.speed);
+ f.x+=Math.sin(f.yaw)*advance;f.z+=Math.cos(f.yaw)*advance;
+ if(goal&&d<.003){f.goal=null;f.mode='idle';f.speed=0}
+ if(f.cue&&f.clock-f.cue.at>=f.cue.interval)f.cue={...f.cue,at:f.cue.at+f.cue.interval};
+ const co=Math.cos(f.yaw),si=Math.sin(f.yaw);
+ for(let i=0;i<f.pairs;i++){
+  const g=f.groups[i],u=f.pairs===1?0:(i%2-.5)+(Math.floor(i/2)%4)*2- (f.pairs>2?3:0);
+  const v=f.pairs>2?Math.floor(i/8)*1.13:0;
+  g.x=f.x+u*co+v*si;g.z=f.z+v*co-u*si;g.heading=f.yaw;
+  g.target??={};g.target.x=g.x+si;g.target.z=g.z+co;
+  for(const m of g.slots){
+   if(!m.active)continue;
+   sequenceOccupation(g,m,f.cue,g.target,f.clock,dt,f.count);
+   const swing=Math.max(0,m.gesture.swing),side=m.id===0?-1:1;
+   const wide=f.count===3?.256:.185;
+   const tx=f.count===1?0:(f.count===3&&m.id===2?0:side*(wide+.013*swing));
+   const tz=(f.count===3?(m.id===2?-.178:.093):0)+.033*swing;
+   // Surviving slots approach their new stations without reseeding gait.
+   m.x+=clamp((tx-m.x)*8*dt,-.56*dt,.56*dt);
+   m.z+=clamp((tz-m.z)*8*dt,-.56*dt,.56*dt);
+   const x=g.x+m.x*co+m.z*si,z=g.z+m.z*co-m.x*si;
+   const dist=Math.hypot(x-(m.wx??x),z-(m.wz??z));
+   // Inside riders backstep during a pivot. Limit lateral travel to keep
+   // the near and far legs on their respective sides of the barrel.
+   if(dt&&dist>1e-6){
+    const forward=((x-m.wx)*si+(z-m.wz)*co)/dist;
+    m.strideDir+=clamp(forward-m.strideDir,-dt*12,dt*12);
+   }
+   m.wx=x;m.wz=z;
+   m.speed+=(Math.min(2.25,dt?dist/dt:0)-m.speed)*Math.min(1,dt*18);
+   m.trot+=clamp(easeTurn((m.speed-.58)/.72)-m.trot,-dt*4,dt*4);
+   if(dt)m.phase+=dist/(.32+.15*m.trot);
+  }
+ }
+}
+const rideMatrix=new THREE.Matrix4(),rideRotation=new THREE.Quaternion(),rideEuler=new THREE.Euler();
+const ridePoint=new THREE.Vector3(),rideScale=new THREE.Vector3(),rideDir=new THREE.Vector3();
+function rideTransform(out,parent,x,y,z,yaw=0,pitch=0,roll=0,k=1){
+ rideRotation.setFromEuler(rideEuler.set(pitch,yaw,roll,'YXZ'));
+ out.compose(ridePoint.set(x,y,z),rideRotation,rideScale.setScalar(k));
+ if(parent)out.premultiply(parent);
+ return out;
+}
+function ridePut(name,matrix){
+ const b=mountedParts.get(name),i=b.count++;
+ b.setMatrixAt(i,matrix);
+ if(name!=='shade')b.setColorAt(i,rideTeam);
+}
+function ridePiece(name,parent,x,y,z,pitch=0,roll=0){
+ ridePut(name,rideTransform(rideMatrix,parent,x,y,z,0,pitch,roll));
+}
+function rideLink(name,parent,x,y,z,X,Y,Z){
+ rideDir.set(X-x,Y-y,Z-z);
+ const d=rideDir.length();
+ rideRotation.setFromUnitVectors(rideUp,rideDir.normalize());
+ rideMatrix.compose(ridePoint.set(x,y,z),rideRotation,rideScale.set(1,d,1));
+ if(parent)rideMatrix.premultiply(parent);
+ ridePut(name,rideMatrix);
+}
+function rideLeg(f,m,i,gait){
+ const side=i%2?1:-1,front=i<2?1:-1;
+ const ax=side*.073,az=front*.151;
+ // Walk has four beats. The hind feet converge on diagonal partners in trot.
+ const phase=(m.phase+rideBeats[i]+(front<0?-.25*m.trot:0))%1;
+ const stance=.61-.15*m.trot,air=Math.max(0,(phase-stance)/(1-stance));
+ const stride=(.32+.15*m.trot)*stance*gait/horseScale;
+ const travel=phase<stance?.5-phase/stance:easeTurn(air)-.5;
+ const lift=air?Math.sin(Math.PI*air)*(.05+.028*m.trot)*gait:0;
+ let z=az+front*.012+stride*travel*m.strideDir,x=side*.081;
+ const co=Math.cos(f.yaw),si=Math.sin(f.yaw),s=horseScale;
+ const foot=m.feet[i];
+ // Briefly hold contact in world space on braking and turns. The ankle
+ // envelope limits leg crossing when the entire triangle pivots in place.
+ if(foot.clock!==f.clock){
+  if(!air&&foot.stance&&gait>.01){
+   const X=(foot.x-m.wx)/s,Z=(foot.z-m.wz)/s;
+   foot.dx=clamp(X*co-Z*si-x,-.029,.029)*gait;
+   foot.dz=clamp(X*si+Z*co-z,-.045,.045)*gait;
+  }else{
+   foot.dx=(foot.dx||0)*.48*gait;foot.dz=(foot.dz||0)*.48*gait;
+  }
+  foot.clock=f.clock;
+ }
+ x+=foot.dx||0;z+=foot.dz||0;
+ const wx=m.wx+s*(x*co+z*si),wz=m.wz+s*(z*co-x*si);
+ const floor=rideFloor(f,wx,wz);
+ foot.x=wx;foot.z=wz;foot.y=floor+s*lift;foot.ground=floor;foot.stance=!air;
+ const y=(floor-m.ground)/s+lift;
+ ridePiece('hoof',m.root,x,y,z);
+ // Two-link knee in the sagittal plane. The hind hock folds backward.
+ const hip=m.height+.004+az*Math.sin(m.pitch),dz=z-az,dy=hip-y-.039;
+ const length=Math.hypot(dy,dz);
+ const bend=front*Math.sqrt(Math.max(.00025,.146**2-length**2/4));
+ const kneeZ=(az+z)/2+bend*dy/length,kneeY=hip-dy/2+bend*dz/length;
+ rideLink('thigh',m.root,x,kneeY,kneeZ,ax,hip,az);
+ rideLink('shin',m.root,x,y+.039,z,x,kneeY,kneeZ);
+}
+function riderArm(body,side,x,y,z){
+ const elbow=side*.146;
+ rideLink('arm',body,elbow,.182,.038,side*.103,.263,-.016);
+ rideLink('arm',body,x,y,z,elbow,.182,.038);
+ ridePiece('mitt',body,x,y,z);
+}
+function ridePose(f,g,m){
+ const body=m.body,root=m.root??=new THREE.Matrix4(),bow=m.isBackup;
+ const gait=easeTurn(m.speed/.31),phase=m.phase*rideTau,beat=Math.sin(phase*2);
+ const sway=Math.sin(phase)*gait,breath=Math.sin(f.clock*2.2+m.id);
+ const co=Math.cos(f.yaw),si=Math.sin(f.yaw),s=horseScale;
+ m.ground=rideFloor(f,m.wx,m.wz);
+ const front=rideFloor(f,m.wx+.16*si,m.wz+.16*co),back=rideFloor(f,m.wx-.16*si,m.wz-.16*co);
+ m.pitch=clamp(Math.atan2(front-back,.32),-.24,.24)+.026*sway;
+ m.height=.295+.004*breath+.014*beat*gait;
+ rideTransform(root,null,m.wx,m.ground,m.wz,f.yaw,0,0,s);
+ const bank=-Math.atan(f.terrain*si);
+ rideTransform(body,root,0,m.height,0,0,-m.pitch,bank+.023*sway+.009*breath);
+ ridePut('barrel',body);ridePut(bow?'archer':'knight',body);
+ ridePiece('tail',body,0,.067,-.22,.1*beat*gait,.18*sway+.08*breath);
+ rideTransform(m.neck,body,0,.027,.132,0,.045*breath+.064*beat*gait);
+ ridePut('neck',m.neck);
+ ridePiece('shade',root,0,.006,0,-m.pitch+.026*sway,bank);
+ for(let i=0;i<4;i++)rideLeg(f,m,i,gait);
+ const draw=m.gesture.draw,swing=m.gesture.swing;
+ const left=bow?.123:.064,handY=bow?.312:.201,handZ=bow?.24:.106;
+ riderArm(body,1,left,handY,handZ);
+ const nod=.045*breath+.064*beat*gait;
+ for(const sign of [-1,1])rideLink('rein',body,sign*.066,.027+.13*Math.cos(nod)-.219*Math.sin(nod),
+  .132+.13*Math.sin(nod)+.219*Math.cos(nod),bow?sign*.066:left,bow?.137:handY,bow?.052:handZ);
+ if(!bow){
+  const y=.241-.061*swing,z=.108+.074*swing;
+  riderArm(body,-1,-.172,y,z);
+  // Rear rank cuts higher through the gap between the leaders.
+  const rear=f.count===3&&m.id===2;
+  rideTransform(m.arm,body,-.172,y,z,rear?.28:0,.34+(rear?1.05:1.74)*swing,rear?-.07:.12);
+  ridePut('sword',m.arm);
+ }else{
+  ridePiece('bow',body,left,handY,handZ);
+  const nock=handZ-.073-.142*archerReach(draw);
+  riderArm(body,-1,left,handY,nock);
+  for(const sign of [-1,1])rideLink('string',body,left,handY+sign*.197,handZ-.073,left,handY,nock);
+  if(draw>.04&&!m.arrow)rideLink('arrow',body,left,handY,nock,left,handY,.322);
+ }
+}
+function updateMounted(){
+ const f=mounted;
+ if(!f)return;
+ if(f.battle!==state||!state.training||state.phase!=='combat'){mountedStop();return}
+ const x=f.x,z=f.z;
+ let elapsed=Math.max(0,state.time-f.last);f.last=state.time;
+ if(!f.initialized){mountedRoster(f.count,f.backup);f.initialized=true}
+ if(f.refresh){rideStep(f,0);f.refresh=false}
+ if(!f.paused)while(elapsed>1e-8){
+  const dt=Math.min(1/60,elapsed);rideStep(f,dt);elapsed-=dt;
+ }
+ if(f.x!==x||f.z!==z){
+  cameraRig.x+=f.x-x;cameraRig.z+=f.z-z;
+ }
+}
+function drawMounted(){
+ const f=mounted;
+ if(!f)return;
+ mountedParts??=mountedArt();
+ for(const b of mountedParts.values()){b.count=0;b.visible=false}
+ const tint=f.tint?otherAllyColor(1):null;
+ const base=colors.knight||'#40968e';
+ rideTeam.set(f.flash?'#ffffff':teamTint(base,tint,true));
+ for(let i=0;i<f.pairs;i++){
+  const g=f.groups[i];
+  for(const m of g.slots)if(m.active)ridePose(f,g,m);
+  const x=g.x+.32*Math.cos(f.yaw)-.277*Math.sin(f.yaw),z=g.z-.32*Math.sin(f.yaw)-.277*Math.cos(f.yaw);
+  drawIndependentBanner(g,x,rideFloor(f,x,z),z,base,tint,renderAppearance);
+ }
+ rideExtras(f);
+ for(const [part,b] of mountedParts)if(b.count){
+  b.visible=true;b.castShadow=shadowsEnabled&&rideCasters.has(part);
+  uploadFigureSphereAttribute(b.instanceMatrix,b.count);
+  if(b.instanceColor)uploadFigureSphereAttribute(b.instanceColor,b.count);
+ }
+}
+// The card lives outside the Training panel so the formation remains identifiable
+// when Training controls collapse. Only an explicitly armed map tap goes here.
+function mountedUI(){
+ const card=$('ridePanel');
+ if(!card)return;
+ const f=mounted;
+ stage.classList.toggle("mounted-review",!!f);
+ card.hidden=!f;
+ if(!f)return;
+ card.querySelector('[data-ride=one]').textContent=f.pairs===1?'Pair':'Single';
+ card.querySelector('small').textContent=(f.pairs===1?'Single':'Pair')+' · '+f.count+' each · '+f.count*f.pairs+' total · '+(f.backup?'Archer last':'Melee')+(f.armed?' · Tap a destination':'');
+ for(const b of card.querySelectorAll('[data-ride]')){
+  const key=b.dataset.ride;
+  b.setAttribute('aria-pressed',!!({backup:f.backup,one:f.pairs===1,slow:f.pace<1,
+   pause:f.paused,order:f.armed,attack:!!f.cue,ramp:f.terrain,tint:f.tint,scale:f.reference}[key]||key==='n'+f.count));
+ }
+}
+function rideAction(key){
+ const f=mounted;
+ if(!f)return;
+ f.armed=false;
+ switch(key){
+  case 'exit':mountedStop();return;
+  case 'reset':mountedStart();return;
+  case 'order':f.armed=true;break;
+  case 'one':f.pairs=f.pairs===2?1:2;f.initialized=false;break;
+  case 'backup':mountedRoster(f.count,!f.backup);break;
+  case 'n1':case 'n2':case 'n3':mountedRoster(+key[1],f.backup);break;
+  case 'attack':if(f.cue){f.cue=null;f.mode='idle'}else mountedAttack();break;
+  case 'march':mountedOrder(f.x,f.z<2.5?4:1);break;
+  case 'reverse':mountedOrder(f.x-3*Math.sin(f.yaw),f.z-3*Math.cos(f.yaw));break;
+  case 'slow':f.pace=f.pace===1?.24:1;break;
+  case 'pause':f.paused=!f.paused;break;
+  case 'close':mountedFocus(1.64,f.yaw+.57);break;
+  case 'side':mountedFocus(2.5,f.yaw+Math.PI/2);break;
+  case 'wide':mountedFocus(6.6,.12);break;
+  case 'scale':f.reference=!f.reference;mountedFocus(5.3,0);break;
+  case 'ramp':f.terrain=f.terrain?0:.095;f.x=0;f.z=1;f.yaw=0;f.initialized=false;mountedOrder(0,4);mountedFocus(5,1.12);break;
+  case 'tint':f.tint=!f.tint;break;
+  case 'flash':f.flash=.42;break;
+ }
+ mountedUI();dirty=true;
+}
+function bindMounted(panel){
+ const start=document.createElement('button');
+ start.id='rideStart';start.textContent='Mounted Knight preview';start.onclick=mountedStart;
+ panel.firstElementChild.after(start);
+ const card=document.createElement('section');
+ card.id='ridePanel';card.hidden=true;
+ card.innerHTML=`<button type="button" aria-expanded="true" title="Toggle review controls">−</button><strong>Mounted Knight visual prototype — non-authoritative member count</strong>
+  <small></small><div></div>`;
+ const grid=card.querySelector('div'),fold=card.firstElementChild;
+ fold.onclick=()=>{
+  grid.hidden=!grid.hidden;fold.textContent=grid.hidden?'+':'−';
+  fold.setAttribute('aria-expanded',String(!grid.hidden));
+ };
+ for(const [key,label] of Object.entries({n3:'3 riders',n2:'2 riders',n1:'1 rider',backup:'Backup',
+  one:'Single',order:'Move here',march:'March',reverse:'Reverse',slow:'Walk',attack:'Attack',
+  pause:'Hold pose',ramp:'Slope',close:'Close',side:'Side',wide:'Wide',scale:'Lineup',
+  tint:'Tint',flash:'Flash',reset:'Reset',exit:'Exit'})){
+  const b=document.createElement('button');
+  b.type='button';b.dataset.ride=key;b.textContent=label;b.onclick=()=>rideAction(key);grid.append(b);
+ }
+ stage.append(card);
+ card.addEventListener('pointerdown',e=>e.stopPropagation());
+ const clear=$('trainingClearAll'),reset=clear.onclick;
+ clear.onclick=function(e){mountedStop();return reset.call(this,e)};
+}
+function rideExtras(f){
+ if(f.terrain){
+  const grade=Math.atan(f.terrain);
+  const ramp=mountedParts.get('ramp');
+  rideTransform(rideMatrix,null,0,.025+2.5*f.terrain,2.5,0,-grade);
+  ramp.setMatrixAt(0,rideMatrix);ramp.count=1;ramp.setColorAt(0,rideWhite);
+ }
+ if(f.reference){
+  for(const [i,type] of studyRoster.entries()){
+   const x=f.x+(i-2)*.53,z=f.z+1;
+   soldier(x,rideFloor(f,x,z),z,type==='knight'?'#91b9b3':colors[type],0,false,type,state.time,0,false,1,0,false,null,0,0,
+    renderAppearance,null,type==='healer'?'hero':'regiment',false,null,0,0,null,true);
+  }
+ }
+}

@@ -1,4 +1,4 @@
-"""Assemble an isolated offline P07-P02-P03-C02 with the pinned renderer used by the visual labs."""
+"""Assemble an isolated offline P07-P03-P01_Mounted_Knight with the pinned renderer used by the visual labs."""
 import argparse
 from base64 import b64encode
 import hashlib
@@ -11,7 +11,7 @@ sys.path.insert(0, str(ROOT))
 import build as base  # noqa: E402
 
 LAB = ROOT / "src" / "experiments" / "infantry"
-BUILD_ID = "P-VIS-02-P07-P02-P03-C02"
+BUILD_ID = "P-VIS-02-P07-P03-P01_Mounted_Knight"
 ARTIFACT = f"Veilwards_{BUILD_ID}_Solo.html"
 THREE_HASHES = {
     "three.core.min.js": "61ba0df005b05991361d040d8ff670e1aadfd0ce7aeebd1fdb0725957a8957de",
@@ -439,6 +439,19 @@ scheduleFrame();
     change('weapon(curvedBow,wx', 'weapon(captain===wrenKit?wrenBow:curvedBow,wx')
     change('const factor=socket.equipmentScale;', 'const factor=socket.equipmentScale*(captain===branKit?.94:1);')
     change('i===2 ? .020*cue', 'i===2 ? .020*cue+(profile===branKit?.018:0)')
+    change('function figurePaint(color){', (LAB/'mounted-art.part').read_text()+
+           (LAB/'mounted.part').read_text()+'\nfunction figurePaint(color){')
+    change('</style></head>',(LAB/'mounted.css').read_text()+'</style></head>')
+    change("bindInfantry($('infantryTrain'));","bindInfantry($('infantryTrain'));bindMounted($('infantryTrain'));")
+    change(' walkVisualFrame++;',' updateMounted();walkVisualFrame++;')
+    change(' drawInfantryStudy();',' drawInfantryStudy();drawMounted();')
+    change("if(state.training&&trainingPlacementArmed&&!forced){keepArmedWhileShift", """if(mounted?.armed&&state.training){
+  const dest=pickTile(p);
+  if(dest){mounted.armed=false;mountedOrder(dest.x-MAP_CENTER.x,dest.z-(H-1)/2);mountedUI()}
+  return true;
+ }
+ if(state.training&&trainingPlacementArmed&&!forced){keepArmedWhileShift""")
+    change("scheduleFrame();\n})();","if(state.training&&bootParams.has('mounted'))mountedStart();\nscheduleFrame();\n})();")
     license_text=(directory.parent/'LICENSE').read_text()
     change('</head>', '<!--\n'+license_text+'\n-->\n</head>')
     return html.encode()

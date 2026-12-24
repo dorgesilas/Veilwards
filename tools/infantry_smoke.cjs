@@ -1,6 +1,6 @@
 // Offline UI test. Only the test page exposes the current presentation state.
 const {chromium}=require('playwright-core'),fs=require('fs'),assert=require('node:assert/strict');
-const out=process.argv[2]||'../v',file='dist/Veilwards_P-VIS-02-P07-P02-P03-C02_Solo.html';
+const out=process.argv[2]||'../v',file='dist/Veilwards_P-VIS-02-P07-P03-P01_Mounted_Knight_Solo.html';
 const raw=fs.readFileSync(file,'utf8');
 const data={hash:require('crypto').createHash('sha256').update(raw).digest('hex'),events:[]};
 function status(){

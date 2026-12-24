@@ -1,0 +1,12 @@
+#rideStart{background:#94dcc9;color:#0a2933}
+#ridePanel{position:absolute;z-index:19;right:54px;top:90px;width:min(278px,44vw);max-height:calc(100% - 180px);overflow:auto;background:#0e2434f5;color:#f7f4e9;padding:12px;border:1px solid #618495;border-radius:12px;font:12px/1.4 system-ui;pointer-events:auto}
+#ridePanel strong{color:#ffda91}#ridePanel small{display:block;margin:6px 0;color:#afe8db;font-size:11px}
+#ridePanel div{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}
+#ridePanel button{background:#274459;color:#f0f5ff;min-height:32px;border:1px solid #46677a;border-radius:6px;font:600 11px system-ui;padding:2px;cursor:pointer}
+#ridePanel button[aria-pressed=true],#ridePanel button:hover{color:#112631;background:#a8e2ce}
+#ridePanel button[data-ride=exit]{color:#ffd6be;background:#614143}
+@media(max-width:950px){#ridePanel{top:68px;width:min(208px,40vw);padding:6px;max-height:calc(100% - 144px)}#ridePanel div{grid-template-columns:repeat(3,1fr)}}
+.stage.mounted-review #trainingPanel,#ridePanel div[hidden]{display:none!important}
+#ridePanel>button{float:right;width:30px;font-size:18px;margin-left:5px}
+#ridePanel{touch-action:pan-y;overscroll-behavior:contain}
+@media(orientation:portrait){#ridePanel{right:12px;top:76px;width:calc(100% - 24px);max-height:24dvh}#ridePanel div{grid-template-columns:repeat(5,1fr)}}
