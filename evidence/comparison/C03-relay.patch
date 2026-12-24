@@ -1,0 +1,35 @@
+--- /tmp/finalbuild/tests/prop-01-p02-c03.browser.mjs	2026-12-24 12:21:42.840741318 +0700
++++ /tmp/relay-C03/tests/prop-01-p02-c03.browser.mjs	2026-12-25 06:31:00.901646703 +0700
+@@ -36,7 +36,8 @@
+  }
+  function ensurePeer(remoteId, initiator) {
+   if (peers.has(remoteId)) return peers.get(remoteId);
+-  const pc = new RTCPeerConnection({ iceServers: [] });
++  const pc = new RTCPeerConnection({iceTransportPolicy:'relay',iceServers:[{urls:'turn:127.0.0.1:3499?transport=tcp',username:'local',credential:'localtest'}]});
++  window.rtcCheck=pc;
+   const entry = { pc, dc: null, ready: false, queue: [], notifiedJoin: false };
+   peers.set(remoteId, entry);
+   const attachDc = (dc) => {
+@@ -859,6 +860,22 @@
+   assert.deepEqual(hostErrors, []);
+   assert.deepEqual(guestErrors, []);
+ 
++  for(const p of [host,guest]){
++   const report=await p.evaluate(async()=>{
++    const pc=window.rtcCheck;
++    const stats=Array.from((await pc.getStats()).values());
++    const pair=stats.find(s=>s.type==='candidate-pair'&&s.state==='succeeded'&&s.nominated);
++    const cand=stats.find(s=>s.id===pair?.localCandidateId);
++    const dc=stats.find(s=>s.type==='data-channel'&&s.state==='open');
++    return {state:pc.connectionState,local:cand?.candidateType,protocol:cand?.relayProtocol,tx:dc?.messagesSent,rx:dc?.messagesReceived};
++   });
++   console.log('transport',report);
++   assert.equal(report.state,'connected');
++   assert.equal(report.local,'relay');
++   assert.ok(report.tx>0 && report.rx>0);
++  }
++  assert.equal(hSnap.shadows,true);
++  assert.equal(gSnap.shadows,false);
+   evidenceReport.checks.webrtcMultiplayer = { roomCode, host: hSnap, guest: gSnap };
+  } finally {
+   await hostCtx.close();

@@ -1,0 +1,2 @@
+export LD_LIBRARY_PATH=$PWD/usr/lib/x86_64-linux-gnu
+exec usr/bin/turnserver -n --no-cli --no-tls --no-dtls --no-udp --no-tcp-relay --allow-loopback-peers --no-multicast-peers --listening-ip=127.0.0.1 --relay-ip=127.0.0.1 --denied-peer-ip=0.0.0.0-255.255.255.255 --allowed-peer-ip=127.0.0.1 --listening-port=3499 --realm=loopback --lt-cred-mech --user=local:localtest --pidfile=$PWD/turn.pid --log-file=stdout --relay-threads=1

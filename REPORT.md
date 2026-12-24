@@ -2,6 +2,12 @@
 
 Experimental correction candidate for owner gameplay review. No production integration or release.
 
+## Follow-up verification
+
+[Comparison report](evidence/comparison/README.md) · [Download all supporting evidence](evidence/C02-C03-evidence.zip)
+
+Both builds passed local two-player Campaign verification through a TCP TURN relay. Direct pairing timed out on both. All eight legacy failures reproduced on C02. The original test results below remain available for comparison.
+
 ## Scope and lineage
 
 The [assignment](https://github.com/dorgesilas/Veilwards/blob/802b59e68a70e6b760ab031417eae51ee31f9fa6/scrolls/PROP-01/P02-C03/README.md) specifies C02 as the base. Git resolved the requested commit to both expected trees before editing.
@@ -49,9 +55,9 @@ Reproduction used Node 24.22.3, Python 3.12.14 and Chromium 156.0.8078.79. Run t
 
 Two of three C03 browser tests passed. The [Campaign run](evidence/campaign.txt) covered all four nodes at desktop and touch-emulated landscape sizes, travel out and back, repeated outer-zone departures and re-entry, reward discovery and confirmed collection, occupation fade, capture reversal, camera rotation and reset. See [before and after captures](screenshots/), especially [C02 Beachhead](screenshots/03_before_c02_beachhead_camps_closeup.png), [C03 Beachhead](screenshots/04_after_c03_beachhead_camps_closeup.png) and [Eastern Front](screenshots/15_after_c03_eastern_front_ab.png). Coverage is sampled. The 180° check and explicit fade thresholds were exercised on Beachhead. The small viewport can still put the travel controls over part of a camp on arrival. The reset sample went from 219 geometries and 11 textures on Wilderness B to 221 and 11 on Beachhead. This passed the harness tolerance but cannot rule out long-run growth.
 
-The local two-player test timed out waiting for the host to see a second member. A separate local Chromium probe produced no ICE candidates. Shared host and guest logic passed in the simulated harness. Live party synchronization, peer-specific rendering and connected extraction remain unverified. No fallback transport was shipped.
+The local two-player test timed out waiting for the host to see a second member. A separate local Chromium probe produced no ICE candidates. Shared host and guest logic passed in the simulated harness. A later local TURN relay test verified bidirectional traffic and peer-specific rendering on both builds. Direct pairing and connected extraction remain unverified. No fallback transport was shipped.
 
-The [three unchanged legacy suites](evidence/legacy-browser.txt) had 5 passes and 8 failures. Act I acceptance twice waited for the hidden Sandbox button and once timed out on room membership. Resource lifecycle recorded two visibility listeners where it expected zero on desktop and coarse DPR, saw combat where it expected menu, and could not start a lab scenario from the current state. Silhouette matching observed 178 versus 156. These suites were flagged in the assignment. Attribution of each failure to the baseline remains unconfirmed.
+The [three unchanged legacy suites](evidence/legacy-browser.txt) had 5 passes and 8 failures. Act I acceptance twice waited for the hidden Sandbox button and once timed out on room membership. Resource lifecycle recorded two visibility listeners where it expected zero on desktop and coarse DPR, saw combat where it expected menu, and could not start a lab scenario from the current state. Silhouette matching observed 178 versus 156. These suites were flagged in the assignment. The [follow-up comparison](evidence/comparison/README.md) confirmed that all eight failure signatures also occur on the exact C02 baseline.
 
 ## Matched rendering measurements
 
