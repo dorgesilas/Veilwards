@@ -1,0 +1,126 @@
+// One viewer observation per genuine main action. Readiness and occupation
+// can persist between hits, but only a new observed cue can arm a member.
+function organicContact(s,g,target,cue,t,changed){
+ const fresh=cue&&cue!==g.consumed&&t-cue.at<=.25&&target?.id===cue.target.id;
+ if(!changed&&!fresh&&(!target||!g.travelling||t<g.checkTail))return;
+ g.checkTail=t+.24;
+ let first=null,next=null,third=null,best=Infinity,second=Infinity,last=Infinity;
+ if(target){
+  for(const m of g.members.values()){
+   const x=target.x-s.x-m.off.x,z=target.z-s.z-m.off.z;
+   const score=Math.hypot(x,z)+(m.contact===target?-.12:0);
+   if(score<best){last=second;third=next;second=best;next=first;best=score;first=m;}
+   else if(score<second){last=second;third=next;second=score;next=m;}
+   else if(score<last){last=score;third=m;}
+  }
+ }
+ if(fresh)g.consumed=cue;
+ for(const m of g.members.values()){
+  const selected=m===first||m===next;
+  m.contact=target&&(!g.travelling||selected||m.playCue===cue&&cue&&t<m.playEnd)?target:null;
+  m.spearRank=selected||m.started&&t<m.playEnd||!g.travelling&&m===third;
+  if(fresh&&selected){
+   m.playCue=cue;
+   m.playDelay=m===first?.04:.20;
+   m.playEnd=cue.at+m.playDelay+.42;
+   m.started=false;
+  }
+ }
+}
+
+// Keep the accepted finite sequencer. The first sample waits for the
+// member to face the struck target. Losing eligibility cancels a queued
+// stroke immediately. An already started one may finish within the leash.
+function organicStroke(s,g,m,t,dt){
+ const cue=m.playCue,enemy=cue?.target;
+ if(cue&&(enemy.hp<=0||enemy.retired||t>=m.playEnd||
+    !m.started&&m.contact!==enemy)){
+  m.playCue=null;m.started=false;
+ }
+ if(m.playCue&&!m.started&&t>cue.at+m.playDelay+1e-6){
+  const bearing=Math.atan2(enemy.x-s.x-m.off.x,enemy.z-s.z-m.off.z);
+  if(Math.abs(angleDelta(m.heading,bearing))<.48){
+   m.started=true;
+   m.playDelay=Math.max(m.playDelay,t-cue.at-dt);
+   m.playEnd=cue.at+m.playDelay+.42;
+  }
+ }
+ const active=m.started?m.playCue:null;
+ sequenceOccupation(s,m,active,active?.target,t,dt,g.attackers);
+}
+
+function organicStep(s,g,m,t,dt,dx,dz,heading,transition){
+ const off=m.off;
+ // Previous world position expressed relative to the new root.
+ const ox=off.x-dx,oz=off.z-dz;
+ const active=m.playCue&&m.started&&t<m.playEnd&&m.playCue.target.hp>0;
+ const aim=active?m.playCue.target:m.contact;
+ const gx=aim?m.goalX:m.home.x,gz=aim?m.goalZ:m.home.z;
+ const distance=Math.hypot(gx-off.x,gz-off.z);
+ if(transition){
+  // Members with a longer correction take the first step sooner.
+  const side=(m.slot*3+s.id)%5;
+  m.turnAt=t+(.047*side)/(1+distance*3);
+  m.turnRate=8.8+side*1.24;
+  m.departAt=m.turnAt;
+ }
+ m.finishing=!!(active&&g.travelling&&Math.hypot(ox,oz)<1.29&&
+  (aim.x-s.x)*dx+(aim.z-s.z)*dz<=0&&
+  occupationGroundOpen(s,ox,oz,off.x,off.z));
+ if(m.finishing){
+  off.x=ox;off.z=oz;m.departAt=m.playEnd;m.velocity=0;
+ }else if(dt>0){
+  const speed=Math.hypot(dx,dz)/dt;
+  const need=Math.min(m.profile.step,Math.max(.65,2.5-speed),.12+distance*(4.6+.37*m.slot));
+  m.velocity=Math.min(need,(m.velocity||0)+dt*(8+m.slot*.6));
+  if(aim||t>=m.turnAt||m.turnAt===undefined){
+   const step=Math.min(distance,dt*m.velocity);
+   if(step>0){
+    const x=off.x+(gx-off.x)*step/distance,z=off.z+(gz-off.z)*step/distance;
+    if(x*x+z*z<=1.35**2&&occupationOpen(s,x,z,ox,oz,aim,m.profile)){
+     off.x=x;off.z=z;
+    }
+   }
+  }
+ }
+ // Root translation can bring a stationary offset over an obstacle.
+ // Plant locally while possible, then tuck toward the walkable center.
+ if((dx||dz)&&!occupationGroundOpen(s,off.x,off.z,ox,oz)){
+  if(ox*ox+oz*oz<1.35**2&&occupationGroundOpen(s,ox,oz,ox,oz)){
+   off.x=ox;off.z=oz;
+  }else{
+   off.x*=.75;off.z*=.75;
+   if(blocked(Math.round(s.x+off.x),Math.round(s.z+off.z)))off.x=off.z=0;
+  }
+ }
+ const mx=off.x-ox,mz=off.z-oz,travel=Math.hypot(mx,mz);
+ m.localMoving=travel>dt*.14;
+ if(dt>0)m.localPhase=(m.localPhase+17*travel)%miniCycle;
+ stepOccupationGait(m,dt);
+ if(aim){
+  m.heading=stepAngle(m.heading,Math.atan2(aim.x-s.x-off.x,aim.z-s.z-off.z),17*dt);
+ }else if(t>=m.turnAt||m.turnAt===undefined){
+  // Use the resolved bearing even if the center is still pivoting.
+  const steer=m.localMoving&&Math.hypot(dx,dz)>.001?
+   clamp(angleDelta(heading,Math.atan2(mx,mz)),-.45,.45):0;
+  m.heading=stepAngle(m.heading,heading+steer,(m.turnRate||12)*dt);
+ }
+}
+
+// Recheck a changing lane even during a locked stroke. Use the actual
+// left-hand offset and the yaw of the lowered shaft, including local reach.
+// Fold to carry on obstruction, then let the ordinary blend lower it again.
+function organicShaftClear(g,m){
+ const sin=Math.sin(m.heading),cos=Math.cos(m.heading);
+ const reach=.065+.082*m.gesture.swing;
+ const x=m.off.x-.105*cos+reach*sin,z=m.off.z+.105*sin+reach*cos;
+ const ux=Math.sin(m.heading+.16),uz=Math.cos(m.heading+.16);
+ for(const p of g.members.values()){
+  if(p===m)continue;
+  const dx=p.off.x+.082*p.gesture.swing*Math.sin(p.heading)-x;
+  const dz=p.off.z+.082*p.gesture.swing*Math.cos(p.heading)-z;
+  const along=clamp(dx*ux+dz*uz,-.168,.604);
+  if((dx-ux*along)**2+(dz-uz*along)**2<.15**2)return false;
+ }
+ return true;
+}
