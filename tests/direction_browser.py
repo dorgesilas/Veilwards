@@ -44,7 +44,9 @@ schedule = [
     ('arrival0', 'directionMove(7,7)', 22), ('arrival1', '', 16), ('arrival2', '', 65),
     ('stop', "directionOrder({type:'hold'})", 2),
     ('turn45', 'directionMove(10,10)', 17), ('turn90', 'directionMove(5,10)', 20),
-    ('turn180', 'directionMove(12,3)', 15), ('reset', 'directionReset()', 0),
+    ('turn180', 'directionMove(12,3)', 15), ('again45', 'directionMove(6,11)', 26),
+    ('again90', 'directionMove(12,6)', 26), ('again180', 'directionMove(2,6)', 26),
+    ('reset', 'directionReset()', 0),
     ('attack0', 'target(0)', 61), ('attack1', '', 4), ('attack2', '', 4),
     ('attack3', '', 4), ('attack4', '', 4), ('recovery', '', 17), ('strike', '', 29), ('interrupt', 'directionMove(4,4)', 4),
     ('retarget', 'target(1)', 36), ('exit', 'directionMove(4,4)', 42),
@@ -81,6 +83,10 @@ def run(html, reference=None):
         assert len(poses) == js('solid.count') == js('flat.count')
         assert len(poses) == len(set(p['id'] for p in poses))
         assert js('directionPoses.every((p,i)=>[0,1,2].every(k=>Math.abs(solid.instanceMatrix.array[16*i+12+k]-[p.x,p.ground+p.bounce+.004,p.z][k])<1e-5))')
+        # Undo B's sole depth offset before comparing the projected pivots.
+        assert js('''directionPoses.every((p,i)=>[0,1,2].every(k=>Math.abs(
+            flat.instanceMatrix.array[16*i+12+k]-.096*flat.instanceMatrix.array[16*i+8+k]
+            -solid.instanceMatrix.array[16*i+12+k])<1e-5))''')
         assert js('directionPoses.every((p,i)=>frames.getX(i)===p.frame&&Math.abs(signedTurn(p.aim-cameraRig.yaw-p.frame*sector))<sector/2+.013)')
         trace[name] = dict(state=before, poses=poses)
         print(name, before[0], before[2][2:4], len(poses),
