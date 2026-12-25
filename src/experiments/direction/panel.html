@@ -1,0 +1,17 @@
+<style>
+body>:not(#gameRoot,#directionLab),#gameRoot>:not(#stage),#stage>:not(canvas){display:none!important}
+#gameRoot,#stage,#scene,#fxLayer,#directionLab{position:fixed!important;inset:0!important;margin:0!important;width:100%!important;height:100%!important;max-width:none!important;max-height:none!important}
+#directionLab{z-index:9999;touch-action:none;user-select:none;color:#fffaed;font:600 13px system-ui}
+#directionLab header,#directionLab footer,#directionLab nav{display:flex;gap:4px;justify-content:center;align-items:center;flex-wrap:wrap}
+#directionLab header,#directionLab footer{position:absolute;left:0;right:0;pointer-events:none}
+#directionLab header{top:max(10px,env(safe-area-inset-top))}
+#directionLab footer{bottom:max(10px,env(safe-area-inset-bottom))}
+#directionLab nav,#directionLab b{padding:5px;border-radius:11px;background:#152331ef;box-shadow:0 2px 9px #03142444}
+#directionLab nav{pointer-events:auto}
+#directionLab button{font:inherit;color:inherit;background:#2a4051;border:0;border-radius:7px;min-height:34px;min-width:34px;padding:5px 10px;box-shadow:none}
+#directionLab button:is(:hover,[aria-pressed=true]){background:#f8cb81;color:#18283b}
+#directionLab b{position:absolute;top:68px;transform:translateX(-50%);padding:6px 14px;letter-spacing:.04em}
+#directionLab[data-view=AB]:before{content:'';position:absolute;left:50%;height:100%;border-left:2px solid #192736aa}
+#directionLab small{width:100%;text-align:center;text-shadow:0 1px 4px #000,0 1px 2px #000;font-size:12px}
+@media(max-width:620px){#directionLab{font-size:11px}#directionLab button{padding:4px 6px;min-width:28px}#directionLab b{top:106px}}
+</style>

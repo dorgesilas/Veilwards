@@ -1,0 +1,91 @@
+document.title='Veilwards · P-VIS-03 P01 · Visual Direction';
+const panel=document.createElement('div');
+panel.id='directionLab';
+panel.innerHTML=`<header><nav><button>Compare</button><button>A only</button><button>B only</button></nav>
+<nav><button title="Orbit left">↶</button><button title="Orbit right">↷</button><button title="Zoom out">−</button><button title="Zoom in">+</button><button>RTS</button><button>Reset</button></nav></header>
+<b>A · Minimal 3D</b><b>B · Fake 3D</b>
+<footer><small>Tap ground to move · Tap a dummy to attack · Drag to pan</small>
+<nav><button>March</button><button>Reverse</button><button>Arrive</button><button>Stop</button></nav>
+<nav><button>Targets</button><button>Attack</button><button>Break away</button><button>Ridge</button></nav></footer>`;
+document.body.append(panel);
+const controls=Array.from(panel.querySelectorAll('button'));
+function directionMode(mode){
+ directionView=panel.dataset.view=mode;
+ panel.querySelectorAll('b').forEach((label,i)=>{
+  label.hidden=!mode.includes('AB'[i]);
+  label.style.left=(mode==='AB'?25+50*i:50)+'%';
+ });
+ controls.slice(0,3).forEach((button,i)=>button.setAttribute('aria-pressed',mode===['AB','A','B'][i]));
+ resize();dirty=true;
+}
+function placeDirection(x,z,enemy=false){
+ $('trainingFaction').value=enemy?'enemy':'ally';
+ $('trainingEnemyType').value='wisp';$('trainingUnit').value='regiment:vanguard';
+ trainingPlacementArmed=true;
+ try{return trainingSpawnAt(x,z);}
+ finally{trainingPlacementArmed=false;$('trainingFaction').value='ally';}
+}
+function directionReset(ridge=false){
+ $('trainingClearAll').onclick();directionHistory.clear();
+ placeDirection(7,5);
+ if(ridge){state.trainingCustomObstacles=true;invalidateNavigationCache();}
+ resetTrainingCombatTest();resetCameraView();
+ Object.assign(cameraRig,{x:-1.5,z:0,yaw:.15});
+ trainingEdgeOverride=false;resize();
+ replaceViewerSelection([],null);refreshSelectionUI();
+}
+function directionOrder(action){
+ const ids=state.squads.filter(s=>s.alive&&!s.retired).map(s=>s.id);
+ if(!ids.length)return;
+ replaceViewerSelection(ids,ids[0]);
+ const result=issueArmedBattlefieldOrder(action);
+ replaceViewerSelection([],null);refreshSelectionUI();return result;
+}
+function directionTargets(){
+ if(!state.enemies.length){placeDirection(7,8,true);placeDirection(9,8,true);}
+}
+function directionMove(x,z){directionOrder({type:'move',x,z});}
+function directionZoom(factor){
+ cameraRig.span=clamp(cameraRig.span*factor,2,CAMERA_MAX_SPAN);resize();
+}
+const actions=[
+ ...['AB','A','B'].map(mode=>()=>{
+  directionMode(mode);
+  if(mode==='AB'){if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});}
+  else if(!document.fullscreenElement)document.documentElement.requestFullscreen?.().catch(()=>{});
+ }),
+ ()=>turnCamera(-Math.PI/4),()=>turnCamera(Math.PI/4),()=>directionZoom(1.25),()=>directionZoom(.8),
+ ()=>{cameraRig.span=CAMERA_DEFAULT_SPAN;resize();},()=>directionReset(),
+ ()=>directionMove(7,11),()=>directionMove(7,2),()=>directionMove(7,7),()=>directionOrder({type:'hold'}),
+ directionTargets,()=>{
+  directionTargets();const e=state.enemies[0];directionOrder(tacticalBattlefieldAction({x:e.x,z:e.z},e));
+ },()=>directionMove(4,4),()=>{directionReset(true);directionMove(7,11);}
+];
+controls.forEach((button,i)=>button.onclick=actions[i]);
+const panelPoint=e=>({x:e.clientX%(playableView.w/directionView.length),y:e.clientY});
+let drag=null;
+panel.oncontextmenu=e=>e.preventDefault();
+panel.onpointerdown=e=>{
+ if(e.target.closest('nav')||drag)return;
+ panel.setPointerCapture(e.pointerId);
+ drag={id:e.pointerId,x:e.clientX,y:e.clientY,last:panelPoint(e),orbit:e.button===2};
+};
+panel.onpointermove=e=>{
+ if(drag?.id!==e.pointerId)return;
+ const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
+ if(!drag.moved&&Math.hypot(dx,dy)<5)return;
+ drag.moved=true;
+ const next={x:drag.last.x+dx,y:drag.last.y+dy};
+ if(drag.orbit)turnCamera(-dx*.009);else panCameraPixels(drag.last,next);
+ Object.assign(drag,{x:e.clientX,y:e.clientY,last:next});
+};
+panel.onpointerup=e=>{
+ if(drag?.id!==e.pointerId)return;
+ const tap=!drag.moved;drag=null;
+ if(!tap)return;
+ const p=panelPoint(e),enemy=findEnemy(p),tile=enemy?{x:enemy.x,z:enemy.z}:pickTile(p);
+ if(tile)directionOrder(tacticalBattlefieldAction(tile,enemy));
+};
+panel.onpointercancel=()=>{drag=null;};
+panel.onwheel=e=>{e.preventDefault();directionZoom(Math.exp(clamp(e.deltaY*.001,-.4,.4)));};
+if(startTrainingGround()){directionReset();directionMode('AB');}

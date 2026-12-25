@@ -1,0 +1,133 @@
+// One rigid, vertex-painted figure. Keep the same matte top light in the atlas
+// and the live mesh, independent of camera azimuth. Local +Z is forward.
+function directionGeometry(){
+ const xyz=[],rgb=[];
+ function add(g,paint,x,y,z,pitch=0){
+  g.rotateX(pitch);g.translate(x,y,z);
+  const {position,normal}=g.attributes,c=new THREE.Color(paint);
+  for(let j=0;j<g.index.count;j++){
+   const i=g.index.getX(j),shade=.81+.19*normal.getY(i)+.085*normal.getZ(i);
+   xyz.push(position.getX(i),position.getY(i),position.getZ(i));
+   rgb.push(c.r*shade,c.g*shade,c.b*shade);
+  }
+  g.dispose();
+ }
+ const box=(w,h,d)=>new THREE.BoxGeometry(w,h,d);
+ for(const x of [-.052,.052])add(box(.082,.088,.115),'#383245',x,.044,.008);
+ add(new THREE.CylinderGeometry(.1,.125,.21,8),colors.vanguard,0,.172,0);
+ add(new THREE.SphereGeometry(.105,10,7),'#fff0cc',0,.36,.009);
+ add(box(.045,.044,.109),'#51353a',.138,.172,.065,-1.23);
+ add(box(.088,.029,.031),'#f6bc60',.138,.222,.083,-1.23);
+ add(box(.046,.029,.238),'#e5f7ff',.138,.334,.123,-1.23);
+ const geometry=new THREE.BufferGeometry();
+ geometry.setAttribute('position',new THREE.Float32BufferAttribute(xyz,3));
+ geometry.setAttribute('color',new THREE.Float32BufferAttribute(rgb,3));
+ return geometry;
+}
+const directionPoses=[],directionHistory=new Map(),sector=Math.PI/8;
+const signedTurn=a=>Math.atan2(Math.sin(a),Math.cos(a));
+function sampleDirection(s,i,m,gx,gz,t,phase){
+ const id=s.id*8+i,seed=(id+1)*2.39996323;
+ const prev=directionHistory.get(id)??{gx,gz,t,yaw:m.heading,aim:m.heading,gait:0};
+ const dt=Math.max(0,t-prev.t),dx=gx-prev.gx,dz=gz-prev.gz;
+ const speed=dt?Math.hypot(dx,dz)/dt:0;
+ const swing=m.gesture.swing,target=m.sequenceCue?.target;
+ let aim=prev.aim;
+ if(Math.abs(swing)>.012){
+  aim=target?Math.atan2(target.x-gx,target.z-gz):m.heading;
+ }else if(speed>.14&&Math.hypot(dx,dz)>.0005)aim=Math.atan2(dx,dz);
+ const arc=signedTurn(aim-prev.yaw),limit=dt*(32+3*Math.cos(seed));
+ const yaw=prev.yaw+clamp(arc,-limit,limit);
+ const gait=prev.gait+((speed>.14?Math.min(1,speed):0)-prev.gait)*(1-Math.exp(-dt*17));
+ const beat=phase+seed,tilt=.075*Math.sin(beat)*gait,bounce=.019*Math.sin(beat)**2*gait;
+ // Inset towards each detachment's center, then apply a short member cue.
+ const inset=.038+.034*Math.cos(seed);
+ const x=gx+(s.x-gx)*inset+.082*swing*Math.sin(aim);
+ const z=gz+(s.z-gz)*inset+.082*swing*Math.cos(aim);
+ const ground=terrain(x,z)-.85*tileCompressionAt(Math.round(x),Math.round(z),t);
+ const relative=aim-cameraRig.yaw;
+ let frame=Math.round(relative/sector);
+ if(prev.frame!=null&&Math.abs(signedTurn(relative-prev.frame*sector))<sector/2+.012)frame=prev.frame;
+ frame=(frame%16+16)%16;
+ const pose={id,gx,gz,t,yaw,aim,gait,frame,beat,swing,tilt,bounce,ground,x:x-MAP_CENTER.x,z:z-(H-1)/2};
+ directionHistory.set(id,pose);directionPoses.push(pose);
+}
+
+const directionPaint=new THREE.MeshBasicMaterial({vertexColors:true});
+const shape=directionGeometry(),cell=.84,pivot=.225;
+function bakeDirection(){
+ const atlas=new THREE.WebGLRenderTarget(512,512,{samples:4,depthBuffer:true,generateMipmaps:false});
+ const studio=new THREE.Scene(),figure=new THREE.Mesh(shape,directionPaint);
+ studio.add(figure);
+ const lens=new THREE.OrthographicCamera(-cell/2,cell/2,cell-pivot,-pivot,.1,60);
+ lens.position.set(0,CAMERA_HEIGHT,CAMERA_RADIUS);lens.lookAt(0,0,0);
+ const clear=renderer.getClearColor(new THREE.Color()),alpha=renderer.getClearAlpha();
+ renderer.setClearColor(0,0);
+ atlas.scissorTest=true;
+ for(let i=0;i<16;i++){
+  atlas.viewport.set(i%4*128,Math.floor(i/4)*128,128,128);
+  atlas.scissor.copy(atlas.viewport);
+  renderer.setRenderTarget(atlas);
+  figure.rotation.y=i*sector;
+  renderer.render(studio,lens);
+ }
+ renderer.setRenderTarget(null);renderer.setClearColor(clear,alpha);
+ return atlas;
+}
+const directionAtlas=bakeDirection();
+function directionBatch(g,material){
+ const mesh=new THREE.InstancedMesh(g,material,10);
+ mesh.frustumCulled=false;mesh.count=0;scene.add(mesh);return mesh;
+}
+const solid=directionBatch(shape,directionPaint);
+const sheet=new THREE.PlaneGeometry(cell,cell).translate(0,cell/2-pivot,0);
+const frames=new THREE.InstancedBufferAttribute(new Float32Array(10),1);
+sheet.setAttribute('frameId',frames);
+const cutout=new THREE.MeshBasicMaterial({map:directionAtlas.texture,alphaTest:.48});
+cutout.onBeforeCompile=shader=>{
+ shader.vertexShader='attribute float frameId;\n'+shader.vertexShader.replace('#include <uv_vertex>',
+  '#include <uv_vertex>\nvMapUv=(uv+vec2(mod(frameId,4.),floor(frameId/4.)))*.25;');
+ shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',
+  '#include <map_fragment>\ndiffuseColor.rgb/=max(diffuseColor.a,.001);');
+};
+const flat=directionBatch(sheet,cutout);
+const shade=directionBatch(new THREE.PlaneGeometry(.37,.28).rotateX(-Math.PI/2),
+ new THREE.ShaderMaterial({transparent:true,depthWrite:false,
+ vertexShader:'varying vec2 p;void main(){p=uv*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);}',
+ fragmentShader:'varying vec2 p;void main(){gl_FragColor=vec4(.13,.17,.2,.48*(1.-smoothstep(.15,1.,length(p))));}'}));
+const rig=new THREE.Object3D();
+function renderDirection(){
+ const n=directionPoses.length;
+ for(let i=0;i<n;i++){
+  const {x,z,ground,bounce,tilt,yaw,frame}=directionPoses[i];
+  rig.position.set(x,ground+.009,z);rig.rotation.set(0,0,0);rig.updateMatrix();shade.setMatrixAt(i,rig.matrix);
+  rig.position.y=ground+bounce+.004;
+  // Roll the whole figure in the image plane about its sole in both views.
+  rig.quaternion.copy(camera.quaternion);rig.rotateZ(tilt);
+  // Shift along the orthographic sight line for sole clearance without
+  // changing the projected pivot. Return to the common origin for A.
+  rig.translateZ(.096);rig.updateMatrix();flat.setMatrixAt(i,rig.matrix);frames.setX(i,frame);
+  rig.position.set(x,ground+bounce+.004,z);
+  rig.quaternion.multiply(inverseLens.copy(camera.quaternion).invert());
+  rig.rotateY(yaw);rig.updateMatrix();solid.setMatrixAt(i,rig.matrix);
+ }
+ frames.needsUpdate=true;
+ for(const batch of [solid,flat,shade]){batch.count=n;batch.instanceMatrix.needsUpdate=true;}
+ const {w,h}=playableView,width=w/directionView.length;
+ renderer.setScissorTest(true);
+ for(let j=0;j<directionView.length;j++){
+  solid.visible=directionView[j]==='A';flat.visible=!solid.visible;
+  renderer.setViewport(j*width,0,width,h);renderer.setScissor(j*width,0,width,h);
+  renderer.render(scene,camera);
+ }
+ renderer.setScissorTest(false);renderer.setViewport(0,0,w,h);
+}
+const inverseLens=new THREE.Quaternion();
+function directionEffects(){
+ submitCanvasEffects();
+ if(directionView==='AB'){
+  const w=fxLayer.width/2,h=fxLayer.height;
+  fxCtx.save();fxCtx.resetTransform();fxCtx.clearRect(w,0,w,h);
+  fxCtx.drawImage(fxLayer,0,0,w,h,w,0,w,h);fxCtx.restore();
+ }
+}
