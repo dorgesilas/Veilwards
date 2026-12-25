@@ -51,3 +51,12 @@ python3 "$Q/costs.py" > "$E/costs.log"
 - Assignment counts remove the other squad's one initial placement per case. Plan counts measure the commanded group. The separate performance harness counts both. Plans and assignments measure work frequency. They cannot measure heap or duration.
 - The 40 ms sheets are native gameplay and FX canvas crops with a following camera at spans 16.6 and 4.3. Each labeled sample replays all intervening ticks and compares the root and submitted body matrices against its trace. Secondary clock sheets use the same views at common elapsed times. The live images are unmodified realtime pages. The pointer test uses actual browser input with the controlled clock and compares displayed states for six commands per role and input method.
 - In performance.json, before means C03 and after means C04. Samples hold simulation time spent, render submission time spent, total through GPU readback in ms, draw calls, triangles, grid/plan/assignment counts, simulation clock and squad state. The 200-station controller is a separate synthetic workload without drawing. Run timings alone.
+
+## Side-by-side review
+
+The local REVIEW.html reads the adjacent JPEG sheets. Run `python3 "$Q/gallery.py"` after all 48 sheets are present. Supply an output path as an argument to embed the sheets in a single portable HTML. The optional viewer shows the matching cells of each existing sheet without generating any intermediate frames. The original run used the following commands.
+
+```sh
+python3 "$Q/gallery.py" /workspace/Veilwards_C04_Comparison.html
+python3 "$Q/gallery_check.py" /workspace/Veilwards_C04_Comparison.html "$E/comparison.png" > "$E/gallery.log"
+```
