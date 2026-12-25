@@ -1,0 +1,121 @@
+// Keep the last resting frame through travel. Only a quiet arrival or
+// a membership change elects new homes. Combat planning uses that same
+// frame even when the route reverses beneath the group.
+function fluidPlan(s,g,target,cue,t,changed,retarget,moving,heading,enemyCells){
+ if(moving||target){
+  g.quietAt=t+.48;
+  g.formed=false;
+ }
+ const settle=!g.formed&&!moving&&!target&&t>=(g.quietAt??t);
+ if(settle)g.formed=true;
+ if(changed||settle)g.restHeading=heading;
+
+ const rx=target?target.x-s.x:0,rz=target?target.z-s.z:0;
+ const shift=target&&(rx-g.rx)**2+(rz-g.rz)**2>.34**2;
+ const refresh=shift&&t>=g.next;
+ if(changed||settle||target&&(retarget||refresh)){
+  const nearby=target?coordinatedNeighbors(s,target,null,enemyCells(),false):null;
+  planOccupation(s,g,t,target,null,g.restHeading,changed||settle,null,nearby,true,true,changed||settle);
+  g.rx=rx;g.rz=rz;g.next=t+.32;
+ }
+ g.target=target;
+ const fresh=cue&&cue!==g.consumed&&t-cue.at<=.25&&target?.id===cue.target.id;
+ if(!changed&&!retarget&&!fresh&&!refresh)return;
+ let first=null,next=null,best=Infinity,second=Infinity;
+ if(target){
+  for(const m of g.members.values()){
+   const score=Math.hypot(rx-m.off.x,rz-m.off.z)-(m.contact===target ? .20 : 0);
+   if(score<best){second=best;next=first;best=score;first=m;}
+   else if(score<second){second=score;next=m;}
+  }
+ }
+ if(fresh)g.consumed=cue;
+ for(const m of g.members.values()){
+  const selected=m===first||m===next;
+  // A brief stop neither recalls the other three nor orders them forward.
+  m.contact=target&&(selected||m.playCue?.target===target&&t<m.playEnd)?target:null;
+  m.spearRank=!!m.contact;
+  if(m.playCue&&m.playCue.target!==target&&target){
+   m.playCue=null;m.started=false;
+  }
+  if(fresh&&selected){
+   m.playCue=cue;
+   // At the outgoing range edge start the lead windup on the actual
+   // cue sample, subject to the sequencer's facing and validity checks.
+   const edge=Math.hypot(rx,rz)>s.range-.08&&s.moveVelocity>0;
+   m.playDelay=m===first ? (edge ? -.04 : .04) : .20;
+   m.playEnd=cue.at+m.playDelay+.42;
+   m.started=false;
+  }
+ }
+}
+
+function fluidStep(s,g,m,t,dt,dx,dz,heading,turning){
+ if(!dt)return;
+ const off=m.off,ox=off.x-dx,oz=off.z-dz;
+ const active=m.started&&m.playCue&&t<m.playEnd&&m.playCue.target.hp>0;
+ const aim=active?m.playCue.target:m.contact;
+ const speed=Math.hypot(dx,dz)/dt;
+ const along=off.x*Math.sin(heading)+off.z*Math.cos(heading);
+ const side=off.x*Math.cos(heading)-off.z*Math.sin(heading);
+ const held=active&&g.travelling&&ox*ox+oz*oz<1.29**2&&
+  (aim.x-s.x)*dx+(aim.z-s.z)*dz<=0&&occupationGroundOpen(s,ox,oz,off.x,off.z);
+ m.finishing=!!held;
+ if(held){
+  off.x=ox;off.z=oz;m.departAt=m.playEnd;
+  m.vx=0;m.vz=0;
+ }else{
+  // Corrections are signed relative velocities. Carry root displacement
+  // once. A change of pace gives the trailing edge slightly more lag.
+  const lag=aim?0:clamp(.11-.19*along-.05*side,.02,.21);
+  const ex=(aim?m.goalX:m.home.x)-off.x-lag*dx/dt;
+  const ez=(aim?m.goalZ:m.home.z)-off.z-lag*dz/dt;
+  const d=Math.hypot(ex,ez);
+  const drift=!aim&&!g.formed;
+  const error=drift?Math.max(0,d-.10):d;
+  // Loose spacing is fine. Only hurry to recover real separation,
+  // a released hold or a live contact station.
+  const limit=aim?m.profile.step:Math.min(m.profile.step,
+    (drift ? .22 : .44+.24*along)+Math.max(0,d-.38)*4);
+  const rate=Math.min(limit,2.5-speed,error/dt,error*(drift?4:6)+(error>0 ? .08 : 0));
+  const k=d?Math.max(0,rate)/d:0;
+  let vx=m.vx||0,vz=m.vz||0;
+  const ax=ex*k-vx,az=ez*k-vz,change=Math.hypot(ax,az);
+  const blend=change?Math.min(1,dt*9/change):0;
+  vx+=ax*blend;vz+=az*blend;
+  const proposed=Math.hypot(vx,vz);
+  if(proposed*dt>d&&vx*ex+vz*ez>0){vx=ex/dt;vz=ez/dt;}
+  const x=off.x+vx*dt,z=off.z+vz*dt;
+  if((vx||vz)&&(x*x+z*z>1.35**2||!occupationOpen(s,x,z,ox,oz,aim,m.profile))){
+   vx=vz=0;
+  }else{off.x=x;off.z=z;}
+  m.vx=vx;m.vz=vz;
+ }
+ if((dx||dz)&&!occupationGroundOpen(s,off.x,off.z,ox,oz)){
+  if(ox*ox+oz*oz<1.35**2&&occupationGroundOpen(s,ox,oz,ox,oz)){
+   off.x=ox;off.z=oz;
+  }else{
+   off.x*=.75;off.z*=.75;
+   if(blocked(Math.round(s.x+off.x),Math.round(s.z+off.z)))off.x=off.z=0;
+  }
+  m.vx=m.vz=0;
+ }
+ const mx=off.x-ox,mz=off.z-oz,travel=Math.hypot(mx,mz);
+ m.localMoving=travel>dt*.14;
+ if(m.localMoving)m.localPhase=(m.localPhase+17*travel)%miniCycle;
+ stepOccupationGait(m,dt);
+ if(aim){
+  m.heading=stepAngle(m.heading,Math.atan2(aim.x-s.x-off.x,aim.z-s.z-off.z),17*dt);
+ }else{
+  // During the root pause the new front can look ahead. Those behind
+  // wait for the actual step. At a U-turn take the nearer outward arc.
+  const lead=clamp(.19+.57*along+.15*side,0,.46);
+  if(turning&&(1-s.turnProgress)*s.turnDuration>lead)return;
+  let face=heading;
+  if(speed>.09&&m.localMoving)face=Math.atan2(mx,mz);
+  let delta=angleDelta(m.heading,face);
+  if(Math.abs(delta)>Math.PI-.001&&side>0)delta=-Math.PI;
+  const turn=dt*(10+clamp(3*along+side,-2,2));
+  m.heading+=clamp(delta,-turn,turn);
+ }
+}
