@@ -1,0 +1,10 @@
+ // Same retirement pattern as the Training movement lab. Discard the tail
+ // before the first tick so even roster-wide systems only see Alpha.
+ if(!placeDirection(7,5))throw Error('Vanguard fixture unavailable');
+ const [alpha,bravo]=state.squads;
+ if(state.squads.length!==2||alpha.regimentHalf!==0||bravo.regimentHalf!==1||
+    bravo.groupId!==alpha.id)throw Error('Unexpected Vanguard composition');
+ bravo.retired=true;
+ state.squads.pop();
+ reconcileViewerControls();
+ invalidateNavigationCache();

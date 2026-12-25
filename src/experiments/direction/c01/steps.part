@@ -1,0 +1,138 @@
+// Local presentation only. One forward displacement cycle is about .63 tiles.
+const directionPoses=[],directionHistory=new Map(),sector=Math.PI/8;
+const signedTurn=a=>Math.atan2(Math.sin(a),Math.cos(a));
+const cycle=Math.PI*2,steps=8,rows=1+2*steps;
+function stepPose(beat,gait){
+ const pass=Math.cos(beat)*gait;
+ return {stride:.054*Math.sin(beat)*gait,leftLift:.017*Math.max(0,-pass),
+  rightLift:.017*Math.max(0,pass),bounce:.009*Math.sin(beat)**2*gait};
+}
+function stepRow(beat,gait){
+ const strength=Math.round(gait*2);
+ return strength?1+(strength-1)*steps+Math.round(beat*steps/cycle)%steps:0;
+}
+function sampleDirection(s,i,m,gx,gz,t){
+ const id=s.id*8+i,seed=(id+1)*2.39996323;
+ const prev=directionHistory.get(id)??{gx,gz,t,yaw:m.heading,aim:m.heading,gait:0,beat:seed%cycle};
+ const dt=Math.max(0,t-prev.t),dx=gx-prev.gx,dz=gz-prev.gz;
+ const speed=dt?Math.hypot(dx,dz)/dt:0;
+ const swing=m.gesture.swing,target=m.sequenceCue?.target;
+ let aim=prev.aim;
+ if(Math.abs(swing)>.012){
+  aim=target?Math.atan2(target.x-gx,target.z-gz):m.heading;
+ }else if(speed>.14&&Math.hypot(dx,dz)>.0005)aim=Math.atan2(dx,dz);
+ const arc=signedTurn(aim-prev.yaw),limit=dt*(32+3*Math.cos(seed));
+ const yaw=prev.yaw+clamp(arc,-limit,limit);
+ // Integrate actual station travel, excluding the visual attack offset.
+ // Freeze phase at rest and ease the amplitude alone back to neutral.
+ const travel=speed>.14?Math.min(speed,2.5):0;
+ const beat=(prev.beat+10*travel*dt)%cycle;
+ let gait=prev.gait+(Math.min(1,travel/1.1)-prev.gait)*(1-Math.exp(-dt*19));
+ if(!travel&&dt&&gait<.003)gait=0;
+ const inset=.038+.034*Math.cos(seed);
+ const x=gx+(s.x-gx)*inset+.082*swing*Math.sin(aim);
+ const z=gz+(s.z-gz)*inset+.082*swing*Math.cos(aim);
+ const ground=terrain(x,z)-.85*tileCompressionAt(Math.round(x),Math.round(z),t);
+ const relative=aim-cameraRig.yaw;
+ let frame=Math.round(relative/sector);
+ if(prev.frame!=null&&Math.abs(signedTurn(relative-prev.frame*sector))<sector/2+.012)frame=prev.frame;
+ frame=(frame%16+16)%16;
+ const pose={id,gx,gz,t,yaw,aim,gait,frame,beat,swing,ground,x:x-MAP_CENTER.x,z:z-(H-1)/2,
+  row:stepRow(beat,gait),...stepPose(beat,gait)};
+ directionHistory.set(id,pose);directionPoses.push(pose);
+}
+
+const directionPaint=new THREE.MeshBasicMaterial({vertexColors:true});
+const shape=directionGeometry(),bootShape=directionGeometry(true),cell=.84,pivot=.225;
+const rig=new THREE.Object3D();
+function writeFigure(body,feet,i,origin,rotation,yaw,pose){
+ rig.position.copy(origin);rig.quaternion.copy(rotation);rig.rotateY(yaw);
+ rig.translateY(pose.bounce);rig.updateMatrix();body.setMatrixAt(i,rig.matrix);
+ for(const side of [-1,1]){
+  rig.position.copy(origin);rig.translateX(side*.052);
+  rig.translateY(.044+(side<0?pose.leftLift:pose.rightLift));
+  rig.translateZ(.008+side*pose.stride);
+  rig.updateMatrix();feet.setMatrixAt(2*i+(side>0?1:0),rig.matrix);
+ }
+}
+function directionBatch(g,material,n=5,parent=scene){
+ const mesh=new THREE.InstancedMesh(g,material,n);
+ mesh.frustumCulled=false;parent.add(mesh);return mesh;
+}
+function bakeDirection(){
+ const size=96,w=16*size,h=rows*size,count=16*rows;
+ const atlas=new THREE.WebGLRenderTarget(w,h,{samples:4});
+ const studio=new THREE.Scene();
+ const body=directionBatch(shape,directionPaint,count,studio);
+ const feet=directionBatch(bootShape,directionPaint,count*2,studio);
+ // Project all cells together using the gameplay camera's elevation.
+ const lens=new THREE.OrthographicCamera(0,16*cell,rows*cell,0,.1,10);
+ lens.position.z=5;
+ const pitch=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0),
+  Math.atan2(CAMERA_HEIGHT,CAMERA_RADIUS));
+ const origin=new THREE.Vector3();
+ for(let r=0;r<rows;r++){
+  const pose=stepPose(((r-1)%steps)*cycle/steps,Math.ceil(r/steps)*.5);
+  for(let a=0;a<16;a++){
+   origin.set((a+.5)*cell,r*cell+pivot,0);
+   writeFigure(body,feet,r*16+a,origin,pitch,a*sector,pose);
+  }
+ }
+ const clear=renderer.getClearColor(new THREE.Color()),alpha=renderer.getClearAlpha();
+ const pixels=new Uint8Array(w*h*4);
+ try{
+  renderer.setClearColor(0,0);renderer.setRenderTarget(atlas);
+  renderer.render(studio,lens);
+  renderer.readRenderTargetPixels(atlas,0,0,w,h,pixels);
+ }finally{
+  renderer.setRenderTarget(null);renderer.setClearColor(clear,alpha);
+  atlas.dispose();body.dispose();feet.dispose();
+ }
+ const texture=new THREE.DataTexture(pixels,w,h);
+ texture.minFilter=texture.magFilter=THREE.LinearFilter;
+ texture.needsUpdate=true;
+ return texture;
+}
+const bakeStart=performance.now(),directionAtlas=bakeDirection(),bakeMs=performance.now()-bakeStart;
+const solid=directionBatch(shape,directionPaint),legs=directionBatch(bootShape,directionPaint,10);
+const sheet=new THREE.PlaneGeometry(cell,cell).translate(0,cell/2-pivot,0);
+const frames=new THREE.InstancedBufferAttribute(new Float32Array(5),1);
+sheet.setAttribute('frameId',frames);
+const cutout=new THREE.MeshBasicMaterial({map:directionAtlas,alphaTest:.48});
+cutout.onBeforeCompile=shader=>{
+ shader.vertexShader='attribute float frameId;\n'+shader.vertexShader.replace('#include <uv_vertex>',
+  `#include <uv_vertex>\nvMapUv=(uv+vec2(mod(frameId,16.),floor(frameId/16.)))/vec2(16.,${rows}.);`);
+ shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',
+  '#include <map_fragment>\ndiffuseColor.rgb/=max(diffuseColor.a,.001);');
+};
+const flat=directionBatch(sheet,cutout);
+const shade=directionBatch(new THREE.PlaneGeometry(.37,.28).rotateX(-Math.PI/2),
+ new THREE.ShaderMaterial({transparent:true,depthWrite:false,
+ vertexShader:'varying vec2 p;void main(){p=uv*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);}',
+ fragmentShader:'varying vec2 p;void main(){gl_FragColor=vec4(.13,.17,.2,.48*(1.-smoothstep(.15,1.,length(p))));}'}));
+const footOrigin=new THREE.Vector3(),upright=new THREE.Quaternion();
+function renderDirection(){
+ const n=directionPoses.length;
+ for(let i=0;i<n;i++){
+  const p=directionPoses[i];
+  footOrigin.set(p.x,p.ground+.004,p.z);
+  writeFigure(solid,legs,i,footOrigin,upright,p.yaw,p);
+  rig.position.copy(footOrigin);rig.position.y+=.005;rig.quaternion.identity();
+  rig.updateMatrix();shade.setMatrixAt(i,rig.matrix);
+  rig.position.copy(footOrigin);rig.quaternion.copy(camera.quaternion);
+  rig.translateZ(.096);rig.updateMatrix();flat.setMatrixAt(i,rig.matrix);
+  frames.setX(i,p.row*16+p.frame);
+ }
+ frames.needsUpdate=true;
+ for(const batch of [solid,legs,flat,shade]){
+  batch.count=batch===legs?2*n:n;batch.instanceMatrix.needsUpdate=true;
+ }
+ const {w,h}=playableView,width=w/directionView.length;
+ renderer.setScissorTest(true);
+ for(let j=0;j<directionView.length;j++){
+  solid.visible=legs.visible=directionView[j]==='A';flat.visible=!solid.visible;
+  renderer.setViewport(j*width,0,width,h);renderer.setScissor(j*width,0,width,h);
+  renderer.render(scene,camera);
+ }
+ renderer.setScissorTest(false);renderer.setViewport(0,0,w,h);
+}
