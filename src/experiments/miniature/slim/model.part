@@ -1,0 +1,92 @@
+// +Z faces forward. Bake the low-facet paint once. Each ring is
+// [height, half width, half depth, optional forward center].
+function miniGeometry(recipe){
+ const cloth=Symbol();
+ const positions=[],paint=[];
+ function add(g,tint,x=0,y=0,z=0,edge=1,edgeCount=0,finish){
+  g.translate(x,y,z);
+  const {position,normal}=g.attributes,c=new THREE.Color(tint);
+  for(let j=0;j<g.index.count;j++){
+   const i=g.index.getX(j),k=finish===cloth?1:(.81+.19*normal.getY(i)+.09*normal.getZ(i)-.14*normal.getX(i))*
+    (i<edgeCount?edge:1);
+   positions.push(position.getX(i),position.getY(i),position.getZ(i));
+   paint.push(c.r*k,c.g*k,c.b*k);
+  }
+  g.dispose();
+ }
+ function rings(n,profile,tint,edge=1,finish){
+  const v=[],faces=[];
+  for(const [y,w,d,z=0] of profile){
+   const first=v.length/3;
+   for(let i=0;i<n;i++){
+    const a=(i+.5)*2*Math.PI/n;
+    v.push(w*Math.sin(a),y,z+d*Math.cos(a));
+    const j=first+i,l=first+(i+1)%n;
+    if(first)faces.push(j-n,l-n,j,l-n,l,j);
+   }
+  }
+  const end=v.length/3-n;
+  for(let i=1;i<n-1;i++)faces.push(0,i+1,i,end,end+i,end+i+1);
+  const g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.Float32BufferAttribute(v,3));g.setIndex(faces);
+  g.computeVertexNormals();add(g,tint,0,0,0,edge,n,finish);
+ }
+ recipe(add,rings,cloth);
+ const merged=new THREE.BufferGeometry();
+ merged.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+ merged.setAttribute('color',new THREE.Float32BufferAttribute(paint,3));
+ return merged;
+}
+function miniBody(type){
+ const spear=type==='lancer';
+ return miniGeometry((add,rings,cloth)=>{
+  // Keep the shoulder transition inside the hem and bury the sleeve roots.
+  rings(10,[[.096,.0738,.0714],[.11,.075,.072],[.307,.0546,.0528],[.336,.051,.0486]],
+   colors[type],1,cloth);
+  rings(10,[[.298,.054,.052],[.315,.057,.054],[.343,.053,.052],[.36,.049,.048]],
+   colors[type],1,cloth);
+  const helmet=profile=>profile.map(([y,w,d,z=0])=>[y,.65*w,.65*d,.65*z]);
+  rings(8,helmet([[.339,.079,.082],[.399,.082,.081]]),spear?'#244151':'#533946');
+  rings(8,helmet([[.385,.109,.119,.021],[.397,.112,.124,.021],
+   [.408,.098,.103,.012],spear?[.48,.074,.079,-.006]:[.471,.092,.084,-.002],
+   spear?[.531,.016,.04,-.031]:[.505,.06,.033,-.012]]),spear?'#d3f2ed':'#fff0cc',.54);
+ });
+}
+function miniWeapon(type){
+ return miniGeometry((add,rings)=>{
+  if(type==='lancer'){
+   add(new THREE.CylinderGeometry(.010,.012,.592,7),'#c88b58',0,.128,0);
+   rings(4,[[.414,.016,.016],[.45,.042,.024],[.54,.001,.001]],'#effbfa');
+  }else{
+   add(new THREE.CylinderGeometry(.014,.016,.105,7),'#4c3441');
+   add(new THREE.BoxGeometry(.087,.021,.032),'#ffbf60',0,.053,0);
+   rings(4,[[.061,.033,.017],[.255,.029,.015],[.306,.001,.001]],'#e5f7ff');
+  }
+ });
+}
+const miniPaint=new THREE.MeshBasicMaterial({vertexColors:true}),miniBatches=[];
+function miniBatch(g,n,mat=miniPaint){
+ const b=new THREE.InstancedMesh(g,mat,n);
+ b.frustumCulled=false;b.count=0;scene.add(b);miniBatches.push(b);return b;
+}
+const miniKits={};
+for(const type of ['vanguard','lancer']){
+ miniKits[type]={body:miniBatch(miniBody(type),5),weapon:miniBatch(miniWeapon(type),5)};
+}
+const miniBoots=miniBatch(miniGeometry(add=>add(new THREE.BoxGeometry(.039,.114,.052),'#383245')),20);
+// One tapered tablet per sleeve segment. Rounded ends extend past the anchors.
+const miniSleeves=miniBatch(miniGeometry((add,rings,cloth)=>rings(7,[
+ [-.17,.0065,.0065],[0,.0155,.0155],[.21,.016,.016],[.88,.015,.015],
+ [1,.014,.014],[1.15,.0055,.0055]],'#ffffff',1,cloth)),40);
+const miniShadow=miniBatch(new THREE.PlaneGeometry(.24,.21).rotateX(-Math.PI/2),10,
+ new THREE.ShaderMaterial({transparent:true,depthWrite:false,
+ vertexShader:'varying vec2 p;void main(){p=uv*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);}',
+ fragmentShader:'varying vec2 p;void main(){gl_FragColor=vec4(.13,.17,.2,.48*(1.-smoothstep(.15,1.,length(p))));}'}));
+for(const type of Object.keys(miniKits))miniKits[type].color=new THREE.Color(colors[type]);
+function beginMiniatures(){for(const b of miniBatches)b.count=0;}
+function finishMiniatures(){
+ for(const b of miniBatches){
+  b.instanceMatrix.needsUpdate=true;
+  if(b.instanceColor)b.instanceColor.needsUpdate=true;
+ }
+}

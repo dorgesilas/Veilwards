@@ -1,0 +1,109 @@
+// C01 displacement clock and station inset. Only the role-specific pose
+// consumes the local ready signal. The engine retains ownership of combat.
+const miniatureHistory=new Map(),miniCycle=2*Math.PI;
+function sampleMiniature(s,i,m,gx,gz,t,memberReady){
+ const id=s.id*8+i,seed=(id+1)*2.39996323;
+ let p=miniatureHistory.get(id);
+ if(!p){
+  p={id,gx,gz,t,yaw:m.heading,aim:m.heading,gait:0,beat:seed%miniCycle};
+  miniatureHistory.set(id,p);
+ }
+ const dt=Math.max(0,t-p.t),dx=gx-p.gx,dz=gz-p.gz;
+ const speed=dt?Math.hypot(dx,dz)/dt:0;
+ const swing=m.gesture.swing,target=m.sequenceCue?.target;
+ let aim=p.aim;
+ if(Math.abs(swing)>.012){
+  aim=target?Math.atan2(target.x-gx,target.z-gz):m.heading;
+ }else if(memberReady>.01)aim=m.heading;
+ else if(speed>.14&&Math.hypot(dx,dz)>.0005)aim=Math.atan2(dx,dz);
+ const arc=Math.atan2(Math.sin(aim-p.yaw),Math.cos(aim-p.yaw)),limit=dt*(32+3*Math.cos(seed));
+ p.yaw+=clamp(arc,-limit,limit);
+ const travel=speed>.14?Math.min(speed,2.5):0;
+ p.beat=(p.beat+10*travel*dt)%miniCycle;
+ p.gait+=(Math.min(1,travel/1.1)-p.gait)*(1-Math.exp(-dt*19));
+ if(!travel&&dt&&p.gait<.003)p.gait=0;
+ const pass=Math.cos(p.beat)*p.gait;
+ p.stride=.054*Math.sin(p.beat)*p.gait;
+ p.leftLift=.017*Math.max(0,-pass);p.rightLift=.017*Math.max(0,pass);
+ p.bounce=.009*Math.sin(p.beat)**2*p.gait;
+ const inset=.038+.034*Math.cos(seed);
+ const x=gx+(s.x-gx)*inset+.082*swing*Math.sin(aim);
+ const z=gz+(s.z-gz)*inset+.082*swing*Math.cos(aim);
+ p.ground=terrain(x,z)-.85*tileCompressionAt(Math.round(x),Math.round(z),t);
+ p.x=x-MAP_CENTER.x;p.z=z-(H-1)/2;
+ p.gx=gx;p.gz=gz;p.t=t;p.aim=aim;p.swing=swing;p.ready=memberReady;
+ return p;
+}
+
+// Authored local keys: grip origin, pitch from vertical, azimuth, then
+// left and right elbow anchors. Interpolate inside the short angle ranges.
+const swordKeys=[
+ [.082,.207,.049,.44,.18, -.036,.211,-.009, .047,.223,.011],
+ [.109,.243,.065,.07,.08, -.036,.211,-.009, .093,.228,-.022],
+ [.091,.265,.215,1.49,-.06, -.036,.211,-.009, .096,.245,.104]
+];
+const spearKeys=[
+ [-.091,.18,.06,.22,.55, -.05,.209,.012, .009,.264,.044],
+ [-.105,.23,.065,1.45,.16, -.071,.19,-.02, .041,.224,.125],
+ [-.105,.23,.065,1.45,.16, -.075,.194,.038, .026,.249,.173]
+];
+const miniKey=new Float64Array(11);
+const miniRig=new THREE.Object3D(),miniRoot=new THREE.Matrix4(),miniPart=new THREE.Matrix4();
+const miniUp=new THREE.Vector3(0,1,0),miniAxis=new THREE.Vector3();
+const firstGrip=new THREE.Vector3(),secondGrip=new THREE.Vector3(),miniElbow=new THREE.Vector3();
+const leftRoot=new THREE.Vector3(-.036,.305,.012),rightRoot=new THREE.Vector3(.036,.305,.012);
+const idleEnd=new THREE.Vector3(-.039,.147,.021);
+function miniPut(batch){
+ miniRig.updateMatrix();miniPart.multiplyMatrices(miniRoot,miniRig.matrix);
+ batch.setMatrixAt(batch.count++,miniPart);
+}
+// Span two authored points. No elbow is inferred from the grip.
+function sleeveSegment(a,b,color){
+ miniAxis.subVectors(b,a);
+ miniRig.scale.set(1,miniAxis.length(),1);
+ miniRig.position.copy(a);
+ miniRig.quaternion.setFromUnitVectors(miniUp,miniAxis.normalize());
+ miniSleeves.setColorAt(miniSleeves.count,color);miniPut(miniSleeves);
+}
+function equipMiniature(kit,p,spear){
+ const keys=spear?spearKeys:swordKeys;
+ const reach=Math.max(0,p.swing);
+ const blend=spear?p.ready:clamp(-p.swing*2.2,0,1);
+ const stroke=spear?reach*blend:reach;
+ for(let j=0;j<miniKey.length;j++){
+  const rest=keys[0][j]+blend*(keys[1][j]-keys[0][j]);
+  miniKey[j]=rest+stroke*(keys[2][j]-rest);
+ }
+ miniRig.rotation.set(miniKey[3],miniKey[4],0,'YXZ');
+ miniAxis.copy(miniUp).applyQuaternion(miniRig.quaternion);
+ firstGrip.set(miniKey[0],miniKey[1],miniKey[2]);
+ if(spear){
+  // Keep both contacts on the same rigid shaft. A blocked rear member
+  // retains C02's compact upright response instead of thrusting through peers.
+  firstGrip.addScaledVector(miniAxis,.064*stroke);
+  firstGrip.z+=.025*(1-blend)*reach;
+  secondGrip.copy(firstGrip).addScaledVector(miniAxis,.145);
+ }
+ miniRig.position.copy(firstGrip);miniPut(kit.weapon);
+ miniElbow.fromArray(miniKey,5);
+ sleeveSegment(leftRoot,miniElbow,kit.color);
+ sleeveSegment(miniElbow,spear?firstGrip:idleEnd,kit.color);
+ miniElbow.fromArray(miniKey,8);
+ sleeveSegment(rightRoot,miniElbow,kit.color);
+ sleeveSegment(miniElbow,spear?secondGrip:firstGrip,kit.color);
+}
+function submitMiniature(s,i,m,gx,gz,t,memberReady){
+ const p=sampleMiniature(s,i,m,gx,gz,t,memberReady),kit=miniKits[s.type];
+ const base=p.ground+.004;
+ miniRig.scale.set(1,1,1);miniRig.position.set(p.x,p.ground+.009,p.z);
+ miniRig.rotation.set(0,0,0);miniRig.updateMatrix();
+ miniShadow.setMatrixAt(miniShadow.count++,miniRig.matrix);
+ miniRig.position.y=base;miniRig.rotation.y=p.yaw;miniRig.updateMatrix();
+ miniRoot.copy(miniRig.matrix);
+ miniRig.quaternion.identity();
+ miniRig.position.set(-.031,.057+p.leftLift,.008-p.stride);miniPut(miniBoots);
+ miniRig.position.set(.031,.057+p.rightLift,.008+p.stride);miniPut(miniBoots);
+ miniRoot.elements[13]+=p.bounce;
+ kit.body.setMatrixAt(kit.body.count++,miniRoot);
+ equipMiniature(kit,p,s.type==='lancer');
+}
