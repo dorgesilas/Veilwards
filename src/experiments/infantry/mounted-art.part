@@ -1,8 +1,8 @@
 // Rigid pieces share one painted material. Build in saddle coordinates once.
 // A separate vertex attribute masks the cloth for team tint.
 function mountedArt(){
- const coat='#975437',light='#bd7044',dark='#57312a',mane='#38232a',boot='#392c33',
-  leather='#633d30',gold='#f1bb61',iron='#577185',steel='#9eb9c9',silver='#dce6ec',
+ const coat='#975437',mane='#38232a',boot='#392c33',
+  leather='#57312a',iron='#577185',steel='#9eb9c9',silver='#dce6ec',
   cloth='#ffffff',pale='#f2dfbd',ink='#252634';
  const parts=new Map(),material=new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide});
  material.customProgramCacheKey=()=>'mounted-painted-1';
@@ -27,7 +27,7 @@ function mountedArt(){
   for(const v of [a,b,c]){xyz.push(...v);rgb.push(col.r,col.g,col.b);team.push(tint===cloth?1:0)}
  }
  // Loft rings [y, half width, half depth, z, x, color above].
- function loft(rows,tint,n=8){
+ function loft(rows,tint,n=6){
   let prev;
   for(let j=0;j<rows.length;j++){
    const [y,w,d,z=0,x=0]=rows[j],ring=[];
@@ -45,10 +45,10 @@ function mountedArt(){
    prev=ring;
   }
  }
- function oval(x,y,z,w,h,d,c,n=7){
-  loft([[-1,.28],[-.52,.89],[.27,1],[.8,.66],[1,.2]].map(([a,b])=>[y+h*a,w*b,d*b,z,x]),c,n);
+ function oval(x,y,z,w,h,d,c,n=6){
+  loft([[-1,.55],[.08,1],[1,.56]].map(([a,b])=>[y+h*a,w*b,d*b,z,x]),c,n);
  }
- function bar(a,b,r,c,end=r,n=5){
+ function bar(a,b,r,c,end=r,n=4){
   const v=new THREE.Vector3(...b).sub(new THREE.Vector3(...a)).normalize();
   const u=new THREE.Vector3(Math.abs(v.x)<.9?1:0,Math.abs(v.x)<.9?0:1,0).cross(v).normalize();
   const w=v.clone().cross(u);
@@ -77,95 +77,65 @@ function mountedArt(){
  }
  // Body pivot at the barrel. Crest and muzzle belong to the neck joint.
  bake('barrel',()=>{
-  loft([[-.115,.055,.171,0,0,dark],[-.072,.116,.239],[.012,.133,.259],
-   [.092,.111,.227],[.118,.068,.17]],coat,12);
-  // Chamfron is on the head. This stepped plate covers only the brisket.
-  loft([[-.081,.03,.024,.205,0,iron],[-.024,.111,.045,.218,0,steel],
-   [.04,.128,.049,.207,0,gold],[.055,.123,.048,.205]],iron);
-  oval(0,.001,.267,.029,.033,.012,gold,5);
-  loft([[.044,.14,.127,-.034,0,cloth],[.106,.115,.136,-.034,0,leather],
-   [.135,.095,.102,-.044]],leather);
+  loft([[-.115,.055,.171],[-.063,.122,.24],[.025,.133,.259],[.115,.086,.19]],coat,8);
+  // Single breastplate. The broad team cloth continues down both flanks.
+  loft([[-.076,.052,.024,.207],[.008,.124,.05,.216],[.055,.119,.042,.203]],steel,8);
+  loft([[.045,.14,.13,-.034,0,cloth],[.105,.119,.136,-.034],[.135,.095,.102,-.044]],leather);
   for(const side of [-1,1]){
-   const x=side*.13;
-   const flap=(y,z)=>[x,y,z],a=flap(.065,-.172),b=flap(-.071,-.116),c=flap(.067,.082),d=flap(-.046,.061);
+   const flap=(y,z)=>[side*.13,y,z];
+   const a=flap(.074,-.172),b=flap(-.071,-.14),c=flap(.074,.082),d=flap(-.055,.061);
    triangle(a,b,c,cloth);triangle(c,b,d,cloth);
-   bar(a,b,.006,gold);bar(b,d,.006,gold);
-   bar([x,.062,-.165],[side*.095,.104,-.138],.017,cloth);
-   bar([x,.064,.078],[side*.097,.106,.088],.017,cloth);
   }
  });
  bake('neck',()=>{
-  loft([[-.05,.093,.097,0],[.074,.102,.106,.039],[.181,.079,.079,.092],[.218,.058,.069,.097]],coat);
-  loft([[.015,.033,.032,-.091],[.112,.047,.057,-.046],[.223,.037,.059,.043],[.257,.023,.038,.074]],mane,7);
-  // Long sloping face, contrasting nose, two pricked ears.
-  loft([[.074,.047,.045,.236,0,dark],[.119,.065,.062,.229,0,light],
-   [.167,.069,.091,.181],[.232,.083,.092,.123],[.255,.055,.066,.11]],coat);
-  loft([[.117,.068,.066,.229,0,leather],[.135,.069,.066,.216]],leather);
-  for(const side of [-1,1]){
-   loft([[.229,.031,.034,.097,side*.048],[.275,.024,.026,.097,side*.061],
-    [.315,0,0,.109,side*.074]],dark,5);
-   oval(side*.069,.199,.156,.011,.013,.014,ink,5);
-   bar([side*.062,.127,.216],[side*.074,.235,.086],.008,leather);
-   oval(side*.066,.131,.219,.012,.014,.014,gold,5);
-  }
-  loft([[.141,.014,.012,.277,0,iron],[.186,.042,.021,.251,0,steel],
-   [.226,.076,.03,.201,0,silver],[.25,.062,.025,.165]],steel,6);
-  bar([0,.15,.287],[0,.235,.226],.007,gold);
+  loft([[-.05,.093,.097],[.087,.105,.109,.044],[.222,.065,.08,.097]],coat);
+  loft([[.01,.04,.04,-.086],[.14,.05,.064,-.02],[.254,.026,.045,.073]],mane,5);
+  // The slope of the face and ears carry the silhouette without facial marks.
+  loft([[.074,.052,.051,.23],[.135,.072,.08,.211],[.226,.085,.105,.124],[.255,.055,.066,.11]],coat);
+  for(const side of [-1,1])loft([[.226,.037,.037,.099,side*.046],
+   [.315,0,0,.109,side*.074]],mane,4);
+  loft([[.14,.027,.022,.272],[.22,.079,.037,.211],[.25,.065,.029,.166]],steel);
  });
- bake('tail',()=>loft([[-.192,.013,.023,-.09],[-.146,.043,.043,-.089],
-  [-.066,.039,.041,-.059],[0,.028,.04,0]],mane,6));
- // Segments point up their local Y axis. Scale by the solved joint distance.
- bake('thigh',()=>loft([[0,.029,.032],[.66,.054,.058],[1,.053,.057]],coat,6),192);
- bake('shin',()=>loft([[0,.026,.026,0,0,dark],[.69,.022,.024],[1,.033,.034]],coat,6),192);
- bake('hoof',()=>loft([[0,.034,.046,.008,0,ink],[.035,.031,.036,.003,0,pale],[.052,.025,.026]],boot,6),192);
+ bake('tail',()=>loft([[-.192,.015,.024,-.09],[-.115,.044,.046,-.084],[0,.033,.041,0]],mane,5));
+ // The leg links and hoof retain the original contact origins.
+ bake('thigh',()=>loft([[0,.031,.034],[1,.059,.063]],coat,5),192);
+ bake('shin',()=>loft([[0,.026,.027],[1,.033,.034]],coat,5),192);
+ bake('hoof',()=>loft([[0,.034,.046,.008],[.052,.026,.029]],boot,6),192);
  for(const bow of [false,true])bake(bow?'archer':'knight',()=>{
-  // Bent thighs sit outside the saddle. Boot toes rest on brass stirrups.
   for(const s of [-1,1]){
-   bar([s*.06,.137,-.042],[s*.135,.067,.052],.043,leather,.034);
-   bar([s*.138,.077,.052],[s*.145,-.024,.022],.034,boot,.026);
-   oval(s*.147,-.027,.04,.034,.024,.056,boot,6);
-   bar([s*.177,.073,.04],[s*.177,-.043,.042],.006,gold);
-   bar([s*.113,-.048,.042],[s*.181,-.048,.042],.008,gold);
+   bar([s*.06,.137,-.042],[s*.135,.067,.052],.044,leather,.036);
+   bar([s*.138,.077,.052],[s*.145,-.024,.022],.037,boot,.03);
+   bar([s*.145,-.027,.005],[s*.145,-.027,.09],.033,boot);
+   oval(s*.101,.267,-.02,.054,bow?.038:.053,.067,bow?cloth:steel);
   }
-  loft([[.111,.084,.084,-.043,0,cloth],[.16,.076,.071,-.042,0,leather],
-   [.18,.075,.067,-.037],[.265,.102,.083,-.022,0,bow?cloth:steel],[.299,.072,.06,-.023]],bow?leather:iron);
-  if(!bow){
-   loft([[.181,.023,.021,.028],[.236,.076,.036,.032,0,silver],[.278,.082,.033,.03]],steel,6);
-   bar([0,.193,.054],[0,.266,.07],.009,gold);
-  }
-  for(const s of [-1,1])oval(s*.101,.267,-.02,.054,bow?.038:.053,.067,bow?cloth:steel,6);
-  loft([[.278,.073,.073,-.022,0,cloth],[.31,.089,.086,-.019]],cloth);
+  loft([[.111,.084,.084,-.043,0,cloth],[.18,.082,.073,-.037],
+   [.269,.105,.09,-.018],[.303,.073,.061,-.023]],bow?leather:steel,8);
   if(bow){
-   oval(0,.373,-.015,.094,.096,.095,pale,9);
-   loft([[.386,.115,.122,-.022,0,gold],[.398,.11,.115,-.023,0,cloth],
-    [.446,.089,.089,-.03],[.473,.042,.049,-.047]],cloth,9);
-   bar([-.06,.152,-.113],[.058,.344,-.123],.036,leather);
-   for(const x of [.032,.063,.094])bar([x,.327,-.125],[x+.022,.379,-.122],.01,pale);
+   loft([[.283,.052,.059,-.014],[.35,.094,.095,-.015],[.407,.092,.092,-.019]],pale,8);
+   loft([[.386,.114,.12,-.022],[.444,.094,.095,-.032],[.473,.045,.052,-.047]],cloth,8);
+   bar([-.06,.152,-.113],[.058,.344,-.123],.04,leather);
   }else{
-   loft([[.295,.077,.073,-.012,0,iron],[.345,.105,.113,-.006,0,ink],
-    [.369,.107,.114,-.006,0,silver],[.392,.117,.126,-.009,0,steel],
-    [.456,.093,.095,-.018],[.486,.042,.058,-.029]],steel,8);
-   bar([0,.316,.096],[0,.397,.115],.013,silver);
-   loft([[.46,.024,.044,-.027],[.502,.027,.079,-.049],[.528,.014,.049,-.07]],cloth,6);
+   loft([[.295,.078,.076,-.012,0,iron],[.343,.106,.112,-.006,0,ink],
+    [.376,.114,.123,-.009],[.447,.101,.104,-.018],[.486,.048,.059,-.029]],steel,8);
+   loft([[.46,.031,.05,-.027],[.505,.03,.078,-.049],[.528,.016,.049,-.07]],cloth,4);
   }
  });
- bake('arm',()=>loft([[0,.028,.029,0,0,leather],[.24,.034,.035,0,0,iron],[1,.039,.039]],iron,6),192);
- bake('mitt',()=>oval(0,0,0,.034,.034,.035,pale,6),96);
+ bake('arm',()=>loft([[0,.031,.031],[1,.04,.04]],iron,5),192);
+ bake('mitt',()=>oval(0,0,0,.034,.034,.035,pale),96);
  bake('sword',()=>{
-  bar([0,-.075,0],[0,.059,0],.015,leather);
-  bar([-.073,.055,0],[.073,.055,0],.016,gold);
-  oval(0,-.075,0,.022,.022,.022,gold,5);
+  bar([0,-.076,0],[0,.059,0],.019,leather);
+  bar([-.073,.055,0],[.073,.055,0],.019,iron);
   loft([[.065,.048,.019],[.287,.039,.015],[.377,0,0]],silver,4);
  });
  bake('bow',()=>{
   for(const s of [-1,1]){
    bar([0,0,0],[0,.113*s,-.012],.014,leather,.011);
-   bar([0,.113*s,-.012],[0,.197*s,-.073],.011,gold,.007);
+   bar([0,.113*s,-.012],[0,.197*s,-.073],.012,leather,.008);
   }
  });
- bake('rein',()=>bar([0,0,0],[0,1,0],.004,leather),96);
- bake('string',()=>bar([0,0,0],[0,1,0],.002,pale),96);
- bake('arrow',()=>bar([0,0,0],[0,1,0],.006,light),48);
+ bake('rein',()=>bar([0,0,0],[0,1,0],.005,leather,.005,3),96);
+ bake('string',()=>bar([0,0,0],[0,1,0],.002,pale,.002,3),96);
+ bake('arrow',()=>bar([0,0,0],[0,1,0],.006,pale),48);
  bake('shade',()=>loft([[0,.143,.267],[.001,.143,.267]],ink,10));
  bake("ramp",()=>{const a=[-3,0,-2.512],b=[-3,0,2.512],c=[3,0,2.512],d=[3,0,-2.512];triangle(a,b,c,"#d2be91");triangle(a,c,d,"#d2be91")},1);
  const shadow=parts.get('shade');
