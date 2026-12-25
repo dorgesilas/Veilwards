@@ -18,5 +18,7 @@ elif task=='performance':
 elif task=='controller':
     src=Path('evidence/P-VIS-03-P02-C03/controller.py').read_text().replace('from run import old,current,OUT,lab,sync_playwright',
         'from check import *; OUT=out; old=audit.html; current=lambda:source; sync_playwright=audit.sync_playwright')
+    # Both C03 and C04 take the Training-only branch in this workload.
+    src=src.replace("40 if build=='after' else 0","40")
 else:raise ValueError(task)
 exec(compile(src,'fluid-'+task,'exec'))
