@@ -16,6 +16,7 @@ def assemble(three):
         nonlocal html
         html = one_replace(html, old, new)
 
+    change('"buildId":"P-VIS-02-P07-P02-P03-C02"', '"buildId":"P-VIS-03-P01"')
     change('</head>', (LAB/'panel.html').read_text() + '</head>')
     change('const blocked=mobile&&(portraitViewport.matches||!!embeddedPortrait);', 'const blocked=false;')
     change('const canvas=$(\'scene\'),', "let directionView='AB';\nconst canvas=$('scene'),")
