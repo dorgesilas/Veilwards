@@ -1,0 +1,29 @@
+# C04-I01 • Replaying the C03 investigation
+
+Run from this audit checkout's root. All output goes to evidence/P-VIS-03-P02-C04-I01. To avoid overwriting evidence use a disposable clean checkout. The scripts never write a playable. Python Playwright, system Chromium, ImageMagick with DejaVu Sans and Matplotlib are used. The prior C03 recorder imports the original slim harness, which also checks reference files on import. Use Three.js 0.180.0. Put the clean 599dfb95 infantry Solo from its own worktree (`python3 tools/build_infantry.py "$B"`) and tracked C01 Slim HTML in dist. The expected infantry SHA-256 is b7c7c970f61b92bdb7e11ede2118d66fc22468ae4e0ed9455eb26ae3fcd28403.
+
+```sh
+Q=tests/miniature/audit
+E=evidence/P-VIS-03-P02-C04-I01
+export MPLCONFIGDIR=/tmp/c04-mpl XDG_CACHE_HOME=/tmp/c04-cache
+git fetch origin 009f9f2640a4439b5be895f7f0c3eff38590b9bc
+python3 "$Q/live.py" > "$E/live.log"
+python3 "$Q/record.py" > "$E/record.log"
+python3 "$Q/manual.py" > "$E/manual.log"
+python3 "$Q/analysis.py" > "$E/analysis.log"
+python3 "$Q/diagnose.py" > "$E/diagnostics.log"
+python3 "$Q/verify.py" > "$E/check.log"
+python3 "$Q/plots.py"
+python3 "$Q/frames.py" > "$E/frames.log"
+```
+
+The original 46 runs and the two extensions (`record.py pocket feint` and `record.py small march90`) produced three logs. Running record.py with no arguments now includes all 54. Each browser uses offline set_content, SwiftShader and no network dependency. Only live.py's calibration page and deterministic pages replace the boot schedule with an evaluation hook. live.py then opens a separate untouched page. Its wall labels are elapsed seconds at screenshot return. Clock comparisons use the fixed-step data instead.
+
+## Reading the evidence
+
+- Each ROLE-CASE.json.gz is an ordered array of samples. Index i is simulation tick i. The command in row i ran immediately before that step, after tick i−1. Tick 0 is reset. A command records the request, not necessarily a new route. See common.py for the schedule, organic/run.py for inherited cases, organic/observe.js for combat and simulator fields, parity/trace.js for renderer and station fields. Camera span is 16.6 unless the diagnostic strip selects 4.3. Body and weapon matrices are column major. Position is at indices 12–14. Yaw in raw traces is in radians.
+- root is x, z, heading, turnTo, turnProgress, route length, speed state, hit count, HP, attack timer, marked target ID and main action count. sim holds both squad snapshots with full routes and orders plus the enemy list. observed is main cue time, target ID, kind and interval before preparation. hit records action ID, actor ID, enemy ID, kind, HP before/after, resolved amount and requested amount. eligible lists living enemies within range plus .001. target is the viewer's chosen group target. flag is world x,y,z. Member ID is stable within its squad and life, slot is assigned station. visible is pre-reach x,z, yaw, step beat, stride, spear readiness and swing.
+- audit records the selected role's decision predicates, actual plan and rank check, selected aim, exact offset used for stepping, pre/post scalar speed state and pre-yield offsets. The optional terrain and rejection lists flag the translation safety fallback and rejected organic correction respectively. They do not count every discarded planner candidate. Remaps in the earlier probe cover both squads. The CSV uses the selected group's own decision. Slots and contact sets are ID strings, including leading zeros. A plan can run without matching. Simultaneously true predicates are listed together. Use them with the actual call flags.
+- motion.csv.gz includes previous/current world poses, position increments in tiles per tick (root + local correction + reach = displayed), velocity in tiles per second, current world targets, distances and hold state. The contactPlan columns are the planner's output even if a member ignores it. goal is what the step actually used. toEnemy follows the group target or, if absent, the first dummy for context. Distances are horizontal. Rounding to five decimals follows analysis. events.csv indexes decisions and commands, cases.csv gives totals. The name inside denotes an attempted close probe that did leave range. Use pocket for sustained eligibility. The requested shallow destination produced a steeper diagonal first waypoint. Use small for a measured small change.
+- legs.csv counts excursions on the fixed approach axis (+z), using pre-reach local offsets. Ignore increments below .004 tile, group same-sign increments, keep legs totaling at least .10, and count opposite successive retained legs separated by at most 12 tick indices. These diagnostic cutoffs suppress slow settling and small reach-scale noise. The 12-tick window covers a .42 s stroke plus sampling margin. A reversal is not by itself a defect. recentContactTicks looks back five steps from leg onset. turns.csv reports signed degrees and the best common center rotation without translation or scaling. explained is 1 − squared residual / squared displacement, set to zero for stationary offsets. concentration is the magnitude of mean unit facing. A high value also occurs at idle. Read alongside the yaw curves, the root pause and common-sign increments. A 20-tick summary window may include a subsequent reissue or steering once moving. diagnostics.log separately gives the first actual translation after the command.
+- Frames are chronological native crops from the rendered game and FX canvases. Camera tracks the squad to keep it in view. The fixed camera in live.py provides context for absolute movement. Each capture replays every preceding update, renders the selected tick, and compares its root and all five submitted body matrices with the recorded sample. Captions give tick, time in seconds, first tick under the most recent command and destination x,z. Sampling is denser around the event. These are stills, not a constant-rate video.
