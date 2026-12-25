@@ -1,0 +1,72 @@
+const check=async(name,tall=true,full=false)=>{
+ await shot(name);
+ const a=await get(),[w,h]=a.view;
+ assert.deepEqual(a.field,a.fx);assert(!a.rotate);
+ assert.deepEqual(a.doc.slice(6),[w,h]);
+ assert.deepEqual(a.tile.slice(-2),[9,9]);
+ if(tall){assert.equal(a.field[3],Math.round(h*(full?1:.6)));assert.equal(a.field[2],w);assert.equal(a.menu[3],full?0:h-a.field[3]);assert.equal(a.menu[6],full?0:w)}
+ for(let i=0;i<4;i++)assert(Math.abs(a.px[i]-a.field[2+i%2]*a.ratio[i>>1])<=1.1);
+ return a;
+};
+const stable=async a=>{const b=await get();for(const k of ['camera','selected','arm','fixture','orders','place','goal'])assert.deepEqual(b[k],a[k],k);assert.equal(b.contacts,0)};
+const act=k=>tap('[data-ride='+k+']');
+await sleep(3300);
+const start=await check('top');assert(!start.edge);
+await swipe(170,560,170,800);await stable(start);assert.equal((await get()).menu[5],0);
+await swipe(220,826,220,528);await stable(start);assert((await get()).menu[5]>100);
+await shot('training');
+const slider=p.locator('#infantryTrain input[type=range]').first(),old=await slider.inputValue(),r=await slider.boundingBox();
+await swipe(r.x+0.34*r.width,r.y+14,r.x+.75*r.width,r.y+14);
+assert.notEqual(await slider.inputValue(),old);await tap('#scaleReset');
+await swipe(220,820,220,530);await swipe(195,813,210,420);await stable(start);await shot('middle');
+await p.locator('#trainingFaction').selectOption('enemy');await tap('#trainingEnemyAttacks');assert(await p.isChecked('#trainingEnemyAttacks'));await tap('#trainingEnemyAttacks');
+await p.locator('#trainingFaction').selectOption('ally');
+for(let i=0;i<8;i++){
+ const a=await get();await swipe(170,820,170,530,5);if((await get()).menu[5]===a.menu[5])break;
+}
+const bottom=await check('bottom');assert(bottom.menu[5]+bottom.menu[3]>=bottom.menu[7]-3);await stable(start);
+await tap('#reviewToggle');await check('expanded',true,true);await stable(bottom);
+await tap('#reviewToggle');const reopened=await check('restored');await stable(bottom);assert.equal(bottom.menu[5],reopened.menu[5]);
+await swipe(295,20,46,20);assert((await get()).bar[4]>0);await stable(start);
+await tap('#bar .cardSelect');const roster=await get();assert(roster.selected!==-1);
+await log('roster-selection');
+await tap('#rideStart');await check('mounted');
+await act('backup');await act('n2');await act('order');const armed=await get();assert(armed.arm);
+await swipe(200,804,202,402);await stable(armed);await shot('mounted-bottom');
+const scrollY=(await get()).menu[5];await swipe(140,370,142,691);const pan=await get();assert.notDeepEqual(pan.camera,armed.camera);assert(pan.arm);assert.equal(pan.menu[5],scrollY);
+await touch('Start',[130,240],[240,240]);await touch('Move',[95,200],[279,271]);await touch('End');
+let zoom=await get();assert.notEqual(zoom.camera[2],pan.camera[2]);assert(zoom.arm);
+await touch('Start',[180,700]);await touch('Start',[180,700],[130,260]);await touch('Move',[170,680],[210,290]);await touch('End');await stable(zoom);
+await touch('Start',[145,230]);await touch('Start',[145,230],[160,680]);await touch('Move',[110,310],[180,620]);await touch('End');await stable(zoom);
+await touch('Start',[162,220]);await touch('Cancel');await stable(zoom);
+await touch('Start',[130,250]);await touch('Move',[131,250]);
+await p.evaluate(()=>{const n=document.querySelector('#scene');for(let i=0;i<500;i++)if(n.hasPointerCapture(i)){n.releasePointerCapture(i);return}throw Error('no capture')});
+await touch('Move',[132,250]);await touch('End');await stable(zoom);
+await log('mixed-cancel-and-lost-capture');
+await act('wide');await act('order');zoom=await get();
+await touch('Start',[150,240]);await p.evaluate(()=>document.querySelector('#reviewToggle').click());await touch('End');await stable(zoom);
+await check('mounted-expanded',true,true);
+await tap('#reviewToggle');await stable(zoom);await check('mounted-reopen');
+await touch('Start',[173,224]);await size(844,390);await touch('End');await check('landscape',false);await stable(zoom);
+await size(390,844);await stable(zoom);await check('portrait-back');
+assert.equal((await get()).menu[5],zoom.menu[5]);
+await act('reset');await act('order');
+for(const [w,h] of [[360,640],[412,915],[768,1024],[320,480],[390,844]]){
+ await size(w,h);const before=await check('open-'+w);
+ await tap('#reviewToggle');await check('full-'+w,true,true);await stable(before);await tap('#reviewToggle');await stable(before);
+}
+const dest=(await get()).target;await p.touchscreen.tap(dest.x,dest.y);await log('move');assert.deepEqual((await get()).goal,{x:1,z:2});
+await act('reset');await act('exit');assert.equal((await get()).fixture,null);
+await tap('[data-drill=roster]');await shot('regiments');assert.equal(await p.locator('#bar .regHalf').count(),8);
+await swipe(305,18,35,18);await shot('regiments-last');
+await tap('#trainingPlace');assert((await get()).place);
+const place=await get();await swipe(220,780,220,446);await stable(place);
+await tap('#reviewToggle');await stable(place);const tile=(await get()).target;
+await p.touchscreen.tap(tile.x,tile.y);await log('native-place');
+assert((await get()).orders.length>place.orders.length);
+await tap('#reviewToggle');await tap('#trainingPlace');assert(!(await get()).place);
+await tap('#pauseBtn');assert((await get()).paused);await tap('#pauseBtn');
+await tap('#hudSettings summary');await tap('#reviewToggle');await tap('#reviewToggle');
+assert(await p.locator('#hudSettings').evaluate(e=>e.open));await shot('settings');await tap('#graphicsSettings0');await shot('graphics');await tap('#graphicsDialog [type=submit]');
+await tap('#resetBtn');await shot('main-menu');await tap('#startTraining');await shot('return');
+console.log('PASS gestures, controls, portrait, landscape and tile');

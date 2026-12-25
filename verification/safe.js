@@ -1,0 +1,13 @@
+await c.send('Emulation.setSafeAreaInsetsOverride',{insets:{top:23,left:4,right:4,bottom:13}});
+await sleep(500);await shot('insets');
+const a=await get();assert.deepEqual(a.field.slice(0,4),[4,23,382,485]);assert.deepEqual(a.fx,a.field);
+await tap('#rideStart');await tap('[data-ride=order]');
+await tap('#reviewToggle');const b=await get();assert.deepEqual(b.field.slice(0,4),[4,23,382,808]);
+await p.touchscreen.tap(b.target.x+b.field[0],b.target.y+b.field[1]);await log('collapsed-move');assert.deepEqual((await get()).goal,{x:1,z:2});
+await tap('#reviewToggle');await tap('[data-ride=reset]');await tap('[data-ride=order]');
+await size(390,705);await shot('chrome');assert((await get()).arm);
+await size(844,390);const before=await get();await swipe(177,174,306,237);const moved=await get();
+assert.notDeepEqual(moved.camera,before.camera);assert(moved.arm);
+await touch('Start',[143,175],[235,175]);await touch('Move',[115,164],[259,194]);await touch('End');
+assert.notEqual((await get()).camera[2],moved.camera[2]);assert((await get()).arm);await log('landscape-pinch');
+console.log('PASS safe area, collapsed tap, viewport change and landscape inputs');

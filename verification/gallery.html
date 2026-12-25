@@ -1,0 +1,58 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Veilwards · Mounted Knight / C01</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0c1823;color:#edf2ef;font:15px/1.48 system-ui}
+main{max-width:1520px;margin:auto;padding:clamp(12px,3.3vw,54px)}
+header,nav,aside,footer,.strip{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+small,output,figcaption{font:600 12px/1.6 monospace;letter-spacing:.09em;color:#eac184}
+h1{font:400 clamp(34px,4vw,60px)/1.14 Georgia;margin:8px 0}p,footer{color:#bed1dc}
+button,select,a{font:inherit;color:inherit;max-width:100%;padding:10px 15px;background:#1b3143;border-radius:8px;border:1px solid #426174;text-decoration:none;cursor:pointer}
+button:hover,a:hover,select:hover{border-color:#9de7d9}
+header a{background:#a6ead8;color:#0b2833;font-weight:650}
+nav{border-bottom:1px solid #335165;margin:24px 0 18px;justify-content:flex-start}
+nav button{border:0;background:none;padding:10px 6px 12px;color:#adc2d0;border-radius:0;border-bottom:3px solid transparent}
+button[aria-pressed=true]{border-color:#95e0ce;color:#95e0ce}
+#views{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:16px 0}
+figure{margin:0;background:#14283a;border-radius:10px;overflow:hidden}
+figure a{display:block;padding:0;border:0;border-radius:0;background:#07111c}
+img{display:block;width:100%;object-fit:contain}figcaption{padding:9px 15px}
+figure:last-child figcaption{color:#95e0ce}#views.phone{grid-template-columns:100%}
+.phone img{max-height:68vh}
+footer{border-top:1px solid #335165;padding:17px 0;margin-top:20px;font-size:13px}
+@media(max-width:760px){#views{grid-template-columns:100%}select{width:100%}button,select,a{font-size:14px}nav,.strip{gap:7px}nav button{padding:7px 2px}header a{padding:9px}}
+</style>
+<main>
+<header><div><small>VEILWARDS　 /　 P07 · P03 · P01 · C01</small><h1>Mounted Knight</h1></div>
+<a href="@@SOLO@@?mounted">Open mounted preview</a></header>
+<nav><button id=art>Art comparison</button><button id=phone>Portrait controls</button><output></output></nav>
+<aside><select aria-label="Review view"></select><div class=strip><button id=prev>Previous</button><button id=next>Next</button></div></aside>
+<div id=views></div><p aria-live=polite></p>
+<footer><span>Visual fixture only · Select an image for full size or browse with the arrow keys.</span>
+<div class=strip><a href="@@SOLO@@">Open Training</a><a href="README.txt">Review guide</a></div></footer>
+</main>
+<script>
+const sets=@@ROWS@@,q=s=>document.querySelector(s),pick=q('select'),views=q('#views'),where=[0,0];
+let section=0;
+function show(n){
+ const all=sets[section],i=(n+all.length)%all.length,[key,title,text]=all[i];
+ where[section]=pick.selectedIndex=i;
+ q('output').textContent=(i+1)+' / '+all.length;
+ q('p').textContent=text;
+ views.replaceChildren();
+ for(const [label,path] of section?[['C01 / '+title,'screens/']]:[['P01 / ORIGINAL','views/before-'],['C01 / SIMPLIFIED','views/after-']]){
+  const f=document.createElement('figure'),c=document.createElement('figcaption'),a=document.createElement('a'),m=new Image();
+  c.textContent=label;m.alt=label+' — '+title;m.src=a.href=path+key+'.png';
+  a.append(m);f.append(c,a);views.append(f);
+ }
+}
+function select(index){
+ section=index;views.classList.toggle('phone',!!index);
+ q('#art').setAttribute('aria-pressed',index===0);q('#phone').setAttribute('aria-pressed',index===1);
+ pick.replaceChildren();sets[index].forEach(([,title],i)=>pick.add(new Option(title,i)));show(where[index]);
+}
+q('#art').onclick=()=>select(0);q('#phone').onclick=()=>select(1);
+pick.onchange=()=>show(pick.selectedIndex);
+q('#prev').onclick=()=>show(pick.selectedIndex-1);q('#next').onclick=()=>show(pick.selectedIndex+1);
+document.onkeydown=e=>{if(['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();show(pick.selectedIndex+(e.key==='ArrowRight'?1:-1))}};
+select(0);
+</script></html>
