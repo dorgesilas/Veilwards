@@ -1,0 +1,75 @@
+/* The stage is the usable visual viewport including browser chrome changes. */
+#gameRoot.reviewTall{
+ inset:var(--review-y) auto auto var(--review-x);width:var(--review-w);height:var(--review-h);
+ padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+ overflow:hidden;overscroll-behavior:none
+}
+.reviewTall #stage{--field:60%;touch-action:auto}
+.reviewTall #stage.reviewFolded{--field:100%}
+.reviewTall #stage:before{display:none}
+.reviewTall #stage :is(#scene,#fxLayer){inset:0 auto auto 0;width:100%;height:var(--field)}
+.reviewTall #hudLayout{display:block;padding:0;--hud-target:38px;--card-action:38px;--card-header:26px;--slot-width:155px}
+.reviewTall .hudRoster{position:absolute;inset:0 0 auto;width:100%;background:#0d1f2ee8;pointer-events:auto}
+.reviewTall #barRow,.reviewTall #bar{pointer-events:auto;touch-action:pan-x;overscroll-behavior:contain}
+.reviewTall #bar{padding:3px;scrollbar-width:thin}
+.reviewTall #bar .card:not(.emptyCard){min-height:0;padding:2px 4px}
+.reviewTall #bar .face svg{height:24px}
+.reviewTall #bar .cardSelect{touch-action:pan-x}
+.reviewTall #bar .cardSelect .name{font-size:10px}
+.reviewTall #reviewToggle:not([hidden]){
+ position:absolute;top:var(--field);right:6px;transform:translateY(-100%);z-index:5;pointer-events:auto;
+ background:#123047;color:#b9f6e5;border:1px solid #639caa;border-radius:10px 10px 0 0;
+ font:650 12px system-ui;min-height:36px;padding:5px 13px
+}
+.reviewTall #reviewMenu:not([hidden]){
+ position:absolute;inset:var(--field) 0 0;min-height:0;min-width:0;overflow:auto;overscroll-behavior:contain;
+ touch-action:pan-y;pointer-events:auto;overflow-anchor:none;scrollbar-gutter:stable;
+ padding:8px 9px 18px;border-top:2px solid #81d5c5;background:#102334;color:#eff8fa
+}
+#reviewMenu .hudHeader{display:flex;flex-direction:column;gap:6px;margin-bottom:8px}
+#reviewMenu .controls{order:-1;display:flex;flex-wrap:wrap;align-items:start;justify-content:space-between;width:100%;gap:4px}
+#reviewMenu .controls>.controlBtn,#reviewMenu .controls summary{font-size:12px;padding:6px}
+#reviewMenu .fullscreenQuick:not([hidden]){display:block}
+#reviewMenu .fullscreenInSettings{display:none}
+#reviewMenu .hudSettings[open]{flex-basis:100%}
+#reviewMenu .hudSettingsPanel{position:static;max-height:none;overflow:visible}
+#reviewMenu .topHud{display:flex;flex-wrap:wrap;gap:4px;width:100%}
+#reviewMenu .brand{font-size:10px;padding:5px}
+#reviewMenu .wavebox{margin:0;min-width:0}
+#reviewMenu .stat{min-width:0;font-size:11px}
+#reviewMenu .stat b{font-size:13px}
+#reviewMenu .hudPanels{display:block}
+#reviewMenu #trainingPanel,#reviewMenu #ridePanel{
+ position:static;inset:auto;width:100%;max-width:none;max-height:none;overflow:visible;scrollbar-gutter:auto;
+ margin:0 0 10px;padding:10px;touch-action:pan-y;border-radius:10px
+}
+#reviewMenu .trainingPanelTop{position:static}
+#reviewMenu #ridePanel div{grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+#reviewMenu #ridePanel button,#reviewMenu #trainingPanel :is(button,select){min-height:39px;font-size:12px}
+#reviewMenu #ridePanel small{font-size:12px}
+#reviewMenu #ridePanel strong{font-size:13px}
+#reviewMenu .hudCamera,#reviewMenu .hudTactics,#reviewMenu .cameraDock,
+#reviewMenu #tacticalDock:not([hidden]),#reviewMenu #selectionTools:not([hidden]){
+ display:flex;flex-wrap:wrap;gap:5px;margin:4px 0;align-items:center;max-width:100%;overflow:visible
+}
+#reviewMenu #selectionTools{font-size:11px}
+#reviewMenu #selectionTools :is(button,select){min-height:36px}
+.reviewTall #graphicsDialog{max-height:calc(var(--review-h) - 20px);max-width:96%;overflow:auto;overscroll-behavior:contain}
+@container (max-width:345px){
+ #reviewMenu #ridePanel div{grid-template-columns:repeat(3,minmax(0,1fr))}
+ #reviewMenu #trainingPanel{padding:5px}
+}
+#reviewMenu .hudPanels>[hidden],.mounted-review #reviewMenu #rideStart{display:none!important}
+#reviewMenu #rideStart{
+ display:block;width:100%;border:0;border-radius:8px;min-height:42px;margin:0 0 9px;
+ font:700 14px system-ui
+}
+#reviewMenu .topHud .stat{padding:3px 8px}
+#reviewMenu #combatRecorderHud .recorderHudButtons{grid-template-columns:repeat(4,minmax(0,1fr))}
+#reviewMenu #combatRecorderHud .recorderHudButtons button{white-space:normal}
+#reviewMenu .controls button{white-space:normal}
+#reviewMenu #tacticalDock{flex-direction:row;gap:22px;padding-left:16px}
+#reviewMenu .groupButtons{flex-wrap:wrap}
+#reviewMenu #selectionSummary{max-width:100%;white-space:normal}
+#reviewMenu .hudCamera,#reviewMenu .hudTactics{justify-content:center}
+.reviewTall .hero-focus-active #reviewMenu :is(.cameraDock,#tacticalDock,#selectionTools){display:none!important}

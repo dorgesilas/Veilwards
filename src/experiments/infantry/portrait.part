@@ -1,0 +1,100 @@
+// Solo Training presentation only. Move the original controls, keeping their
+// handlers, expanded details, slider values and roster identities intact.
+function bindPortraitReview(){
+ const hud=$('hudLayout'),panel=document.createElement('section'),toggle=document.createElement('button');
+ panel.id='reviewMenu';panel.hidden=true;panel.setAttribute('aria-label','Training controls');
+ toggle.id='reviewToggle';toggle.type='button';toggle.hidden=true;toggle.setAttribute('aria-controls',panel.id);
+ hud.append(panel,toggle);
+ const slots=[hud.querySelector('.hudHeader'),$('ridePanel'),$('rideStart'),hud.querySelector('.hudPanels'),
+  hud.querySelector('.hudCamera'),hud.querySelector('.hudTactics'),$('selectionTools')].map(node=>{
+   const anchor=document.createComment('Training layout');
+   node.before(anchor);
+   return {node,anchor};
+  });
+ const viewport=window.visualViewport,scroll=[0,0];
+ let tall=false,folded=false,mode=0,geometry='';
+ function showMenu(){
+  panel.hidden=!tall||folded;toggle.hidden=!tall;
+  toggle.textContent=folded?'▲ Controls':'▼ Hide controls';
+  toggle.setAttribute('aria-expanded',String(!folded));
+  stage.classList.toggle('reviewFolded',tall&&folded);
+  if(!panel.hidden)panel.scrollTop=scroll[mode];
+ }
+ function layout(){
+  const width=Math.round(viewport?.width||innerWidth),height=Math.round(viewport?.height||innerHeight);
+  const active=stage.classList.contains('training-active')&&height>width;
+  const next=Number(stage.classList.contains('mounted-review'));
+  const key=[width,height,viewport?.offsetTop,viewport?.offsetLeft,active].join('/');
+  if(key===geometry&&mode===next)return;
+  mode=next;geometry=key;
+  if(!active&&!tall)return;
+  cancelViewportGestures();
+  if(tall!==active){
+   tall=active;
+   gameRoot.classList.toggle('reviewTall',tall);
+   for(const {node,anchor} of slots){
+    if(tall)panel.append(node);else anchor.after(node);
+   }
+  }
+  if(tall){
+   gameRoot.style.setProperty('--review-w',width+'px');
+   gameRoot.style.setProperty('--review-h',height+'px');
+   gameRoot.style.setProperty('--review-x',(viewport?.offsetLeft||0)+'px');
+   gameRoot.style.setProperty('--review-y',(viewport?.offsetTop||0)+'px');
+  }
+  showMenu();
+  invalidatePlayableView();resize();dirty=true;
+ }
+ panel.addEventListener('scroll',()=>{if(!panel.hidden)scroll[mode]=panel.scrollTop},{passive:true});
+ toggle.onclick=()=>{
+  if(!folded)scroll[mode]=panel.scrollTop;
+  cancelViewportGestures();folded=!folded;showMenu();
+  invalidatePlayableView();resize();dirty=true;
+ };
+ // Canvas pointers are captured by the native handler. Never promote a
+ // second contact on a control to a camera gesture, even after pan-y has
+ // handed the first finger to the browser and emitted pointercancel.
+ const contacts=new Map();
+ let nativeScroll=false;
+ function inside(e){
+  const r=canvas.getBoundingClientRect();
+  return e.clientX>=r.left&&e.clientX<r.right&&e.clientY>=r.top&&e.clientY<r.bottom;
+ }
+ window.addEventListener('pointerdown',e=>{
+  if(!tall)return;
+  const world=e.target===canvas;
+  if(e.pointerType!=='touch'&&world)return;
+  contacts.set(e.pointerId,world);
+  if(!world)cancelDesktopEdgePan();
+  if((world&&(!inside(e)||nativeScroll||[...contacts.values()].includes(false)))||
+     (!world&&activeCanvasPointers.size)){
+   cancelViewportGestures();
+   if(world)e.stopImmediatePropagation();
+  }
+ },true);
+ // A drag from a menu control must not trigger desktop edge scrolling.
+ window.addEventListener('pointermove',e=>{
+  if(contacts.get(e.pointerId)===false&&e.target===canvas&&e.buttons){
+   cancelDesktopEdgePan();e.stopImmediatePropagation();
+  }
+ },true);
+ function touchRegions(e){
+  nativeScroll=tall&&Array.from(e.touches).some(t=>t.target!==canvas);
+  if(nativeScroll&&activeCanvasPointers.size)cancelViewportGestures();
+ }
+ for(const type of ['touchstart','touchend','touchcancel'])
+  window.addEventListener(type,touchRegions,{capture:true,passive:true});
+ function finish(e){
+  if(contacts.get(e.pointerId)&&activeCanvasPointers.has(e.pointerId)&&
+    (e.type!=='pointerup'||!inside(e)))cancelViewportGestures();
+  contacts.delete(e.pointerId);
+ }
+ for(const type of ['pointerup','pointercancel','lostpointercapture'])window.addEventListener(type,finish,true);
+ window.addEventListener('blur',()=>{contacts.clear();nativeScroll=false});
+ new MutationObserver(layout).observe(stage,{attributes:true,attributeFilter:['class']});
+ window.addEventListener('resize',layout);
+ viewport?.addEventListener('resize',layout);
+ viewport?.addEventListener('scroll',layout);
+ document.addEventListener('fullscreenchange',layout);
+ layout();
+}

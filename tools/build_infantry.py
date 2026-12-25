@@ -451,7 +451,15 @@ scheduleFrame();
   return true;
  }
  if(state.training&&trainingPlacementArmed&&!forced){keepArmedWhileShift""")
-    change("scheduleFrame();\n})();","if(state.training&&bootParams.has('mounted'))mountedStart();\nscheduleFrame();\n})();")
+    # Only this assembled Solo permits portrait. The fullscreen request and
+    # landscape lock/unlock handlers remain those of the pinned engine.
+    change("const blocked=mobile&&(portraitViewport.matches||!!embeddedPortrait);",
+           "const blocked=false;")
+    change('</style></head>',(LAB/'portrait.css').read_text()+'</style></head>')
+    change("if(!hudSettings.open)return;",
+           "if(!hudSettings.open||event.target.closest?.('#reviewToggle'))return;")
+    change("scheduleFrame();\n})();", (LAB/'portrait.part').read_text()+
+           "\nbindPortraitReview();\nif(state.training&&bootParams.has('mounted'))mountedStart();\nscheduleFrame();\n})();")
     license_text=(directory.parent/'LICENSE').read_text()
     change('</head>', '<!--\n'+license_text+'\n-->\n</head>')
     return html.encode()
