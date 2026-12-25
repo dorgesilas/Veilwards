@@ -1,0 +1,53 @@
+const panel=document.createElement('div');
+panel.id='miniLab';
+panel.innerHTML=`<header><nav><button>Vanguard</button><button>Spearman</button></nav>
+<nav><button title="Orbit left">↶</button><button title="Orbit right">↷</button><button title="Zoom out">−</button><button title="Zoom in">+</button><button>RTS</button><button>Reset</button></nav></header>
+<footer><small>Choose a class · Tap ground to move or a target to attack · Drag to pan</small>
+<nav><button>March</button><button>Reverse</button><button>Stop</button></nav>
+<nav><button>Targets</button><button>Attack</button><button>Break away</button><button title="Reset both and march the chosen class">Reset + ridge</button></nav></footer>`;
+document.body.append(panel);
+const controls=Array.from(panel.querySelectorAll('button'));
+function syncRoles(){
+ Object.keys(lanes).forEach((role,i)=>{
+  controls[i].disabled=!liveRole(role);
+  controls[i].setAttribute('aria-pressed',!!liveRole(role)&&role===chosenRole);
+ });
+}
+function directionZoom(factor){
+ cameraRig.span=clamp(cameraRig.span*factor,2,CAMERA_MAX_SPAN);resize();
+}
+const actions=[
+ ...Object.keys(lanes).map(role=>()=>{chosenRole=role;syncRoles();}),
+ ()=>turnCamera(-Math.PI/4),()=>turnCamera(Math.PI/4),()=>directionZoom(1.25),()=>directionZoom(.8),
+ ()=>{cameraRig.span=CAMERA_DEFAULT_SPAN;resize();},()=>resetMiniatures(),
+ ()=>marchTo(11),()=>marchTo(2),()=>miniatureOrder({type:'hold'}),
+ placeTargets,attackLane,()=>marchTo(4),()=>{resetMiniatures(true);marchTo(11);}
+];
+controls.forEach((button,i)=>button.onclick=actions[i]);
+const panelPoint=e=>({x:e.clientX,y:e.clientY});
+let drag=null;
+panel.oncontextmenu=e=>e.preventDefault();
+panel.onpointerdown=e=>{
+ if(e.target.closest('nav')||drag)return;
+ panel.setPointerCapture(e.pointerId);
+ drag={id:e.pointerId,x:e.clientX,y:e.clientY,last:panelPoint(e),orbit:e.button===2};
+};
+panel.onpointermove=e=>{
+ if(drag?.id!==e.pointerId)return;
+ const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
+ if(!drag.moved&&Math.hypot(dx,dy)<5)return;
+ drag.moved=true;
+ const next={x:drag.last.x+dx,y:drag.last.y+dy};
+ if(drag.orbit)turnCamera(-dx*.009);else panCameraPixels(drag.last,next);
+ Object.assign(drag,{x:e.clientX,y:e.clientY,last:next});
+};
+panel.onpointerup=e=>{
+ if(drag?.id!==e.pointerId)return;
+ const tap=!drag.moved;drag=null;
+ if(!tap)return;
+ const p=panelPoint(e),enemy=findEnemy(p),tile=enemy?{x:enemy.x,z:enemy.z}:pickTile(p);
+ if(tile)miniatureOrder(tacticalBattlefieldAction(tile,enemy));
+};
+panel.onpointercancel=()=>{drag=null;};
+panel.onwheel=e=>{e.preventDefault();directionZoom(Math.exp(clamp(e.deltaY*.001,-.4,.4)));};
+if(startTrainingGround())resetMiniatures();

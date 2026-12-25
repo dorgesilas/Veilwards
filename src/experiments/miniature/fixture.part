@@ -1,0 +1,64 @@
+// The fixture is also installed in the C02 comparison harness.
+const lanes={vanguard:7,lancer:10};
+let chosenRole='vanguard';
+function spawnMiniature(type){
+ const first=state.squads.length;
+ $('trainingFaction').value='ally';$('trainingUnit').value='regiment:'+type;
+ if(!trainingSpawnAt(lanes[type],5))throw Error('Cannot place '+type);
+ const [alpha,bravo]=state.squads.slice(first);
+ if(state.squads.length!==first+2||alpha.type!==type||bravo.type!==type||
+    alpha.regimentHalf!==0||bravo.regimentHalf!==1||alpha.groupId!==alpha.id||
+    bravo.groupId!==alpha.id||bravo.id===alpha.id)throw Error('Unexpected regiment pair');
+ bravo.retired=true;state.squads.pop();
+ reconcileViewerControls();
+}
+function liveRole(role){return state.squads.find(s=>s.type===role&&s.alive&&!s.retired);}
+function miniatureStep(dt,delta=dt){
+ // End a defeated role's drill before Training can start its recovery timer.
+ let changed=false;
+ for(const s of state.squads)if(!s.alive&&!s.retired){s.retired=true;changed=true;}
+ if(changed){
+  reconcileViewerControls();clearNavSpatialGrid();
+  const survivor=state.squads.find(s=>!s.retired);
+  if(survivor)chosenRole=survivor.type;
+  if(typeof syncRoles==='function')syncRoles();
+ }
+ if(liveRole(chosenRole))update(dt,delta);
+}
+function resetMiniatures(ridge=false){
+ state.expeditionRecovery=newExpeditionRecovery();
+ $('trainingClearAll').onclick();
+ if(typeof miniatureHistory!=='undefined')miniatureHistory.clear();
+ trainingPlacementArmed=true;
+ try{spawnMiniature('vanguard');spawnMiniature('lancer');}
+ finally{trainingPlacementArmed=false;}
+ // The next Alpha reused the discarded tail ID. Rebuild labels from survivors.
+ clearViewerControls();reconcileViewerControls();
+ state.trainingCustomObstacles=ridge;clearNavSpatialGrid();invalidateNavigationCache();
+ resetTrainingCombatTest();resetCameraView();trainingEdgeOverride=false;
+ Object.assign(cameraRig,{x:-.5,z:-.6,yaw:.15});resize();
+ replaceViewerSelection([],null);refreshSelectionUI();
+ if(!liveRole(chosenRole))chosenRole='vanguard';
+ if(typeof syncRoles==='function')syncRoles();
+}
+function miniatureOrder(action){
+ const unit=liveRole(chosenRole);
+ if(!unit)return false;
+ replaceViewerSelection([unit.id],unit.id);
+ try{return issueArmedBattlefieldOrder(action);}
+ finally{replaceViewerSelection([],null);refreshSelectionUI();}
+}
+function placeTargets(){
+ if(state.enemies.length)return;
+ $('trainingFaction').value='enemy';$('trainingEnemyType').value='wisp';
+ trainingPlacementArmed=true;
+ try{for(const x of Object.values(lanes))if(!trainingSpawnAt(x,8))throw Error('Target unavailable');}
+ finally{trainingPlacementArmed=false;$('trainingFaction').value='ally';}
+}
+function marchTo(z){return miniatureOrder({type:'move',x:lanes[chosenRole],z});}
+function attackDummy(enemy){
+ return miniatureOrder(tacticalBattlefieldAction({x:enemy.x,z:enemy.z},enemy));
+}
+function attackLane(){
+ placeTargets();return attackDummy(state.enemies.find(e=>e.x===lanes[chosenRole]));
+}
