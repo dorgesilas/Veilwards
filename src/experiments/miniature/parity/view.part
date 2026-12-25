@@ -1,0 +1,62 @@
+// A departing member may consume only the remainder of an already sampled
+// stroke. The viewer keeps no combat target or order alive in the simulator.
+function finishMiniStroke(s,m,t,dt,dx,dz,count){
+ if(!m.finishing||t>=m.finishAt){
+  m.finishing=false;
+  return false;
+ }
+ const x=m.off.x-dx,z=m.off.z-dz;
+ if(x*x+z*z>looseMarchLimits.regiment**2||!occupationGroundOpen(s,x,z,m.off.x,m.off.z)){
+  m.finishing=false;m.departAt=t;
+  return false;
+ }
+ m.off.x=x;m.off.z=z;m.localMoving=false;
+ stepOccupationGait(m,dt);
+ sequenceOccupation(s,m,m.sequenceCue,m.sequenceCue.target,t,dt,count);
+ return true;
+}
+
+// Keep one independent pole in the opening clearance pocket. A Regiment
+// has no Warband leader. Carry the root's translation exactly once, without
+// following member zero or chasing the changing attack centroid.
+function stepMiniBanner(s,group,t,dt,travelling){
+ if(!group.banner)stepIndependentBanner(group,t,0,travelling,true,true);
+ const b=group.banner;
+ const ground=terrain(s.x+b.x,s.z+b.z);
+ b.height=(b.height??ground)+clamp(ground-(b.height??ground),-2*dt,2*dt);
+ b.goalX=b.x;b.goalZ=b.z;
+}
+
+// A held attacker can temporarily occupy a peer's shortest path. Yield
+// locally rather than pushing the planted member off its strike.
+function separateMarch(s,group,dt){
+ if(!dt)return;
+ const slots=group.slots;
+ for(let i=1;i<slots.length;i++)for(let j=0;j<i;j++){
+  const a=group.members.get(slots[i]),b=group.members.get(slots[j]);
+  const dx=a.off.x-b.off.x,dz=a.off.z-b.off.z,d2=dx*dx+dz*dz;
+  if(d2>=.22*.22||a.finishing&&b.finishing)continue;
+  const d=Math.sqrt(d2),step=Math.min(dt*.85,(.22-d)/(a.finishing||b.finishing?1:2));
+  const x=d?step*dx/d:step,z=d?step*dz/d:0;
+  if(!a.finishing)yieldMini(s,a,x,z);
+  if(!b.finishing)yieldMini(s,b,-x,-z);
+ }
+}
+function yieldMini(s,m,dx,dz){
+ const x=m.off.x+dx,z=m.off.z+dz;
+ if(x*x+z*z<=looseMarchLimits.regiment**2&&occupationGroundOpen(s,x,z,m.off.x,m.off.z)){
+  m.off.x=x;m.off.z=z;
+ }
+}
+
+// Preserve a clearance-approved two-handed grip during the remaining
+// thrust, then return to the ordinary readiness curve without snapping.
+function miniReady(m,t,ready,group){
+ if(m.type!=='lancer')return ready;
+ const dt=Math.max(0,t-(m.readyTime??t));
+ if(m.finishing)ready=m.lastReady??ready;
+ else if(m.retracting)ready=Math.max(ready,m.lastReady-5*dt);
+ m.retracting=m.finishing||m.retracting&&ready>0&&!spearEngaged(group);
+ m.readyTime=t;m.lastReady=ready;
+ return ready;
+}
