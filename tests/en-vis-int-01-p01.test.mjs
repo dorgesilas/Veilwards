@@ -620,7 +620,7 @@ test('EN-VIS-INT-01-P01: all 3 archetypes across 8 engagement directions, rear S
 test('EN-VIS-INT-01-P01: preserves Wire v10, Protocol 438, Campaign Prog v4, Route v1, and official v4.49 BUILD_ID', () => {
  const buildPy = readFileSync(join(ROOT, 'build.py'), 'utf8');
  assert.match(buildPy, /BUILD_ID\s*=\s*"v4\.49"/);
- assert.match(buildPy, /EXPERIMENTAL_BUILD_ID\s*=\s*"PROP-01-P02-C03"/);
+ assert.match(buildPy, /EXPERIMENTAL_BUILD_ID\s*=\s*"PROP-01-P02-C04"/);
  const mp = loadPartFromDisk('06_multiplayer_transport_and_sync.part');
  assert.match(mp, /const PROTOCOL=438;/);
  assert.match(mp, /ENEMY_WIRE_KEYS='id kind x z hp maxHp speed heading turnProgress moveVelocity motion flash attackPulse strikeDir branSlowed intimidated'\.split\(' '\);/);

@@ -1592,15 +1592,76 @@ function envBakeTerrainAtlasInscriptions(g, envData, spec, texels, records = nul
 
 
 
-// C03. One immutable batch of tangent-aligned glyphs. Only vertex alpha
-// changes during play. Placement and fade distances are in map cells.
+// C04. One immutable batch of upward-facing horizontal sky-layer glyphs (+Y normal).
+// Only vertex alpha (on occupancy transitions) and a 2-float camera-pan uniform update
+// during play. Placement, authored elevations, parallax bounds, and fade distances are in map cells.
+const CAMP_LETTER_INK_COLOR = 0xf8f2e4;
+const CAMP_LETTER_EDGE_STYLE = 'rgba(50, 39, 29, 0.56)';
+const CAMP_LETTER_IDLE_ALPHA = 0.70;
+const CAMP_LETTER_OCCUPIED_ALPHA = 0.12;
+const CAMP_LETTER_PARALLAX_GAIN = 0.032;
+const CAMP_LETTER_PARALLAX_CAP = 0.32;
+// Authored sky-layer elevations (cells above local curve terrain max) tuned per camp & scenery.
+const CAMP_LETTER_ELEVATIONS = Object.freeze({
+ 'bh-west-extract': 2.75,
+ 'bh-med': 2.55,
+ 'bh-east-extract': 2.65,
+ 'wla-west-extract': 2.95,
+ 'wla-med': 2.55,
+ 'wla-mil': 2.60,
+ 'wla-east-extract': 2.75,
+ 'wlb-west-extract': 2.85,
+ 'wlb-med': 2.65,
+ 'wlb-mil': 2.60,
+ 'wlb-east-extract': 2.75,
+ 'fo-west-extract': 2.85,
+ 'fo-med': 2.50,
+ 'fo-mil': 2.70,
+ 'fo-departure': 2.95
+});
+// Per-camp sky-layer curve offsets [dx, dz] keeping elevated labels cleanly associated with
+// their own camps without overlaps or modifying archived C02 ground curves or functional camps.
+const CAMP_LETTER_SKY_OFFSETS = Object.freeze({
+ 'bh-west-extract': Object.freeze([0.35, 1.05]),
+ 'bh-med': Object.freeze([0.75, 1.00]),
+ 'bh-east-extract': Object.freeze([3.10, 1.55]),
+ 'wla-west-extract': Object.freeze([1.85, 3.15]),
+ 'wla-med': Object.freeze([2.35, 1.75]),
+ 'wla-mil': Object.freeze([1.75, 1.55]),
+ 'wla-east-extract': Object.freeze([2.35, 1.55]),
+ 'wlb-west-extract': Object.freeze([1.55, 3.35]),
+ 'wlb-med': Object.freeze([0.95, 1.75]),
+ 'wlb-mil': Object.freeze([1.75, 1.55]),
+ 'wlb-east-extract': Object.freeze([2.35, 1.45]),
+ 'fo-west-extract': Object.freeze([0.65, 2.55]),
+ 'fo-med': Object.freeze([2.35, 1.75]),
+ 'fo-mil': Object.freeze([1.15, 3.35]),
+ 'fo-departure': Object.freeze([1.95, 2.15])
+});
+
+function campLetterParallaxOffset(anchorX, anchorZ, camX, camZ) {
+ if (!Number.isFinite(camX) || !Number.isFinite(camZ)) return [0, 0];
+ const dx = camX - anchorX, dz = camZ - anchorZ;
+ const dist = Math.hypot(dx, dz);
+ if (!(dist > 1e-4) || !(CAMP_LETTER_PARALLAX_GAIN > 0) || !(CAMP_LETTER_PARALLAX_CAP > 1e-4)) return [0, 0];
+ const e2 = Math.exp((-2 * CAMP_LETTER_PARALLAX_GAIN * dist) / CAMP_LETTER_PARALLAX_CAP);
+ const shift = CAMP_LETTER_PARALLAX_CAP * (1 - e2) / (1 + e2);
+ return [-(dx / dist) * shift, -(dz / dist) * shift];
+}
+
 function campLetterOccupied(label, squads, enemies) {
  const pad = label.occupied ? .24 : 0;
- const inside = unit => {
-  const dx = unit.x - label.x, dz = unit.z - label.z;
+ const ox = label.parallaxX || 0, oz = label.parallaxZ || 0;
+ const shifted = Math.abs(ox) > 1e-4 || Math.abs(oz) > 1e-4;
+ const hasVis = Number.isFinite(label.visX) && Number.isFinite(label.visZ);
+ const inBox = (unit, cx, cz) => {
+  const dx = unit.x - cx, dz = unit.z - cz;
   return Math.abs(dx * label.tx + dz * label.tz) <= label.halfLength + .25 + pad &&
    Math.abs(dz * label.tx - dx * label.tz) <= .62 + pad;
  };
+ const inside = unit => inBox(unit, label.x, label.z)
+  || (shifted && inBox(unit, label.x + ox, label.z + oz))
+  || (hasVis && inBox(unit, label.visX, label.visZ));
  return squads.some(s => s.alive && !s.retired && inside(s)) ||
   enemies.some(e => e.hp > 0 && inside(e));
 }
@@ -1614,73 +1675,154 @@ function envBuildCampLetters(envData, root) {
  const ctx = canvas.getContext('2d');
  ctx.font = 'bold 88px ' + ENV_ATLAS_SERIF;
  ctx.fillStyle = '#fff';
+ ctx.strokeStyle = CAMP_LETTER_EDGE_STYLE;
+ ctx.lineWidth = 3.6;
+ ctx.lineJoin = 'round';
  ctx.textAlign = 'center';
  ctx.textBaseline = 'middle';
  const glyphs = new Map();
- const positions = [], colors = [], uv = [], indices = [], labels = [];
+ const positions = [], anchors = [], colors = [], uv = [], indices = [], labels = [];
+ const rises = envData.rises || [];
  for (const camp of camps) {
-  // Clear the landing crystal and tent without changing the archived bake.
-  const curve = camp.targetId === 'bh-west-extract' ? [[8.65,13.25],[10.30,12.94],[11.8,12.10]]
+  // Base curve preserves C03 Beachhead adjustments without changing the archived C02 bake.
+  const baseCurve = camp.targetId === 'bh-west-extract' ? [[8.65,13.25],[10.30,12.94],[11.8,12.10]]
    : camp.targetId === 'bh-med' ? [[7.60,7.75],[9.34,8.20],[11.12,8.14]] : camp.curve;
+  const off = CAMP_LETTER_SKY_OFFSETS[camp.targetId];
+  const curve = off ? baseCurve.map(([cx, cz]) => [cx + off[0], cz + off[1]]) : baseCurve;
   const path = envAtlasBezierTable(curve);
   const scale = path.length / ctx.measureText(camp.text).width;
-  const elevation = camp.semanticRole === 'supply-camp' ? 1.18 : 1.48;
+  const elevation = CAMP_LETTER_ELEVATIONS[camp.targetId] ?? (camp.semanticRole === 'supply-camp' ? 2.55 : 2.75);
   const center = envAtlasSampleTable(path, path.length / 2);
-  const y = envSurfaceHeight(center.x, center.z, envData.rises || []) + elevation;
-  const label = { text: camp.text, ...center,
-   y, halfLength: path.length / 2, start: positions.length / 3, occupied: false, alpha: .63 };
+  const p0 = curve[0], p2 = curve[curve.length - 1];
+  const groundY = Math.max(
+   envSurfaceHeight(center.x, center.z, rises),
+   envSurfaceHeight(p0[0], p0[1], rises),
+   envSurfaceHeight(p2[0], p2[1], rises)
+  );
+  const y = groundY + elevation;
+  const anchorW = world(center.x, y, center.z);
+  const label = {
+   targetId: camp.targetId, text: camp.text, ...center,
+   groundY, elevation, y, anchorX: anchorW[0], anchorZ: anchorW[2],
+   parallaxX: 0, parallaxZ: 0, visX: center.x, visZ: center.z,
+   halfLength: path.length / 2, start: positions.length / 3,
+   occupied: false, alpha: CAMP_LETTER_IDLE_ALPHA
+  };
   labels.push(label);
   for (let i = 0; i < camp.text.length; i++) {
    const ch = camp.text[i];
    if (ch === ' ') continue;
    if (!glyphs.has(ch)) {
     const u = glyphs.size % 5, v = Math.floor(glyphs.size / 5);
-    ctx.fillText(ch, 64 + u * 128, 64 + v * 128);
+    const gx = 64 + u * 128, gy = 64 + v * 128;
+    if (typeof ctx.strokeText === 'function') ctx.strokeText(ch, gx, gy);
+    ctx.fillText(ch, gx, gy);
     glyphs.set(ch, { u, v });
    }
-   const {u, v} = glyphs.get(ch);
+   const { u, v } = glyphs.get(ch);
    const advance = ctx.measureText(camp.text.slice(0, i + 1)).width - ctx.measureText(ch).width / 2;
    const p = envAtlasSampleTable(path, advance * scale);
    const base = positions.length / 3;
-   for (const [a,b] of [[0,0],[1,0],[1,1],[0,1]]) {
+   for (const [a, b] of [[0, 0], [1, 0], [1, 1], [0, 1]]) {
     const along = (a - .5) * 124 * scale, down = (b - .5) * 124 * scale;
-    positions.push(...world(p.x + along*p.tx - down*.8*p.tz, y - down*.6, p.z + along*p.tz + down*.8*p.tx));
-    colors.push(1,1,1,label.alpha);
-    uv.push((u*128 + 2 + a*124)/canvas.width, 1 - (v*128 + 2 + b*124)/canvas.height);
+    // Pure horizontal world-space XZ glyph surface with normal strictly toward +Y.
+    positions.push(...world(p.x + along * p.tx - down * p.tz, y, p.z + along * p.tz + down * p.tx));
+    anchors.push(anchorW[0], anchorW[2]);
+    colors.push(1, 1, 1, label.alpha);
+    uv.push((u * 128 + 2 + a * 124) / canvas.width, 1 - (v * 128 + 2 + b * 124) / canvas.height);
    }
-   indices.push(base,base+2,base+1,base,base+3,base+2);
+   indices.push(base, base + 2, base + 1, base, base + 3, base + 2);
   }
   label.end = positions.length / 3;
  }
  const map = new THREE.CanvasTexture(canvas);
  const geo = new THREE.BufferGeometry();
- const color = new THREE.Float32BufferAttribute(colors,4).setUsage(THREE.DynamicDrawUsage);
- geo.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
- geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
- geo.setAttribute('color',color);
+ const color = new THREE.Float32BufferAttribute(colors, 4).setUsage(THREE.DynamicDrawUsage);
+ geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+ geo.setAttribute('campAnchor', new THREE.Float32BufferAttribute(anchors, 2));
+ geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+ geo.setAttribute('color', color);
  geo.setIndex(indices);
- const mat = new THREE.MeshBasicMaterial({map,color:0x291c13,vertexColors:true,transparent:true,
-  depthWrite:false,side:THREE.DoubleSide,toneMapped:false});
+ const camUniform = typeof THREE.Vector2 === 'function'
+  ? new THREE.Vector2(0, 0)
+  : { x: 0, y: 0, set(x, y) { this.x = x; this.y = y; } };
+ const uniforms = {
+  campCamRig: { value: camUniform },
+  campParallaxGain: { value: CAMP_LETTER_PARALLAX_GAIN },
+  campParallaxCap: { value: CAMP_LETTER_PARALLAX_CAP }
+ };
+ const mat = new THREE.MeshBasicMaterial({
+  map, color: CAMP_LETTER_INK_COLOR, vertexColors: true, transparent: true,
+  depthTest: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false
+ });
  mat.forceSinglePass = true;
- const mesh = new THREE.Mesh(geo,mat);
+ mat.customProgramCacheKey = () => 'env-camp-letters-c04';
+ mat.onBeforeCompile = shader => {
+  Object.assign(shader.uniforms, uniforms);
+  shader.vertexShader = shader.vertexShader
+   .replace('#include <common>', `#include <common>
+attribute vec2 campAnchor;
+uniform vec2 campCamRig;
+uniform float campParallaxGain;
+uniform float campParallaxCap;`)
+   .replace('#include <begin_vertex>', `#include <begin_vertex>
+vec2 campDelta = campCamRig - campAnchor;
+float campDist = length(campDelta);
+if (campDist > 1e-4 && campParallaxGain > 0.0 && campParallaxCap > 1e-4) {
+ float campE2 = exp((-2.0 * campParallaxGain * campDist) / campParallaxCap);
+ float campShift = campParallaxCap * (1.0 - campE2) / (1.0 + campE2);
+ transformed.xz -= (campDelta / campDist) * campShift;
+}`);
+ };
+ const mesh = new THREE.Mesh(geo, mat);
  mesh.raycast = () => {};
  mesh.renderOrder = 6;
  root.add(mesh);
  let last = performance.now();
  return {
   update() {
-   const now = performance.now(), blend = 1 - Math.exp(-Math.min(100,now-last)/135);
+   const now = performance.now(), blend = 1 - Math.exp(-Math.min(100, now - last) / 135);
    last = now;
+   const camX = (typeof cameraRig !== 'undefined' && Number.isFinite(cameraRig?.x)) ? cameraRig.x : 0;
+   const camZ = (typeof cameraRig !== 'undefined' && Number.isFinite(cameraRig?.z)) ? cameraRig.z : 0;
+   const camYaw = (typeof cameraRig !== 'undefined' && Number.isFinite(cameraRig?.yaw)) ? cameraRig.yaw : Math.atan2(16, 20);
+   const raySlope = (typeof CAMERA_RADIUS === 'number' && typeof CAMERA_HEIGHT === 'number' && CAMERA_HEIGHT > 0)
+    ? (CAMERA_RADIUS / CAMERA_HEIGHT) : (Math.hypot(16, 20) / 17);
+   const rayDx = Math.sin(camYaw) * raySlope;
+   const rayDz = Math.cos(camYaw) * raySlope;
+   camUniform.set(camX, camZ);
    for (const label of labels) {
-    label.occupied = campLetterOccupied(label,state?.squads || [],state?.enemies || []);
-    const target = label.occupied ? .12 : .63;
+    const [ox, oz] = campLetterParallaxOffset(label.anchorX, label.anchorZ, camX, camZ);
+    label.parallaxX = ox;
+    label.parallaxZ = oz;
+    // Ground-plane projection of the visibly rendered elevated label along current camera ray.
+    label.visX = label.x + ox - label.elevation * rayDx;
+    label.visZ = label.z + oz - label.elevation * rayDz;
+    label.occupied = campLetterOccupied(label, state?.squads || [], state?.enemies || []);
+    const target = label.occupied ? CAMP_LETTER_OCCUPIED_ALPHA : CAMP_LETTER_IDLE_ALPHA;
     if (label.alpha === target) continue;
-    label.alpha = Math.abs(target-label.alpha)<.002 ? target : label.alpha + blend*(target-label.alpha);
-    for (let i=label.start;i<label.end;i++) color.setW(i,label.alpha);
+    label.alpha = Math.abs(target - label.alpha) < .002 ? target : label.alpha + blend * (target - label.alpha);
+    for (let i = label.start; i < label.end; i++) color.setW(i, label.alpha);
     color.needsUpdate = true;
    }
   },
-  stats: () => ({labels:labels.map(l=>({...l})),triangles:indices.length/3}),
+  stats: () => ({
+   plane: 'horizontal-xz',
+   normal: [0, 1, 0],
+   colorHex: '#' + CAMP_LETTER_INK_COLOR.toString(16).padStart(6, '0'),
+   edgeStyle: CAMP_LETTER_EDGE_STYLE,
+   idleAlpha: CAMP_LETTER_IDLE_ALPHA,
+   occupiedAlpha: CAMP_LETTER_OCCUPIED_ALPHA,
+   parallax: {
+    enabled: true,
+    gain: CAMP_LETTER_PARALLAX_GAIN,
+    cap: CAMP_LETTER_PARALLAX_CAP,
+    camX: camUniform.x,
+    camZ: camUniform.y
+   },
+   labels: labels.map(l => ({ ...l })),
+   triangles: indices.length / 3
+  }),
   // The environment root owns geometry and material disposal.
   dispose: () => map.dispose()
  };
