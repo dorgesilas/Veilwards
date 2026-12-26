@@ -1,0 +1,38 @@
+TAP version 13
+# Subtest: PROP-01-P02-C05 Browser 1: Matched C04 vs C05-A vs C05-B across all 4 nodes (desktop + mobile), solid walnut serif +Y mesh, Variant B shadow checks, bidirectional pan parallax vs C04, yaw/zoom/reset invariance, occupied & combat fades, click-through, travel panel, and GPU lifecycle
+not ok 1 - PROP-01-P02-C05 Browser 1: Matched C04 vs C05-A vs C05-B across all 4 nodes (desktop + mobile), solid walnut serif +Y mesh, Variant B shadow checks, bidirectional pan parallax vs C04, yaw/zoom/reset invariance, occupied & combat fades, click-through, travel panel, and GPU lifecycle
+  ---
+  duration_ms: 219147.504708
+  type: 'test'
+  location: '/home/antigravity/dorgesilas/Veilwards/tests/prop-01-p02-c05.browser.mjs:324:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected no false occupancy fade at (11.5, 10.0): [{"text":"BASE CAMP","occupied":true,"alpha":0.101},{"text":"STAGING CAMP","occupied":false,"alpha":0.62},{"text":"SUPPLY CAMP","occupied":false,"alpha":0.62}]
+    
+    false !== true
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: false
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///home/antigravity/dorgesilas/Veilwards/tests/prop-01-p02-c05.browser.mjs:567:10)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+  ...
+# Subtest: PROP-01-P02-C05 Browser 2: Three-Way Matched Comparative Benchmark (C04 9ec0012 vs C05-A vs C05-B)
+ok 2 - PROP-01-P02-C05 Browser 2: Three-Way Matched Comparative Benchmark (C04 9ec0012 vs C05-A vs C05-B)
+  ---
+  duration_ms: 399547.362696
+  type: 'test'
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 1
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 620921.054902
