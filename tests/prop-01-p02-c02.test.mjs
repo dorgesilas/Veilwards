@@ -234,7 +234,7 @@ test('PROP-01-P02-C02: true Photoshop Overlay pixel blending preserves substrate
  // Verify compatibility & build ID
  const buildPy = readFileSync(join(ROOT, 'build.py'), 'utf8');
  assert.match(buildPy, /BUILD_ID\s*=\s*"v4\.49"/);
- assert.match(buildPy, /EXPERIMENTAL_BUILD_ID\s*=\s*"PROP-01-P02-C04"/);
+ assert.match(buildPy, /EXPERIMENTAL_BUILD_ID\s*=\s*"PROP-01-P02-C05"/);
  assert.match(readPart('06_multiplayer_transport_and_sync.part'), /const PROTOCOL=438;/);
  assert.match(readPart('06_multiplayer_transport_and_sync.part'), /wireVersion:10|const WIRE_VERSION=10|v:10/);
  assert.match(readPart('07g_act1_campaign.part'), /const CAMPAIGN_PROG_VERSION=4;/);
@@ -282,12 +282,13 @@ test('C03 all camp glyphs fit their shared texture, including R, W and D on four
  }
 });
 
-test('PROP-01-P02-C04: upward-facing horizontal XZ glyph plane (+Y normal), per-location sky elevations, warm pale ink, and bounded zero-drift pan parallax', () => {
+test('PROP-01-P02-C05: solid walnut cartographic sky ink (~150% scale & elevation, zero outline, +Y normal), stronger bounded parallax, and A/B terrain shadow batch', () => {
  const ctx = loadC02Context();
- let mesh;
+ const addedMeshes = [];
+ let strokeCalls = 0;
  ctx.document = { createElement: () => ({ getContext: () => ({
   measureText: t => ({ width: t.length * 60 }),
-  strokeText() {},
+  strokeText() { strokeCalls++; },
   fillText() {}
  }) }) };
  ctx.world = (x, y, z) => [x - 20, y, z - 10];
@@ -297,30 +298,53 @@ test('PROP-01-P02-C04: upward-facing horizontal XZ glyph plane (+Y normal), per-
   Float32BufferAttribute: class { constructor(v) { this.array = v; } setUsage() { return this; } },
   CanvasTexture: class { dispose() {} },
   MeshBasicMaterial: class { constructor(opts) { Object.assign(this, opts); } },
-  Mesh: class { constructor(g, m) { this.geometry = g; this.material = m; } }
+  Mesh: class { constructor(g, m) { this.geometry = g; this.material = m; this.visible = true; } }
  };
  const seenElevations = new Set();
  for (const layout of Object.values(ctx.AUTHORED_BATTLEFIELD_LAYOUTS)) {
-  const batch = ctx.envBuildCampLetters(layout.field, { add: m => { mesh = m; } });
-  const stats = batch.stats();
-  assert.equal(stats.plane, 'horizontal-xz');
-  assert.deepEqual([...stats.normal], [0, 1, 0]);
-  assert.equal(stats.colorHex, '#f8f2e4');
-  assert.equal(stats.parallax.enabled, true);
-  assert.ok(stats.parallax.gain >= 0.02 && stats.parallax.gain <= 0.04);
-  assert.ok(stats.parallax.cap >= 0.25 && stats.parallax.cap <= 0.40);
+  addedMeshes.length = 0;
+  const batch = ctx.envBuildCampLetters(layout.field, { add: m => { addedMeshes.push(m); } });
+  assert.equal(addedMeshes.length, 2, 'Expected shared shadow mesh + shared sky lettering mesh');
+  const [shadowMesh, mesh] = addedMeshes;
+  const statsA = batch.stats();
+  assert.equal(statsA.variant, 'A');
+  assert.equal(statsA.plane, 'horizontal-xz');
+  assert.deepEqual([...statsA.normal], [0, 1, 0]);
+  assert.equal(statsA.colorHex, '#62452e');
+  assert.equal(statsA.outlined, false);
+  assert.ok(statsA.worldScale >= 1.45 && statsA.worldScale <= 1.65);
+  assert.ok(statsA.idleAlpha >= 0.55 && statsA.idleAlpha <= 0.65);
+  assert.ok(statsA.occupiedAlpha >= 0.08 && statsA.occupiedAlpha <= 0.12);
+  assert.equal(statsA.shadow.enabled, false);
+  assert.equal(statsA.shadow.draws, 0);
+  assert.equal(shadowMesh.visible, false);
+  assert.equal(shadowMesh.material.map, mesh.material.map, 'Shadow batch must reuse the exact same glyph atlas texture');
+  assert.ok(statsA.parallax.gain >= 0.06 && statsA.parallax.gain <= 0.08);
+  assert.ok(statsA.parallax.cap >= 0.60 && statsA.parallax.cap <= 0.75);
+
+  // Switch to Variant B: enables shared shadow batch (1 draw, 8-12% opacity) without extra textures
+  batch.setVariant('B');
+  const statsB = batch.stats();
+  assert.equal(statsB.variant, 'B');
+  assert.equal(statsB.shadow.enabled, true);
+  assert.equal(statsB.shadow.draws, 1);
+  assert.ok(statsB.shadow.opacity >= 0.08 && statsB.shadow.opacity <= 0.12);
+  assert.equal(shadowMesh.visible, true);
+  batch.setVariant('A');
 
   const pos = mesh.geometry.position.array;
   const idx = mesh.geometry.index;
-  for (const label of stats.labels) {
-   assert.ok(label.elevation >= 2.4 && label.elevation <= 3.05, `${label.targetId} elevation ${label.elevation}`);
+  for (const label of statsA.labels) {
+   assert.ok(label.elevation >= 3.6 && label.elevation <= 4.6, `${label.targetId} elevation ${label.elevation}`);
+   assert.ok(label.glyphWorldSize >= 0.85, `${label.targetId} world glyph size ${label.glyphWorldSize} must be ~150% of C04`);
+   assert.ok(label.halfHeight > 0.62, `${label.targetId} occupancy halfHeight must scale for larger glyphs`);
    seenElevations.add(label.elevation);
-   // Every vertex of a label must sit on the exact same horizontal plane y = label.y (zero 37-deg tilt)
+   // Every vertex of a label must sit on the exact same horizontal plane y = label.y (zero tilt)
    for (let v = label.start; v < label.end; v++) {
     assert.ok(Math.abs(pos[v * 3 + 1] - label.y) < 1e-6, `Vertex ${v} tilted out of horizontal XZ plane`);
    }
   }
-  // Every triangle's geometric cross-product normal must point strictly +Y (0, +1, 0)
+  // Every sky triangle's geometric cross-product normal must point strictly +Y (0, +1, 0)
   for (let t = 0; t < idx.length; t += 3) {
    const i0 = idx[t] * 3, i1 = idx[t + 1] * 3, i2 = idx[t + 2] * 3;
    const ax = pos[i1] - pos[i0], ay = pos[i1 + 1] - pos[i0 + 1], az = pos[i1 + 2] - pos[i0 + 2];
@@ -332,20 +356,23 @@ test('PROP-01-P02-C04: upward-facing horizontal XZ glyph plane (+Y normal), per-
     `Expected +Y normal, got (${nx/nLen}, ${ny/nLen}, ${nz/nLen})`);
   }
  }
+ assert.equal(strokeCalls, 0, 'C05 must completely remove strokeText / outline drawing');
  assert.ok(seenElevations.size >= 5, 'Elevations must be tuned per location rather than one global height');
 
- // Verify bounded continuous parallax: zero at anchor, negative faster-than-ground direction, capped < 0.32, zero drift
+ // Verify stronger bounded parallax (~2x C04): zero at anchor, faster-than-ground direction, capped <= 0.68, zero drift
  assert.deepEqual([...ctx.campLetterParallaxOffset(5, 3, 5, 3)], [0, 0]);
  const [pxSmall, pzSmall] = ctx.campLetterParallaxOffset(0, 0, 2, 0);
  assert.ok(pxSmall < 0 && Math.abs(pzSmall) < 1e-9, 'Pan +X must shift sky label -X (faster than ground)');
- assert.ok(Math.abs(pxSmall / -2 - 0.032) < 0.002, `Expected ~3.2% gain near anchor, got ${-pxSmall / 2}`);
+ assert.ok(Math.abs(pxSmall / -2 - 0.066) < 0.004, `Expected ~6.6% gain near anchor, got ${-pxSmall / 2}`);
  const [pxFar, pzFar] = ctx.campLetterParallaxOffset(0, 0, 100, 100);
- assert.ok(Math.hypot(pxFar, pzFar) <= 0.32 + 1e-6 && Math.hypot(pxFar, pzFar) > 0.31, 'Far pan must smoothly saturate at cap');
+ assert.ok(Math.hypot(pxFar, pzFar) <= 0.68 + 1e-6 && Math.hypot(pxFar, pzFar) > 0.66, 'Far pan must smoothly saturate at cap');
  assert.deepEqual([...ctx.campLetterParallaxOffset(5, 3, 5, 3)], [0, 0], 'Returning to anchor must have zero drift');
 
- // Verify occupancy reconciliation covers logical anchor, parallax-shifted center, and camera-ray vis footprint
- const recLabel = { x: 10, z: 12, tx: 1, tz: 0, halfLength: 1.7, parallaxX: -0.25, parallaxZ: 0, visX: 7.5, visZ: 9.0, occupied: false };
- assert.equal(ctx.campLetterOccupied(recLabel, [{ alive: true, x: 7.5, z: 9.0 }], []), true);
- assert.equal(ctx.campLetterOccupied(recLabel, [{ alive: true, x: 10, z: 12 }], []), true);
+ // Verify occupancy reconciliation covers logical camp anchor, visible projected footprint, enemies, and scaled halfHeight
+ const recLabel = { x: 12, z: 14, campX: 6.5, campZ: 7.5, tx: 1, tz: 0, halfLength: 2.5, halfHeight: 0.85, hysteresis: 0.28, parallaxX: -0.45, parallaxZ: 0, visX: 6.2, visZ: 7.2, occupied: false };
+ assert.equal(ctx.campLetterOccupied(recLabel, [{ alive: true, x: 6.2, z: 7.95 }], []), true);
+ assert.equal(ctx.campLetterOccupied(recLabel, [{ alive: true, x: 6.5, z: 7.5 }], []), true);
+ assert.equal(ctx.campLetterOccupied(recLabel, [], [{ hp: 10, x: 6.2, z: 7.2 }]), true);
+ assert.equal(ctx.campLetterOccupied(recLabel, [{ alive: true, x: 12, z: 14 }], []), false, 'Offset 3D sky plane coordinate far from camp must not cause false fade');
  assert.equal(ctx.campLetterOccupied(recLabel, [{ alive: true, x: 20, z: 20 }], []), false);
 });

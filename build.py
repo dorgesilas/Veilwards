@@ -17,7 +17,7 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parent
 BUILD_ID = "v4.49"
-EXPERIMENTAL_BUILD_ID = "PROP-01-P02-C04"
+EXPERIMENTAL_BUILD_ID = "PROP-01-P02-C05"
 ENGINE_ORDER = (
     "01_scene_assets_and_unit_meshes.part",
     "02_terrain_state_draft_and_shop.part",
@@ -394,15 +394,11 @@ def render(source):
             f"Engine parts differ from ENGINE_ORDER. Missing: {sorted(expected - actual)}. "
             f"Unexpected: {sorted(actual - expected)}."
         )
-    js = "".join((engine / name).read_text(encoding="utf-8") for name in ENGINE_ORDER)
-    js = (
-        "const BENCHMARK_BUILD="
-        + json.dumps(source_revision(source.parent), separators=(",", ":"))
-        + ";\n"
-        + pack_beachhead_nature(source)
+    packed_assets = (
+        pack_beachhead_nature(source)
         + pack_enemy_visual_assets(source)
         + pack_prop_assets(source)
-        + js
+        + "".join((engine / name).read_text(encoding="utf-8") for name in ENGINE_ORDER)
     )
     template = (source / "index.template.html").read_text(encoding="utf-8")
     if template.count("{{INLINE_CSS}}") != 1:
@@ -412,32 +408,44 @@ def render(source):
     tag = '<script type="module" src="game3d.mjs"></script>'
     if html.count(tag) != 1:
         raise ValueError("Expected one game3d.mjs script tag in index.template.html.")
-    solo = html.replace(
-        tag,
-        "<script>window.VEILWARDS_BUILD_MODE='solo';</script>\n"
-        '<script type="module">\n' + js + "\n</script>",
-    )
-    data = {
-        "index.html": html.encode("utf-8"),
-        "game3d.mjs": js.encode("utf-8"),
-        "p2p_transport.mjs": bridge.encode("utf-8"),
-    }
+    base_rev = source_revision(source.parent)
 
-    buffer = io.BytesIO()
-    with ZipFile(buffer, "w", ZIP_DEFLATED, compresslevel=9) as archive:
-        for name, payload in data.items():
-            info = ZipInfo(name, date_time=ZIP_TIMESTAMP)
-            info.create_system = 3  # Use the same Unix ZIP metadata on every host.
-            info.external_attr = 0o644 << 16
-            archive.writestr(info, payload, compress_type=ZIP_DEFLATED, compresslevel=9)
+    def build_variant(variant_id, build_label):
+        rev = dict(base_rev)
+        rev["buildId"] = build_label
+        rev["campLetterVariant"] = variant_id
+        js_text = "const BENCHMARK_BUILD=" + json.dumps(rev, separators=(",", ":")) + ";\n" + packed_assets
+        solo_text = html.replace(
+            tag,
+            "<script>window.VEILWARDS_BUILD_MODE='solo';</script>\n"
+            '<script type="module">\n' + js_text + "\n</script>",
+        )
+        files = {
+            "index.html": html.encode("utf-8"),
+            "game3d.mjs": js_text.encode("utf-8"),
+            "p2p_transport.mjs": bridge.encode("utf-8"),
+        }
+        buf = io.BytesIO()
+        with ZipFile(buf, "w", ZIP_DEFLATED, compresslevel=9) as archive:
+            for name, payload in files.items():
+                info = ZipInfo(name, date_time=ZIP_TIMESTAMP)
+                info.create_system = 3  # Use the same Unix ZIP metadata on every host.
+                info.external_attr = 0o644 << 16
+                archive.writestr(info, payload, compress_type=ZIP_DEFLATED, compresslevel=9)
+        return files, solo_text.encode("utf-8"), buf.getvalue()
 
-    solo_bytes = solo.encode("utf-8")
-    zip_bytes = buffer.getvalue()
-    # Owner-facing P02 experimental artifacts (unique identities) + internal v4.49 aliases for test tooling.
-    data[f"Veilwards_{EXPERIMENTAL_BUILD_ID}_Solo.html"] = solo_bytes
-    data[f"Veilwards_{EXPERIMENTAL_BUILD_ID}_Itch_Multiplayer.zip"] = zip_bytes
-    data[f"Veilwards_{BUILD_ID}_Solo.html"] = solo_bytes
-    data[f"Veilwards_{BUILD_ID}_Itch_Multiplayer.zip"] = zip_bytes
+    data, solo_a_bytes, zip_a_bytes = build_variant("A", f"{EXPERIMENTAL_BUILD_ID}-A")
+    _, solo_b_bytes, zip_b_bytes = build_variant("B", f"{EXPERIMENTAL_BUILD_ID}-B")
+
+    # Owner-facing C05 A/B review playables (default A) + internal v4.49 aliases for test tooling.
+    data[f"Veilwards_{EXPERIMENTAL_BUILD_ID}-A_Solo.html"] = solo_a_bytes
+    data[f"Veilwards_{EXPERIMENTAL_BUILD_ID}-A_Itch_Multiplayer.zip"] = zip_a_bytes
+    data[f"Veilwards_{EXPERIMENTAL_BUILD_ID}-B_Solo.html"] = solo_b_bytes
+    data[f"Veilwards_{EXPERIMENTAL_BUILD_ID}-B_Itch_Multiplayer.zip"] = zip_b_bytes
+    data[f"Veilwards_{EXPERIMENTAL_BUILD_ID}_Solo.html"] = solo_a_bytes
+    data[f"Veilwards_{EXPERIMENTAL_BUILD_ID}_Itch_Multiplayer.zip"] = zip_a_bytes
+    data[f"Veilwards_{BUILD_ID}_Solo.html"] = solo_a_bytes
+    data[f"Veilwards_{BUILD_ID}_Itch_Multiplayer.zip"] = zip_a_bytes
     return data
 
 

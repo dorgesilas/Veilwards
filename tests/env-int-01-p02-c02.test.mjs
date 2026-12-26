@@ -92,7 +92,7 @@ test('ENV-INT-01-P02-C02: Contract B — Show Performance Stats setting, 2Hz val
  const ui = read('src/engine/05_ui_input_and_screen_flow.part');
  const camp = read('src/engine/07g_act1_campaign.part');
  assert.match(camp, /CAMPAIGN_PROG_VERSION\s*=\s*4/);
- assert.match(read('build.py'), /EXPERIMENTAL_BUILD_ID\s*=\s*"PROP-01-P02-C04"/);
+ assert.match(read('build.py'), /EXPERIMENTAL_BUILD_ID\s*=\s*"PROP-01-P02-C05"/);
 
  const { ctx, $ } = createC02Harness();
  ctx.rendererLoss = null;

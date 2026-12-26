@@ -393,7 +393,7 @@ test('PROP-01-P02: quality-tier decorative thinning preserves mustShow landmarks
 test('PROP-01-P02: preserves official v4.49, protocol 438, wire 10, Campaign prog 4 / route 1, and active experimental build ID', () => {
  const buildPy = readFileSync(join(ROOT, 'build.py'), 'utf8');
  assert.match(buildPy, /BUILD_ID\s*=\s*"v4\.49"/);
- assert.match(buildPy, /EXPERIMENTAL_BUILD_ID\s*=\s*"PROP-01-P02-C04"/);
+ assert.match(buildPy, /EXPERIMENTAL_BUILD_ID\s*=\s*"PROP-01-P02-C05"/);
  const mp = readPart('06_multiplayer_transport_and_sync.part');
  assert.match(mp, /const PROTOCOL=438;/);
  assert.match(mp, /wireVersion:10|const WIRE_VERSION=10|v:10/);
