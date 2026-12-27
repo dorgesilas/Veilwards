@@ -1,0 +1,105 @@
+// C06. Read the current marcher's latch only as confirmation. A stopped
+// squad, a new destination or a turn left over from Hold is insufficient.
+function observePlant(s,g,t,dt,dx,dz,changed){
+ const leg=s.route?.[0],distance=Math.hypot(dx,dz);
+ const clear=leg&&!changed&&!s.navHostileBlocked&&!s.navBlockedTime&&
+  s.navOccupancyMult>=.999&&Math.hypot(leg.x-s.x,leg.z-s.z)>.025;
+ const bearing=clear?Math.atan2(leg.x-s.x,leg.z-s.z):0;
+ const legal=clear&&Math.abs(angleDelta(s.turnTo,bearing))<.001;
+ if(g.pivotAt!==undefined&&(!legal||t-g.pivotAt>.83||
+    Math.abs(angleDelta(g.pivotAim,bearing))>.001))g.pivotAt=undefined;
+ if(legal&&g.pivotAt===undefined&&distance<1e-8&&s.turnProgress<1&&
+    t-g.lastRun<=dt+.00001&&t>=(g.nextPivot??0)&&momentumHistory.get(s)?.plant&&
+    Math.abs(angleDelta(g.runAngle,bearing))>=Math.PI*.83&&
+    Math.abs(angleDelta(g.runHeading,bearing))>Math.abs(angleDelta(s.heading,bearing))){
+  g.pivotAt=t-dt;g.pivotAim=bearing;g.nextPivot=t+.85;
+ }
+ // A final waypoint snap may carry residual speed into a standing order.
+ if(s.route?.length&&distance>dt*.4){
+  g.runAngle=Math.atan2(dx,dz);g.lastRun=t;g.runHeading=s.heading;
+ }
+}
+
+// Reserve a flat patch for both boots and a radius around the carried kit.
+// Inspect only this regiment's fixed slot list. A lowered shaft or a live
+// stroke gets the larger space in front of its owner.
+function pivotRoom(s,g,m){
+ const x=m.off.x,z=m.off.z;
+ if(x*x+z*z>1.31**2)return false;
+ const h=terrain(s.x+x,s.z+z);
+ for(let i=0;i<4;i++){
+  const u=s.x+x+(i&1?.11:-.11),v=s.z+z+(i&2?.11:-.11);
+  if(blocked(Math.round(u),Math.round(v))||terrain(u,v)!==h)return false;
+ }
+ for(let i=0;i<g.slots.length;i++){
+  const peer=g.members.get(g.slots[i]);
+  if(peer===m)continue;
+  const a=x-peer.off.x,b=z-peer.off.z,d=a*a+b*b;
+  if(d<.37**2)return false;
+  if(d<1.2**2&&(peer.contact||peer.playCue||peer.lastReady||peer.finishing)){
+   const sn=Math.sin(peer.heading),cs=Math.cos(peer.heading);
+   if(a*sn+b*cs>-.15&&Math.abs(a*cs-b*sn)<.41)return false;
+  }
+ }
+ return true;
+}
+
+// Render history only. gx/gz, beat, gait, occupation and action data
+// remain C05's. Same-time submissions reconstruct the same pose.
+function turningStep(s,m,p,t,dt){
+ const g=individualVisuals.get(s.id),at=g?.pivotAt;
+ if(at===undefined&&!p.pivoting)return;
+ const spear=s.type==='lancer';
+ if(m.contact||m.playCue||m.started||m.finishing||m.retracting||p.swing||
+    (spear&&(p.ready||m.spearRank))||m.departAt>t||!g?.organic){
+  p.pivoting=false;p.seenPlant=at;return;
+ }
+ if(at!==undefined&&p.seenPlant!==at){
+  p.seenPlant=at;
+  const error=angleDelta(m.heading,g.pivotAim);
+  if(!p.pivoting&&!m.localMoving&&Math.abs(error)>2.4&&t-at<.12&&pivotRoom(s,g,m)){
+   p.pivoting=true;p.fromYaw=m.heading;p.turnYaw=m.heading;
+   const side=m.off.x*Math.cos(m.heading)-m.off.z*Math.sin(m.heading);
+   p.arc=Math.abs(error)>Math.PI-.001?(side<0?-Math.PI:Math.PI):error;
+   // Different feet lead on the two ranks. A stable slot phase avoids
+   // resampling delays when a command is repeated.
+   p.plantSide=(m.slot&2)?1:-1;
+   p.startStep=at+.052+.021*((3*m.slot+s.id)%5);
+   p.plantWeight=0;p.returning=false;p.released=false;
+  }else if(p.pivoting)p.returning=true;
+ }
+ if(!p.pivoting)return;
+ const room=pivotRoom(s,g,m);
+ if(!room||at===undefined)p.returning=true;
+ const age=t-p.startStep;
+ if(dt){
+  if(p.returning){
+   p.turnYaw=stepAngle(p.turnYaw,m.heading,dt*12);
+   p.plantWeight=Math.max(0,p.plantWeight-dt*10);
+  }else{
+   const f=clamp(age/.49,0,1);
+   const angle=p.arc*easeTurn(f);
+   p.turnYaw=p.fromYaw+angle;
+   // The planted boot is the rotation center for the first 1.2 radians.
+   // Roll out of support as translation picks up. Never wind a second clock.
+   if(m.localMoving)p.released=true;
+   const weight=1-easeTurn(clamp((age-.205)/.18,0,1));
+   p.plantWeight=p.released?Math.min(weight,Math.max(0,p.plantWeight-dt*10)):weight;
+  }
+ }
+ if((p.returning||age>=.49)&&!p.plantWeight&&Math.abs(angleDelta(p.turnYaw,m.heading))<.0001){
+  p.pivoting=false;return;
+ }
+ p.yaw=p.turnYaw;
+ if(!room||!p.plantWeight)return;
+ const sign=p.plantSide,w=p.plantWeight;
+ const a=p.fromYaw,b=a+clamp(p.yaw-a,-1.2,1.2);
+ const x=.031*sign,z=.008;
+ p.x+=w*(x*(Math.cos(a)-Math.cos(b))+z*(Math.sin(a)-Math.sin(b)));
+ p.z+=w*(z*(Math.cos(a)-Math.cos(b))-x*(Math.sin(a)-Math.sin(b)));
+ const press=w*easeTurn(clamp(1+age/.065,0,1));
+ const lift=.021*Math.sin(Math.PI*clamp(age/.33,0,1))**2;
+ p.stride*=1-press;p.bounce*=1-press;
+ p.leftLift=p.leftLift*(1-press)+(sign>0?lift*press:0);
+ p.rightLift=p.rightLift*(1-press)+(sign<0?lift*press:0);
+}

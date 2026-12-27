@@ -1,0 +1,37 @@
+// Only installed by the C05 builder. No state on the squad or wire.
+const momentumHistory=new WeakMap();
+function momentumEligible(s){
+ return state.training&&!state.campaign&&state.phase==='combat'&&!state.ended&&
+  net.mode==='solo'&&net.slot===0&&s.archetype==='regiment'&&
+  (s.type==='vanguard'||s.type==='lancer')&&!s.kind;
+}
+function momentumTurn(s,desired,dt,profile){
+ let m=momentumHistory.get(s);
+ if(!m){
+  m={bearing:s.heading,available:s.moveVelocity,plant:false};
+  momentumHistory.set(s,m);
+ }
+ const error=Math.abs(angleDelta(s.heading,desired));
+ // Check the last actual travel direction too. Rapid alternating orders can
+ // otherwise both be near the facing axis while opposing each other.
+ m.available=Math.min(m.available,s.moveVelocity);
+ const bend=s.moveVelocity>0?Math.abs(angleDelta(m.bearing,desired)):0;
+ const angle=Math.max(error,bend);
+ if(s.moveVelocity<=0){m.available=0;m.bearing=desired;m.plant=false;}
+ else if(angle>=Math.PI*.83)m.plant=true;
+
+ // Constant angular budget survives changes of intent, including short legs.
+ const rate=Math.PI/(1.35*profile.turn);
+ if(Math.abs(angleDelta(s.turnTo,desired))>1e-7||s.turnProgress>=1&&error>1e-7){
+  s.turnFrom=s.heading;s.turnTo=desired;s.turnDuration=error/rate;
+ }
+ s.heading=stepAngle(s.heading,desired,rate*dt);
+ const left=Math.max(0,error-rate*dt);
+ s.turnProgress=left?clamp(1-left/Math.max(error,s.turnDuration*rate),0,1):1;
+ if(!left)s.heading=desired;
+
+ // Cubic falloff with a soft tail. A reversal must first exhaust stored
+ // speed, even if the next order arrives before the feet have planted.
+ m.factor=m.plant?0:1-easeTurn(angle/(Math.PI*.86));
+ return m;
+}

@@ -1,0 +1,119 @@
+// A rest is an edge, not a condition that rematches on every idle frame.
+function fluidRest(g,t,moving,target,dx,dz){
+ if(target)g.releaseAt=t+.40;
+ if(moving||target||dx||dz){
+  g.quietAt=t+.60;g.resting=false;
+  return false;
+ }
+ if(g.resting||t<g.quietAt)return false;
+ g.resting=true;
+ return true;
+}
+
+function fluidStep(s,g,m,t,dt,dx,dz,heading,turning){
+ const off=m.off,ox=off.x-dx,oz=off.z-dz;
+ const enemy=g.target;
+ const active=m.started&&t<m.playEnd&&m.playCue.target.hp>0&&!m.playCue.target.retired&&
+  (!enemy||enemy===m.playCue.target);
+ // On true exit a committed figure keeps its last bearing, with no
+ // spatial tracking of the lost target. A retarget cancels that stroke.
+ const aim=active?enemy:m.contact;
+ // Hold only the finite committed action. The reach remains in the pose.
+ m.finishing=!!(active&&g.travelling&&Math.hypot(ox,oz)<1.29&&
+  (aim?(aim.x-s.x)*dx+(aim.z-s.z)*dz:Math.sin(m.heading)*dx+Math.cos(m.heading)*dz)<=0&&
+  occupationGroundOpen(s,ox,oz,off.x,off.z));
+ if(m.finishing){
+  off.x=ox;off.z=oz;m.departAt=m.playEnd;m.vx=m.vz=0;
+ }else if(dt>0){
+  const ex=(enemy?m.goalX:m.home.x)-off.x,ez=(enemy?m.goalZ:m.home.z)-off.z;
+  const d=Math.hypot(ex,ez),speed=Math.hypot(dx,dz)/dt;
+  const catchUp=off.x*off.x+off.z*off.z>.85**2;
+  const drift=g.resting||speed>.14&&!turning&&t>=(g.releaseAt??0);
+  const error=Math.max(0,d-(enemy?.035:g.resting?0:.10));
+  const cap=catchUp?m.profile.step:enemy?(aim?1.25:.56):drift?.22+.01*m.slot:0;
+  // Brake toward a signed velocity. Limit the final step by the remaining
+  // distance, including after reissue, without redirecting stale momentum.
+  const accel=6+m.slot*.45;
+  const scale=error?Math.min(cap,Math.max(.65,2.5-speed),Math.sqrt(2*accel*error),error/dt)/d:0;
+  const vx=m.vx||0,vz=m.vz||0,ax=ex*scale-vx,az=ez*scale-vz;
+  const blend=Math.min(1,accel*dt/Math.hypot(ax,az));
+  m.vx=vx+ax*blend;m.vz=vz+az*blend;
+  if(m.vx||m.vz){
+   const step=Math.min(dt,d/Math.hypot(m.vx,m.vz));
+   const x=off.x+m.vx*step,z=off.z+m.vz*step;
+   if(x*x+z*z<=1.35**2&&occupationOpen(s,x,z,ox,oz,enemy,m.profile)){
+    off.x=x;off.z=z;
+   }else m.vx=m.vz=0;
+  }
+ }
+ // Reuse the ground plant and tuck for root-driven obstruction.
+ if((dx||dz)&&!occupationGroundOpen(s,off.x,off.z,ox,oz)){
+  m.vx=m.vz=0;
+  if(ox*ox+oz*oz<1.35**2&&occupationGroundOpen(s,ox,oz,ox,oz)){
+   off.x=ox;off.z=oz;
+  }else{
+   off.x*=.75;off.z*=.75;
+   if(blocked(Math.round(s.x+off.x),Math.round(s.z+off.z)))off.x=off.z=0;
+  }
+ }
+ const mx=off.x-ox,mz=off.z-oz,travel=Math.hypot(mx,mz);
+ m.localMoving=travel>dt*.14;
+ if(dt>0)m.localPhase=(m.localPhase+17*travel)%miniCycle;
+ stepOccupationGait(m,dt);
+ // No facing order from a paused turn. Follow individual displacement as
+ // steps resume. A short settling shuffle can keep the destination stance.
+ if(!dx&&!dz)m.strideAt=undefined;
+ if(active&&!enemy)return;
+ if(aim){
+  m.heading=stepAngle(m.heading,Math.atan2(aim.x-s.x-off.x,aim.z-s.z-off.z),17*dt);
+  return;
+ }
+ if(!g.resting&&!(m.localMoving&&(dx||dz)))return;
+ const plant=Math.cos(m.localPhase+(s.id*8+m.slot+1)*2.39996323);
+ const rate=13+5*plant;
+ if(m.localMoving&&(dx||dz)){
+  // At the first real step, transfer weight from the planted foot.
+  // An exact about-face admits both directions, so use the open side.
+  m.strideAt??=t-dt+.045*(1-plant);
+  const limit=rate*clamp(t-m.strideAt,0,dt);
+  const angle=angleDelta(m.heading,Math.atan2(mx,mz));
+  if(Math.abs(angle)>Math.PI-.001){
+   const side=off.x*Math.cos(m.heading)-off.z*Math.sin(m.heading);
+   m.heading+=side<0?-limit:limit;
+  }else m.heading+=clamp(angle,-limit,limit);
+ }else if(g.resting){
+  m.heading=stepAngle(m.heading,heading,rate*dt);
+ }
+}
+
+// Test the authored sword segment against peers after the pair separation.
+// Shorten a blocked extension along the same keyed arc, never move a peer
+// or generate a replacement stroke. Snapshot reach before changing the poses.
+function fluidBlades(group){
+ let swinging=false;
+ for(const m of group.members.values())if(m.gesture.swing>0)swinging=true;
+ if(!swinging)return;
+ for(const m of group.members.values()){
+  m.bladeX=m.off.x+.082*m.gesture.swing*Math.sin(m.heading);
+  m.bladeZ=m.off.z+.082*m.gesture.swing*Math.cos(m.heading);
+ }
+ for(const m of group.members.values()){
+  if(m.gesture.swing<=0)continue;
+  const sn=Math.sin(m.heading),cs=Math.cos(m.heading);
+  for(const p of group.members.values()){
+   if(p===m)continue;
+   const dx=p.bladeX-m.off.x,dz=p.bladeZ-m.off.z;
+   const side=cs*dx-sn*dz,front=sn*dx+cs*dz;
+   if(side<-.04||side>.31||front<0||front>.72)continue;
+   let a=m.gesture.swing;
+   while(a>0){
+    const pitch=swordKeys[0][3]+a*(swordKeys[2][3]-swordKeys[0][3]);
+    const x=side-(.082+.026*a),z=front-(.049+.227*a);
+    const along=clamp(x*Math.sin(.18)+z*Math.cos(.18),.061*Math.sin(pitch),.306*Math.sin(pitch));
+    if((x-along*Math.sin(.18))**2+(z-along*Math.cos(.18))**2>=.108**2)break;
+    a=Math.max(0,a-.08);
+   }
+   m.gesture.swing=a;
+  }
+ }
+}
