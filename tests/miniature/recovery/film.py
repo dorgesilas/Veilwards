@@ -38,4 +38,5 @@ def shoot(n,keys):
     sheet.save(dst/f'{key}-{span}-{n}.jpg',quality=95,subsampling=0)
     print(key,span,n,flush=True)
   page.close()
-for n in sys.argv[1:]:shoot(int(n),['vanguard-rest45','lancer-rest45']+(['vanguard-reverse','lancer-mixed'] if n!='5' else []))
+if __name__=="__main__":
+ for n in sys.argv[1:]:shoot(int(n),['vanguard-rest45','lancer-rest45']+(['vanguard-reverse','lancer-mixed'] if n!='5' else []))
