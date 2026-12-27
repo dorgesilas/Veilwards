@@ -55,7 +55,10 @@ function walkAnchors(s,g,dt,dx,dz){
   const ox=x-dx,oz=z-dz;
   const sx=fighting?ox:x,sz=fighting?oz:z;
   const ex=m.off.x-sx,ez=m.off.z-sz,d2=ex*ex+ez*ez;
-  const step=fighting?2.4*dt:free;
+  // Spear ranks need to clear the turning shaft during the lowering beat.
+  // Shorter substeps can use that lead. Never spend more than one
+  // 40 ms approach step in a single update, including after a slow frame.
+  const step=fighting?Math.min(.096,(s.type==='lancer'?3.2:2.4)*dt):free;
   if(d2<=step*step){m.anchored=false;continue;}
   const f=step/Math.sqrt(d2);
   let u=sx+ex*f,v=sz+ez*f;
