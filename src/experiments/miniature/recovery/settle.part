@@ -1,0 +1,77 @@
+// The C06 station remains the sole input to ranking, lanes and pivot tests.
+// A new route array (including Hold) invalidates this arrival.
+function observeArrival(s,g,t,arrived,step2,changed){
+ if(g.arrivalRoute&&(s.route!==g.arrivalRoute||s.route.length||changed||g.target||
+    g.pivotAt!==undefined||s.navHostileBlocked))g.arrivalRoute=null;
+ if(!arrived||!step2||step2>.10**2||s.route.length||changed||g.target||
+    s.navHostileBlocked||s.navOccupancyMult<.999||s.turnProgress<1||
+    t<(g.releaseAt??0)||s.x!==Math.round(s.x)||s.z!==Math.round(s.z))return;
+ // The playground has two Alphas. Leave converging and shared tiles alone.
+ const peer=state.squads[1-s.id];
+ if(peer&&peer.alive&&!peer.retired&&(peer.x-s.x)**2+(peer.z-s.z)**2<1.45**2)return;
+ g.arrivalRoute=s.route;g.arrivalTime=t;
+}
+
+// Presentation only, after the original C06 pose. Never change p.gx/gz,
+// beat, yaw or gait history. Reapply cached transforms on a repeated draw.
+function settleMiniature(s,g,m,p,t,dt){
+ if(!g.arrivalRoute&&!p.settling)return;
+ if(p.pivoting||m.contact||m.playCue||m.started||m.finishing||m.retracting||
+    p.swing||p.ready||m.spearRank||m.departAt>t||g.target||g.pivotAt!==undefined){
+  p.settling=false;return;
+ }
+ if(dt){
+  if(g.arrivalRoute&&g.arrivalTime===t){
+   p.settling=false;
+   if((m.off.x-m.home.x)**2+(m.off.z-m.home.z)**2>.10**2||!pivotRoom(s,g,m))return;
+   const order=(3*m.slot+s.id)%5;
+   p.settling=true;p.restStep=false;p.planted=false;
+   p.settleSpan=.12+.035*order;
+   p.easeRadius=.028+.007*order;
+   p.finishX=Math.sin(p.yaw)*p.settleSpan*.13;
+   p.finishZ=Math.cos(p.yaw)*p.settleSpan*.13;
+   p.shiftX=p.shiftZ=0;p.weight=1;
+  }
+  if(!p.settling)return;
+  if(g.arrivalRoute&&p.planted)return applySettlePose(p);
+  if(!g.arrivalRoute){
+   // Consume the residual on departure without delaying the order.
+   const d=Math.hypot(p.shiftX,p.shiftZ);
+   if(d<=.36*dt){p.settling=false;return;}
+   const f=1-.36*dt/d;
+   p.shiftX*=f;p.shiftZ*=f;p.weight=1;
+  }else if(!g.resting){
+   // Continue the last short step at diminishing speed while gait fades.
+   const u=Math.min(1,(t-g.arrivalTime)/p.settleSpan);
+   p.shiftX=p.finishX*u*(2-u);p.shiftZ=p.finishZ*u*(2-u);
+  }else if(!p.planted){
+   const x=m.off.x-m.home.x,z=m.off.z-m.home.z,d=Math.hypot(x,z);
+   if(!p.restStep){
+    p.restStep=true;
+    if(d<1e-6){p.planted=true;return applySettlePose(p);}
+    p.backX=x/d;p.backZ=z/d;p.startError=d;
+   }
+   // Fade out the carry over the first part of a shuffle. For the last
+   // 2r, displayed error = r + d²/(4r), tangent at entry, flat at rest.
+   const radius=Math.min(p.easeRadius,p.startError*.3);
+   const carry=Math.max(0,1-(p.startError-d)/Math.min(.12,p.startError*.4));
+   const u=Math.min(1,d/(2*radius)),lag=radius*(1-u)**2;
+   p.shiftX=p.finishX*carry+p.backX*lag;
+   p.shiftZ=p.finishZ*carry+p.backZ*lag;
+   p.weight=.36*u;
+   if(d<1e-6)p.planted=true;
+  }
+  {
+   const a=m.off.x+p.shiftX,b=m.off.z+p.shiftZ;
+   if(a*a+b*b>1.35**2||!occupationGroundOpen(s,a,b,m.off.x,m.off.z)||
+      terrain(s.x+a,s.z+b)!==terrain(p.gx,p.gz)){
+    p.settling=false;return;
+   }
+  }
+ }
+ if(p.settling)applySettlePose(p);
+}
+function applySettlePose(p){
+ p.x+=p.shiftX;p.z+=p.shiftZ;
+ p.stride*=p.weight;p.leftLift*=p.weight;p.rightLift*=p.weight;p.bounce*=p.weight;
+}
