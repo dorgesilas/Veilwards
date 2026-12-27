@@ -10,7 +10,7 @@ Chromium 156.0.8078.79, ANGLE Vulkan SwiftShader, 320 × 240, seed 51, 40 ms sim
 
 Each build warmed for 20 measured-path ticks per job before interleaving. Per reset, steady, reversal and fight start after 38 ticks, traffic after 60. Arrival samples diagonal approaches from tick 97 through 176 including quiet, rematch and the end of recovery. Idle starts after 450 ticks. CPU tests use three blocks per build, 192 frames per workload or 240 for arrival. The second series ran with reduced concurrent work. Viewer wraps individual preparation and squad drawing. Tick includes update and viewer submission to the CPU batches. The quantized timer can round short calls to zero.
 
-### First CPU run 
+### First CPU run
 
 [Frames](cpu.json) in milliseconds, median/p95.
 
@@ -23,7 +23,7 @@ Each build warmed for 20 measured-path ticks per job before interleaving. Per re
 | fight | 0.200/3.235 | 0.200/1.900 | 0.200/3.190 | 0.400/4.140 | 0.400/4.105 | 0.300/7.095 |
 | traffic | 0.200/1.445 | 0.200/1.545 | 0.200/2.505 | 0.300/3.160 | 0.500/3.470 | 0.300/5.235 |
 
-### Repeated CPU run 
+### Repeated CPU run
 
 [Frames](repeat/cpu.json) in milliseconds, median/p95.
 
@@ -36,7 +36,7 @@ Each build warmed for 20 measured-path ticks per job before interleaving. Per re
 | fight | 0.100/0.400 | 0.100/0.400 | 0.100/0.400 | 0.200/0.600 | 0.200/0.590 | 0.200/0.600 |
 | traffic | 0.100/0.300 | 0.100/0.345 | 0.100/0.300 | 0.200/0.500 | 0.200/0.445 | 0.200/0.500 |
 
-### Full render with synchronous pixel readback 
+### Full render with synchronous pixel readback
 
 [Frames](render.json) in milliseconds, median/p95.
 
