@@ -1,0 +1,85 @@
+// The standing point belongs to the viewer. m.off remains the exact C06
+// occupation, including its quiet rematch, contact scoring and lane planning.
+function keepFormation(s,g,t){
+ if(g.anchored||g.target||g.pivotAt!==undefined||s.route.length||s.navHostileBlocked||
+    s.navOccupancyMult<.999||s.turnProgress<1||t<(g.releaseAt??0))return;
+ const peer=state.squads[1-s.id];
+ if(peer&&peer.alive&&!peer.retired&&(peer.x-s.x)**2+(peer.z-s.z)**2<1.45**2)return;
+ const slots=g.slots, members=g.members;
+ for(let i=0;i<slots.length;i++){
+  const m=members.get(slots[i]),p=miniatureHistory.get(s.id*8+m.slot);
+  if(!p||p.pivoting||p.ready||p.swing||m.playCue||m.contact||m.started||
+     m.finishing||m.retracting||m.departAt>t||m.localMoving||m.vx||m.vz)return;
+  const x=m.off.x,z=m.off.z;
+  if(x*x+z*z>.85**2)return;
+  for(let j=0;j<i;j++){
+   const b=members.get(slots[j]).off;
+   if((x-b.x)**2+(z-b.z)**2<.28**2)return;
+  }
+  const h=terrain(s.x+x,s.z+z);
+  for(let j=0;j<4;j++){
+   const u=s.x+x+(j&1?.11:-.11),v=s.z+z+(j&2?.11:-.11);
+   if(blocked(Math.round(u),Math.round(v))||terrain(u,v)!==h)return;
+  }
+ }
+ for(let i=0;i<slots.length;i++){
+  const m=members.get(slots[i]);
+  m.anchorX=m.off.x;m.anchorZ=m.off.z;m.anchored=true;m.standing=true;
+  m.standHeight=terrain(s.x+m.off.x,s.z+m.off.z);
+ }
+ g.anchored=g.standing=true;g.anchorTravel=0;
+}
+
+// Only root travel can consume a free offset. Hold, loss and a changed
+// route never discard a surviving figure's current placement.
+function walkAnchors(s,g,dt,dx,dz){
+ if(g.standing&&!dx&&!dz&&!g.target)return;
+ const distance=Math.sqrt(dx*dx+dz*dz),prior=g.anchorTravel;
+ g.anchorTravel+=distance;
+ const free=.54*Math.max(0,g.anchorTravel-Math.max(.10,prior));
+ let any=false,stationary=true;
+ for(let i=0;i<g.slots.length;i++){
+  const m=g.members.get(g.slots[i]);
+  if(!m.anchored)continue;
+  const fighting=g.target||m.contact||m.playCue||m.finishing||m.retracting;
+  const x=m.anchorX,z=m.anchorZ;
+  m.standing=!fighting&&!distance;
+  if(m.standing){
+   m.standHeight=terrain(s.x+x,s.z+z);
+   any=true;continue;
+  }
+  stationary=false;
+  // A live stroke uses the original yaw, beat, reach and grip. Move its
+  // origin toward the live station without delaying that stroke. An in-progress
+  // step can finish into the world-space plant even after a new order.
+  const ox=x-dx,oz=z-dz;
+  const sx=fighting?ox:x,sz=fighting?oz:z;
+  const ex=m.off.x-sx,ez=m.off.z-sz,d2=ex*ex+ez*ez;
+  const step=fighting?2.4*dt:free;
+  if(d2<=step*step){m.anchored=false;continue;}
+  const f=step/Math.sqrt(d2);
+  let u=sx+ex*f,v=sz+ez*f;
+  if(!occupationGroundOpen(s,u,v,ox,oz)){
+   u=ox;v=oz;
+  }
+  if(u*u+v*v>1.35**2){
+   const k=1.35/Math.sqrt(u*u+v*v);
+   u*=k;v*=k;
+  }
+  m.anchorX=u;m.anchorZ=v;any=true;
+ }
+ g.anchored=any;g.standing=stationary;
+}
+
+function placeAnchor(s,m,p){
+ const dx=m.anchorX-m.off.x,dz=m.anchorZ-m.off.z;
+ if(dx||dz){
+  p.x+=dx;p.z+=dz;
+  const x=p.x+MAP_CENTER.x,z=p.z+(H-1)/2;
+  p.ground=m.standing?m.standHeight:terrain(x,z);
+  if(state.terrainImpacts?.length)p.ground-=.85*tileCompressionAt(Math.round(x),Math.round(z),p.t);
+ }
+ if(m.standing&&!p.pivoting&&!p.ready&&!p.swing){
+  p.leftLift=p.rightLift=p.stride=p.bounce=0;
+ }
+}
