@@ -1,0 +1,99 @@
+const bowRecords=new WeakSet(),bowOrders=new WeakMap(),bowFlights=[];
+function bowAlpha(s){
+ return state.training&&s.type==='archer'&&s.archetype==='regiment'&&s.regimentHalf===0&&s.owner===net.slot;
+}
+function authorizeBow(s,e,t){
+ const f=state.strikes.at(-1);
+ if(f?.kind!=='bow')return;
+ bowRecords.add(f);
+ bowOrders.set(s,{at:t,x:f.tx,z:f.tz,id:e.id,interval:s.ordinaryScheduledInterval||2});
+}
+function bowProgress(b,t){
+ return clamp((t-b.start)/(b.end-b.start),0,1);
+}
+function interruptBow(s,a,t){
+ const shot=bowOrders.get(s);
+ if(a.type==='attack'&&a.targetId===shot?.id)return;
+ if(shot)shot.closed=true;
+ for(const m of individualVisuals.get(s.id)?.members.values()||[]){
+  const b=m.bow;
+  if(!b)continue;
+  b.lower=t+.32;
+  if(!b.pending||b.quick&&a.type==='move')continue;
+  if(a.type==='move'&&bowProgress(b,t)>=.5){
+   b.quick=true;b.start=t-.06*bowProgress(b,t);b.end=b.start+.06;
+  }else b.pending=false;
+ }
+}
+function prepareBows(s,g,t,dt,cells){
+ const shot=bowOrders.get(s);
+ for(const m of g.members.values()){
+  const b=m.bow??={yaw:m.heading,raise:0,pull:0,lower:0,born:t};
+  watchThreat(s,m,t,cells);
+  if(shot&&b.shot!==shot){
+   b.shot=shot;
+   if(!shot.closed&&shot.at>=b.born-dt-1e-6&&t-shot.at<.45){
+    const key=Math.imul(Math.round(shot.at*1000)+s.id*71,2654435761);
+    const seed=(key^(key>>>16))>>>0;
+    const rank=(m.slot*(seed&1?2:3)+(seed>>>12))%5;
+    b.jitter=((seed>>>(m.slot*4))&15)/15;
+    const pace=Math.min(1,shot.interval/.86);
+    b.start=shot.at+pace*(.04+rank*.058);
+    b.end=b.start+pace*(.293+.035*b.jitter);
+    b.pending=true;b.quick=false;b.lower=0;
+   }
+  }
+  const aim=b.pending?b.shot:m.guardTarget;
+  const bearing=aim?Math.atan2(aim.x-s.x-m.off.x,aim.z-s.z-m.off.z):m.heading;
+  b.yaw=stepAngle(b.yaw,bearing,dt*(b.pending?15:9));
+  m.heading=b.yaw;
+  const ready=b.pending||t>=b.lower&&!!aim;
+  b.raise+=clamp(Number(ready)-b.raise,-dt*3,dt*4);
+  if(b.pending){
+   const f=bowProgress(b,t);
+   b.pull=easeTurn(f);
+   if(f>=1-1e-8){b.pending=false;b.emit=true;}
+  }else b.pull=Math.max(0,b.pull-dt*7);
+ }
+}
+const flightPool=Array.from({length:400},()=>({}));
+let nextFlight=0;
+function launchStreak(p,b){
+ if(bowFlights.length===flightPool.length){
+  let n=0;
+  for(const old of bowFlights)if(p.t-old.at<old.span)bowFlights[n++]=old;
+  bowFlights.length=n;
+ }
+ const f=flightPool[nextFlight++%flightPool.length],a=b.shot;
+ const sn=Math.sin(p.yaw),cs=Math.cos(p.yaw);
+ f.at=p.t;f.x=p.x+MAP_CENTER.x+grip.x*cs+grip.z*sn;
+ f.z=p.z+(H-1)/2-grip.x*sn+grip.z*cs;f.y=p.ground+.004+p.bounce+grip.y;
+ f.tx=a.x+.19*(b.jitter-.5);f.tz=a.z+.13*(.5-b.jitter);
+ f.ty=terrain(f.tx,f.tz)+.26;
+ f.span=.146+.046*Math.hypot(f.x-f.tx,f.z-f.tz);
+ bowFlights.push(f);
+}
+function streakPoint(f,u,line){
+ _projectV.set(f.x+(f.tx-f.x)*u-MAP_CENTER.x,f.y+(f.ty-f.y)*u+.62*u*(1-u),
+  f.z+(f.tz-f.z)*u-(H-1)/2).project(camera);
+ const x=(_projectV.x+1)*playableView.w/2,y=(1-_projectV.y)*playableView.h/2;
+ if(line)fxCtx.lineTo(x,y);else fxCtx.moveTo(x,y);
+}
+function drawFlights(scale){
+ if(!bowFlights.length)return;
+ fxCtx.save();fxCtx.beginPath();fxCtx.strokeStyle='#fff';fxCtx.lineWidth=1.15*scale;
+ let n=0;
+ for(const f of bowFlights){
+  const u=(state.time-f.at)/f.span;
+  if(u>=1)continue;
+  bowFlights[n++]=f;
+  streakPoint(f,Math.max(0,u-.13),false);streakPoint(f,Math.min(1,u+.045),true);
+ }
+ bowFlights.length=n;fxCtx.stroke();fxCtx.restore();
+}
+function bowImpact(f,scale){
+ const v=project(f.tx,terrain(f.tx,f.tz)+.28,f.tz);
+ fxCtx.save();fxCtx.globalAlpha=f.life/f.max;
+ fxCtx.strokeStyle='#fff3ce';fxCtx.lineWidth=1.6*scale;fxCtx.beginPath();
+ fxCtx.arc(v.x,v.y,(4+10*(1-f.life/f.max))*scale,0,2*Math.PI);fxCtx.stroke();fxCtx.restore();
+}

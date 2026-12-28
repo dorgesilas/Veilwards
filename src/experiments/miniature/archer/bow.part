@@ -1,0 +1,37 @@
+// Two fixed-length links per limb. Transform all six spans into the
+// same soldier space used by the sleeves, without creating scene nodes.
+miniKits.archer={body:miniBatch(miniBody('archer'),200)};
+const bowWood=miniBatch(new THREE.BoxGeometry(.021,1,.019),800,new THREE.MeshBasicMaterial({color:0x824423}));
+const bowCord=miniBatch(new THREE.BoxGeometry(.006,1,.006),400,new THREE.MeshBasicMaterial({color:0xffedbd}));
+const grip=new THREE.Vector3(),nock=new THREE.Vector3(),joint=new THREE.Vector3(),tip=new THREE.Vector3();
+function bowSpan(batch,a,b){
+ miniAxis.subVectors(b,a);
+ miniRig.scale.set(1,miniAxis.length(),1);
+ miniRig.position.lerpVectors(a,b,.5);
+ miniRig.quaternion.setFromUnitVectors(miniUp,miniAxis.normalize());
+ miniPut(batch);
+}
+function equipBow(kit,p,m){
+ const b=m.bow;
+ p.pull=b.pull;
+ const bend=p.pull,raise=b.raise;
+ const y=.182+.119*raise,z=.095+.098*raise+.051*p.pull;
+ const tilt=(1-raise)*1.18,c=Math.cos(tilt),sn=Math.sin(tilt);
+ grip.set(-.098+.066*raise,y,z);
+ nock.set(grip.x+.068*(1-raise),y,z-.064-.148*p.pull);
+ for(let side=-1;side<=1;side+=2){
+  const inner=.09+.26*bend,outer=.52+.56*bend;
+  const h=side*.139*Math.cos(inner),l=side*.129*Math.cos(outer);
+  joint.set(grip.x+h*sn,y+h*c,z-.139*Math.sin(inner));
+  tip.set(joint.x+l*sn,joint.y+l*c,joint.z-.129*Math.sin(outer));
+  bowSpan(bowWood,grip,joint);bowSpan(bowWood,joint,tip);bowSpan(bowCord,tip,nock);
+ }
+ miniElbow.set(-.103,.202+.064*raise,.093);
+ sleeveSegment(leftRoot,miniElbow,kit.color);sleeveSegment(miniElbow,grip,kit.color);
+ miniElbow.set(.105,.203+.094*raise,.066-.116*p.pull);
+ sleeveSegment(rightRoot,miniElbow,kit.color);sleeveSegment(miniElbow,nock,kit.color);
+ if(b.emit){
+  b.emit=false;
+  launchStreak(p,b);
+ }
+}
