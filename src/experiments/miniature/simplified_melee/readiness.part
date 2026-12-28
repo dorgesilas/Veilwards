@@ -1,0 +1,49 @@
+// Prepared stance is a visual layer over the existing gait and stroke clock.
+const preparedDrawTime=.45,preparedCarryTime=.35;
+const preparedCueTime=.12,spearRetraction=.10;
+// The retracted guard projects behind the old thrust-only probe. Test
+// the whole axial travel at the displayed station, including anchored peers.
+function preparedShaftOpen(s,m,p){
+ const rest=spearKeys[1],sn=Math.sin(p.yaw),cs=Math.cos(p.yaw);
+ const x=p.x+MAP_CENTER.x+rest[0]*cs+rest[2]*sn;
+ const z=p.z+(H-1)/2-rest[0]*sn+rest[2]*cs;
+ const pitch=Math.sin(rest[3]),yaw=p.yaw+rest[4];
+ const u=pitch*Math.sin(yaw),v=pitch*Math.cos(yaw);
+ const clearance=m.preparedBlocked?.19:.175;
+ for(const peer of individualVisuals.get(s.id).members.values()){
+  if(peer===m)continue;
+  const swing=.082*peer.gesture.swing;
+  const dx=s.x+(peer.anchored?peer.anchorX:peer.off.x)+swing*Math.sin(peer.heading)-x;
+  const dz=s.z+(peer.anchored?peer.anchorZ:peer.off.z)+swing*Math.cos(peer.heading)-z;
+  const along=clamp((dx*u+dz*v)/(pitch*pitch),-.168-spearRetraction,.54+.064);
+  if((dx-u*along)**2+(dz-v*along)**2<clearance**2)return false;
+ }
+ return true;
+}
+function samplePreparation(s,p,m,t,spear){
+ const wantsPreparation=!!(m.response||m.readyLock);
+ const needsClearance=spear&&(wantsPreparation||p.guard>0);
+ const safe=!needsClearance||!!p.ready&&preparedShaftOpen(s,m,p);
+ m.preparedBlocked=needsClearance&&!safe;
+ const want=safe&&wantsPreparation;
+ if(p.preparedTo!==want){
+  p.preparedFrom=p.guard;
+  p.preparedTo=want;
+  p.preparedAt=t;
+  p.preparedFor=want?(m.response?preparedCueTime:preparedDrawTime):preparedCarryTime;
+ }else if(want&&m.response&&p.preparedFor===preparedDrawTime&&p.guard<1){
+  p.preparedFrom=p.guard;
+  p.preparedAt=t;
+  p.preparedFor=preparedCueTime;
+ }
+ const progress=clamp((t-p.preparedAt)/p.preparedFor,0,1);
+ p.guard=p.preparedFrom+((want?1:0)-p.preparedFrom)*easeTurn(progress);
+ // A new obstruction may intersect the already-lowered shaft. Clear it
+ // immediately, and start the next unobstructed draw from that carry pose.
+ if(!safe){
+  p.guard=0;
+  p.preparedFrom=0;
+ }
+ m.preparedDraw=p.guard;
+ if(spear)p.ready=p.guard;
+}
