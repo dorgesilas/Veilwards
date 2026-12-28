@@ -8008,8 +8008,8 @@ test('RES-01 a newly available rescue takes priority over a fresh autonomous att
  const h=rescueOverrideTraining(9);
  h.hit();h.bran.dbnoRemaining=.15;
  assert.equal(h.a.action(1,{type:'move',x:10,z:7}),true);
- // Sample the last movement frame, after traversing the rest of the route.
- h.kael.x=9.99;h.kael.attack=0;
+ // Sample the last movement frame, with the remaining distance inside the braking budget.
+ Object.assign(h.kael,{x:9.999,heading:Math.PI/2,turnTo:Math.PI/2,turnProgress:1,attack:0});
  h.a.getState().enemies=[phase2Enemy(500,10,8)];
  h.step(1);
  assert.equal(h.kael.route.length,0);
@@ -8023,7 +8023,9 @@ test('RES-01 an ordinary attack committed en route completes before rescue',()=>
  h.kael.attack=0;
  assert.equal(h.a.action(1,{type:'move',x:10,z:7}),true);h.step(1);
  assert.ok(h.kael.ordinaryBusyRemaining>0);
- h.hit();h.kael.x=9.99;h.step(1);
+ h.hit();
+ Object.assign(h.kael,{x:9.999,heading:Math.PI/2,turnTo:Math.PI/2,turnProgress:1});
+ h.step(1);
  assert.equal(h.kael.route.length,0);assert.equal(h.kael.assistTargetId,undefined);
  while(h.kael.ordinaryBusyRemaining>.05){h.step(1);assert.equal(h.kael.assistTargetId,undefined);}
  h.step(1);assert.equal(h.kael.assistTargetId,h.bran.id);
