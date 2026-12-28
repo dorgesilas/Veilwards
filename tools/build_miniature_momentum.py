@@ -47,9 +47,9 @@ def momentum(three):
  const res=navResolvePhysicalStep(s,s.x,s.z,targetX,targetZ,s.id,side);
  if(turn&&res.moved>1e-9)turn.bearing=Math.atan2(res.x-s.x,res.z-s.z);''')
     change(''' if(!navOccupancyEnabled){
-  if(reached){s.x=next.x;''',''' if(!navOccupancyEnabled){
+  s.x=targetX;s.z=targetZ;''',''' if(!navOccupancyEnabled){
   if(turn)turn.bearing=desired;
-  if(reached){s.x=next.x;''')
+  s.x=targetX;s.z=targetZ;''')
     return html.encode()
 
 

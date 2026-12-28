@@ -4,14 +4,14 @@ import hashlib
 from pathlib import Path
 from build_miniature_preparation import LAB, ROOT, preparation, one_replace
 
-NAME = 'Veilwards_P-VIS-03-P02-C08_Comfortable_Imperfect_Arrival_Solo.html'
+NAME = 'Veilwards_MOV-02_C08_Continuous_Arrival_Solo.html'
 
 
 def arrival(three):
     html = preparation(three).decode()
-    html = one_replace(html, '"buildId":"P-VIS-03-P02-C06"', '"buildId":"P-VIS-03-P02-C08"')
+    html = one_replace(html, '"buildId":"P-VIS-03-P02-C06"', '"buildId":"MOV-02-C08"')
     html = one_replace(html, 'P-VIS-03-P02-C06 · Staggered Turning Preparation',
-                       'P-VIS-03-P02-C08 · Comfortable Imperfect Arrival')
+                       'MOV-02 · Continuous Arrival (C08 playtest)')
     hook = 'function sampleMiniature('
     html = one_replace(html, hook, (LAB/'arrival/stand.part').read_text() + '\n' + hook)
     hook = 'const restore=organic&&fluidRest(group,t,moving,target,dx,dz);'
