@@ -10,10 +10,15 @@ def recovery(three):
                        '"buildId":"P-VIS-03-P02-C09-A07"')
     html = one_replace(html, 'C09 A06 · Adaptive Engagement & Readiness',
                        'C09 A07 · Melee Presentation Recovery')
-    hook = ' if(group?.organic&&ready>0){'
-    html = one_replace(html, hook, ''' if(m.guardDraw!==undefined&&!m.response&&!m.gesture.swing)
-  ready=m.guardDraw*m.guardLane;
-''' + hook)
+    hook = ' const active=spearEngaged(group)&&(!group.organic||m.spearRank);'
+    html = one_replace(html, hook, hook + '''
+ if(m.guardDraw!==undefined&&!m.response&&!m.gesture.swing){
+  if(!m.guardDraw||!m.guardLane)return 0;
+  const held=m.guardBlocked;
+  m.guardBlocked=spearBlocked(group,slot,x,z,heading,anchor,dir,smallSoldierScale,held)||
+   spearBlocked(group,slot,m.off.x,m.off.z,heading,null,dir,smallSoldierScale,held);
+  return m.guardBlocked?0:m.guardDraw;
+ }''')
     return html.encode()
 
 

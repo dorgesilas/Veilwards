@@ -44,6 +44,9 @@ function assignResponses(s,g,cue,t){
  let count=0;
  for(const m of g.members.values()){
   m.choice=m.response?'busy':strikeFit(s,g,m,e);
+  // A cold approach can still move away during wind-up. Reserve
+  // near misses only after the member has observed a previous frame.
+  if(!m.choice&&m.shortfall>0&&m.guardDraw===undefined)m.choice='unsettled';
   m.priority=Math.abs(angleDelta(m.heading,strikeBearing(s,m,e)));
   if(!m.choice&&m.priority>17*.20+.10)m.choice='facing';
   if(!m.choice){m.score=m.priority+6*m.shortfall;count++;}
