@@ -34,6 +34,14 @@ function protectBlade(s,m,p,dt){
   const swing=.082*peer.gesture.swing;
   h.dx=s.x+(peer.anchored?peer.anchorX:peer.off.x)+swing*Math.sin(peer.heading)-p.x-MAP_CENTER.x;
   h.dz=s.z+(peer.anchored?peer.anchorZ:peer.off.z)+swing*Math.cos(peer.heading)-p.z-(H-1)/2;
+  // Leave a reserve when a close peer swings into the forward arc.
+  // Closing early is cosmetic only. The swept check still runs below.
+  if(!m.responseStart&&h.dx*h.dx+h.dz*h.dz<.52**2){
+   const side=h.dx*cs-h.dz*sn,front=h.dx*sn+h.dz*cs;
+   if(front>0&&side>-.21&&side<.42&&(peer.response||m.response)){
+    open=Math.min(open,Math.max(.56,last-dt*5));
+   }
+  }
  }
  if(!clear(open)){
   // Find the last safe opening. An obstructed guard stays tucked until

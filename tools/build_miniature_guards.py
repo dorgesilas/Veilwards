@@ -21,6 +21,10 @@ def guards(three):
     section('function watchThreat(', 'function guardMember(', (SOURCE/'awareness.part').read_text())
     # Pending turns have a real deadline. Keep their bearing through release,
     # without ever assigning a personal threat from an attack event.
+    # A click on the very same live target can replace a Move just as its
+    # automatic hit lands. Keep the reservation, including its original time.
+    change('m.responseOrder!==s.tacticalOrder||g.target',
+           '(m.responseOrder!==s.tacticalOrder&&s.tacticalOrder?.targetId!==e.id)||g.target')
     section('   if(!interrupted&&m.responseStart&&Math.hypot', '   if(interrupted)m.choice',
             '   m.heading=prior;\n')
     change(' const active=m.responseStart?m.response:null;', ''' if(cue&&!m.response){

@@ -8,11 +8,27 @@ function settleShaft(s,m,p,t,safe){
  const back=advance-(spearRetraction+p.tuck)*(1-reach);
  // Choose a safe point along the grip before folding. Anticipate one
  // more turn increment on approach, never on the actual forward beat.
- const ahead=!m.responseStart&&Math.abs(turn)>.06?p.yaw+clamp(turn,-.38,.38):p.yaw;
+ const aim=m.response?.target||m.guardTarget;
+ const remaining=aim?angleDelta(p.yaw,m.response?strikeBearing(s,m,aim):
+  Math.atan2(aim.x-p.x-MAP_CENTER.x,aim.z-p.z-(H-1)/2)):0;
+ const ahead=!m.responseStart&&Math.abs(turn)>.06&&remaining*turn>0?
+  p.yaw+clamp(remaining,-.38,.38):p.yaw;
  const clear=(d,v)=>shaftAtPose(s,m,p,d,v)&&
   (ahead===p.yaw||shaftAtPose(s,m,p,d,v,ahead));
  let draw=p.guard;
  const last=p.shaftDraw??draw;
+ // Enter compact guard progressively when the predictive probe closes.
+ // Retain it across brief gaps instead of testing full draw every frame.
+ if(!safe)p.crowdedUntil=t+.12;
+ if(!m.responseStart){
+  const crowded=t<p.crowdedUntil;
+  if(crowded||Math.abs(remaining)>.45){
+   const limit=crowded?.38:.6;
+   draw=Math.min(draw,Math.max(limit,last-dt*4.5));
+  }else if(last<draw&&p.crowdedUntil!==undefined){
+   draw=Math.min(draw,last+dt*3.4);
+  }
+ }else draw=Math.min(draw,last+dt*9);
  if(!m.responseStart&&draw>last&&p.shaftHold!==undefined){
   draw=Math.min(draw,last+(t<p.shaftHold?0:dt*3.4));
  }
@@ -30,5 +46,6 @@ function settleShaft(s,m,p,t,safe){
   }
  }
  if(draw===p.guard&&t>=p.shaftHold)p.shaftHold=undefined;
+ if(draw===p.guard&&t>=p.crowdedUntil)p.crowdedUntil=undefined;
  p.slide=slide;p.ready=p.guard=p.shaftDraw=draw;
 }
