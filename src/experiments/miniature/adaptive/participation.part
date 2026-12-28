@@ -12,7 +12,7 @@ function strikeFit(s,g,m,e){
  const yaw=strikeBearing(s,m,e),sn=Math.sin(yaw),cs=Math.cos(yaw);
  const k=spear?spearKeys:swordKeys,rest=k[spear?1:0],peak=k[2];
  // Conservative preview of the authored filtered forward beat, not the
- // unfiltered final key. Require a blade/head sample in the torso volume.
+ // unfiltered final key. Measure blade/head shortfall separately from lane safety.
  for(let sample=0;sample<3;sample++){
   const f=sample===0?.86:sample===1?.45:0;
   const pitch=rest[3]+f*(peak[3]-rest[3]);
@@ -24,8 +24,8 @@ function strikeFit(s,g,m,e){
    const along=clamp(((e.x-wx)*u+(e.z-wz)*v)/den,spear?.414:.16,hi);
    const height=y+.004+rest[1]+f*(peak[1]-rest[1])+(along+(spear?.064*f:0))*Math.cos(pitch)-ty;
    const scale=e.kind==='brute'?1.28:e.kind==='swift'?.9:1;
-   if(height<.025*scale||height>.38*scale||
-      Math.hypot(wx+u*along-e.x,wz+v*along-e.z)>(spear?.086:.081)*scale)return 'reach';
+   m.shortfall=Math.max(0,Math.hypot(wx+u*along-e.x,wz+v*along-e.z)-(spear?.086:.081)*scale);
+   if(height<.025*scale||height>.38*scale||m.shortfall>(spear?.20:.12))return 'reach';
   }
   for(const p of g.members.values()){
    if(p===m)continue;
@@ -46,7 +46,7 @@ function assignResponses(s,g,cue,t){
   m.choice=m.response?'busy':strikeFit(s,g,m,e);
   m.priority=Math.abs(angleDelta(m.heading,strikeBearing(s,m,e)));
   if(!m.choice&&m.priority>17*.20+.10)m.choice='facing';
-  if(!m.choice)count++;
+  if(!m.choice){m.score=m.priority+6*m.shortfall;count++;}
  }
  // Use the original .04–.20 lead window. Reserve enough turn time,
  // and separate starts by at least one 40 ms observation.
@@ -55,7 +55,7 @@ function assignResponses(s,g,cue,t){
   let m=null;
   for(const p of g.members.values()){
    if(p.choice||p.response)continue;
-   if(!m||p.priority<m.priority||p.priority===m.priority&&p.slot<m.slot)m=p;
+   if(!m||p.score<m.score||p.score===m.score&&p.slot<m.slot)m=p;
   }
   const delay=Math.max(.04+.16*rank/Math.max(1,count-1),last+.04,
    t-cue.at+Math.max(0,m.priority-.10)/17);

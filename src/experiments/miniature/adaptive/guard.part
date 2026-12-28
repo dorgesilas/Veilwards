@@ -45,22 +45,44 @@ function guardMember(s,m,t,dt,prior,cells){
   m.heading=stepAngle(prior,angle,dt*11);
   m.guarding=!!e||Math.abs(angleDelta(m.heading,angle))>.001;
  }
- const want=e&&!committed?1:0;
+ const spear=s.type==='lancer',entry=spear?3:2;
+ const x=s.x+(m.anchored?m.anchorX:m.off.x)+.082*m.gesture.swing*Math.sin(m.heading);
+ const z=s.z+(m.anchored?m.anchorZ:m.off.z)+.082*m.gesture.swing*Math.cos(m.heading);
+ const limit=entry+(m.readyLock===e ? .3 : 0);
+ m.readyLock=e&&(e.x-x)**2+(e.z-z)**2<=limit*limit?e:null;
+ const want=m.readyLock&&!committed?1:0;
+ // Leave room for the entire lowering arc. Obstructed guards stay high.
+ m.guardLane=1;
+ if(want||m.guardDraw){
+  const sn=Math.sin(m.heading),cs=Math.cos(m.heading);
+  for(const peer of individualVisuals.get(s.id).members.values()){
+   if(peer===m)continue;
+   const dx=s.x+(peer.anchored?peer.anchorX:peer.off.x)-x;
+   const dz=s.z+(peer.anchored?peer.anchorZ:peer.off.z)-z;
+   const along=dx*sn+dz*cs,side=(dx*cs-dz*sn)*(spear?-1:1);
+   if(along>-.14&&along<(spear?.85:.54)&&side>-.26&&side<.39){
+    m.guardLane=0;break;
+   }
+  }
+ }
  m.guardDraw=(m.guardDraw||0)+clamp(want-(m.guardDraw||0),-dt*10,dt*6);
 }
-// A compact, lifted guard. Leave authored attack keys and lowered shafts intact.
+// Hold the preparation grip. Open lanes point forward, closed lanes
+// present a raised guard. Spears lower through miniReady's shaft check.
 function drawGuard(p,spear){
- const f=p.guard;
- if(!f||p.swing||p.pivoting)return;
- const weight=spear?f*(1-p.ready):f;
- miniKey[0]+=(spear?.018:-.016)*weight;
- miniKey[1]+=(spear?.074:.078)*weight;
- miniKey[2]+=(spear?.008:.029)*weight;
- miniKey[3]-=(spear?.115:.34)*weight;
- miniKey[6]+=.038*weight;miniKey[9]+=.040*weight;
+ if(!p.guard||p.swing||p.pivoting)return;
+ const f=p.guard*(spear?1-p.ready:1);
+ const key=spear?spearKeys[0]:swordKeys[1];
+ for(let i=0;i<miniKey.length;i++){
+  let goal=key[i];
+  if(i===1)goal=.29;
+  if(i===3)goal=spear?.22:p.guardLane?1.19:-.21;
+  if(i===6||i===9)goal+=.04;
+  miniKey[i]+=f*(goal-miniKey[i]);
+ }
 }
 function guardGait(p,m,dx,dz,dt,reverse){
- p.side=0;p.guard=m.guardDraw||0;
+ p.side=0;p.guardLane=m.guardLane;p.guard=m.guardDraw||0;
  if(!m.guarding||p.pivoting||p.swing)return;
  const distance=Math.hypot(dx,dz);
  if(dt&&distance>.0001){
