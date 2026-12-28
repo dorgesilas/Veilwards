@@ -1,20 +1,48 @@
- // Widen only the free rear shoulder. Keep the existing forward budget,
- // claims, midpoint, ground and endpoint tests below.
- if(lanes&&rear&&momentumEligible(s)&&s.regimentHalf===0&&
-    !m.contact&&!m.playCue&&!m.started&&!m.finishing&&!m.retracting&&
-    !m.anchored&&!m.spearRank&&Math.abs(lateral)>.24&&front<-.2){
-  const sign=Math.sign(lateral);
-  let width=.64;
-  for(let i=0;i<nearby.length;i++){
-   const point=nearby[i];
-   if(point.clearance===.22)continue; // Allied station reservation
-   const px=point.x-tx,pz=point.z-tz;
-   if((px*uz-pz*ux)*sign>.6&&Math.abs(px*ux+pz*uz)<.5){
-    width=.86;
-    break;
+// The two boots share the body's ground height. Include stride, lateral
+// offset and the local reach of a possible subsequent attack.
+function supportGround(x,z,height){
+ if(isFlatBattlefield())return true;
+ for(let i=0;i<4;i++){
+  const u=x+(i&1?.16:-.16),v=z+(i&2?.16:-.16);
+  if(blocked(Math.round(u),Math.round(v))||terrain(u,v)!==height)return false;
+ }
+ return true;
+}
+
+function freeSupport(s,m){
+ return s.regimentHalf===0&&momentumEligible(s)&&!m.contact&&!m.playCue&&
+  !m.started&&!m.finishing&&!m.retracting&&!m.anchored&&!m.spearRank;
+}
+
+// Try the near shoulder of the fighter already covering this side.
+// A useful opening must shorten the distance to the same opponent.
+function supportOpening(s,m,target,claimed,nearby,ux,uz,lateral,span){
+ const side=Math.sign(lateral);
+ for(let i=0;i<claimed.length;i++){
+  const peer=claimed[i];
+  const across=peer.goalX*uz-peer.goalZ*ux;
+  if(across*side<.2)continue;
+  const forward=peer.goalX*ux+peer.goalZ*uz-.16;
+  const x=forward*ux+(across+side*.31)*uz;
+  const z=forward*uz-(across+side*.31)*ux;
+  const dx=x-m.off.x,dz=z-m.off.z;
+  if(dx*dx+dz*dz>1.2**2||x*x+z*z>1.35**2||forward>=span)return;
+  const tx=target.x-s.x,tz=target.z-s.z;
+  if((tx-x)**2+(tz-z)**2+.06>=(tx-m.goalX)**2+(tz-m.goalZ)**2)return;
+  for(let j=0;j<claimed.length;j++){
+   const p=claimed[j];
+   if((x-p.goalX)**2+(z-p.goalZ)**2<.30**2)return;
+  }
+  const h=terrain(s.x+m.off.x,s.z+m.off.z);
+  for(let j=0;j<=8;j++){
+   const u=m.off.x+dx*j/8,v=m.off.z+dz*j/8;
+   if(!supportGround(s.x+u,s.z+v,h)||!occupationOpen(s,u,v,m.off.x,m.off.z,target,m.profile))return;
+   for(let k=0;k<nearby.length;k++){
+    const p=nearby[k];
+    if((u-p.x)**2+(v-p.z)**2<p.clearance**2)return;
    }
   }
-  const shift=sign*width-lateral;
-  dx=(desired-front)*ux*aggression+shift*uz;
-  dz=(desired-front)*uz*aggression-shift*ux;
+  m.goalX=x;m.goalZ=z;
+  return;
  }
+}
