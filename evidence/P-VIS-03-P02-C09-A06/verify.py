@@ -45,13 +45,18 @@ for line in log[1:]:
   for m in r['members']:
    j=m['id']
    samples=[(q,p) for q in window for p in q['members'] if p['id']==j and p.get('at')==r['at']]
-   reasons.append(str(j)+'='+str(m.get('reason','armed' if samples else 'rank')))
+   reasons.append(str(j)+'='+str(m.get('reason') or ('armed' if samples else 'rank')))
    if samples:armed.append(j)
    active=[(q,p) for q,p in samples if p['started']]
-   if not active:continue
+   if not active:
+    if samples and tag=='CP2':
+     later=next((p.get('reason') for q in window for p in q['members'] if p['id']==j and p.get('reason')),None)
+     reasons[-1]=str(j)+'='+str(later or 'interrupted')
+    continue
    started.append(str(j)+'@'+str(round(active[0][0]['t'],4)))
    assert all(p['enemy']==r['target'] for q,p in active)
-   if active[-1][0]['t']+.040001>=active[-1][1]['end']:ended.append(j)
+   nextTick=next((q for q in window if q['t']>active[-1][0]['t']),None)
+   if nextTick and nextTick['t']>=active[-1][1]['end']:ended.append(j)
    if any(p['visible'][6]>.8 and (role!='lancer' or p['visible'][5]>.95) for q,p in active):strong.append(j)
    distances=[]
    for q,p in active:
