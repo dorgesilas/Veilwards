@@ -17,8 +17,10 @@ def gc_trace():
 
 def pace():
     # Native browser scheduling. Two passes per build, after identical job setup.
+    loop='\n for(let i=0;i<n;i++){'
+    assert bench.count(loop)==1
     timing=bench.replace('function job(', 'async function job(').replace(
-        'for(let i=0;i<n;i++){','''let last;
+        loop,'''let last;
  for(let i=-4;i<n;i++){
   await new Promise(resolve=>requestAnimationFrame(resolve));
   const now=performance.now(),wall=now-last;last=now;''').replace(
