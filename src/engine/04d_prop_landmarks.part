@@ -1592,10 +1592,12 @@ function envBakeTerrainAtlasInscriptions(g, envData, spec, texels, records = nul
 
 
 
-// C05. Overworld cartographic sky-layer lettering (+Y normal, solid bold serif walnut ink,
+// C05/C06. Overworld cartographic sky-layer lettering (+Y normal, solid bold serif walnut ink,
 // zero outline/strokeText, ~150% world glyph dimensions & spacing, ~150% elevation, stronger
 // restrained pan parallax) plus optional Variant B faint projected terrain shadow batch
-// (at most 1 extra shared draw call, reusing the same 640x512 glyph atlas, 0 shadow maps).
+// (at most 1 extra shared draw call, reusing the same 640x512 glyph atlas, 0 shadow maps),
+// plus dev-only Landmark Label Studio live tuning (Arc/S-curve/Wave curves, real bounded
+// shader shadow softness, independent opacities, local XZ offsets, height, yaw, persistence).
 const CAMP_LETTER_INK_COLOR = 0x62452e;
 const CAMP_LETTER_IDLE_ALPHA = 0.62;
 const CAMP_LETTER_OCCUPIED_ALPHA = 0.10;
@@ -1608,6 +1610,36 @@ const CAMP_LETTER_SHADOW_OPACITY = 0.10;
 const CAMP_LETTER_SHADOW_Y_BIAS = 0.045;
 const CAMP_LETTER_SHADOW_SUN_DX = -0.60;
 const CAMP_LETTER_SHADOW_SUN_DZ = 0.667;
+const CAMP_LETTER_STUDIO_STORAGE_KEY = 'veilwards.landmarkLabelStudio.v1';
+const CAMP_LETTER_STUDIO_SCHEMA = 'veilwards-landmark-label-studio/v1';
+const CAMP_LETTER_HEX_RE = /^#[0-9a-f]{6}$/i;
+const CAMP_LETTER_CURVE_PATTERNS = Object.freeze(['arc', 's-curve', 'wave']);
+const CAMP_LETTER_DEFAULT_OCC_SHADOW_RATIO = CAMP_LETTER_OCCUPIED_ALPHA / CAMP_LETTER_IDLE_ALPHA;
+
+const CAMP_LETTER_PRESET_C05_A = Object.freeze({
+ shadowEnabled: false,
+ writingOpacity: 62,
+ occupiedOpacity: 10,
+ shadowOpacity: 10,
+ textColor: '#62452e',
+ shadowColor: '#222c2e',
+ fontSizePct: 100,
+ floatingHeightPct: 100,
+ offsetHorizontal: 0,
+ offsetVertical: 0,
+ textRotationDeg: 0,
+ parallaxPct: 100,
+ shadowOffsetX: 0,
+ shadowOffsetZ: 0,
+ shadowSoftnessPct: 100,
+ curveStrengthPct: 100,
+ curvePattern: 'arc'
+});
+const CAMP_LETTER_PRESET_C05_B = Object.freeze({
+ ...CAMP_LETTER_PRESET_C05_A,
+ shadowEnabled: true
+});
+
 // Authored sky-layer elevations (~150% of C04's 2.50-2.95 cells above local terrain max).
 const CAMP_LETTER_ELEVATIONS = Object.freeze({
  'bh-west-extract': 4.10,
@@ -1646,6 +1678,51 @@ const CAMP_LETTER_SKY_OFFSETS = Object.freeze({
  'fo-departure': Object.freeze([3.31, 3.86])
 });
 
+function isLandmarkLabelStudioEnabled() {
+ return !!(typeof BENCHMARK_BUILD !== 'undefined' && BENCHMARK_BUILD?.landmarkLabelStudio === true);
+}
+
+function sanitizeCampLetterHex(value, fallback) {
+ if (typeof value !== 'string') return fallback;
+ const trimmed = value.trim();
+ const normalized = trimmed.startsWith('#') ? trimmed : ('#' + trimmed);
+ return CAMP_LETTER_HEX_RE.test(normalized) ? normalized.toLowerCase() : fallback;
+}
+
+function sanitizeCampLetterNum(value, min, max, fallback, decimals = 2) {
+ const n = Number(value);
+ if (!Number.isFinite(n)) return fallback;
+ const c = clamp(n, min, max);
+ const p = Math.pow(10, decimals);
+ return Math.round(c * p) / p;
+}
+
+function sanitizeCampLetterSettings(raw, fallbackPreset = null) {
+ const base = fallbackPreset || (resolveDefaultCampLetterVariant() === 'B' ? CAMP_LETTER_PRESET_C05_B : CAMP_LETTER_PRESET_C05_A);
+ const src = (raw && typeof raw === 'object') ? raw : {};
+ const pattern = typeof src.curvePattern === 'string' && CAMP_LETTER_CURVE_PATTERNS.includes(src.curvePattern)
+  ? src.curvePattern : base.curvePattern;
+ return {
+  shadowEnabled: typeof src.shadowEnabled === 'boolean' ? src.shadowEnabled : base.shadowEnabled,
+  writingOpacity: sanitizeCampLetterNum(src.writingOpacity, 0, 100, base.writingOpacity, 0),
+  occupiedOpacity: sanitizeCampLetterNum(src.occupiedOpacity, 0, 100, base.occupiedOpacity, 0),
+  shadowOpacity: sanitizeCampLetterNum(src.shadowOpacity, 0, 100, base.shadowOpacity, 0),
+  textColor: sanitizeCampLetterHex(src.textColor, base.textColor),
+  shadowColor: sanitizeCampLetterHex(src.shadowColor, base.shadowColor),
+  fontSizePct: sanitizeCampLetterNum(src.fontSizePct, 50, 200, base.fontSizePct, 0),
+  floatingHeightPct: sanitizeCampLetterNum(src.floatingHeightPct, 0, 200, base.floatingHeightPct, 0),
+  offsetHorizontal: sanitizeCampLetterNum(src.offsetHorizontal, -3, 3, base.offsetHorizontal, 2),
+  offsetVertical: sanitizeCampLetterNum(src.offsetVertical, -3, 3, base.offsetVertical, 2),
+  textRotationDeg: sanitizeCampLetterNum(src.textRotationDeg, -45, 45, base.textRotationDeg, 0),
+  parallaxPct: sanitizeCampLetterNum(src.parallaxPct, 0, 200, base.parallaxPct, 0),
+  shadowOffsetX: sanitizeCampLetterNum(src.shadowOffsetX, -3, 3, base.shadowOffsetX, 2),
+  shadowOffsetZ: sanitizeCampLetterNum(src.shadowOffsetZ, -3, 3, base.shadowOffsetZ, 2),
+  shadowSoftnessPct: sanitizeCampLetterNum(src.shadowSoftnessPct, 0, 200, base.shadowSoftnessPct, 0),
+  curveStrengthPct: sanitizeCampLetterNum(src.curveStrengthPct, -100, 100, base.curveStrengthPct, 0),
+  curvePattern: pattern
+ };
+}
+
 function resolveDefaultCampLetterVariant() {
  if (typeof window !== 'undefined' && typeof window.location?.search === 'string') {
   try {
@@ -1658,7 +1735,137 @@ function resolveDefaultCampLetterVariant() {
  return 'A';
 }
 
-let activeCampLetterVariant = resolveDefaultCampLetterVariant();
+let campLetterStudioStorageAvailable = true;
+function loadPersistedCampLetterSettings(fallbackPreset) {
+ if (!isLandmarkLabelStudioEnabled()) return { ...fallbackPreset };
+ try {
+  if (typeof window === 'undefined' || !window.localStorage) {
+   campLetterStudioStorageAvailable = false;
+   return { ...fallbackPreset };
+  }
+  const raw = window.localStorage.getItem(CAMP_LETTER_STUDIO_STORAGE_KEY);
+  if (!raw) return { ...fallbackPreset };
+  const parsed = JSON.parse(raw);
+  const data = (parsed && typeof parsed === 'object' && parsed.settings && typeof parsed.settings === 'object')
+   ? parsed.settings : parsed;
+  return sanitizeCampLetterSettings(data, fallbackPreset);
+ } catch {
+  try {
+   if (typeof window !== 'undefined' && window.localStorage) {
+    window.localStorage.setItem('__vw_ls_probe__', '1');
+    window.localStorage.removeItem('__vw_ls_probe__');
+   } else campLetterStudioStorageAvailable = false;
+  } catch { campLetterStudioStorageAvailable = false; }
+  return { ...fallbackPreset };
+ }
+}
+
+function persistCampLetterSettings(settings) {
+ if (!isLandmarkLabelStudioEnabled()) return false;
+ try {
+  if (typeof window === 'undefined' || !window.localStorage) {
+   campLetterStudioStorageAvailable = false;
+   return false;
+  }
+  window.localStorage.setItem(CAMP_LETTER_STUDIO_STORAGE_KEY, JSON.stringify({
+   schema: CAMP_LETTER_STUDIO_SCHEMA,
+   version: 1,
+   settings
+  }));
+  campLetterStudioStorageAvailable = true;
+  return true;
+ } catch {
+  campLetterStudioStorageAvailable = false;
+  return false;
+ }
+}
+
+function clearPersistedCampLetterSettings() {
+ if (!isLandmarkLabelStudioEnabled()) return false;
+ try {
+  if (typeof window !== 'undefined' && window.localStorage) {
+   window.localStorage.removeItem(CAMP_LETTER_STUDIO_STORAGE_KEY);
+   return true;
+  }
+ } catch {}
+ return false;
+}
+
+const _initialCampVariant = resolveDefaultCampLetterVariant();
+let activeCampLetterSettings = loadPersistedCampLetterSettings(
+ _initialCampVariant === 'B' ? CAMP_LETTER_PRESET_C05_B : CAMP_LETTER_PRESET_C05_A
+);
+let activeCampLetterVariant = activeCampLetterSettings.shadowEnabled ? 'B' : 'A';
+const _campLetterStudioListeners = new Set();
+
+function notifyCampLetterSettingsChanged(opts = {}) {
+ activeCampLetterVariant = activeCampLetterSettings.shadowEnabled ? 'B' : 'A';
+ if (opts.persist !== false && isLandmarkLabelStudioEnabled()) {
+  persistCampLetterSettings(activeCampLetterSettings);
+ }
+ if (typeof envPresentation !== 'undefined' && envPresentation?.campLetters?.applySettings) {
+  envPresentation.campLetters.applySettings(activeCampLetterSettings, !!opts.immediate);
+ }
+ for (const fn of _campLetterStudioListeners) {
+  try { fn(activeCampLetterSettings); } catch {}
+ }
+ return { ...activeCampLetterSettings };
+}
+
+function getCampLetterSettings() {
+ return { ...activeCampLetterSettings };
+}
+
+function setCampLetterSettings(patch, opts = {}) {
+ activeCampLetterSettings = sanitizeCampLetterSettings(
+  { ...activeCampLetterSettings, ...(patch && typeof patch === 'object' ? patch : {}) },
+  activeCampLetterSettings
+ );
+ return notifyCampLetterSettingsChanged(opts);
+}
+
+function resetCampLetterPreset(presetName, opts = {}) {
+ const isA = presetName === 'A' || presetName === 'a' || presetName === 'C05-A';
+ activeCampLetterSettings = { ...(isA ? CAMP_LETTER_PRESET_C05_A : CAMP_LETTER_PRESET_C05_B) };
+ return notifyCampLetterSettingsChanged({ immediate: true, ...opts });
+}
+
+function exportCampLetterStudioJson() {
+ return {
+  schema: CAMP_LETTER_STUDIO_SCHEMA,
+  version: 1,
+  candidate: 'PROP-01-P02-C06',
+  buildId: (typeof BENCHMARK_BUILD !== 'undefined' && BENCHMARK_BUILD?.buildId) ? BENCHMARK_BUILD.buildId : 'PROP-01-P02-C06',
+  sourceCommit: (typeof BENCHMARK_BUILD !== 'undefined' && BENCHMARK_BUILD?.commit) ? BENCHMARK_BUILD.commit : null,
+  exportedAt: new Date().toISOString(),
+  scope: 'global-camp-sky-lettering',
+  categories: ['BASE CAMP', 'STAGING CAMP', 'SUPPLY CAMP', 'FORWARD CAMP'],
+  units: {
+   shadowEnabled: 'boolean (false = C05-A hidden batch, true = C05-B terrain shadow batch)',
+   writingOpacity: '% (0-100, idle writing alpha)',
+   occupiedOpacity: '% (0-100, absolute text alpha when occupied)',
+   shadowOpacity: '% (0-100, independent nominal shadow alpha)',
+   textColor: 'hex #rrggbb',
+   shadowColor: 'hex #rrggbb',
+   fontSizePct: '% of C05 world scale (1.54)',
+   floatingHeightPct: '% of authored C05 per-camp elevation above local terrain',
+   offsetHorizontal: 'world tiles along label local baseline (+east/along baseline)',
+   offsetVertical: 'world tiles perpendicular to label local baseline in XZ (+north/up-baseline, distinct from floating height)',
+   textRotationDeg: 'degrees additional fixed world yaw around label center',
+   parallaxPct: '% of C05 pan parallax (gain 0.066, cap 0.68 cells; 0 disables)',
+   shadowOffsetX: 'world tiles additive X offset from projected shadow',
+   shadowOffsetZ: 'world tiles additive Z offset from projected shadow',
+   shadowSoftnessPct: '% of C05 shadow edge softness (bounded 13-tap atlas shader blur)',
+   curveStrengthPct: 'signed % (-100 to +100; 0 flat straight baseline, negative mirrors bend)',
+   curvePattern: 'arc (1 bend) | s-curve (2 alternating bends) | wave (3 alternating bends)'
+  },
+  settings: { ...activeCampLetterSettings },
+  presets: {
+   'C05-A': { ...CAMP_LETTER_PRESET_C05_A },
+   'C05-B': { ...CAMP_LETTER_PRESET_C05_B }
+  }
+ };
+}
 
 function getCampLetterVariant() {
  return activeCampLetterVariant;
@@ -1667,20 +1874,120 @@ function getCampLetterVariant() {
 function setCampLetterVariant(variant) {
  const next = (variant === 'B' || variant === 'b') ? 'B' : 'A';
  activeCampLetterVariant = next;
+ activeCampLetterSettings = { ...activeCampLetterSettings, shadowEnabled: next === 'B' };
  if (typeof envPresentation !== 'undefined' && envPresentation?.campLetters?.setVariant) {
   envPresentation.campLetters.setVariant(next);
+ }
+ for (const fn of _campLetterStudioListeners) {
+  try { fn(activeCampLetterSettings); } catch {}
  }
  return activeCampLetterVariant;
 }
 
-function campLetterParallaxOffset(anchorX, anchorZ, camX, camZ) {
+function campLetterShadowBlurTexels(softnessPct) {
+ const s = clamp(Number.isFinite(softnessPct) ? softnessPct : 100, 0, 200) / 100;
+ if (s <= 0.001) return 0;
+ return s <= 1 ? (1.6 * s) : (1.6 + 4.9 * Math.pow(s - 1, 1.12));
+}
+
+function campLetterParallaxParams(settings) {
+ const pct = clamp(Number.isFinite(settings?.parallaxPct) ? settings.parallaxPct : 100, 0, 200) / 100;
+ return {
+  gain: CAMP_LETTER_PARALLAX_GAIN * pct,
+  cap: CAMP_LETTER_PARALLAX_CAP * pct
+ };
+}
+
+function campLetterParallaxOffset(anchorX, anchorZ, camX, camZ, settingsOverride = null) {
  if (!Number.isFinite(camX) || !Number.isFinite(camZ)) return [0, 0];
+ const { gain, cap } = campLetterParallaxParams(settingsOverride || activeCampLetterSettings);
  const dx = camX - anchorX, dz = camZ - anchorZ;
  const dist = Math.hypot(dx, dz);
- if (!(dist > 1e-4) || !(CAMP_LETTER_PARALLAX_GAIN > 0) || !(CAMP_LETTER_PARALLAX_CAP > 1e-4)) return [0, 0];
- const e2 = Math.exp((-2 * CAMP_LETTER_PARALLAX_GAIN * dist) / CAMP_LETTER_PARALLAX_CAP);
- const shift = CAMP_LETTER_PARALLAX_CAP * (1 - e2) / (1 + e2);
+ if (!(dist > 1e-4) || !(gain > 0) || !(cap > 1e-4)) return [0, 0];
+ const e2 = Math.exp((-2 * gain * dist) / cap);
+ const shift = cap * (1 - e2) / (1 + e2);
  return [-(dx / dist) * shift, -(dz / dist) * shift];
+}
+
+// Compute safe shadow alpha from smooth per-label occupancy blend factor (0 idle .. 1 occupied).
+// At C05 reset (writing=62%, occupied=10%, shadow=10%), matches (alpha / 0.62) * 0.10 exactly.
+// When writingOpacity is 0%, keeps shadow visible when idle and still smoothly fades under units.
+function campLetterShadowAlphaForOcc(occFactor, settings) {
+ const idleA = clamp((settings?.writingOpacity ?? 62) / 100, 0, 1);
+ const occA = clamp((settings?.occupiedOpacity ?? 10) / 100, 0, 1);
+ const shNominal = clamp((settings?.shadowOpacity ?? 10) / 100, 0, 1);
+ const occRatio = idleA > 0.01 ? clamp(occA / idleA, 0, 1) : CAMP_LETTER_DEFAULT_OCC_SHADOW_RATIO;
+ const fadeFactor = 1 + (occRatio - 1) * clamp(occFactor, 0, 1);
+ return shNominal * fadeFactor;
+}
+
+// Build smooth arc-length curve table for Arc (1 bend), S-curve (2 bends), or Wave (3 bends).
+// At pattern='arc', strength=+100%, preserves authored C05 quadratic Bezier bit-for-bit.
+// Signed strength scales perpendicular displacement only; 0 = straight chord; negative mirrors.
+function campLetterBuildCurveTable(scaledBezier, pattern = 'arc', strengthPct = 100, steps = 72) {
+ const [p0, p1, p2] = scaledBezier;
+ const cx = p2[0] - p0[0], cz = p2[1] - p0[1];
+ const L = Math.max(1e-4, Math.hypot(cx, cz));
+ const ux = cx / L, uz = cz / L;
+ const nx = -uz, nz = ux;
+ const mx = (p0[0] + p2[0]) * 0.5, mz = (p0[1] + p2[1]) * 0.5;
+ const dx = p1[0] - mx, dz = p1[1] - mz;
+ const dAlong = dx * ux + dz * uz;
+ const dPerp = dx * nx + dz * nz;
+ const authoredSag = 0.5 * dPerp;
+ const sgn = dPerp >= 0 ? 1 : -1;
+ const k = clamp(Number.isFinite(strengthPct) ? strengthPct : 100, -100, 100) / 100;
+ const mode = CAMP_LETTER_CURVE_PATTERNS.includes(pattern) ? pattern : 'arc';
+ // Normalized amplitudes ensure near-straight authored paths still produce clear, smooth, non-crowding S/Wave curves.
+ const ampS = clamp(Math.max(Math.abs(authoredSag) * 1.15, 0.085 * L), 0.080 * L, 0.125 * L);
+ const ampW = clamp(Math.max(Math.abs(authoredSag) * 0.95, 0.068 * L), 0.065 * L, 0.090 * L);
+ const pts = [];
+ let total = 0;
+ for (let i = 0; i <= steps; i++) {
+  const t = i / steps;
+  let along, perp, dAlongDt, dPerpDt;
+  if (mode === 's-curve') {
+   const w = 2 * Math.PI;
+   along = t * L;
+   dAlongDt = L;
+   perp = k * sgn * ampS * Math.sin(w * t);
+   dPerpDt = k * sgn * ampS * w * Math.cos(w * t);
+  } else if (mode === 'wave') {
+   const w = 3 * Math.PI;
+   along = t * L;
+   dAlongDt = L;
+   perp = k * sgn * ampW * Math.sin(w * t);
+   dPerpDt = k * sgn * ampW * w * Math.cos(w * t);
+  } else {
+   const w2 = 2 * t * (1 - t);
+   const dw2 = 2 * (1 - 2 * t);
+   along = t * L + w2 * dAlong;
+   dAlongDt = L + dw2 * dAlong;
+   perp = k * w2 * dPerp;
+   dPerpDt = k * dw2 * dPerp;
+  }
+  const x = p0[0] + along * ux + perp * nx;
+  const z = p0[1] + along * uz + perp * nz;
+  const txRaw = dAlongDt * ux + dPerpDt * nx;
+  const tzRaw = dAlongDt * uz + dPerpDt * nz;
+  const tLen = Math.hypot(txRaw, tzRaw) || 1;
+  if (i > 0) total += Math.hypot(x - pts[i - 1].x, z - pts[i - 1].z);
+  pts.push({ t, s: total, x, z, tx: txRaw / tLen, tz: tzRaw / tLen });
+ }
+ return { pts, length: total, chordLength: L, ux, uz, nx, nz };
+}
+
+function campLetterSampleCurveExt(table, s) {
+ const pts = table.pts;
+ if (s < 0) {
+  const p = pts[0];
+  return { x: p.x + s * p.tx, z: p.z + s * p.tz, tx: p.tx, tz: p.tz, angle: Math.atan2(p.tz, p.tx) };
+ }
+ if (s > table.length) {
+  const p = pts[pts.length - 1], ex = s - table.length;
+  return { x: p.x + ex * p.tx, z: p.z + ex * p.tz, tx: p.tx, tz: p.tz, angle: Math.atan2(p.tz, p.tx) };
+ }
+ return envAtlasSampleTable(table, s);
 }
 
 function campLetterOccupied(label, squads, enemies) {
@@ -1696,7 +2003,7 @@ function campLetterOccupied(label, squads, enemies) {
    Math.abs(dz * label.tx - dx * label.tz) <= halfH + pad;
  };
  // Live elevated labels reconcile occupancy against the visually rendered projected footprint
- // (including parallax) and logical camp anchor, avoiding false fades at the offset 3D sky plane.
+ // (including parallax and user offsets) and logical camp anchor, avoiding false fades at the offset 3D sky plane.
  const inside = unit => hasVis
   ? (inBox(unit, label.visX, label.visZ) || (hasCampAnchor && inBox(unit, label.campX, label.campZ)))
   : (inBox(unit, label.x, label.z) || (shifted && inBox(unit, label.x + ox, label.z + oz)));
@@ -1716,60 +2023,47 @@ function envBuildCampLetters(envData, root) {
  ctx.textAlign = 'center';
  ctx.textBaseline = 'middle';
  const glyphs = new Map();
- const positions = [], anchors = [], colors = [], uv = [], indices = [], labels = [];
- const shadowPositions = [], shadowColors = [], shadowUv = [], shadowIndices = [];
  const rises = envData.rises || [];
  const defaultRayDx = 16 / 17, defaultRayDz = 20 / 17;
- const initialVariant = activeCampLetterVariant;
+
+ const safeTerrainY = (x, z) => {
+  if (!Number.isFinite(x) || !Number.isFinite(z)) return 0;
+  return envSurfaceHeight(x, z, rises);
+ };
+
+ // Precompute immutable per-camp authored geometry metadata and build the single shared 640x512 glyph atlas once.
+ const campMeta = [];
+ const uv = [], shadowUv = [], shadowCellUv = [], indices = [], shadowIndices = [];
+ let totalVerts = 0;
  for (const camp of camps) {
-  // Base curve preserves C03 Beachhead adjustments without changing the archived C02 bake.
   const baseCurve = camp.targetId === 'bh-west-extract' ? [[8.65,13.25],[10.30,12.94],[11.8,12.10]]
    : camp.targetId === 'bh-med' ? [[7.60,7.75],[9.34,8.20],[11.12,8.14]] : camp.curve;
-  const off = CAMP_LETTER_SKY_OFFSETS[camp.targetId];
-  const shiftedCurve = off ? baseCurve.map(([cx, cz]) => [cx + off[0], cz + off[1]]) : baseCurve;
-  // Scale world curve span around its midpoint (~150% world glyph size & spacing) while preserving curve bend.
-  const rawPath = envAtlasBezierTable(shiftedCurve);
+  const skyOff = CAMP_LETTER_SKY_OFFSETS[camp.targetId] || [0, 0];
+  const baseElevation = CAMP_LETTER_ELEVATIONS[camp.targetId] ?? (camp.semanticRole === 'supply-camp' ? 3.85 : 4.10);
+  // Authored C05 curve (at height=100%, fontSize=100%, arc/+100%) defines canonical text width & local basis.
+  const c05Shifted = baseCurve.map(([cx, cz]) => [cx + skyOff[0], cz + skyOff[1]]);
+  const rawPath = envAtlasBezierTable(c05Shifted);
   const rawMid = envAtlasSampleTable(rawPath, rawPath.length / 2);
-  const curve = shiftedCurve.map(([cx, cz]) => [
+  const c05Scaled = c05Shifted.map(([cx, cz]) => [
    rawMid.x + (cx - rawMid.x) * CAMP_LETTER_WORLD_SCALE,
    rawMid.z + (cz - rawMid.z) * CAMP_LETTER_WORLD_SCALE
   ]);
-  const path = envAtlasBezierTable(curve);
+  const c05Path = envAtlasBezierTable(c05Scaled);
+  const c05Center = envAtlasSampleTable(c05Path, c05Path.length * 0.5);
+  const logicalCampX = c05Center.x - baseElevation * defaultRayDx;
+  const logicalCampZ = c05Center.z - baseElevation * defaultRayDz;
+  const c05ChordX = c05Scaled[2][0] - c05Scaled[0][0];
+  const c05ChordZ = c05Scaled[2][1] - c05Scaled[0][1];
+  const c05ChordLen = Math.max(1e-4, Math.hypot(c05ChordX, c05ChordZ));
+  const localUx = c05ChordX / c05ChordLen, localUz = c05ChordZ / c05ChordLen;
+  // +offsetVertical points visually up/north-perpendicular to baseline in XZ (distinct from elevation).
+  const localUpX = localUz, localUpZ = -localUx;
+
   const chars = [...camp.text];
   const charWidths = chars.map(ch => Math.max(12, ctx.measureText(ch).width));
   const totalTextW = charWidths.reduce((a, b) => a + b, 0) + CAMP_LETTER_TRACKING_PX * Math.max(0, chars.length - 1);
-  const scale = path.length / Math.max(1, totalTextW);
-  const elevation = CAMP_LETTER_ELEVATIONS[camp.targetId] ?? (camp.semanticRole === 'supply-camp' ? 3.85 : 4.10);
-  const center = envAtlasSampleTable(path, path.length / 2);
-  const p0 = curve[0], p2 = curve[curve.length - 1];
-  const groundY = Math.max(
-   envSurfaceHeight(center.x, center.z, rises),
-   envSurfaceHeight(p0[0], p0[1], rises),
-   envSurfaceHeight(p2[0], p2[1], rises)
-  );
-  const y = groundY + elevation;
-  const anchorW = world(center.x, y, center.z);
-  const glyphWorldSize = 124 * scale;
-  // Variant B terrain shadow offset along directional sun ray from camp's default-view ground projection.
-  const shadowDrop = elevation * 0.28;
-  const shadowShiftX = -elevation * defaultRayDx + CAMP_LETTER_SHADOW_SUN_DX * shadowDrop;
-  const shadowShiftZ = -elevation * defaultRayDz + CAMP_LETTER_SHADOW_SUN_DZ * shadowDrop;
-  const label = {
-   targetId: camp.targetId, text: camp.text, ...center,
-   campX: center.x - elevation * defaultRayDx,
-   campZ: center.z - elevation * defaultRayDz,
-   groundY, elevation, y, anchorX: anchorW[0], anchorZ: anchorW[2],
-   parallaxX: 0, parallaxZ: 0,
-   visX: center.x - elevation * defaultRayDx,
-   visZ: center.z - elevation * defaultRayDz,
-   glyphWorldSize: +glyphWorldSize.toFixed(4),
-   halfLength: path.length / 2,
-   halfHeight: Math.max(0.62, glyphWorldSize * 0.52 + 0.24),
-   hysteresis: 0.28,
-   start: positions.length / 3,
-   occupied: false, alpha: CAMP_LETTER_IDLE_ALPHA
-  };
-  labels.push(label);
+  const glyphEntries = [];
+  const start = totalVerts;
   let cursor = 0;
   for (let i = 0; i < chars.length; i++) {
    const ch = chars[i];
@@ -1784,54 +2078,81 @@ function envBuildCampLetters(envData, root) {
     glyphs.set(ch, { u, v });
    }
    const { u, v } = glyphs.get(ch);
-   const p = envAtlasSampleTable(path, advance * scale);
-   const base = positions.length / 3;
-   const sBase = shadowPositions.length / 3;
+   const cellUMin = (u * 128 + 1) / canvas.width;
+   const cellUMax = (u * 128 + 127) / canvas.width;
+   const cellVMin = 1 - (v * 128 + 127) / canvas.height;
+   const cellVMax = 1 - (v * 128 + 1) / canvas.height;
+   const base = totalVerts;
    for (const [a, b] of [[0, 0], [1, 0], [1, 1], [0, 1]]) {
-    const along = (a - .5) * glyphWorldSize, down = (b - .5) * glyphWorldSize;
-    // Pure horizontal world-space XZ glyph surface with normal strictly toward +Y.
-    positions.push(...world(p.x + along * p.tx - down * p.tz, y, p.z + along * p.tz + down * p.tx));
-    anchors.push(anchorW[0], anchorW[2]);
-    colors.push(1, 1, 1, label.alpha);
     const uCoord = (u * 128 + 2 + a * 124) / canvas.width;
     const vCoord = 1 - (v * 128 + 2 + b * 124) / canvas.height;
     uv.push(uCoord, vCoord);
-
-    // Variant B faint terrain-projected shadow quad (softened 1.05x penumbra, terrain-conforming, zero parallax).
-    const sx = p.x + shadowShiftX + along * 1.05 * p.tx - down * 1.05 * p.tz;
-    const sz = p.z + shadowShiftZ + along * 1.05 * p.tz + down * 1.05 * p.tx;
-    const sy = envSurfaceHeight(sx, sz, rises) + CAMP_LETTER_SHADOW_Y_BIAS;
-    shadowPositions.push(...world(sx, sy, sz));
-    shadowColors.push(1, 1, 1, CAMP_LETTER_SHADOW_OPACITY);
     shadowUv.push(uCoord, vCoord);
+    shadowCellUv.push(cellUMin, cellVMin, cellUMax, cellVMax);
    }
    indices.push(base, base + 2, base + 1, base, base + 3, base + 2);
-   shadowIndices.push(sBase, sBase + 2, sBase + 1, sBase, sBase + 3, sBase + 2);
+   shadowIndices.push(base, base + 2, base + 1, base, base + 3, base + 2);
+   glyphEntries.push({ advance, vertBase: base });
+   totalVerts += 4;
   }
-  label.end = positions.length / 3;
+  campMeta.push({
+   camp, baseCurve, skyOff, baseElevation,
+   logicalCampX, logicalCampZ,
+   c05PathLength: c05Path.length,
+   totalTextW, localUx, localUz, localUpX, localUpZ,
+   glyphEntries, start, end: totalVerts
+  });
  }
+
+ const labels = campMeta.map(m => ({
+  targetId: m.camp.targetId, text: m.camp.text,
+  x: 0, z: 0, tx: m.localUx, tz: m.localUz, angle: 0,
+  campX: m.logicalCampX, campZ: m.logicalCampZ, groundY: 0, elevation: m.baseElevation, y: 0,
+  anchorX: 0, anchorZ: 0, parallaxX: 0, parallaxZ: 0,
+  visX: 0, visZ: 0, glyphWorldSize: 0, halfLength: 1, halfHeight: 0.62,
+  hysteresis: 0.28, start: m.start, end: m.end,
+  occupied: false, occFactor: 0, alpha: clamp(activeCampLetterSettings.writingOpacity / 100, 0, 1)
+ }));
+
+ const posAttr = new THREE.Float32BufferAttribute(new Float32Array(totalVerts * 3), 3).setUsage(THREE.DynamicDrawUsage);
+ const anchorAttr = new THREE.Float32BufferAttribute(new Float32Array(totalVerts * 2), 2).setUsage(THREE.DynamicDrawUsage);
+ const colorAttr = new THREE.Float32BufferAttribute(new Float32Array(totalVerts * 4), 4).setUsage(THREE.DynamicDrawUsage);
+ const shadowPosAttr = new THREE.Float32BufferAttribute(new Float32Array(totalVerts * 3), 3).setUsage(THREE.DynamicDrawUsage);
+ const shadowColorAttr = new THREE.Float32BufferAttribute(new Float32Array(totalVerts * 4), 4).setUsage(THREE.DynamicDrawUsage);
+ const posArr = posAttr.array;
+ const anchorArr = anchorAttr.array;
+ const colorArr = colorAttr.array;
+ const shadowPosArr = shadowPosAttr.array;
+ const shadowColorArr = shadowColorAttr.array;
+
+ let currentSettings = sanitizeCampLetterSettings(activeCampLetterSettings);
+ let variant = currentSettings.shadowEnabled ? 'B' : 'A';
+ let geomUpdates = 0;
+ let pendingGeomRebuild = false;
+
  const map = new THREE.CanvasTexture(canvas);
  const geo = new THREE.BufferGeometry();
- const color = new THREE.Float32BufferAttribute(colors, 4).setUsage(THREE.DynamicDrawUsage);
- geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
- geo.setAttribute('campAnchor', new THREE.Float32BufferAttribute(anchors, 2));
+ geo.setAttribute('position', posAttr);
+ geo.setAttribute('campAnchor', anchorAttr);
  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
- geo.setAttribute('color', color);
+ geo.setAttribute('color', colorAttr);
  geo.setIndex(indices);
+
  const camUniform = typeof THREE.Vector2 === 'function'
   ? new THREE.Vector2(0, 0)
   : { x: 0, y: 0, set(x, y) { this.x = x; this.y = y; } };
+ const initialParallax = campLetterParallaxParams(currentSettings);
  const uniforms = {
   campCamRig: { value: camUniform },
-  campParallaxGain: { value: CAMP_LETTER_PARALLAX_GAIN },
-  campParallaxCap: { value: CAMP_LETTER_PARALLAX_CAP }
+  campParallaxGain: { value: initialParallax.gain },
+  campParallaxCap: { value: initialParallax.cap }
  };
  const mat = new THREE.MeshBasicMaterial({
-  map, color: CAMP_LETTER_INK_COLOR, vertexColors: true, transparent: true,
+  map, color: parseInt(currentSettings.textColor.slice(1), 16), vertexColors: true, transparent: true,
   depthTest: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false
  });
  mat.forceSinglePass = true;
- mat.customProgramCacheKey = () => 'env-camp-letters-c05';
+ mat.customProgramCacheKey = () => 'env-camp-letters-c06';
  mat.onBeforeCompile = shader => {
   Object.assign(shader.uniforms, uniforms);
   shader.vertexShader = shader.vertexShader
@@ -1849,24 +2170,70 @@ if (campDist > 1e-4 && campParallaxGain > 0.0 && campParallaxCap > 1e-4) {
  transformed.xz -= (campDelta / campDist) * campShift;
 }`);
  };
+
  // Variant B shared terrain shadow batch: reuses the exact same 640x512 glyph atlas (0 extra textures).
- // Hidden in Variant A (0 extra draw calls); at most 1 shared draw call in Variant B.
+ // Real bounded 13-tap Gaussian edge blur in fragment shader clamped per-glyph cell (no neighbor bleed).
  const shadowGeo = new THREE.BufferGeometry();
- const shadowColor = new THREE.Float32BufferAttribute(shadowColors, 4).setUsage(THREE.DynamicDrawUsage);
- shadowGeo.setAttribute('position', new THREE.Float32BufferAttribute(shadowPositions, 3));
+ shadowGeo.setAttribute('position', shadowPosAttr);
  shadowGeo.setAttribute('uv', new THREE.Float32BufferAttribute(shadowUv, 2));
- shadowGeo.setAttribute('color', shadowColor);
+ shadowGeo.setAttribute('shadowCellUv', new THREE.Float32BufferAttribute(shadowCellUv, 4));
+ shadowGeo.setAttribute('color', shadowColorAttr);
  shadowGeo.setIndex(shadowIndices);
+ const shadowUniforms = {
+  campShadowBlurPx: { value: campLetterShadowBlurTexels(currentSettings.shadowSoftnessPct) },
+  campShadowTexel: { value: typeof THREE.Vector2 === 'function' ? new THREE.Vector2(1 / canvas.width, 1 / canvas.height) : { x: 1 / canvas.width, y: 1 / canvas.height } }
+ };
  const shadowMat = new THREE.MeshBasicMaterial({
-  map, color: CAMP_LETTER_SHADOW_COLOR, vertexColors: true, transparent: true,
+  map, color: parseInt(currentSettings.shadowColor.slice(1), 16), vertexColors: true, transparent: true,
   depthTest: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false,
   polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2
  });
  shadowMat.forceSinglePass = true;
+ shadowMat.customProgramCacheKey = () => 'env-camp-letters-shadow-c06';
+ shadowMat.onBeforeCompile = shader => {
+  Object.assign(shader.uniforms, shadowUniforms);
+  shader.vertexShader = shader.vertexShader
+   .replace('#include <common>', `#include <common>
+attribute vec4 shadowCellUv;
+varying vec4 vShadowCellUv;`)
+   .replace('#include <begin_vertex>', `#include <begin_vertex>
+vShadowCellUv = shadowCellUv;`);
+  shader.fragmentShader = shader.fragmentShader
+   .replace('#include <common>', `#include <common>
+uniform float campShadowBlurPx;
+uniform vec2 campShadowTexel;
+varying vec4 vShadowCellUv;`)
+   .replace('#include <map_fragment>', `#ifdef USE_MAP
+ if (campShadowBlurPx > 0.01) {
+  vec2 uv0 = clamp(vMapUv, vShadowCellUv.xy, vShadowCellUv.zw);
+  vec2 r1 = campShadowTexel * (campShadowBlurPx * 0.5);
+  vec2 r2 = campShadowTexel * campShadowBlurPx;
+  float a = texture2D(map, uv0).a * 0.16;
+  a += texture2D(map, clamp(uv0 + vec2( r1.x, 0.0), vShadowCellUv.xy, vShadowCellUv.zw)).a * 0.09;
+  a += texture2D(map, clamp(uv0 + vec2(-r1.x, 0.0), vShadowCellUv.xy, vShadowCellUv.zw)).a * 0.09;
+  a += texture2D(map, clamp(uv0 + vec2(0.0,  r1.y), vShadowCellUv.xy, vShadowCellUv.zw)).a * 0.09;
+  a += texture2D(map, clamp(uv0 + vec2(0.0, -r1.y), vShadowCellUv.xy, vShadowCellUv.zw)).a * 0.09;
+  a += texture2D(map, clamp(uv0 + vec2( r2.x, 0.0), vShadowCellUv.xy, vShadowCellUv.zw)).a * 0.06;
+  a += texture2D(map, clamp(uv0 + vec2(-r2.x, 0.0), vShadowCellUv.xy, vShadowCellUv.zw)).a * 0.06;
+  a += texture2D(map, clamp(uv0 + vec2(0.0,  r2.y), vShadowCellUv.xy, vShadowCellUv.zw)).a * 0.06;
+  a += texture2D(map, clamp(uv0 + vec2(0.0, -r2.y), vShadowCellUv.xy, vShadowCellUv.zw)).a * 0.06;
+  vec2 d2 = r2 * 0.70710678;
+  a += texture2D(map, clamp(uv0 + vec2( d2.x,  d2.y), vShadowCellUv.xy, vShadowCellUv.zw)).a * 0.06;
+  a += texture2D(map, clamp(uv0 + vec2(-d2.x,  d2.y), vShadowCellUv.xy, vShadowCellUv.zw)).a * 0.06;
+  a += texture2D(map, clamp(uv0 + vec2( d2.x, -d2.y), vShadowCellUv.xy, vShadowCellUv.zw)).a * 0.06;
+  a += texture2D(map, clamp(uv0 + vec2(-d2.x, -d2.y), vShadowCellUv.xy, vShadowCellUv.zw)).a * 0.06;
+  diffuseColor *= vec4(1.0, 1.0, 1.0, a);
+ } else {
+  vec4 sampledDiffuseColor = texture2D(map, vMapUv);
+  diffuseColor *= sampledDiffuseColor;
+ }
+#endif`);
+ };
+
  const shadowMesh = new THREE.Mesh(shadowGeo, shadowMat);
  shadowMesh.raycast = () => {};
  shadowMesh.renderOrder = 2;
- shadowMesh.visible = initialVariant === 'B';
+ shadowMesh.visible = variant === 'B';
  root.add(shadowMesh);
 
  const mesh = new THREE.Mesh(geo, mat);
@@ -1874,19 +2241,214 @@ if (campDist > 1e-4 && campParallaxGain > 0.0 && campParallaxCap > 1e-4) {
  mesh.renderOrder = 6;
  root.add(mesh);
 
- let variant = initialVariant;
+ function writeAllColors() {
+  const idleA = clamp(currentSettings.writingOpacity / 100, 0, 1);
+  const occA = clamp(currentSettings.occupiedOpacity / 100, 0, 1);
+  for (const label of labels) {
+   label.alpha = idleA + (occA - idleA) * label.occFactor;
+   const shAlpha = campLetterShadowAlphaForOcc(label.occFactor, currentSettings);
+   for (let i = label.start; i < label.end; i++) {
+    colorArr[i * 4] = 1;
+    colorArr[i * 4 + 1] = 1;
+    colorArr[i * 4 + 2] = 1;
+    colorArr[i * 4 + 3] = label.alpha;
+    shadowColorArr[i * 4] = 1;
+    shadowColorArr[i * 4 + 1] = 1;
+    shadowColorArr[i * 4 + 2] = 1;
+    shadowColorArr[i * 4 + 3] = shAlpha;
+   }
+  }
+  colorAttr.needsUpdate = true;
+  shadowColorAttr.needsUpdate = true;
+ }
+
+ function rebuildGeometryInPlace() {
+  const s = currentSettings;
+  const fontMult = clamp(s.fontSizePct / 100, 0.5, 2.0);
+  const heightMult = clamp(s.floatingHeightPct / 100, 0, 2.0);
+  const rotRad = (s.textRotationDeg * Math.PI) / 180;
+  const cosR = Math.cos(rotRad), sinR = Math.sin(rotRad);
+  const offH = s.offsetHorizontal, offV = s.offsetVertical;
+  const shOffX = s.shadowOffsetX, shOffZ = s.shadowOffsetZ;
+  const isDefaultArc = s.curvePattern === 'arc' && s.curveStrengthPct === 100;
+
+  for (let idx = 0; idx < campMeta.length; idx++) {
+   const m = campMeta[idx];
+   const label = labels[idx];
+   // Sky offset scales with floatingHeightPct so height=100% is exact C05 and height=0% sits cleanly at camp ground.
+   const skyOffX = m.skyOff[0] * heightMult;
+   const skyOffZ = m.skyOff[1] * heightMult;
+   const userOffX = offH * m.localUx + offV * m.localUpX;
+   const userOffZ = offH * m.localUz + offV * m.localUpZ;
+   const shiftedCurve = m.baseCurve.map(([cx, cz]) => [
+    cx + skyOffX + userOffX,
+    cz + skyOffZ + userOffZ
+   ]);
+   const rawPath = envAtlasBezierTable(shiftedCurve);
+   const rawMid = envAtlasSampleTable(rawPath, rawPath.length / 2);
+   const worldCurveScale = CAMP_LETTER_WORLD_SCALE * fontMult;
+   const scaledCurve = shiftedCurve.map(([cx, cz]) => {
+    const dx = (cx - rawMid.x) * worldCurveScale;
+    const dz = (cz - rawMid.z) * worldCurveScale;
+    return [
+     rawMid.x + dx * cosR - dz * sinR,
+     rawMid.z + dx * sinR + dz * cosR
+    ];
+   });
+   const path = isDefaultArc
+    ? envAtlasBezierTable(scaledCurve)
+    : campLetterBuildCurveTable(scaledCurve, s.curvePattern, s.curveStrengthPct, 72);
+   // Preserve consistent glyph scale independent of curve bend so curvature does not stretch/squish glyphs.
+   const scale = (m.c05PathLength * fontMult) / Math.max(1, m.totalTextW);
+   const renderedSpan = m.totalTextW * scale;
+   const startS = (path.length - renderedSpan) * 0.5;
+   const rawElevation = m.baseElevation * heightMult;
+   const elevation = Math.max(0.06, rawElevation);
+   const center = envAtlasSampleTable(path, path.length * 0.5);
+   const p0 = path.pts[0], pEnd = path.pts[path.pts.length - 1];
+   const groundY = Math.max(
+    safeTerrainY(center.x, center.z),
+    safeTerrainY(p0.x, p0.z),
+    safeTerrainY(pEnd.x, pEnd.z)
+   );
+   const y = groundY + elevation;
+   const anchorW = world(center.x, y, center.z);
+   const glyphWorldSize = 124 * scale;
+
+   // Shadow aligns beneath visually projected label + sun throw (scaled by rawElevation) + additive shadow X/Z.
+   // At height=100% and shadowOffset=0, matches C05-B identically; at height=0%, sits right under the grounded label.
+   const shadowDrop = rawElevation * 0.28;
+   const shadowShiftX = -rawElevation * defaultRayDx + CAMP_LETTER_SHADOW_SUN_DX * shadowDrop + shOffX;
+   const shadowShiftZ = -rawElevation * defaultRayDz + CAMP_LETTER_SHADOW_SUN_DZ * shadowDrop + shOffZ;
+
+   // Measure perpendicular curve excursion so occupancy box covers S-curve/Wave lobes cleanly.
+   let maxCurvePerp = 0;
+   const chUx = pEnd.x - p0.x, chUz = pEnd.z - p0.z;
+   const chLen = Math.max(1e-4, Math.hypot(chUx, chUz));
+   const chNx = -chUz / chLen, chNz = chUx / chLen;
+   for (let pi = 0; pi < path.pts.length; pi += 4) {
+    const pt = path.pts[pi];
+    const perpD = Math.abs((pt.x - center.x) * chNx + (pt.z - center.z) * chNz);
+    if (perpD > maxCurvePerp) maxCurvePerp = perpD;
+   }
+
+   label.x = center.x;
+   label.z = center.z;
+   label.tx = chUx / chLen;
+   label.tz = chUz / chLen;
+   label.angle = center.angle;
+   label.campX = m.logicalCampX;
+   label.campZ = m.logicalCampZ;
+   label.groundY = groundY;
+   label.elevation = elevation;
+   label.y = y;
+   label.anchorX = anchorW[0];
+   label.anchorZ = anchorW[2];
+   label.visX = center.x + label.parallaxX - elevation * defaultRayDx;
+   label.visZ = center.z + label.parallaxZ - elevation * defaultRayDz;
+   label.glyphWorldSize = +glyphWorldSize.toFixed(4);
+   label.halfLength = Math.max(renderedSpan, chLen) * 0.5;
+   label.halfHeight = Math.max(0.62, glyphWorldSize * 0.52 + 0.24 + maxCurvePerp * 0.5);
+
+   const corners = [[0, 0], [1, 0], [1, 1], [0, 1]];
+   for (const g of m.glyphEntries) {
+    const p = campLetterSampleCurveExt(path, startS + g.advance * scale);
+    for (let ci = 0; ci < 4; ci++) {
+     const [a, b] = corners[ci];
+     const vi = g.vertBase + ci;
+     const along = (a - 0.5) * glyphWorldSize;
+     const down = (b - 0.5) * glyphWorldSize;
+     // Pure horizontal world-space XZ glyph surface with normal strictly toward +Y.
+     const wx = p.x + along * p.tx - down * p.tz;
+     const wz = p.z + along * p.tz + down * p.tx;
+     const wPos = world(wx, y, wz);
+     posArr[vi * 3] = wPos[0];
+     posArr[vi * 3 + 1] = wPos[1];
+     posArr[vi * 3 + 2] = wPos[2];
+     anchorArr[vi * 2] = anchorW[0];
+     anchorArr[vi * 2 + 1] = anchorW[2];
+
+     // Terrain-conforming shadow quad (exact same glyph curve/scale/yaw, zero parallax).
+     const sx = p.x + shadowShiftX + along * 1.05 * p.tx - down * 1.05 * p.tz;
+     const sz = p.z + shadowShiftZ + along * 1.05 * p.tz + down * 1.05 * p.tx;
+     const sy = safeTerrainY(sx, sz) + CAMP_LETTER_SHADOW_Y_BIAS;
+     const sPos = world(sx, sy, sz);
+     shadowPosArr[vi * 3] = sPos[0];
+     shadowPosArr[vi * 3 + 1] = sPos[1];
+     shadowPosArr[vi * 3 + 2] = sPos[2];
+    }
+   }
+  }
+  posAttr.needsUpdate = true;
+  anchorAttr.needsUpdate = true;
+  shadowPosAttr.needsUpdate = true;
+  geo.computeBoundingSphere?.();
+  shadowGeo.computeBoundingSphere?.();
+  geomUpdates++;
+  pendingGeomRebuild = false;
+ }
+
+ function applySettings(nextRaw, immediate = false) {
+  const prev = currentSettings;
+  const next = sanitizeCampLetterSettings(nextRaw, prev);
+  const geomDirty =
+   next.fontSizePct !== prev.fontSizePct ||
+   next.floatingHeightPct !== prev.floatingHeightPct ||
+   next.offsetHorizontal !== prev.offsetHorizontal ||
+   next.offsetVertical !== prev.offsetVertical ||
+   next.textRotationDeg !== prev.textRotationDeg ||
+   next.shadowOffsetX !== prev.shadowOffsetX ||
+   next.shadowOffsetZ !== prev.shadowOffsetZ ||
+   next.curveStrengthPct !== prev.curveStrengthPct ||
+   next.curvePattern !== prev.curvePattern;
+  const colorDirty =
+   next.writingOpacity !== prev.writingOpacity ||
+   next.occupiedOpacity !== prev.occupiedOpacity ||
+   next.shadowOpacity !== prev.shadowOpacity;
+
+  currentSettings = next;
+  variant = next.shadowEnabled ? 'B' : 'A';
+  shadowMesh.visible = !!next.shadowEnabled;
+  const textInt = parseInt(next.textColor.slice(1), 16);
+  const shadowInt = parseInt(next.shadowColor.slice(1), 16);
+  if (mat.color?.set) mat.color.set(next.textColor); else mat.color = textInt;
+  if (shadowMat.color?.set) shadowMat.color.set(next.shadowColor); else shadowMat.color = shadowInt;
+  const pp = campLetterParallaxParams(next);
+  uniforms.campParallaxGain.value = pp.gain;
+  uniforms.campParallaxCap.value = pp.cap;
+  shadowUniforms.campShadowBlurPx.value = campLetterShadowBlurTexels(next.shadowSoftnessPct);
+
+  if (geomDirty) {
+   if (immediate) rebuildGeometryInPlace();
+   else pendingGeomRebuild = true;
+  }
+  if (colorDirty) writeAllColors();
+  return { ...currentSettings };
+ }
+
+ // Initial geometry & color upload (counts as build 1; 0 rebuilds at rest).
+ rebuildGeometryInPlace();
+ writeAllColors();
+
  let last = performance.now();
  return {
   setVariant(next) {
    variant = (next === 'B' || next === 'b') ? 'B' : 'A';
+   currentSettings = { ...currentSettings, shadowEnabled: variant === 'B' };
    shadowMesh.visible = variant === 'B';
    return variant;
+  },
+  applySettings,
+  flush() {
+   if (pendingGeomRebuild) rebuildGeometryInPlace();
   },
   update() {
    const now = performance.now(), blend = 1 - Math.exp(-Math.min(100, now - last) / 135);
    last = now;
+   if (pendingGeomRebuild) rebuildGeometryInPlace();
    if (activeCampLetterVariant !== variant) {
     variant = activeCampLetterVariant;
+    currentSettings = { ...currentSettings, shadowEnabled: variant === 'B' };
     shadowMesh.visible = variant === 'B';
    }
    const camX = (typeof cameraRig !== 'undefined' && Number.isFinite(cameraRig?.x)) ? cameraRig.x : 0;
@@ -1897,48 +2459,68 @@ if (campDist > 1e-4 && campParallaxGain > 0.0 && campParallaxCap > 1e-4) {
    const rayDx = Math.sin(camYaw) * raySlope;
    const rayDz = Math.cos(camYaw) * raySlope;
    camUniform.set(camX, camZ);
+   const idleA = clamp(currentSettings.writingOpacity / 100, 0, 1);
+   const occA = clamp(currentSettings.occupiedOpacity / 100, 0, 1);
+   let dirtyAlpha = false;
    for (const label of labels) {
-    const [ox, oz] = campLetterParallaxOffset(label.anchorX, label.anchorZ, camX, camZ);
+    const [ox, oz] = campLetterParallaxOffset(label.anchorX, label.anchorZ, camX, camZ, currentSettings);
     label.parallaxX = ox;
     label.parallaxZ = oz;
     // Ground-plane projection of the visibly rendered elevated label along current camera ray.
     label.visX = label.x + ox - label.elevation * rayDx;
     label.visZ = label.z + oz - label.elevation * rayDz;
     label.occupied = campLetterOccupied(label, state?.squads || [], state?.enemies || []);
-    const target = label.occupied ? CAMP_LETTER_OCCUPIED_ALPHA : CAMP_LETTER_IDLE_ALPHA;
-    if (label.alpha === target) continue;
-    label.alpha = Math.abs(target - label.alpha) < .002 ? target : label.alpha + blend * (target - label.alpha);
-    const shAlpha = (label.alpha / CAMP_LETTER_IDLE_ALPHA) * CAMP_LETTER_SHADOW_OPACITY;
-    for (let i = label.start; i < label.end; i++) {
-     color.setW(i, label.alpha);
-     shadowColor.setW(i, shAlpha);
+    const targetOcc = label.occupied ? 1 : 0;
+    const prevAlpha = label.alpha;
+    if (label.occFactor !== targetOcc) {
+     label.occFactor = Math.abs(targetOcc - label.occFactor) < 0.002
+      ? targetOcc : label.occFactor + blend * (targetOcc - label.occFactor);
+     dirtyAlpha = true;
     }
-    color.needsUpdate = true;
-    shadowColor.needsUpdate = true;
+    const nextAlpha = idleA + (occA - idleA) * label.occFactor;
+    if (Math.abs(nextAlpha - prevAlpha) > 1e-6 || dirtyAlpha) {
+     label.alpha = nextAlpha;
+     const shAlpha = campLetterShadowAlphaForOcc(label.occFactor, currentSettings);
+     for (let i = label.start; i < label.end; i++) {
+      colorAttr.setW(i, label.alpha);
+      shadowColorAttr.setW(i, shAlpha);
+     }
+     dirtyAlpha = true;
+    }
+   }
+   if (dirtyAlpha) {
+    colorAttr.needsUpdate = true;
+    shadowColorAttr.needsUpdate = true;
    }
   },
   stats: () => ({
    variant,
+   studioEnabled: isLandmarkLabelStudioEnabled(),
    plane: 'horizontal-xz',
    normal: [0, 1, 0],
-   colorHex: '#' + CAMP_LETTER_INK_COLOR.toString(16).padStart(6, '0'),
+   colorHex: currentSettings.textColor,
    outlined: false,
-   worldScale: CAMP_LETTER_WORLD_SCALE,
+   worldScale: +(CAMP_LETTER_WORLD_SCALE * (currentSettings.fontSizePct / 100)).toFixed(4),
    trackingPx: CAMP_LETTER_TRACKING_PX,
-   idleAlpha: CAMP_LETTER_IDLE_ALPHA,
-   occupiedAlpha: CAMP_LETTER_OCCUPIED_ALPHA,
+   idleAlpha: +(currentSettings.writingOpacity / 100).toFixed(4),
+   occupiedAlpha: +(currentSettings.occupiedOpacity / 100).toFixed(4),
+   settings: { ...currentSettings },
+   atlasBuilds: 1,
+   geomUpdates,
    shadow: {
     enabled: variant === 'B',
     visible: !!shadowMesh.visible,
-    opacity: CAMP_LETTER_SHADOW_OPACITY,
-    colorHex: '#' + CAMP_LETTER_SHADOW_COLOR.toString(16).padStart(6, '0'),
+    opacity: +(currentSettings.shadowOpacity / 100).toFixed(4),
+    colorHex: currentSettings.shadowColor,
+    softnessPct: currentSettings.shadowSoftnessPct,
+    blurTexels: +shadowUniforms.campShadowBlurPx.value.toFixed(3),
     draws: shadowMesh.visible ? 1 : 0,
     triangles: shadowMesh.visible ? shadowIndices.length / 3 : 0
    },
    parallax: {
-    enabled: true,
-    gain: CAMP_LETTER_PARALLAX_GAIN,
-    cap: CAMP_LETTER_PARALLAX_CAP,
+    enabled: uniforms.campParallaxGain.value > 0 && uniforms.campParallaxCap.value > 0,
+    gain: +uniforms.campParallaxGain.value.toFixed(5),
+    cap: +uniforms.campParallaxCap.value.toFixed(5),
     camX: camUniform.x,
     camZ: camUniform.y
    },
@@ -1949,3 +2531,339 @@ if (campDist > 1e-4 && campParallaxGain > 0.0 && campParallaxCap > 1e-4) {
   dispose: () => map.dispose()
  };
 }
+
+let landmarkStudioInitialized = false;
+
+function toggleLandmarkLabelStudioPanel(forceOpen) {
+ if (typeof document === 'undefined' || !isLandmarkLabelStudioEnabled()) return false;
+ const panel = document.getElementById('landmarkStudioPanel');
+ const btn = document.getElementById('landmarkStudioToggle');
+ if (!panel || !btn) return false;
+ const nextOpen = typeof forceOpen === 'boolean' ? forceOpen : panel.hidden;
+ panel.hidden = !nextOpen;
+ btn.setAttribute('aria-expanded', String(nextOpen));
+ return nextOpen;
+}
+
+function initLandmarkLabelStudioUi() {
+ if (landmarkStudioInitialized || typeof document === 'undefined') return;
+ const toggleBtn = document.getElementById('landmarkStudioToggle');
+ const panel = document.getElementById('landmarkStudioPanel');
+ if (!toggleBtn || !panel) return;
+ if (!isLandmarkLabelStudioEnabled()) {
+  toggleBtn.hidden = true;
+  panel.hidden = true;
+  return;
+ }
+ landmarkStudioInitialized = true;
+ toggleBtn.hidden = false;
+
+ const stopEvent = e => {
+  e.stopPropagation();
+ };
+ for (const ev of ['pointerdown', 'pointermove', 'pointerup', 'mousedown', 'mouseup', 'click', 'touchstart', 'touchmove', 'touchend', 'wheel', 'contextmenu']) {
+  panel.addEventListener(ev, stopEvent, { passive: ev === 'touchstart' || ev === 'touchmove' || ev === 'wheel' });
+ }
+ for (const ev of ['pointerdown', 'mousedown', 'touchstart']) {
+  toggleBtn.addEventListener(ev, stopEvent, { passive: ev === 'touchstart' });
+ }
+ toggleBtn.addEventListener('click', e => {
+  e.stopPropagation();
+  toggleLandmarkLabelStudioPanel();
+ });
+
+ const GROUPS = [
+  {
+   id: 'visibility', title: 'Visibility', open: true,
+   controls: [
+    { key: 'writingOpacity', type: 'range', label: 'Writing opacity', min: 0, max: 100, step: 1, fmt: v => `${Math.round(v)}%`, tip: 'Idle opacity of sky camp lettering (0% allows shadow-only testing).' },
+    { key: 'occupiedOpacity', type: 'range', label: 'Occupied writing opacity', min: 0, max: 100, step: 1, fmt: v => `${Math.round(v)}%`, tip: 'Effective absolute text opacity when units overlap the label or camp.' },
+    { key: 'shadowOpacity', type: 'range', label: 'Shade / shadow opacity', min: 0, max: 100, step: 1, fmt: v => `${Math.round(v)}%`, tip: 'Independent nominal terrain shadow alpha (smoothly fades under units even if writing opacity is 0%).' }
+   ]
+  },
+  {
+   id: 'appearance', title: 'Appearance', open: true,
+   controls: [
+    { key: 'textColor', type: 'color', label: 'Text color', tip: 'Solid cartographic ink hex color (#rrggbb).' },
+    { key: 'shadowColor', type: 'color', label: 'Shadow color', tip: 'Terrain-projected glyph shadow tint (#rrggbb).' },
+    { key: 'fontSizePct', type: 'range', label: 'Font / world size', min: 50, max: 200, step: 1, fmt: v => `${Math.round(v)}% (${(CAMP_LETTER_WORLD_SCALE * v / 100).toFixed(2)}×)`, tip: 'World glyph size & span as % of C05 (100% = 1.54×).' }
+   ]
+  },
+  {
+   id: 'position', title: 'Position', open: false,
+   controls: [
+    { key: 'floatingHeightPct', type: 'range', label: 'Floating height', min: 0, max: 200, step: 1, fmt: v => `${Math.round(v)}%`, tip: 'Elevation above local terrain as % of authored C05 per-camp height (0% sits just above ground).' },
+    { key: 'offsetHorizontal', type: 'range', label: 'Label horizontal offset', min: -3, max: 3, step: 0.05, fmt: v => `${v >= 0 ? '+' : ''}${Number(v).toFixed(2)} tiles`, tip: 'World-space shift along each label’s local baseline axis in XZ (not camera screen pixels).' },
+    { key: 'offsetVertical', type: 'range', label: 'Label vertical offset', min: -3, max: 3, step: 0.05, fmt: v => `${v >= 0 ? '+' : ''}${Number(v).toFixed(2)} tiles`, tip: 'World-space shift perpendicular to local baseline in XZ (+ = north/up-baseline; distinct from Floating height).' },
+    { key: 'textRotationDeg', type: 'range', label: 'Text rotation', min: -45, max: 45, step: 1, fmt: v => `${v > 0 ? '+' : ''}${Math.round(v)}°`, tip: 'Additional fixed world yaw in degrees around each label’s center (no billboard).' }
+   ]
+  },
+  {
+   id: 'depth', title: 'Depth', open: false,
+   controls: [
+    { key: 'parallaxPct', type: 'range', label: 'Parallax strength', min: 0, max: 200, step: 1, fmt: v => `${Math.round(v)}%`, tip: 'Pan parallax strength as % of C05 (gain 0.066, cap 0.68). 0% truly disables pan offset.' }
+   ]
+  },
+  {
+   id: 'shadow', title: 'Shadow', open: false,
+   controls: [
+    { key: 'shadowOffsetX', type: 'range', label: 'Shadow offset X', min: -3, max: 3, step: 0.05, fmt: v => `${v >= 0 ? '+' : ''}${Number(v).toFixed(2)} tiles`, tip: 'Additive world X shift from original sun-projected shadow position.' },
+    { key: 'shadowOffsetZ', type: 'range', label: 'Shadow offset Z', min: -3, max: 3, step: 0.05, fmt: v => `${v >= 0 ? '+' : ''}${Number(v).toFixed(2)} tiles`, tip: 'Additive world Z shift from original sun-projected shadow position.' },
+    { key: 'shadowSoftnessPct', type: 'range', label: 'Shadow softness', min: 0, max: 200, step: 1, fmt: v => `${Math.round(v)}% (${campLetterShadowBlurTexels(v).toFixed(1)}px)`, tip: 'Real multi-tap edge blur radius on shared glyph atlas (0% razor-sharp, 100% subtle penumbra, 200% soft blur).' }
+   ]
+  },
+  {
+   id: 'curvature', title: 'Curvature', open: false,
+   controls: [
+    {
+     key: 'curvePattern', type: 'select', label: 'Curve pattern',
+     options: [
+      { value: 'arc', label: '1 bend (Arc)' },
+      { value: 's-curve', label: '2 bends (S-curve)' },
+      { value: 'wave', label: '3 bends (Wave)' }
+     ],
+     tip: 'Baseline wave pattern: smooth Arc (authored C05), alternating 2-lobe S-curve, or 3-lobe Wave.'
+    },
+    { key: 'curveStrengthPct', type: 'range', label: 'Curve strength', min: -100, max: 100, step: 1, fmt: v => `${v > 0 ? '+' : ''}${Math.round(v)}%`, tip: 'Signed perpendicular bend from straight chord (0% perfectly flat; negative mirrors bend; +100% Arc = exact C05).' }
+   ]
+  }
+ ];
+
+ panel.innerHTML = '';
+ const header = document.createElement('div');
+ header.className = 'lsHeader';
+ header.innerHTML = '<div class="lsTitleWrap"><span class="lsDevBadge">DEV</span><strong>Landmark Label Studio</strong></div><button type="button" class="lsCloseBtn" id="lsCloseBtn" aria-label="Collapse Landmark Label Studio" title="Collapse panel">×</button>';
+ panel.appendChild(header);
+
+ const presetBar = document.createElement('div');
+ presetBar.className = 'lsPresetBar';
+ presetBar.innerHTML = '<button type="button" class="lsBtn" id="lsShadowToggle" aria-pressed="true" title="Toggle terrain-projected glyph shadow batch (A hides, B enables)">Shadow: ON</button><button type="button" class="lsBtn" id="lsResetA" title="Reset all controls to exact C05-A (no shadow)">Reset C05-A</button><button type="button" class="lsBtn" id="lsResetB" title="Reset all controls to exact C05-B (terrain shadow)">Reset C05-B</button>';
+ panel.appendChild(presetBar);
+
+ const body = document.createElement('div');
+ body.className = 'lsBody';
+ panel.appendChild(body);
+
+ const controlRefs = new Map();
+ for (const grp of GROUPS) {
+  const details = document.createElement('details');
+  details.className = 'lsGroup';
+  details.open = !!grp.open;
+  details.dataset.group = grp.id;
+  const summary = document.createElement('summary');
+  summary.textContent = grp.title;
+  details.appendChild(summary);
+  for (const def of grp.controls) {
+   const row = document.createElement('div');
+   row.className = 'lsRow';
+   const labelRow = document.createElement('div');
+   labelRow.className = 'lsLabelRow';
+   const inputId = `ls_${def.key}`;
+   const lbl = document.createElement('label');
+   lbl.htmlFor = inputId;
+   lbl.textContent = def.label;
+   if (def.tip) {
+    lbl.title = def.tip;
+    const tip = document.createElement('span');
+    tip.className = 'lsTip';
+    tip.textContent = '?';
+    tip.title = def.tip;
+    tip.setAttribute('aria-label', def.tip);
+    lbl.appendChild(tip);
+   }
+   labelRow.appendChild(lbl);
+
+   if (def.type === 'range') {
+    const out = document.createElement('output');
+    out.className = 'lsReadout';
+    out.id = `${inputId}_out`;
+    labelRow.appendChild(out);
+    row.appendChild(labelRow);
+    const input = document.createElement('input');
+    input.type = 'range';
+    input.id = inputId;
+    input.className = 'lsRange';
+    input.min = String(def.min);
+    input.max = String(def.max);
+    input.step = String(def.step);
+    input.dataset.studioKey = def.key;
+    input.addEventListener('input', () => {
+     const v = Number(input.value);
+     if (!Number.isFinite(v)) return;
+     out.textContent = def.fmt(v);
+     setCampLetterSettings({ [def.key]: v });
+    });
+    row.appendChild(input);
+    controlRefs.set(def.key, { type: 'range', input, out, fmt: def.fmt });
+   } else if (def.type === 'color') {
+    const out = document.createElement('output');
+    out.className = 'lsReadout';
+    out.id = `${inputId}_out`;
+    labelRow.appendChild(out);
+    row.appendChild(labelRow);
+    const wrap = document.createElement('div');
+    wrap.className = 'lsColorRow';
+    const picker = document.createElement('input');
+    picker.type = 'color';
+    picker.id = `${inputId}_picker`;
+    picker.className = 'lsColorPicker';
+    picker.setAttribute('aria-label', `${def.label} picker`);
+    const hex = document.createElement('input');
+    hex.type = 'text';
+    hex.id = inputId;
+    hex.className = 'lsHexInput';
+    hex.maxLength = 7;
+    hex.spellcheck = false;
+    hex.autocomplete = 'off';
+    hex.dataset.studioKey = def.key;
+    picker.addEventListener('input', () => {
+     const v = sanitizeCampLetterHex(picker.value, activeCampLetterSettings[def.key]);
+     hex.value = v;
+     hex.setAttribute('aria-invalid', 'false');
+     out.textContent = v;
+     setCampLetterSettings({ [def.key]: v });
+    });
+    hex.addEventListener('input', () => {
+     const trimmed = hex.value.trim();
+     const norm = trimmed.startsWith('#') ? trimmed : ('#' + trimmed);
+     const ok = CAMP_LETTER_HEX_RE.test(norm);
+     hex.setAttribute('aria-invalid', String(!ok));
+     if (ok) {
+      const lower = norm.toLowerCase();
+      picker.value = lower;
+      out.textContent = lower;
+      setCampLetterSettings({ [def.key]: lower });
+     }
+    });
+    hex.addEventListener('blur', () => {
+     const cur = activeCampLetterSettings[def.key];
+     hex.value = cur;
+     hex.setAttribute('aria-invalid', 'false');
+    });
+    wrap.appendChild(picker);
+    wrap.appendChild(hex);
+    row.appendChild(wrap);
+    controlRefs.set(def.key, { type: 'color', picker, hex, out });
+   } else if (def.type === 'select') {
+    row.appendChild(labelRow);
+    const sel = document.createElement('select');
+    sel.id = inputId;
+    sel.className = 'lsSelect';
+    sel.dataset.studioKey = def.key;
+    for (const opt of def.options) {
+     const o = document.createElement('option');
+     o.value = opt.value;
+     o.textContent = opt.label;
+     sel.appendChild(o);
+    }
+    sel.addEventListener('change', () => {
+     setCampLetterSettings({ [def.key]: sel.value }, { immediate: true });
+    });
+    row.appendChild(sel);
+    controlRefs.set(def.key, { type: 'select', select: sel });
+   }
+   details.appendChild(row);
+  }
+  body.appendChild(details);
+ }
+
+ const footer = document.createElement('div');
+ footer.className = 'lsFooter';
+ footer.innerHTML = '<div class="lsFooterBtns"><button type="button" class="lsBtn" id="lsCopyJson" title="Copy complete settings JSON to clipboard">Copy JSON</button><button type="button" class="lsBtn" id="lsDownloadJson" title="Download complete settings JSON file">Download JSON</button><button type="button" class="lsBtn" id="lsClearSaved" title="Clear locally persisted studio settings">Clear</button></div><output class="lsStatus" id="lsStatus" role="status" aria-live="polite"></output>';
+ panel.appendChild(footer);
+
+ const statusEl = panel.querySelector('#lsStatus');
+ const shadowBtn = panel.querySelector('#lsShadowToggle');
+ const setStatus = msg => { if (statusEl) statusEl.textContent = msg; };
+
+ function syncUiFromSettings(s) {
+  if (shadowBtn) {
+   shadowBtn.textContent = s.shadowEnabled ? 'Shadow: ON' : 'Shadow: OFF';
+   shadowBtn.setAttribute('aria-pressed', String(!!s.shadowEnabled));
+   shadowBtn.classList.toggle('lsShadowOn', !!s.shadowEnabled);
+  }
+  for (const [key, ref] of controlRefs.entries()) {
+   const val = s[key];
+   if (ref.type === 'range') {
+    ref.input.value = String(val);
+    ref.out.textContent = ref.fmt(val);
+   } else if (ref.type === 'color') {
+    ref.picker.value = val;
+    if (document.activeElement !== ref.hex) {
+     ref.hex.value = val;
+     ref.hex.setAttribute('aria-invalid', 'false');
+    }
+    ref.out.textContent = val;
+   } else if (ref.type === 'select') {
+    ref.select.value = val;
+   }
+  }
+ }
+
+ _campLetterStudioListeners.add(syncUiFromSettings);
+ syncUiFromSettings(activeCampLetterSettings);
+ setStatus(campLetterStudioStorageAvailable ? 'Local auto-save active (v1)' : 'Storage restricted — session only');
+
+ panel.querySelector('#lsCloseBtn').addEventListener('click', () => toggleLandmarkLabelStudioPanel(false));
+ shadowBtn.addEventListener('click', () => {
+  const next = !activeCampLetterSettings.shadowEnabled;
+  setCampLetterSettings({ shadowEnabled: next }, { immediate: true });
+  setStatus(next ? 'Terrain shadow enabled (B batch)' : 'Terrain shadow hidden (A batch)');
+ });
+ panel.querySelector('#lsResetA').addEventListener('click', () => {
+  resetCampLetterPreset('C05-A');
+  setStatus('Reset to exact C05-A (no shadow)');
+ });
+ panel.querySelector('#lsResetB').addEventListener('click', () => {
+  resetCampLetterPreset('C05-B');
+  setStatus('Reset to exact C05-B (terrain shadow)');
+ });
+ panel.querySelector('#lsClearSaved').addEventListener('click', () => {
+  clearPersistedCampLetterSettings();
+  resetCampLetterPreset(resolveDefaultCampLetterVariant() === 'B' ? 'C05-B' : 'C05-A', { persist: false });
+  setStatus('Cleared saved settings · restored build default');
+ });
+ panel.querySelector('#lsCopyJson').addEventListener('click', async () => {
+  const jsonText = JSON.stringify(exportCampLetterStudioJson(), null, 2);
+  let copied = false;
+  try {
+   if (navigator.clipboard?.writeText) {
+    await navigator.clipboard.writeText(jsonText);
+    copied = true;
+   }
+  } catch {}
+  if (!copied) {
+   try {
+    const ta = document.createElement('textarea');
+    ta.value = jsonText;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    copied = document.execCommand('copy');
+    ta.remove();
+   } catch {}
+  }
+  setStatus(copied ? 'Copied studio JSON to clipboard' : 'Copy blocked — use Download JSON');
+ });
+ panel.querySelector('#lsDownloadJson').addEventListener('click', () => {
+  try {
+   const jsonText = JSON.stringify(exportCampLetterStudioJson(), null, 2);
+   const blob = new Blob([jsonText], { type: 'application/json' });
+   const url = URL.createObjectURL(blob);
+   const a = document.createElement('a');
+   a.href = url;
+   a.download = 'veilwards-landmark-label-studio.json';
+   document.body.appendChild(a);
+   a.click();
+   a.remove();
+   setTimeout(() => URL.revokeObjectURL(url), 1000);
+   setStatus('Downloaded veilwards-landmark-label-studio.json');
+  } catch {
+   setStatus('Download unavailable in this environment');
+  }
+ });
+}
+
+

@@ -234,7 +234,7 @@ test('PROP-01-P02-C02: true Photoshop Overlay pixel blending preserves substrate
  // Verify compatibility & build ID
  const buildPy = readFileSync(join(ROOT, 'build.py'), 'utf8');
  assert.match(buildPy, /BUILD_ID\s*=\s*"v4\.49"/);
- assert.match(buildPy, /EXPERIMENTAL_BUILD_ID\s*=\s*"PROP-01-P02-C05"/);
+ assert.match(buildPy, /EXPERIMENTAL_BUILD_ID\s*=\s*"PROP-01-P02-C06"/);
  assert.match(readPart('06_multiplayer_transport_and_sync.part'), /const PROTOCOL=438;/);
  assert.match(readPart('06_multiplayer_transport_and_sync.part'), /wireVersion:10|const WIRE_VERSION=10|v:10/);
  assert.match(readPart('07g_act1_campaign.part'), /const CAMPAIGN_PROG_VERSION=4;/);
@@ -376,3 +376,159 @@ test('PROP-01-P02-C05: solid walnut cartographic sky ink (~150% scale & elevatio
  assert.equal(ctx.campLetterOccupied(recLabel, [{ alive: true, x: 12, z: 14 }], []), false, 'Offset 3D sky plane coordinate far from camp must not cause false fade');
  assert.equal(ctx.campLetterOccupied(recLabel, [{ alive: true, x: 20, z: 20 }], []), false);
 });
+
+test('PROP-01-P02-C06: Landmark Label Studio presets, Arc/S/Wave curves, safe shadow fade, shader blur softness, parallax 0/100/200%, in-place geometry updates, sanitization & JSON export', () => {
+ const ctx = loadC02Context();
+ // Non-studio default context must report studio disabled
+ assert.equal(ctx.isLandmarkLabelStudioEnabled(), false);
+
+ const presets = ctx.exportCampLetterStudioJson().presets;
+ const presetA = presets['C05-A'];
+ const presetB = presets['C05-B'];
+
+ // Sanitization guards NaN, out-of-range, invalid hex, and invalid curve patterns
+ const sanitized = ctx.sanitizeCampLetterSettings({
+  writingOpacity: 999,
+  occupiedOpacity: -50,
+  shadowOpacity: Number.NaN,
+  textColor: 'not-a-hex',
+  shadowColor: 'ABCDEF',
+  fontSizePct: 12,
+  floatingHeightPct: 500,
+  offsetHorizontal: -9,
+  offsetVertical: 8,
+  textRotationDeg: 120,
+  parallaxPct: -10,
+  shadowOffsetX: 99,
+  shadowOffsetZ: -99,
+  shadowSoftnessPct: 300,
+  curveStrengthPct: -250,
+  curvePattern: 'spiral',
+  shadowEnabled: true
+ }, presetB);
+ assert.equal(sanitized.writingOpacity, 100);
+ assert.equal(sanitized.occupiedOpacity, 0);
+ assert.equal(sanitized.shadowOpacity, 10);
+ assert.equal(sanitized.textColor, '#62452e');
+ assert.equal(sanitized.shadowColor, '#abcdef');
+ assert.equal(sanitized.fontSizePct, 50);
+ assert.equal(sanitized.floatingHeightPct, 200);
+ assert.equal(sanitized.offsetHorizontal, -3);
+ assert.equal(sanitized.offsetVertical, 3);
+ assert.equal(sanitized.textRotationDeg, 45);
+ assert.equal(sanitized.parallaxPct, 0);
+ assert.equal(sanitized.shadowOffsetX, 3);
+ assert.equal(sanitized.shadowOffsetZ, -3);
+ assert.equal(sanitized.shadowSoftnessPct, 200);
+ assert.equal(sanitized.curveStrengthPct, -100);
+ assert.equal(sanitized.curvePattern, 'arc');
+
+ // Curves: Arc/+100% matches Bezier, 0% is perfectly straight, -100% mirrors, S-curve has 2 alternating lobes, Wave has 3
+ const nearStraight = [[0, 0], [2.0, -0.02], [4.0, 0]]; // mirrors fo-west-extract near-straight path
+ const curved = [[0, 0], [2.0, 0.50], [4.0, 0]];
+ const arcPos = ctx.campLetterBuildCurveTable(curved, 'arc', 100, 72);
+ const arcZero = ctx.campLetterBuildCurveTable(curved, 'arc', 0, 72);
+ const arcNeg = ctx.campLetterBuildCurveTable(curved, 'arc', -100, 72);
+ const arcMidPos = ctx.envAtlasSampleTable(arcPos, arcPos.length / 2);
+ const arcMidZero = ctx.envAtlasSampleTable(arcZero, arcZero.length / 2);
+ const arcMidNeg = ctx.envAtlasSampleTable(arcNeg, arcNeg.length / 2);
+ assert.ok(arcMidPos.z > 0.24 && arcMidPos.z < 0.26, `Arc +100% midpoint z=${arcMidPos.z}`);
+ assert.ok(Math.abs(arcMidZero.z) < 1e-6, `Arc 0% must be perfectly flat, got z=${arcMidZero.z}`);
+ assert.ok(Math.abs(arcMidNeg.z + arcMidPos.z) < 1e-6, 'Arc -100% must mirror Arc +100%');
+
+ const sCurve = ctx.campLetterBuildCurveTable(nearStraight, 's-curve', 100, 72);
+ const sQ1 = sCurve.pts[Math.round(72 * 0.25)];
+ const sQ3 = sCurve.pts[Math.round(72 * 0.75)];
+ assert.ok(Math.abs(sQ1.z) > 0.25 && Math.abs(sQ3.z) > 0.25, 'S-curve must visibly bend even on near-straight path');
+ assert.ok(sQ1.z * sQ3.z < 0, 'S-curve must have alternating opposite lobes');
+ assert.ok(sCurve.pts.every(p => p.tx > 0.5), 'S-curve tangents must never invert/flip text');
+
+ const wave = ctx.campLetterBuildCurveTable(nearStraight, 'wave', 100, 72);
+ const w1 = wave.pts[Math.round(72 / 6)];
+ const w2 = wave.pts[Math.round(72 / 2)];
+ const w3 = wave.pts[Math.round((72 * 5) / 6)];
+ assert.ok(Math.abs(w1.z) > 0.20 && Math.abs(w2.z) > 0.20 && Math.abs(w3.z) > 0.20, 'Wave must visibly bend with 3 lobes');
+ assert.ok(w1.z * w2.z < 0 && w2.z * w3.z < 0 && w1.z * w3.z > 0, 'Wave must alternate + / - / +');
+ assert.ok(wave.pts.every(p => p.tx > 0.5), 'Wave tangents must never invert/flip text');
+
+ // Safe shadow fade factor: exact C05 at reset, and preserves shadow visibility when writingOpacity=0%
+ assert.ok(Math.abs(ctx.campLetterShadowAlphaForOcc(0, presetB) - 0.10) < 1e-6);
+ assert.ok(Math.abs(ctx.campLetterShadowAlphaForOcc(1, presetB) - (0.10 / 0.62) * 0.10) < 1e-6);
+ const shadowOnly = { ...presetB, writingOpacity: 0, occupiedOpacity: 0, shadowOpacity: 35 };
+ assert.ok(Math.abs(ctx.campLetterShadowAlphaForOcc(0, shadowOnly) - 0.35) < 1e-6, 'Shadow-only test must keep full idle shadow alpha when writingOpacity=0');
+ assert.ok(ctx.campLetterShadowAlphaForOcc(1, shadowOnly) > 0.04 && ctx.campLetterShadowAlphaForOcc(1, shadowOnly) < 0.08, 'Shadow-only test must still smoothly dim when occupied');
+
+ // Real shadow softness blur texel curve
+ assert.equal(ctx.campLetterShadowBlurTexels(0), 0);
+ assert.ok(ctx.campLetterShadowBlurTexels(100) >= 1.4 && ctx.campLetterShadowBlurTexels(100) <= 2.0);
+ assert.ok(ctx.campLetterShadowBlurTexels(200) >= 5.5 && ctx.campLetterShadowBlurTexels(200) <= 7.5);
+
+ // Parallax 0% truly disables offset; 200% doubles C05 gain & cap
+ assert.deepEqual([...ctx.campLetterParallaxOffset(0, 0, 5, 5, { parallaxPct: 0 })], [0, 0]);
+ const [p100] = ctx.campLetterParallaxOffset(0, 0, 2, 0, { parallaxPct: 100 });
+ const [p200] = ctx.campLetterParallaxOffset(0, 0, 2, 0, { parallaxPct: 200 });
+ assert.ok(Math.abs(p200 / p100 - 2) < 0.05, `Expected ~2x parallax at 200%, got ratio ${p200 / p100}`);
+
+ // Live batch in-place updates, zero rebuild on uniform-only edits, constant glyph scale across curve patterns
+ const addedMeshes = [];
+ ctx.document = { createElement: () => ({ getContext: () => ({
+  measureText: t => ({ width: t.length * 60 }),
+  strokeText() {},
+  fillText() {}
+ }) }) };
+ ctx.world = (x, y, z) => [x - 20, y, z - 10];
+ ctx.envSurfaceHeight = (x, z) => 0.1 + 0.01 * x;
+ ctx.THREE = {
+  BufferGeometry: class { setAttribute(k, v) { this[k] = v; } setIndex(i) { this.index = i; } computeBoundingSphere() {} },
+  Float32BufferAttribute: class { constructor(v) { this.array = v; } setUsage() { return this; } setW(i, w) { this.array[i * 4 + 3] = w; } },
+  CanvasTexture: class { dispose() {} },
+  MeshBasicMaterial: class { constructor(opts) { Object.assign(this, opts); } },
+  Mesh: class { constructor(g, m) { this.geometry = g; this.material = m; this.visible = true; } }
+ };
+ const beachhead = ctx.AUTHORED_BATTLEFIELD_LAYOUTS.beachhead.field;
+ const batch = ctx.envBuildCampLetters(beachhead, { add: m => { addedMeshes.push(m); } });
+ const [shadowMesh, skyMesh] = addedMeshes;
+ assert.ok(shadowMesh.geometry.shadowCellUv, 'Shadow batch must carry per-glyph atlas cell bounds for safe shader blur');
+ const baseStats = batch.stats();
+ assert.equal(baseStats.atlasBuilds, 1);
+ assert.equal(baseStats.geomUpdates, 1);
+ const baseGlyphSize = baseStats.labels[0].glyphWorldSize;
+
+ // Uniform-only updates (color, opacity, parallax, shadow softness, shadow toggle) must NOT rebuild geometry
+ batch.applySettings({ textColor: '#123456', shadowColor: '#654321', writingOpacity: 40, shadowOpacity: 30, parallaxPct: 180, shadowSoftnessPct: 200, shadowEnabled: true }, true);
+ const afterUniform = batch.stats();
+ assert.equal(afterUniform.geomUpdates, 1, 'Uniform/material updates must not rebuild geometry');
+ assert.equal(afterUniform.colorHex, '#123456');
+ assert.equal(afterUniform.shadow.colorHex, '#654321');
+ assert.equal(afterUniform.shadow.visible, true);
+ assert.ok(afterUniform.shadow.blurTexels >= 5.5);
+
+ // Curve pattern/strength changes rebuild geometry in-place without distorting glyph size
+ batch.applySettings({ curvePattern: 'wave', curveStrengthPct: -100 }, true);
+ const afterWave = batch.stats();
+ assert.equal(afterWave.geomUpdates, 2);
+ assert.equal(afterWave.atlasBuilds, 1);
+ assert.equal(afterWave.labels[0].glyphWorldSize, baseGlyphSize, 'Curvature must not alter world glyph scale');
+
+ // Font size 200% doubles glyphWorldSize; floatingHeight 0% drops cleanly above terrain
+ batch.applySettings({ fontSizePct: 200, floatingHeightPct: 0, offsetHorizontal: 2, offsetVertical: -1.5, textRotationDeg: 30 }, true);
+ const afterPos = batch.stats();
+ assert.ok(Math.abs(afterPos.labels[0].glyphWorldSize - baseGlyphSize * 2) < 0.01);
+ assert.ok(afterPos.labels[0].elevation >= 0.05 && afterPos.labels[0].elevation <= 0.08);
+ assert.ok(skyMesh.geometry.position.array.every(Number.isFinite));
+ assert.ok(shadowMesh.geometry.position.array.every(Number.isFinite));
+
+ // Reset presets & complete JSON export
+ ctx.resetCampLetterPreset('C05-A');
+ assert.deepEqual({ ...ctx.getCampLetterSettings() }, { ...presetA });
+ ctx.resetCampLetterPreset('C05-B');
+ assert.deepEqual({ ...ctx.getCampLetterSettings() }, { ...presetB });
+ const exported = ctx.exportCampLetterStudioJson();
+ assert.equal(exported.schema, 'veilwards-landmark-label-studio/v1');
+ assert.equal(exported.version, 1);
+ for (const k of Object.keys(presetB)) {
+  assert.ok(Object.prototype.hasOwnProperty.call(exported.settings, k), `Export missing setting ${k}`);
+  assert.ok(Object.prototype.hasOwnProperty.call(exported.units, k), `Export missing unit ${k}`);
+ }
+});
+

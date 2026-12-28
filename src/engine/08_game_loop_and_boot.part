@@ -304,7 +304,7 @@ function buildBackgroundPerformanceLog(){
   schema:'veilwards-background-performance-log-v1',
   exportedAt:new Date().toISOString(),
   build:{
-   buildId:(typeof BENCHMARK_BUILD!=='undefined'&&BENCHMARK_BUILD?.buildId)?BENCHMARK_BUILD.buildId:'PROP-01-P02-C05',
+   buildId:(typeof BENCHMARK_BUILD!=='undefined'&&BENCHMARK_BUILD?.buildId)?BENCHMARK_BUILD.buildId:'PROP-01-P02-C06',
    buildMode:BUILD_MODE,
    protocol:typeof PROTOCOL==='number'?PROTOCOL:438,
    wireVersion:10,
@@ -775,6 +775,11 @@ window.__VEILWARDS_DEV__={read:()=>state,selection:()=>({ids:selectedCommandable
  envPresentation:()=>typeof envPresentationStats==='function'?envPresentationStats():null,
  campLetterVariant:()=>typeof getCampLetterVariant==='function'?getCampLetterVariant():'A',
  setCampLetterVariant:v=>typeof setCampLetterVariant==='function'?setCampLetterVariant(v):'A',
+ campLetterSettings:()=>typeof getCampLetterSettings==='function'?getCampLetterSettings():null,
+ setCampLetterSettings:(patch,opts)=>typeof setCampLetterSettings==='function'?setCampLetterSettings(patch,opts):null,
+ resetCampLetterPreset:(name,opts)=>typeof resetCampLetterPreset==='function'?resetCampLetterPreset(name,opts):null,
+ exportCampLetterStudioJson:()=>typeof exportCampLetterStudioJson==='function'?exportCampLetterStudioJson():null,
+ landmarkStudioEnabled:()=>typeof isLandmarkLabelStudioEnabled==='function'?isLandmarkLabelStudioEnabled():false,
  worldMarkers:()=>typeof worldMarkerRendererStats==='function'?worldMarkerRendererStats():null,
  setCameraYaw:yaw=>{if(Number.isFinite(yaw)){cameraRig.yaw=yaw;updateCameraPose();}},
  setEnvDebugOverlay:on=>typeof setEnvDebugOverlay==='function'?setEnvDebugOverlay(on):undefined,
@@ -801,7 +806,7 @@ const requestedIndividualAnimation=bootParams.get('anim');
 if(requestedIndividualAnimation)setIndividualAnimationMode(requestedIndividualAnimation);
 if($('individualAnimationMode'))$('individualAnimationMode').value=individualAnimationMode;
 $('startShowcase').onclick=localMutationHandler('local-showcase-start',startVisualShowcase);
-reset();lobbyButtons();if(typeof syncDeveloperModeUI==='function')syncDeveloperModeUI();resize();
+reset();lobbyButtons();if(typeof syncDeveloperModeUI==='function')syncDeveloperModeUI();if(typeof initLandmarkLabelStudioUi==='function')initLandmarkLabelStudioUi();resize();
 syncFullscreenControls();
 syncMobileOrientation();
 window.addEventListener('resize',invalidatePlayableView);

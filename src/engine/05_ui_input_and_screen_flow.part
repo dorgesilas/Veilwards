@@ -2370,11 +2370,18 @@ window.addEventListener('keydown',e=>{
   return;
  }
  if(e.key.toLowerCase()==='escape'&&state?.phase==='shop'&&pendingShopPurchase){e.preventDefault();cancelShopPurchase();return}
+ if(e.key.toLowerCase()==='escape'&&$('landmarkStudioPanel')&&!$('landmarkStudioPanel').hidden&&document.activeElement?.closest?.('#landmarkStudioPanel')){
+  e.preventDefault();
+  if(typeof toggleLandmarkLabelStudioPanel==='function')toggleLandmarkLabelStudioPanel(false);
+  else $('landmarkStudioPanel').hidden=true;
+  return;
+ }
  const active=document.activeElement,activeHidden=!!active?.closest?.('[hidden],[inert]'),choiceInput=active?.tagName==='INPUT'&&['checkbox','radio','button'].includes(active.type);
+ const inLandmarkStudio=!activeHidden&&!!active?.closest?.('#landmarkStudioPanel');
  const routeModalOpen=typeof isCampaignRouteSelectionPaused==='function'&&isCampaignRouteSelectionPaused();
  const localCampOverlayOpen=typeof isCampaignLocalOverlayOpen==='function'&&isCampaignLocalOverlayOpen();
  const sessionMenuOpen=!!(typeof sessionMenuVisible!=='undefined'&&sessionMenuVisible&&$('sessionMenu')&&!$('sessionMenu').hidden);
- if((!activeHidden&&((['INPUT','TEXTAREA','SELECT'].includes(active?.tagName)&&!choiceInput)||active?.isContentEditable))||e.isComposing||!$('upgradeLedger').hidden||!$('lobby').hidden||sessionMenuOpen||localCampOverlayOpen||routeModalOpen||$('graphicsDialog')?.open||$('rotateDevice')?.open||state.phase!=='combat'||state.ended)return;
+ if(inLandmarkStudio||(!activeHidden&&((['INPUT','TEXTAREA','SELECT'].includes(active?.tagName)&&!choiceInput)||active?.isContentEditable))||e.isComposing||!$('upgradeLedger').hidden||!$('lobby').hidden||sessionMenuOpen||localCampOverlayOpen||routeModalOpen||$('graphicsDialog')?.open||$('rotateDevice')?.open||state.phase!=='combat'||state.ended)return;
  if(e.key===' '&&(choiceInput||['BUTTON','SUMMARY'].includes(active?.tagName)))return;
  // Physical digits survive Shift punctuation. Ctrl+Shift+digit is a Set
  // alternative; native Ctrl+digit may be reserved by the browser tab strip.
@@ -2400,7 +2407,7 @@ window.addEventListener('keydown',e=>{
  if(k==='a'&&e.ctrlKey&&!e.metaKey&&!e.altKey){e.preventDefault();if(!e.repeat)selectAllSquads();return;}
  if((e.ctrlKey||e.metaKey||e.altKey)&&!groupDigit)return;
  if(k==='tab'){
-  const inUiPanel=!activeHidden&&(active?.tagName==='INPUT'||!!active?.closest?.('dialog,#hudSettings[open],.hudSettings[open],#trainingPanel,#act1CampaignPanel,#formationPopup,#armyRecovery,.flowScreen,.lobby,.upgradeLedger,.modalBG'));
+  const inUiPanel=!activeHidden&&(active?.tagName==='INPUT'||!!active?.closest?.('dialog,#hudSettings[open],.hudSettings[open],#trainingPanel,#landmarkStudioPanel,#act1CampaignPanel,#formationPopup,#armyRecovery,.flowScreen,.lobby,.upgradeLedger,.modalBG'));
   const popupOpen=!!hold||!!($('formationPopup')&&!$('formationPopup').hidden);
   const blockedOverlay=typeof hasBlockingOverlayForConfinement==='function'&&hasBlockingOverlayForConfinement();
   if(!inUiPanel&&!popupOpen&&!blockedOverlay&&orderedSelectedCommandableIds().length>=2){

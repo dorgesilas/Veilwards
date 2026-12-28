@@ -17,7 +17,7 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parent
 BUILD_ID = "v4.49"
-EXPERIMENTAL_BUILD_ID = "PROP-01-P02-C05"
+EXPERIMENTAL_BUILD_ID = "PROP-01-P02-C06"
 ENGINE_ORDER = (
     "01_scene_assets_and_unit_meshes.part",
     "02_terrain_state_draft_and_shop.part",
@@ -410,10 +410,11 @@ def render(source):
         raise ValueError("Expected one game3d.mjs script tag in index.template.html.")
     base_rev = source_revision(source.parent)
 
-    def build_variant(variant_id, build_label):
+    def build_variant(variant_id, build_label, studio_enabled=False):
         rev = dict(base_rev)
         rev["buildId"] = build_label
         rev["campLetterVariant"] = variant_id
+        rev["landmarkLabelStudio"] = bool(studio_enabled)
         js_text = "const BENCHMARK_BUILD=" + json.dumps(rev, separators=(",", ":")) + ";\n" + packed_assets
         solo_text = html.replace(
             tag,
@@ -434,18 +435,14 @@ def render(source):
                 archive.writestr(info, payload, compress_type=ZIP_DEFLATED, compresslevel=9)
         return files, solo_text.encode("utf-8"), buf.getvalue()
 
-    data, solo_a_bytes, zip_a_bytes = build_variant("A", f"{EXPERIMENTAL_BUILD_ID}-A")
-    _, solo_b_bytes, zip_b_bytes = build_variant("B", f"{EXPERIMENTAL_BUILD_ID}-B")
+    # Standard non-studio build (default A, studio disabled) for ordinary release parity and test tooling.
+    data, solo_std_bytes, zip_std_bytes = build_variant("A", EXPERIMENTAL_BUILD_ID, studio_enabled=False)
+    # Single uniquely named offline Campaign Solo experimental Studio build (starts in B for shadow tuning).
+    _, solo_studio_bytes, _ = build_variant("B", f"{EXPERIMENTAL_BUILD_ID}-STUDIO", studio_enabled=True)
 
-    # Owner-facing C05 A/B review playables (default A) + internal v4.49 aliases for test tooling.
-    data[f"Veilwards_{EXPERIMENTAL_BUILD_ID}-A_Solo.html"] = solo_a_bytes
-    data[f"Veilwards_{EXPERIMENTAL_BUILD_ID}-A_Itch_Multiplayer.zip"] = zip_a_bytes
-    data[f"Veilwards_{EXPERIMENTAL_BUILD_ID}-B_Solo.html"] = solo_b_bytes
-    data[f"Veilwards_{EXPERIMENTAL_BUILD_ID}-B_Itch_Multiplayer.zip"] = zip_b_bytes
-    data[f"Veilwards_{EXPERIMENTAL_BUILD_ID}_Solo.html"] = solo_a_bytes
-    data[f"Veilwards_{EXPERIMENTAL_BUILD_ID}_Itch_Multiplayer.zip"] = zip_a_bytes
-    data[f"Veilwards_{BUILD_ID}_Solo.html"] = solo_a_bytes
-    data[f"Veilwards_{BUILD_ID}_Itch_Multiplayer.zip"] = zip_a_bytes
+    data[f"Veilwards_{EXPERIMENTAL_BUILD_ID}_Landmark_Label_Studio_Solo.html"] = solo_studio_bytes
+    data[f"Veilwards_{BUILD_ID}_Solo.html"] = solo_std_bytes
+    data[f"Veilwards_{BUILD_ID}_Itch_Multiplayer.zip"] = zip_std_bytes
     return data
 
 
