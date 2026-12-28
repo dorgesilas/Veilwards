@@ -32,7 +32,7 @@ out=Path('dist')/tag
 timeframes=range(90 if cp==1 else 150)
 with sync_playwright() as pw:
  b=launch(pw)
- for n,f in enumerate([A,next(Path('dist').glob('*'+tag+'*html'))]):
+ for n,f in enumerate([A,next(Path('dist').glob('*'+('Adaptive' if tag=='CP2' else tag)+'*html'))]):
   p=page(b,f,extra)
   p.evaluate('startFilm',cp)
   for i in timeframes:

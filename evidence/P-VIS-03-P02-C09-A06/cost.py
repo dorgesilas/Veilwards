@@ -32,7 +32,7 @@ import statistics
 with sync_playwright() as pw:
  b=launch(pw)
  print(b.version)
- for f in [A,next(Path('dist').glob('*'+sys.argv[1]+'*html'))]:
+ for f in [A,next(Path('dist').glob('*'+('Adaptive' if sys.argv[1]=='CP2' else sys.argv[1])+'*html'))]:
   p=page(b,f,extra)
   m=p.evaluate('bench')
   print(f.name, 'median viewer ms',statistics.median(m.pop('durations')[10:]),'median frame ms',statistics.median(m['frames'][1:]),m,flush=True)

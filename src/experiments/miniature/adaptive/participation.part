@@ -1,0 +1,84 @@
+// Keep M01 contact/plant timing for movement only. The response below is
+// the sole input to the visible melee sequencer on a watched Alpha.
+function strikeBearing(s,m,e){
+ const x=s.x+(m.anchored?m.anchorX:m.off.x),z=s.z+(m.anchored?m.anchorZ:m.off.z);
+ // Lead with the blade on the right, spear on the left. No grip extension.
+ return Math.atan2(e.x-x,e.z-z)+(s.type==='lancer'?.028:-.30);
+}
+function strikeFit(s,g,m,e){
+ const spear=s.type==='lancer',ox=m.anchored?m.anchorX:m.off.x,oz=m.anchored?m.anchorZ:m.off.z;
+ const x=s.x+ox,z=s.z+oz,y=terrain(x,z),ty=terrain(e.x,e.z);
+ if(!occupationGroundOpen(s,ox,oz,ox,oz)||Math.abs(y-ty)>.06)return 'ground';
+ const yaw=strikeBearing(s,m,e),sn=Math.sin(yaw),cs=Math.cos(yaw);
+ const k=spear?spearKeys:swordKeys,rest=k[spear?1:0],peak=k[2];
+ // Conservative preview of the authored filtered forward beat, not the
+ // unfiltered final key. Require a blade/head sample in the torso volume.
+ for(let sample=0;sample<3;sample++){
+  const f=sample===0?.86:sample===1?.45:0;
+  const pitch=rest[3]+f*(peak[3]-rest[3]);
+  const u=Math.sin(pitch)*Math.sin(yaw+rest[4]),v=Math.sin(pitch)*Math.cos(yaw+rest[4]);
+  const a=rest[0]+f*(peak[0]-rest[0]),b=rest[2]+f*(peak[2]-rest[2]+.082);
+  const wx=x+a*cs+b*sn+(spear?.064*f*u:0),wz=z-a*sn+b*cs+(spear?.064*f*v:0);
+  const lo=spear?-.168:.061,hi=spear?.54:.306,den=u*u+v*v;
+  if(!sample){
+   const along=clamp(((e.x-wx)*u+(e.z-wz)*v)/den,spear?.414:.16,hi);
+   const height=y+.004+rest[1]+f*(peak[1]-rest[1])+(along+(spear?.064*f:0))*Math.cos(pitch)-ty;
+   const scale=e.kind==='brute'?1.28:e.kind==='swift'?.9:1;
+   if(height<.025*scale||height>.38*scale||
+      Math.hypot(wx+u*along-e.x,wz+v*along-e.z)>.092*scale)return 'reach';
+  }
+  for(const p of g.members.values()){
+   if(p===m)continue;
+   const px=s.x+(p.anchored?p.anchorX:p.off.x),pz=s.z+(p.anchored?p.anchorZ:p.off.z);
+   if((px-x)**2+(pz-z)**2<.28**2)return 'body';
+   const along=clamp(((px-wx)*u+(pz-wz)*v)/den,lo,hi);
+   if((wx+u*along-px)**2+(wz+v*along-pz)**2<(spear?.19:.12)**2)return 'lane';
+  }
+ }
+ return null;
+}
+function assignResponses(s,g,cue,t){
+ if(!cue||g.responseSeen===cue||g.consumed!==cue)return;
+ g.responseSeen=cue;
+ const e=cue.target;
+ let count=0;
+ for(const m of g.members.values()){
+  m.choice=m.response?'busy':strikeFit(s,g,m,e);
+  m.priority=Math.abs(angleDelta(m.heading,strikeBearing(s,m,e)));
+  if(!m.choice&&m.priority>1.1)m.choice='facing';
+  if(!m.choice)count++;
+ }
+ for(const m of g.members.values()){
+  if(m.choice)continue;
+  let rank=0;
+  for(const p of g.members.values())if(!p.choice&&(p.priority<m.priority||
+     p.priority===m.priority&&p.slot<m.slot))rank++;
+  const delay=.04+.16*rank/Math.max(1,count-1);
+  if(t>cue.at+delay||m.priority>17*delay+.10){m.choice='window';continue;}
+  m.response=cue;m.responseStart=false;m.responseDelay=delay;m.responseEnd=cue.at+delay+.42;
+ }
+}
+function playResponse(s,g,m,prior,t,dt,cells){
+ const cue=m.response,e=cue?.target;
+ if(cue){
+  const valid=guardObservable(e)&&cells?.get(Math.floor(e.x/2)+32*Math.floor(e.z/2))?.includes(e);
+  const interrupted=!valid||g.target&&g.target!==e;
+  if(interrupted||t>=m.responseEnd){
+   if(!interrupted&&m.responseStart&&Math.hypot(e.x-s.x-m.off.x,e.z-s.z-m.off.z)<=1.30*defensiveConfig().defensiveDetectionRadius)
+    m.guardTarget=e;
+   m.response=null;m.responseStart=false;
+  }else{
+   const bearing=strikeBearing(s,m,e);
+   m.heading=stepAngle(prior,bearing,17*dt);
+   if(s.type==='lancer')m.spearRank=true;
+   if(!m.responseStart&&t>cue.at+m.responseDelay+1e-6){
+    const reason=g.target!==e?'lost':Math.abs(angleDelta(m.heading,bearing))>.10?'turn':
+     strikeFit(s,g,m,e)||(s.type==='lancer'&&!organicShaftClear(g,m)?'blocked':null);
+    if(reason){m.choice=reason;m.response=null;}
+    else m.responseStart=true;
+   }
+  }
+ }
+ const active=m.responseStart?m.response:null;
+ sequenceOccupation(s,m,active,active?.target,t,dt,g.attackers);
+}

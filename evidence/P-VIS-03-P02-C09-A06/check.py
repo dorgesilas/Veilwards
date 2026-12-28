@@ -40,7 +40,7 @@ def metrics(rows,spear):
 clocks={'40':[[40]],'20':[[20,20]],'mix':[[9,31],[27,13],[16,24],[33,7]]}
 if __name__=='__main__':
  tag=sys.argv[1];out=Path('dist')/tag;out.mkdir(exist_ok=True)
- B=next(Path('dist').glob('*'+tag+'*html'))
+ B=next(Path('dist').glob('*'+('Adaptive' if tag=='CP2' else tag)+'*html'))
  print('build',hashlib.sha256(B.read_bytes()).hexdigest())
  with sync_playwright() as pw:
   b=launch(pw);pages=[page(b,f) for f in [A,B]]

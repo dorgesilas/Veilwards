@@ -44,12 +44,12 @@ window.setup=([role,mode])=>{
   const ledger=events.map(v=>JSON.parse(v)[0]).filter(v=>v.actorId===s.id);
   const r=trace(''),g=individualVisuals.get(s.id),cue=occupationAttacks.get(s.id)?.main;
   const members=r.members.map((m,j)=>{
-   const h=g.members.get(m.id),p=miniatureHistory.get(s.id*8+m.id);
+   const adaptive=typeof playResponse==="function",h=g.members.get(m.id),p=miniatureHistory.get(s.id*8+m.id);
    const slot=(state.squads[0]===s?0:state.squads[0].soldiers)+j;
    return {id:m.id,root:m.root,weapon:m.weapon,boots:[0,1].map(k=>read(miniBoots,2*slot+k).slice(12,15)),
     visible:m.visible,base:m.off,lock:h.guardTarget?.id,draw:p.guard,side:p.side,
-    at:h.playCue?.at,enemy:h.playCue?.target.id,started:!!h.started,committed:m.committed,
-    reason:h.choice,delay:h.playDelay,end:h.playEnd,ground:m.ground};
+    at:(adaptive?h.response:h.playCue)?.at,enemy:(adaptive?h.response:h.playCue)?.target.id,started:adaptive?!!h.responseStart:!!h.started,committed:m.committed,
+    reason:h.choice,delay:adaptive?h.responseDelay:h.playDelay,end:adaptive?h.responseEnd:h.playEnd,ground:m.ground};
   });
   return {auth:r.auth,t:r.t,root:r.root,paths:requests,step:engagementSteps.has(s.tacticalOrder),
    enemies:state.enemies.map(u=>[u.id,u.x,u.z]),ledger,at:cue?.at,target:cue?.target.id,members};
