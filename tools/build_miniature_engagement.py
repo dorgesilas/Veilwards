@@ -31,6 +31,14 @@ def engagement(three):
  if(back)maxSpeed=Math.min(maxSpeed,1.05);
  const facing=back?Math.atan2(s.x-next.x,s.z-next.z):desired;
  const turn=momentum?momentumTurn(s,facing,dt,profile,desired):null;''')
+    # Fluid march normally faces displacement. Free members follow the
+    # formation facing on this leg, after all committed/contact overrides.
+    hook = 'if(!g.resting&&!(m.localMoving&&(dx||dz)))return;'
+    change(hook, '''if(engagementSteps.has(s.tacticalOrder)){
+  m.heading=stepAngle(m.heading,s.heading,12*dt);
+  return;
+ }
+ ''' + hook)
     change('p.beat=(p.beat+10*travel*dt)%miniCycle;',
            '''const reverse=engagementSteps.has(s.tacticalOrder)&&dx*Math.sin(aim)+dz*Math.cos(aim)<0;
  p.beat=(p.beat+(reverse?-10:10)*travel*dt)%miniCycle;''')
