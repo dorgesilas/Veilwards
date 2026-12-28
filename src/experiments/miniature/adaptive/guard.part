@@ -1,0 +1,71 @@
+// Display state only. Solo Training renders the live non-dormant enemy roster.
+// Reuse the viewer's 2-tile cells. A retained reference must still be present.
+function guardAlpha(s){
+ return momentumEligible(s)&&s.regimentHalf===0&&s.owner===net.slot&&
+  s.alive&&!s.retired&&s.hp>0&&armyLifecycle(s)==='active'&&!state.pointControl;
+}
+function guardObservable(e){
+ return e&&e.kind&&!e.archetype&&!e.dormant&&!e.retired&&e.hp>0&&e.alive!==false;
+}
+function watchThreat(s,m,t,cells){
+ const x=s.x+(m.anchored?m.anchorX:m.off.x)+.082*m.gesture.swing*Math.sin(m.heading);
+ const z=s.z+(m.anchored?m.anchorZ:m.off.z)+.082*m.gesture.swing*Math.cos(m.heading);
+ const radius=defensiveConfig().defensiveDetectionRadius;
+ const held=m.guardTarget;
+ if(held){
+  if(cells&&guardObservable(held)&&(held.x-x)**2+(held.z-z)**2<=(1.30*radius)**2&&
+     cells.get(Math.floor(held.x/2)+32*Math.floor(held.z/2))?.includes(held))return;
+  m.guardTarget=null;
+ }else if(t<m.guardNext)return;
+ if(!cells)return;
+ m.guardNext=t+.10;
+ let best=radius*radius;
+ for(let row=Math.floor((z-radius)/2);row<=Math.floor((z+radius)/2);row++){
+  for(let col=Math.floor((x-radius)/2);col<=Math.floor((x+radius)/2);col++){
+   const list=cells.get(col+32*row);
+   if(!list)continue;
+   for(let j=0;j<list.length;j++){
+    const e=list[j];
+    if(!guardObservable(e))continue;
+    const d=(e.x-x)**2+(e.z-z)**2;
+    if(d<best||d===best&&(!m.guardTarget||e.id<m.guardTarget.id)){
+     best=d;m.guardTarget=e;
+    }
+   }
+  }
+ }
+}
+function guardMember(s,m,t,dt,prior,cells){
+ watchThreat(s,m,t,cells);
+ const e=m.guardTarget;
+ const committed=m.playCue||m.started||m.finishing||m.gesture.swing;
+ if(!committed&&(e||m.guarding)){
+  const angle=e?Math.atan2(e.x-s.x-(m.anchored?m.anchorX:m.off.x),
+                           e.z-s.z-(m.anchored?m.anchorZ:m.off.z)):s.heading;
+  m.heading=stepAngle(prior,angle,dt*11);
+  m.guarding=!!e||Math.abs(angleDelta(m.heading,angle))>.001;
+ }
+ const want=e&&!committed?1:0;
+ m.guardDraw=(m.guardDraw||0)+clamp(want-(m.guardDraw||0),-dt*10,dt*6);
+}
+// A compact, lifted guard. Leave authored attack keys and lowered shafts intact.
+function drawGuard(p,spear){
+ const f=p.guard;
+ if(!f||p.swing||p.pivoting)return;
+ const weight=spear?f*(1-p.ready):f;
+ miniKey[0]+=(spear?.018:-.016)*weight;
+ miniKey[1]+=(spear?.074:.078)*weight;
+ miniKey[2]+=(spear?.008:.029)*weight;
+ miniKey[3]-=(spear?.115:.34)*weight;
+ miniKey[6]+=.038*weight;miniKey[9]+=.040*weight;
+}
+function guardGait(p,m,dx,dz,dt){
+ p.side=0;p.guard=m.guardDraw||0;
+ if(!m.guarding||p.pivoting||!dt||p.swing)return;
+ const distance=Math.hypot(dx,dz);
+ if(distance<.0001)return;
+ const sn=Math.sin(p.yaw),cs=Math.cos(p.yaw);
+ // Opposed short side steps stay inside the two foot lanes.
+ p.side=.014*Math.sin(p.beat)*p.gait*(dx*cs-dz*sn)/distance;
+ p.stride*=Math.abs(dx*sn+dz*cs)/distance;
+}
