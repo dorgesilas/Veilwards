@@ -343,7 +343,7 @@ function advanceRouteVisual(position,entity,dt){
   if(useOcc){
    const res=navResolvePhysicalStep(entity,position.x,position.z,candX,candZ,entity.id);
    position.x=res.x;position.z=res.z;
-   if(Math.hypot(waypoint.x-position.x,waypoint.z-position.z)<.025){remaining-=distance;entity.route.shift();}
+   if(!res.blocked&&step===distance){remaining-=distance;entity.route.shift();}
    else break;
   }else if(distance<=remaining){position.x=waypoint.x;position.z=waypoint.z;remaining-=distance;entity.route.shift();}
   else{position.x=candX;position.z=candZ;remaining=0;}

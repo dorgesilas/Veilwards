@@ -119,6 +119,119 @@ function createHarness() {
 
 function plain(v) { return JSON.parse(JSON.stringify(v)); }
 
+test('MOV-02: waypoint arrival stays inside the travel budget at fixed and variable frame times', () => {
+  const { run } = createHarness();
+  for (const occupancy of [false, true]) {
+    for (const kind of ['vanguard', 'lancer', 'brute']) {
+      for (const clock of [[.02], [.04], [.009, .031, .016, .06]]) {
+        for (const delta of [[1, 0], [-1, 0], [-1, 1]]) {
+          const result = run(`(() => {
+            reset(); state = makeState(); state.training = true; state.trainingCustomObstacles = true;
+            state.phase = 'combat'; state.players = [0]; obstacles.clear();
+            navOccupancyEnabled = ${occupancy};
+            const kind = ${JSON.stringify(kind)}, [dx, dz] = ${JSON.stringify(delta)};
+            const clocks = ${JSON.stringify(clock)};
+            if (kind === 'brute') spawn({kind, position:{x:7,z:7}});
+            else {recruit(0, 'regiment', kind, {position:{x:7,z:7}}); state.squads[1].retired = true;}
+            const unit = kind === 'brute' ? state.enemies[0] : state.squads[0];
+            const heading = Math.atan2(dx, dz);
+            unit.turnTo = unit.heading = heading; unit.turnProgress = 1;
+            const goal = {x:7 + dx, z:7 + dz};
+            unit.route = [goal];
+            const profile = kind === 'brute' ? enemyMarchProfile(unit) : marchProfile(unit);
+            const max = kind === 'brute' ? enemyMarchMaxSpeed(unit) : marchMaxSpeed(unit);
+            let overBudget = 0, terminalAcceleration = 0, previousSpeed = Infinity;
+            let shortSteps = 0;
+            for (let i = 0; i < 800 && unit.route.length; i++) {
+              const dt = clocks[i % clocks.length], x = unit.x, z = unit.z;
+              const remaining = dist(unit, goal);
+              stepMarchRoute(unit, dt, profile, max);
+              const travel = Math.hypot(unit.x-x, unit.z-z);
+              overBudget = Math.max(overBudget, travel-unit.moveVelocity*dt);
+              if (remaining < .08) terminalAcceleration = Math.max(terminalAcceleration, travel/dt-previousSpeed);
+              if (remaining < .025) shortSteps++;
+              previousSpeed = travel/dt;
+            }
+            return {position:[unit.x,unit.z], goal:[goal.x,goal.z], route:unit.route.length,
+                    overBudget, terminalAcceleration, shortSteps};
+          })()`);
+          const caseName = `${kind}, occupancy=${occupancy}, dt=${clock}, direction=${delta}`;
+          assert.deepEqual(Array.from(result.position), Array.from(result.goal), caseName);
+          assert.equal(result.route, 0, caseName);
+          assert.ok(result.shortSteps > 0, caseName);
+          assert.ok(result.overBudget < 1e-9, `${caseName}, over budget by ${result.overBudget} tiles`);
+          assert.ok(result.terminalAcceleration < 1e-9, `${caseName}, last approach accelerated`);
+        }
+      }
+    }
+  }
+});
+
+test('MOV-02: a short waypoint leg cannot skip a blocker or release a queued move', () => {
+  const { run } = createHarness();
+  const result = run(`(() => {
+    reset(); state = makeState(); state.training = true; state.trainingCustomObstacles = true;
+    state.phase = 'combat'; state.players = [0]; obstacles.clear(); navOccupancyEnabled = true;
+    recruit(0, 'regiment', 'lancer', {position:{x:7.98,z:7}}); state.squads[1].retired = true;
+    const unit = state.squads[0], goal = {x:8,z:7};
+    unit.heading = unit.turnTo = Math.PI/2; unit.turnProgress = 1;
+    const accepted = move(unit, goal.x, goal.z);
+    const queued = enqueueSquadOrder(unit, {type:'move',x:10,z:7}, 0);
+    spawn({kind:'brute', position:{x:9,z:7}});
+    const enemy = state.enemies[0];
+    const separation = navFootprintRadius(unit,'ally') + navFootprintRadius(enemy,'enemy');
+    enemy.x = goal.x + separation - .01;
+    for (let i = 0; i < 20; i++) {
+      stepSquadMovement(unit,.04);
+      advanceOrderQueue(unit);
+    }
+    const heldAtHostile = unit.x < goal.x && unit.route[0]?.x === goal.x && unit.orderQueue?.length === 1;
+    const legalSeparation = enemy.x - unit.x >= separation - 1e-8;
+    enemy.hp = 0;
+    obstacles.add('8,7');
+    stepSquadMovement(unit,.04);
+    const heldAtTerrain = unit.x < goal.x && unit.route[0]?.x === goal.x;
+    obstacles.delete('8,7');
+    for (let i = 0; i < 20 && unit.route[0]?.x === goal.x; i++) {
+      stepSquadMovement(unit,.04);
+      advanceOrderQueue(unit);
+    }
+    return {accepted, queued, heldAtHostile, legalSeparation, heldAtTerrain, x:unit.x,
+            next:unit.route.at(-1)?.x, queue:unit.orderQueue?.length || 0};
+  })()`);
+  assert.deepEqual(plain(result), {
+    accepted:true, queued:true, heldAtHostile:true, legalSeparation:true, heldAtTerrain:true, x:8, next:10, queue:0,
+  });
+});
+
+test('MOV-02: Attack Move and remote route presentation retain the last leg until it is travelled', () => {
+  const { run } = createHarness();
+  const result = run(`(() => {
+    reset(); state = makeState(); state.training = true; state.trainingCustomObstacles = true;
+    state.phase = 'combat'; state.players = [0]; obstacles.clear(); navOccupancyEnabled = true;
+    recruit(0, 'regiment', 'vanguard', {position:{x:7.98,z:7}}); state.squads[1].retired = true;
+    const unit = state.squads[0], goal = {x:8,z:7};
+    unit.heading = unit.turnTo = Math.PI/2; unit.turnProgress = 1;
+    const order = {kind:'attackMove', destination:goal};
+    travelToTacticalDestination(unit, order);
+    const initiallyActive = unit.route.length === 1 && !order.arrived;
+    for (let i = 0; i < 40 && !order.arrived; i++) {
+      stepSquadMovement(unit,.02);
+      travelToTacticalDestination(unit, order);
+    }
+    const remote = {...unit, route:[goal]};
+    const visual = {x:7.98,z:7};
+    advanceRouteVisual(visual,remote,.001);
+    const remoteStillActive = remote.route.length === 1 && visual.x < goal.x;
+    advanceRouteVisual(visual,remote,.04);
+    return {initiallyActive, arrived:order.arrived, actual:unit.x, remoteStillActive,
+            remoteFinal:visual.x, route:remote.route.length};
+  })()`);
+  assert.deepEqual(plain(result), {
+    initiallyActive:true, arrived:true, actual:8, remoteStillActive:true, remoteFinal:8, route:0,
+  });
+});
+
 // =========================================================================
 // 1. NAV-01A — Pathfinding Efficiency, Determinism, & Cache Invalidation
 // =========================================================================

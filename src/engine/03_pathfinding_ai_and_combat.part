@@ -342,10 +342,17 @@ function findPathOptimized(from,target,allowed,diagonal){
 function findPath(from,target,allowed,diagonal){
  return navOptimizationEnabled?findPathOptimized(from,target,allowed,diagonal):findPathLegacy(from,target,allowed,diagonal);
 }
-function move(s,x,z){
- if(!s||!s.alive||blocked(x,z))return false;
+function groundOrderRoute(s,x,z){
+ if(blocked(x,z))return null;
+ // A* searches between tiles. A same-tile order can still have a physical leg.
+ if(Math.round(s.x)===x&&Math.round(s.z)===z)return s.x===x&&s.z===z?[]:[{x,z}];
  const path=navOccupancyEnabled?findOccupancyRoute(s,{x,z}):pf(s,{x,z});
- if(!path.length&&dist(s,{x,z})>.65){notify('Cannot reach that tile.',1);return false;}
+ return path.length?path:null;
+}
+function move(s,x,z){
+ if(!s||!s.alive)return false;
+ const path=groundOrderRoute(s,x,z);
+ if(!path){notify('Cannot reach that tile.',1);return false;}
  s.route=path;s.navBlockedTime=0;s.navRepathStrikes=0;dirty=true;return true;
 }
 // -------- NAV-01B: Physical Occupancy & Local Navigation Awareness --------
@@ -932,6 +939,12 @@ function beginMarchTurn(s,heading){
  if(s.turnProgress>=1)s.heading=heading;
 }
 function stepSquadMovement(s,dt){return stepMarchRoute(s,dt,marchProfile(s),effectiveMarchMaxSpeed(s),s.tacticalOrder?.rollingGoal===true);}
+function consumeMarchWaypoint(s){
+ s.route.shift();
+ if(!s.route.length&&s.marchGroup?.kind==='move')clearSquadMarchGroup(s);
+ s.navBlockedTime=0;
+ s.navRepathStrikes=0;
+}
 // Shared turning/acceleration movement controller. No full-speed teleporting
 // on the first frame for either team; host alone evaluates authoritative travel.
 function stepMarchRoute(s,dt,profile,maxSpeed,rollingEnd=false){
@@ -944,7 +957,9 @@ function stepMarchRoute(s,dt,profile,maxSpeed,rollingEnd=false){
   return;
  }
  const distance=Math.hypot(next.x-s.x,next.z-s.z);
- if(distance<.025){s.x=next.x;s.z=next.z;s.route.shift();if(!s.route.length&&s.marchGroup?.kind==='move')clearSquadMarchGroup(s);s.navBlockedTime=0;s.navRepathStrikes=0;return;}
+ // An already occupied waypoint needs no movement. Every nonzero remainder
+ // must fit this update's travel budget and pass the collision check.
+ if(distance===0){consumeMarchWaypoint(s);return;}
  const desired=Math.atan2(next.x-s.x,next.z-s.z);
  // Start a new maneuver only for an actual tile-direction change.
  if(Math.abs(angleDelta(s.turnTo??s.heading??0,desired))>.34){
@@ -975,12 +990,21 @@ function stepMarchRoute(s,dt,profile,maxSpeed,rollingEnd=false){
  // No sideways translation during a hard turn: the unit visibly pivots first.
  if(turning)return;
  const step=Math.min(distance,s.moveVelocity*dt);
- const reached=!rollingEnd&&step>=distance-.00001||step>=distance-.00001;
+ const reached=step===distance;
  const targetX=reached?next.x:s.x+(next.x-s.x)/distance*step;
  const targetZ=reached?next.z:s.z+(next.z-s.z)/distance*step;
+ const cellX=Math.round(targetX),cellZ=Math.round(targetZ);
+ const crossesCell=cellX!==Math.round(s.x)||cellZ!==Math.round(s.z);
+ const entersWaypointCell=cellX===Math.round(next.x)&&cellZ===Math.round(next.z);
+ // A terrain change under a unit must still allow it to leave that tile.
+ if((crossesCell||entersWaypointCell)&&!navTerrainStepValid(s.x,s.z,targetX,targetZ)){
+  s.moveVelocity=0;
+  if(navOccupancyEnabled)navHandleHostileBlock(s,dt);
+  return;
+ }
  if(!navOccupancyEnabled){
-  if(reached){s.x=next.x;s.z=next.z;s.route.shift();if(!s.route.length&&s.marchGroup?.kind==='move')clearSquadMarchGroup(s);}
-  else{s.x=targetX;s.z=targetZ;}
+  s.x=targetX;s.z=targetZ;
+  if(reached)consumeMarchWaypoint(s);
   return;
  }
  const side=navEntitySide(s);
@@ -988,7 +1012,7 @@ function stepMarchRoute(s,dt,profile,maxSpeed,rollingEnd=false){
  s.x=res.x;s.z=res.z;s.navHostileBlocked=res.blocked;
  navSpatialUpdateEntity(s,side);
  if(!res.blocked&&reached){
-  s.x=next.x;s.z=next.z;s.route.shift();if(!s.route.length&&s.marchGroup?.kind==='move')clearSquadMarchGroup(s);s.navBlockedTime=0;s.navRepathStrikes=0;
+  s.x=next.x;s.z=next.z;consumeMarchWaypoint(s);
   navSpatialUpdateEntity(s,side);
  }else if(res.blocked){
   if(res.slid){
@@ -1855,7 +1879,7 @@ function advanceOrderQueue(s){
   if(!s.orderQueue.length)delete s.orderQueue;
   if(next.type==='move'){
    if(blocked(next.x,next.z))continue;
-   if(dist(s,next)<.025){if(tacticalOrderFinished(s))clearTacticalOrder(s,true);continue;}
+   if(s.x===next.x&&s.z===next.z){if(tacticalOrderFinished(s))clearTacticalOrder(s,true);continue;}
    clearTacticalOrder(s,true);
    if(move(s,next.x,next.z)){
     if(s.route.length){
@@ -1953,11 +1977,10 @@ function pursueTacticalTarget(s,o,target,allowed=null){
 function travelToTacticalDestination(s,o){
  o.rollingGoal=false;
  const destination=o.anchor||o.destination;
- if(dist(s,destination)<.025){s.route=[];o.stage='idle';o.arrived=true;return;}
+ if(s.x===destination.x&&s.z===destination.z){s.route=[];o.stage='idle';o.arrived=true;return;}
  if(!s.route.length){
-  const route=navOccupancyEnabled?findOccupancyRoute(s,destination):pf(s,destination);
-  if(!route.length&&dist(s,destination)<=.65&&!blocked(destination.x,destination.z))route.push({...destination});
-  if(!route.length){o.stage='blocked';return;}
+  const route=groundOrderRoute(s,destination.x,destination.z);
+  if(!route?.length){o.stage='blocked';return;}
   s.route=route;
  }
 }
@@ -1984,7 +2007,7 @@ function updateAssignedTacticalOrder(s,o){
   o.stage=defending&&o.arrived?'return':'advance';
  }
  // Complete a defensive return before starting another automatic pursuit.
- if(defending&&o.stage==='return'&&dist(s,anchor)>=.025){travelToTacticalDestination(s,o);return;}
+ if(defending&&o.stage==='return'&&(s.x!==anchor.x||s.z!==anchor.z)){travelToTacticalDestination(s,o);return;}
  const candidates=state.enemies.filter(e=>{
   if(e.hp<=0)return false;
   if(o.unreachableTargets?.[e.id]===`${Math.round(e.x)},${Math.round(e.z)}`)return false;
@@ -2094,8 +2117,8 @@ function predictGuestOrder(sid,a,seq){
  let route=[];
  if(a.type==='move'){
   if(!Number.isInteger(a.x)||!Number.isInteger(a.z)||blocked(a.x,a.z))return false;
-  route=navOccupancyEnabled?findOccupancyRoute(s,{x:a.x,z:a.z}):pf(s,{x:a.x,z:a.z});
-  if(!route.length&&dist(s,{x:a.x,z:a.z})>.65){notify('Cannot reach that tile.',1);return false}
+  route=groundOrderRoute(s,a.x,a.z);
+  if(!route){notify('Cannot reach that tile.',1);return false;}
  }
  const prediction={seq,issuedAt:performance.now(),x:s.x,z:s.z,route:route.map(p=>({...p})),
   heading:s.heading,bodyHeading:s.bodyHeading,turnFrom:s.turnFrom,turnTo:s.turnTo,

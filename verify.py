@@ -16,22 +16,26 @@ def main():
     args = parser.parse_args()
 
     tests = ROOT / "tests"
-    # Run this test file directly so newer Node versions report individual checks.
+    suites = ("regression.test.mjs", "navigation-occupancy.test.mjs")
     command = ["node", "--test-reporter=tap"]
-    if args.test_name_pattern is not None:
-        command.append(f"--test-name-pattern={args.test_name_pattern}")
-    command.append(str(tests / "regression.test.mjs"))
 
     try:
         build()
         if args.test_name_pattern is not None:
-            result = subprocess.run(command, cwd=ROOT, stdout=subprocess.PIPE, text=True, encoding="utf-8")
-            print(result.stdout, end="")
-            result.check_returncode()
-            if not re.search(r"^# pass [1-9]\d*$", result.stdout, re.MULTILINE):
+            matched = False
+            for suite in suites:
+                # Run each suite directly so a file with zero matching tests is not counted as a pass.
+                result = subprocess.run(
+                    [*command, f"--test-name-pattern={args.test_name_pattern}", str(tests / suite)],
+                    cwd=ROOT, stdout=subprocess.PIPE, text=True, encoding="utf-8",
+                )
+                print(result.stdout, end="")
+                result.check_returncode()
+                matched |= bool(re.search(r"^# pass [1-9]\d*$", result.stdout, re.MULTILINE))
+            if not matched:
                 raise ValueError(f"No tests matched {args.test_name_pattern!r}.")
         else:
-            subprocess.run(command, cwd=ROOT, check=True)
+            subprocess.run([*command, "--test", *(str(tests / suite) for suite in suites)], cwd=ROOT, check=True)
             subprocess.run(["node", "--test-reporter=tap", str(tests / "benchmark.test.mjs")], cwd=ROOT, check=True)
             baseline = tests / "fixtures" / "v4451"
             comparison = subprocess.run(
