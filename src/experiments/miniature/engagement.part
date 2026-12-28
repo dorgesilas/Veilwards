@@ -1,0 +1,60 @@
+// One straight leg owned by a fresh manual order. Never serialized or re-planned.
+const engagementSteps=new WeakMap();
+function canSpace(s,e){
+ return momentumEligible(s)&&s.owner===net.slot&&s.regimentHalf===0&&navEntityActive(s)&&
+  !state.pointControl&&squadTacticalMode(s)==='neutral'&&!s.skillCast&&!s.activeSkillBusyRemaining&&
+  s.assistTargetId===undefined&&navOccupancyEnabled&&navEntityActive(e)&&
+  !e.trainingPatrol&&!e.moveVelocity&&!e.route?.length;
+}
+function engagementClear(s,end){
+ // Reject even soft ally overlaps. Test the entire remaining segment before
+ // allowing the ordinary physical controller to advance (no sliding/repath).
+ const dx=end.x-s.x,dz=end.z-s.z,len2=dx*dx+dz*dz;
+ if(!len2)return false;
+ const r=navFootprintRadius(s);
+ for(const units of [state.squads,state.enemies])for(const u of units){
+  if(u===s||!navEntityActive(u))continue;
+  const t=clamp(((u.x-s.x)*dx+(u.z-s.z)*dz)/len2,0,1);
+  if(Math.hypot(u.x-s.x-t*dx,u.z-s.z-t*dz)<r+navFootprintRadius(u)-1e-8)return false;
+ }
+ // Conservatively reserve the footprint across this short segment only.
+ for(let x=Math.round(Math.min(s.x,end.x)-r);x<=Math.round(Math.max(s.x,end.x)+r);x++)
+  for(let z=Math.round(Math.min(s.z,end.z)-r);z<=Math.round(Math.max(s.z,end.z)+r);z++)
+   if(blocked(x,z))return false;
+ const n=Math.ceil(Math.sqrt(len2)/navOccupancyConfig.substepMax);
+ let x=s.x,z=s.z;
+ for(let i=1;i<=n;i++){
+  const a=s.x+dx*i/n,b=s.z+dz*i/n;
+  if(!navTerrainStepValid(x,z,a,b))return false;
+  x=a;z=b;
+ }
+ return true;
+}
+function startEngagement(s,previous){
+ const o=s.tacticalOrder,e=manualOrderTarget(s);
+ if(!e||!canSpace(s,e))return;
+ const active=engagementSteps.get(previous);
+ if(active){
+  if(active.target===e)engagementSteps.set(o,active);
+  return;
+ }
+ const nominal=s.range-PURSUIT_RANGE_INSET,d=dist(s,e);
+ if(!d||d>=nominal-.18)return;
+ const scale=(nominal-.06)/d;
+ const end={x:e.x+(s.x-e.x)*scale,z:e.z+(s.z-e.z)*scale};
+ if(dist(s,end)>1.02)return;
+ engagementSteps.set(o,{target:e,x:e.x,z:e.z,end});
+}
+function continueEngagement(s,o,e){
+ const leg=engagementSteps.get(o);
+ if(!leg)return false;
+ if(e===leg.target&&e.x===leg.x&&e.z===leg.z&&canSpace(s,e)&&
+    dist(e,leg.end)<=s.range&&engagementClear(s,leg.end)){
+  if(s.route[0]!==leg.end)s.route=[leg.end];
+  o.inAttackPosition=true;o.rollingGoal=false;
+  return true;
+ }
+ engagementSteps.delete(o);
+ s.route=[];
+ return false;
+}
