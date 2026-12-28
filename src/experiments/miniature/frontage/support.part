@@ -1,0 +1,20 @@
+ // Widen only the free rear shoulder. Keep the existing forward budget,
+ // claims, midpoint, ground and endpoint tests below.
+ if(lanes&&rear&&momentumEligible(s)&&s.regimentHalf===0&&
+    !m.contact&&!m.playCue&&!m.started&&!m.finishing&&!m.retracting&&
+    !m.anchored&&!m.spearRank&&Math.abs(lateral)>.24&&front<-.2){
+  const sign=Math.sign(lateral);
+  let width=.64;
+  for(let i=0;i<nearby.length;i++){
+   const point=nearby[i];
+   if(point.clearance===.22)continue; // Allied station reservation
+   const px=point.x-tx,pz=point.z-tz;
+   if((px*uz-pz*ux)*sign>.6&&Math.abs(px*ux+pz*uz)<.5){
+    width=.86;
+    break;
+   }
+  }
+  const shift=sign*width-lateral;
+  dx=(desired-front)*ux*aggression+shift*uz;
+  dz=(desired-front)*uz*aggression-shift*ux;
+ }
