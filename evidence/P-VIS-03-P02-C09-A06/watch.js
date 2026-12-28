@@ -11,7 +11,7 @@ window.setup=([role,mode])=>{
   if(!trainingSpawnAt(a,b))throw Error('spawn');
   trainingPlacementArmed=false;return state.enemies.at(-1);
  };
- const drill=['direct','close','row','return','loss','switch','short'].includes(mode);
+ const drill=['direct','close','row','return','loss','switch','short','cancel'].includes(mode);
  const e=drill?place(x,8):mode==='lock'?place(x,3):mode==='rear'?place(x,3):mode==='flank'?place(x-2,7):mode==='front'?place(x,10):null;
  if(mode==='row'){place(x-1,7);place(x+1,7)}
  if(mode==='switch')place(x-1,8);
@@ -36,6 +36,7 @@ window.setup=([role,mode])=>{
   if(mode==='flank'&&i===55)marchTo(11);
   if(mode==='front'&&i===50)marchTo(3);
   if(mode==='loss'&&i===60)testDamage(role,'50');
+  if(mode==='cancel'&&i===(role==='lancer'?84:95))e.hp=0;
   if(mode==='switch'&&i===43)attackDummy(state.enemies[1]);
   if(mode==='close'&&i===85)attackDummy(e);
   if(mode==='return'&&i===46)marchTo(4);

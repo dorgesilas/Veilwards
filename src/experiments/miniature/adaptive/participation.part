@@ -25,7 +25,7 @@ function strikeFit(s,g,m,e){
    const height=y+.004+rest[1]+f*(peak[1]-rest[1])+(along+(spear?.064*f:0))*Math.cos(pitch)-ty;
    const scale=e.kind==='brute'?1.28:e.kind==='swift'?.9:1;
    if(height<.025*scale||height>.38*scale||
-      Math.hypot(wx+u*along-e.x,wz+v*along-e.z)>.092*scale)return 'reach';
+      Math.hypot(wx+u*along-e.x,wz+v*along-e.z)>(spear?.086:.081)*scale)return 'reach';
   }
   for(const p of g.members.values()){
    if(p===m)continue;
@@ -45,16 +45,22 @@ function assignResponses(s,g,cue,t){
  for(const m of g.members.values()){
   m.choice=m.response?'busy':strikeFit(s,g,m,e);
   m.priority=Math.abs(angleDelta(m.heading,strikeBearing(s,m,e)));
-  if(!m.choice&&m.priority>1.1)m.choice='facing';
+  if(!m.choice&&m.priority>17*.20+.10)m.choice='facing';
   if(!m.choice)count++;
  }
- for(const m of g.members.values()){
-  if(m.choice)continue;
-  let rank=0;
-  for(const p of g.members.values())if(!p.choice&&(p.priority<m.priority||
-     p.priority===m.priority&&p.slot<m.slot))rank++;
-  const delay=.04+.16*rank/Math.max(1,count-1);
-  if(t>cue.at+delay||m.priority>17*delay+.10){m.choice='window';continue;}
+ // Use the original .04–.20 lead window. Reserve enough turn time,
+ // and separate starts by at least one 40 ms observation.
+ let last=0;
+ for(let rank=0;rank<count;rank++){
+  let m=null;
+  for(const p of g.members.values()){
+   if(p.choice||p.response)continue;
+   if(!m||p.priority<m.priority||p.priority===m.priority&&p.slot<m.slot)m=p;
+  }
+  const delay=Math.max(.04+.16*rank/Math.max(1,count-1),last+.04,
+   t-cue.at+Math.max(0,m.priority-.10)/17);
+  if(delay>.200001){m.choice='window';continue;}
+  last=delay;
   m.response=cue;m.responseStart=false;m.responseDelay=delay;m.responseEnd=cue.at+delay+.42;
  }
 }
@@ -66,15 +72,15 @@ function playResponse(s,g,m,prior,t,dt,cells){
   if(interrupted||t>=m.responseEnd){
    if(!interrupted&&m.responseStart&&Math.hypot(e.x-s.x-m.off.x,e.z-s.z-m.off.z)<=1.30*defensiveConfig().defensiveDetectionRadius)
     m.guardTarget=e;
-   m.response=null;m.responseStart=false;
+   m.response=null;m.responseStart=false;m.guarding=true;
   }else{
    const bearing=strikeBearing(s,m,e);
    m.heading=stepAngle(prior,bearing,17*dt);
    if(s.type==='lancer')m.spearRank=true;
    if(!m.responseStart&&t>cue.at+m.responseDelay+1e-6){
-    const reason=g.target!==e?'lost':Math.abs(angleDelta(m.heading,bearing))>.10?'turn':
+    const reason=t-cue.at-m.responseDelay>dt+.00001?'late':g.target!==e?'lost':Math.abs(angleDelta(m.heading,bearing))>.10?'turn':
      strikeFit(s,g,m,e)||(s.type==='lancer'&&!organicShaftClear(g,m)?'blocked':null);
-    if(reason){m.choice=reason;m.response=null;}
+    if(reason){m.choice=reason;m.response=null;m.guarding=true;}
     else m.responseStart=true;
    }
   }

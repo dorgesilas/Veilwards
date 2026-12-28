@@ -45,10 +45,10 @@ if __name__=='__main__':
  with sync_playwright() as pw:
   b=launch(pw);pages=[page(b,f) for f in [A,B]]
   for clock in clocks:
-   for mode in ('march lock flank rear front close direct row loss return switch short'.split() if clock=='40' else ['flank','close','short']):
+   for mode in ('march lock flank rear front close direct row loss return switch short'.split()+(['cancel'] if tag=='CP2' else []) if clock=='40' else ['flank','close','short']):
     for role in ('vanguard','lancer'):
      key=f'{clock}-{mode}-{role}'
-     n=210 if mode in ['close','direct','return','row'] else 115 if mode!='march' else 190
+     n=210 if mode in ['close','direct','return','row'] else 135 if mode=='short' and tag=='CP2' else 115 if mode!='march' else 190
      pair=[json.loads(gzip.decompress(base64.b64decode(p.evaluate('runTrial',[role,mode,n,clocks[clock]])))) for p in pages]
      (out/(key+'.gz')).write_bytes(gzip.compress(json.dumps(pair,separators=(',',':')).encode(),1))
      (u,a),(v,c)=pair
