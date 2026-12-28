@@ -1,0 +1,59 @@
+// Relative grip and blade axis at both submissions. Project the full blade
+// onto the ground, conservatively including even the part above head height.
+function bladeRoom(x,z,u,v,margin){
+ const k=clamp(-(x*u+z*v)/Math.max(1e-10,u*u+v*v),.061,.306);
+ return (x+k*u)**2+(z+k*v)**2>=margin*margin;
+}
+function protectBlade(s,m,p,dt){
+ const sn=Math.sin(p.yaw),cs=Math.cos(p.yaw);
+ const ux=Math.sin(p.yaw+miniKey[4]),uz=Math.cos(p.yaw+miniKey[4]);
+ const a=miniKey[0],z=miniKey[2],angle=miniKey[3];
+ const peers=individualVisuals.get(s.id).members;
+ const history=p.bladePeers??=new Map();
+ const last=p.bladeOpen??1;
+ let open=Math.min(1,last+dt*(m.responseStart?10:p.t<p.bladeHold?0:3.5));
+ const clear=f=>{
+  const grip=.049+f*(z-.049),pitch=Math.sin(angle*f);
+  const u=ux*pitch,v=uz*pitch;
+  for(const peer of peers.values()){
+   if(peer===m)continue;
+   const h=history.get(peer.slot);
+   const x=a*cs+grip*sn-h.dx,y=grip*cs-a*sn-h.dz;
+   if(!bladeRoom(x,y,u,v,.125))return false;
+   if(h.x===undefined||!dt)continue;
+   for(let k=.125;k<1;k+=.125){
+    if(!bladeRoom(h.x+k*(x-h.x),h.y+k*(y-h.y),h.u+k*(u-h.u),h.v+k*(v-h.v),.09))return false;
+   }
+  }
+  return true;
+ };
+ for(const peer of peers.values()){
+  if(peer===m)continue;
+  let h=history.get(peer.slot);
+  if(!h){h={};history.set(peer.slot,h);}
+  const swing=.082*peer.gesture.swing;
+  h.dx=s.x+(peer.anchored?peer.anchorX:peer.off.x)+swing*Math.sin(peer.heading)-p.x-MAP_CENTER.x;
+  h.dz=s.z+(peer.anchored?peer.anchorZ:peer.off.z)+swing*Math.cos(peer.heading)-p.z-(H-1)/2;
+ }
+ if(!clear(open)){
+  // Find the last safe opening. An obstructed guard stays tucked until
+  // clearance stabilizes. The real pullback can still start immediately.
+  let lo=0,hi=open;
+  for(let i=0;i<6;i++){
+   const mid=(lo+hi)/2;
+   if(clear(mid))lo=mid;else hi=mid;
+  }
+  open=Math.max(0,lo-(m.responseStart?0:.055));
+  if(!clear(open))open=0;
+  p.bladeHold=p.t+.12;
+ }
+ p.bladeOpen=open;
+ miniKey[2]=.049+open*(z-.049);
+ miniKey[3]=angle*open;
+ for(const peer of peers.values()){
+  if(peer===m)continue;
+  const h=history.get(peer.slot);
+  h.x=a*cs+miniKey[2]*sn-h.dx;h.y=miniKey[2]*cs-a*sn-h.dz;
+  h.u=ux*Math.sin(miniKey[3]);h.v=uz*Math.sin(miniKey[3]);
+ }
+}

@@ -1,0 +1,30 @@
+// Scan only on the existing cadence while approaching, plus a short settling
+// window. An established stationary guard keeps the original retention rule.
+function watchThreat(s,m,t,cells){
+ const x=s.x+(m.anchored?m.anchorX:m.off.x)+.082*m.gesture.swing*Math.sin(m.heading);
+ const z=s.z+(m.anchored?m.anchorZ:m.off.z)+.082*m.gesture.swing*Math.cos(m.heading);
+ const radius=defensiveConfig().defensiveDetectionRadius;
+ const held=m.guardTarget;
+ const distance=held?Math.hypot(held.x-x,held.z-z):Infinity;
+ const valid=distance<=1.30*radius&&validResponseTarget(held,cells);
+ if(!valid)m.guardTarget=null;
+ if(!cells||(!held||valid)&&t<m.guardNext)return;
+ if(!valid||(x-m.scanX)**2+(z-m.scanZ)**2>.09**2){
+  m.scanX=x;m.scanZ=z;m.scanUntil=t+.44;
+ }
+ m.guardNext=t+.10;
+ if(valid&&t>m.scanUntil)return;
+ let best=radius*radius,nearest=null;
+ for(let row=Math.floor((z-radius)/2);row<=Math.floor((z+radius)/2);row++){
+  for(let col=Math.floor((x-radius)/2);col<=Math.floor((x+radius)/2);col++){
+   const list=cells.get(col+32*row);
+   if(!list)continue;
+   for(const e of list){
+    if(!guardObservable(e))continue;
+    const d=(e.x-x)**2+(e.z-z)**2;
+    if(d<best||d===best&&(!nearest||e.id<nearest.id)){best=d;nearest=e;}
+   }
+  }
+ }
+ if(nearest&&(!valid||Math.sqrt(best)+.18<distance))m.guardTarget=nearest;
+}

@@ -1,0 +1,20 @@
+// The ordinary planner already found a legal goal. Keep useful lateral
+// frontage when the member has a lane, without cancelling forward travel.
+function preferStation(s,m,e,claimed,nearby){
+ const g=individualVisuals.get(s.id),x=m.off.x,z=m.off.z;
+ if(!g||m.isBackup||m.isBanner||cueMemberReason(s,g,m,e))return;
+ const tx=e.x-s.x,tz=e.z-s.z,d=Math.hypot(tx,tz);
+ if(d<.001)return;
+ const a=tz/d,b=-tx/d;
+ const side=x*a+z*b,goal=m.goalX*a+m.goalZ*b;
+ if(side*(side-goal)<=0||Math.abs(side)>.85)return;
+ const shift=clamp(side-goal,-.14,.14);
+ let gx=m.goalX+a*shift,gz=m.goalZ+b*shift;
+ if(Math.hypot(gx-x,gz-z)<.16){gx=x;gz=z;}
+ if(gx*gx+gz*gz>1.25**2||!occupationOpen(s,gx,gz,x,z,e,m.profile)||
+    !occupationOpen(s,(gx+x)/2,(gz+z)/2,x,z,e,m.profile)||
+    (gx-tx)**2+(gz-tz)**2<.25**2)return;
+ if(claimed.some(p=>(gx-p.goalX)**2+(gz-p.goalZ)**2<.28**2)||
+    nearby.some(p=>(gx-p.x)**2+(gz-p.z)**2<p.clearance**2))return;
+ m.goalX=gx;m.goalZ=gz;
+}
