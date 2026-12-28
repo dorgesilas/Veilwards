@@ -59,13 +59,17 @@ function drawGuard(p,spear){
  miniKey[3]-=(spear?.115:.34)*weight;
  miniKey[6]+=.038*weight;miniKey[9]+=.040*weight;
 }
-function guardGait(p,m,dx,dz,dt){
+function guardGait(p,m,dx,dz,dt,reverse){
  p.side=0;p.guard=m.guardDraw||0;
- if(!m.guarding||p.pivoting||!dt||p.swing)return;
+ if(!m.guarding||p.pivoting||p.swing)return;
  const distance=Math.hypot(dx,dz);
- if(distance<.0001)return;
- const sn=Math.sin(p.yaw),cs=Math.cos(p.yaw);
- // Opposed short side steps stay inside the two foot lanes.
- p.side=.014*Math.sin(p.beat)*p.gait*(dx*cs-dz*sn)/distance;
- p.stride*=Math.abs(dx*sn+dz*cs)/distance;
+ if(dt&&distance>.0001){
+  const sn=Math.sin(p.yaw),cs=Math.cos(p.yaw);
+  // M01 already runs its phase backward during a deliberate step.
+  const scale=(reverse?-1:1)/distance;
+  p.across=(dx*cs-dz*sn)*scale;
+  p.along=(dx*sn+dz*cs)*scale;
+ }
+ p.side=.014*Math.sin(p.beat)*p.gait*(p.across||0);
+ p.stride*=p.along??1;
 }

@@ -25,10 +25,10 @@ def readiness(three):
     change(hook, '''    const prior=m.heading;
 ''' + hook + '''
     if(guard)guardMember(s,m,t,dt,prior,near);''')
-    change('const reverse=engagementSteps.has(s.tacticalOrder)&&',
-           'const reverse=(engagementSteps.has(s.tacticalOrder)||m.guarding)&&')
+    hook = 'if(at===undefined&&!p.pivoting)return;'
+    change(hook, hook + '\n if(m.guardTarget&&!p.pivoting){p.seenPlant=at;return;}')
     hook = 'if(m.anchored&&momentumEligible(s))placeAnchor(s,m,p);'
-    change(hook, hook + '\n guardGait(p,m,dx,dz,dt);')
+    change(hook, hook + '\n guardGait(p,m,dx,dz,dt,reverse);')
     change('set(-.031,.057+p.leftLift', 'set(-.031-p.side,.057+p.leftLift')
     change('set(.031,.057+p.rightLift', 'set(.031+p.side,.057+p.rightLift')
     hook = " miniRig.rotation.set(miniKey[3],miniKey[4],0,'YXZ');"
