@@ -1,0 +1,10 @@
+// Review shortcuts use regular Training placement and orders.
+function reviewFront(line){
+ resetMiniatures();
+ $('trainingFaction').value='enemy';$('trainingEnemyType').value='wisp';
+ trainingPlacementArmed=true;
+ try{
+  for(const d of line?[0,1,-1,2,-2]:[0])trainingSpawnAt(lanes[chosenRole]+d,8);
+ }finally{trainingPlacementArmed=false;$('trainingFaction').value='ally';}
+ if(state.enemies.length)attackDummy(state.enemies[0]);
+}
