@@ -1,0 +1,82 @@
+// Check the shaft actually submitted, including the back of the grip.
+// The A08 sweeps still decide whether the full stroke lane is available.
+function shaftAtPose(s,m,p,draw,slide){
+ const yaw=p.yaw,sn=Math.sin(yaw),cs=Math.cos(yaw);
+ const pitch=.22+1.23*draw,axis=yaw+.55-.39*draw;
+ const u=Math.sin(pitch)*Math.sin(axis),v=Math.sin(pitch)*Math.cos(axis);
+ const grip=-.091-.014*draw,forward=.06+.005*draw+.025*(1-draw)*Math.max(0,p.swing);
+ const x=p.x+MAP_CENTER.x+grip*cs+forward*sn+slide*u;
+ const z=p.z+(H-1)/2-grip*sn+forward*cs+slide*v;
+ for(const peer of individualVisuals.get(s.id).members.values()){
+  if(peer===m)continue;
+  const swing=.082*peer.gesture.swing;
+  const dx=s.x+(peer.anchored?peer.anchorX:peer.off.x)+swing*Math.sin(peer.heading)-x;
+  const dz=s.z+(peer.anchored?peer.anchorZ:peer.off.z)+swing*Math.cos(peer.heading)-z;
+  const along=clamp((dx*u+dz*v)/(u*u+v*v),-.168,.54);
+  if((dx-u*along)**2+(dz-v*along)**2<.158**2)return false;
+ }
+ return true;
+}
+function settleShaft(s,m,p,t,safe){
+ const dt=Math.max(0,t-(p.shaftTime??t));
+ p.shaftTime=t;
+ if(safe)p.obstructedAt=undefined;
+ else p.obstructedAt??=t;
+ const compact=t-p.obstructedAt>.08;
+ p.tuck=(p.tuck||0)+clamp((compact?.045:0)-(p.tuck||0),-dt*.25,dt*.25);
+ const reach=Math.max(0,p.swing);
+ const slide=draw=>draw*(.064*reach-(spearRetraction+p.tuck)*(1-reach));
+ // Keep a safe held guard through predicted lane loss. If the butt meets
+ // a rear neighbor, slide the grip forward before folding toward carry.
+ let draw=p.guard;
+ p.slide=slide(draw);
+ if(draw&&!shaftAtPose(s,m,p,draw,p.slide)){
+  if(p.slide<0&&shaftAtPose(s,m,p,draw,0))p.slide=0;
+  else{
+   do{
+    draw=Math.max(0,draw-.125);
+    p.slide=slide(draw);
+   }while(draw&&!shaftAtPose(s,m,p,draw,p.slide));
+   p.guard=p.preparedFrom=draw;
+   p.preparedAt=t;
+  }
+ }
+ p.ready=p.guard;
+}
+function swordPose(p,reach){
+ const from=swordKeys[0],back=swordKeys[1],peak=swordKeys[2];
+ const wind=clamp(-p.swing*3,0,1);
+ for(let j=0;j<miniKey.length;j++){
+  const carry=j===3?.76:from[j];
+  const ready=j===3?1.24:j===2?.091:j===1?.24:from[j];
+  const rest=carry+p.guard*(ready-carry);
+  const start=rest+wind*(back[j]-rest);
+  miniKey[j]=start+reach*(peak[j]-start);
+ }
+}
+// Limit the forward guard against the displayed peers after separation.
+// Keep the same blade and hand. Ease back out once the lane reopens.
+function protectBlade(s,m,p,dt){
+ const sn=Math.sin(p.yaw),cs=Math.cos(p.yaw);
+ const ux=Math.sin(p.yaw+miniKey[4]),uz=Math.cos(p.yaw+miniKey[4]);
+ let open=Math.min(1,(p.bladeOpen??1)+dt*6);
+ const a=miniKey[0],z=miniKey[2],angle=miniKey[3];
+ for(const peer of individualVisuals.get(s.id).members.values()){
+  if(peer===m)continue;
+  const swing=.082*peer.gesture.swing;
+  const dx=s.x+(peer.anchored?peer.anchorX:peer.off.x)+swing*Math.sin(peer.heading)-p.x-MAP_CENTER.x;
+  const dz=s.z+(peer.anchored?peer.anchorZ:peer.off.z)+swing*Math.cos(peer.heading)-p.z-(H-1)/2;
+  if(dx*dx+dz*dz>.68**2)continue;
+  while(open>0){
+   const grip=.049+open*(z-.049);
+   const x=dx-a*cs-grip*sn,y=dz+a*sn-grip*cs;
+   const pitch=Math.sin(angle*open);
+   const along=clamp(x*ux+y*uz,Math.min(.061*pitch,.306*pitch),Math.max(.061*pitch,.306*pitch));
+   if((x-ux*along)**2+(y-uz*along)**2>=.125**2)break;
+   open=Math.max(0,open-.1);
+  }
+ }
+ p.bladeOpen=open;
+ miniKey[2]=.049+open*(z-.049);
+ miniKey[3]=angle*open;
+}

@@ -1,0 +1,37 @@
+const stations=[[[3,10]],[[8,11],[10,11]],[[15,10],[14,12],[16,12]]];
+let station=0;
+function placeTargets(){
+ if(state.enemies.length)return;
+ $('trainingFaction').value='enemy';
+ $('trainingEnemyType').value='wisp';
+ trainingPlacementArmed=true;
+ try{
+  for(const stage of stations)for(const [x,z] of stage){
+   if(!trainingSpawnAt(x,z))throw Error('Cannot place dummy at '+x+','+z);
+  }
+ }finally{trainingPlacementArmed=false;$('trainingFaction').value='ally';}
+}
+function chooseRole(role){
+ const unit=liveRole(role);
+ if(!unit||!commandableSquad(unit))return;
+ chosenRole=role;
+ replaceViewerSelection([unit.id],unit.id);
+ refreshSelectionUI();
+}
+function cycleTargets(){
+ placeTargets();
+ station=(station+1)%stations.length;
+ syncRoles();
+}
+function attackLane(){
+ placeTargets();
+ const unit=liveRole(chosenRole);
+ if(!unit)return;
+ let nearest=null,distance=Infinity;
+ for(const [x,z] of stations[station]){
+  const e=state.enemies.find(p=>p.x===x&&p.z===z&&guardObservable(p));
+  const d=Math.hypot(x-unit.x,z-unit.z);
+  if(e&&d<distance){nearest=e;distance=d;}
+ }
+ if(nearest)attackDummy(nearest);
+}
