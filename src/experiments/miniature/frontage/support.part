@@ -16,7 +16,7 @@ function contactFront(s,m,target,claimed,nearby,ux,uz,lateral,span,rear,aggressi
  const spear=s.type==='lancer',side=Math.sign(lateral);
  const support=!rear&&Math.abs(lateral)<.18;
  const depth=spear?.69:target.kind==='brute'?.43:.34;
- let across=support?0:side*(rear?.66:.225);
+ let across=support?0:side*(rear?.75:.225);
  let forward=span-depth-(support?.36:0);
  if(rear){
   // A neighbouring enemy closes only its own flank.
@@ -24,11 +24,12 @@ function contactFront(s,m,target,claimed,nearby,ux,uz,lateral,span,rear,aggressi
    (p.x*uz-p.z*ux)*side>0&&Math.abs(p.x*uz-p.z*ux)<1.45&&
    Math.abs(p.x*ux+p.z*uz-span)<.8);
   if(open){
-   across=side*(spear?.72:.57);
+   across=side*(spear?.74:.60);
    forward+=spear?.23:.24;
   }else forward-=.04;
  }
- const strength=Math.min(1,aggression);
+ forward=Math.min(forward,Math.sqrt(1.33**2-across**2));
+ const strength=Math.min(1,aggression/.7);
  const x=m.goalX+(ux*forward+uz*across-m.goalX)*strength;
  const z=m.goalZ+(uz*forward-ux*across-m.goalZ)*strength;
  if(x*x+z*z>1.34**2||claimed.some(p=>(x-p.goalX)**2+(z-p.goalZ)**2<.31**2))return;

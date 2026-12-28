@@ -16,7 +16,7 @@ def frontage(three):
     hook = 'function occupationGoal('
     html = one_replace(html, hook, (LAB/'frontage/support.part').read_text() + hook)
     hook = '  }else if(remap||slotsChanged||settle||changedTarget||'
-    html = one_replace(html, hook, hook+'(arrived&&organic&&target&&momentumEligible(s))||')
+    html = one_replace(html, hook, hook+'(arrived&&organic&&target&&momentumEligible(s)&&isFlatBattlefield())||')
     hook = '  m.goalX=m.home.x;m.goalZ=m.home.z;'
     html = one_replace(html, hook, hook+'m.onFront=false;')
     hook = '   occupationGoal(s,m,m.profile,aim,rear,side,aggression,claimed,hero,nearby,cs,sn);'
@@ -40,6 +40,12 @@ def frontage(three):
                        '''   const retained=fresh&&m.anchored&&s.regimentHalf===0&&momentumEligible(s);
    const x=target.x-s.x-(retained?m.anchorX:m.off.x);
    const z=target.z-s.z-(retained?m.anchorZ:m.off.z);''')
+    hook = '</nav></footer>'
+    html = one_replace(html,hook,'</nav><nav><button>Reset + line</button><button>Reset + solo</button></nav></footer>')
+    # Append the buttons in the footer to retain existing control indices.
+    hook = 'controls.forEach((button,i)=>button.onclick=actions[i]);'
+    html = one_replace(html,hook,(LAB/'frontage/review.part').read_text() +
+                       'actions.push(()=>reviewFront(true),()=>reviewFront(false));\n' + hook)
     return html.encode()
 
 
