@@ -5,23 +5,29 @@ from pathlib import Path
 
 from build_miniature_arrival import LAB, ROOT, arrival, one_replace
 
-NAME = 'Veilwards_P-VIS-03-P02-C09_A02_Target_Oriented_Engagement_Solo.html'
+NAME = 'Veilwards_P-VIS-03-P02-C09_A03_Contact_Front_Solo.html'
 
 
 def frontage(three):
     html = arrival(three).decode()
-    html = one_replace(html, '"buildId":"MOV-02-C08"', '"buildId":"P-VIS-03-P02-C09-A02"')
+    html = one_replace(html, '"buildId":"MOV-02-C08"', '"buildId":"P-VIS-03-P02-C09-A03"')
     html = one_replace(html, 'MOV-02 · Continuous Arrival (C08 playtest)',
-                       'P-VIS-03-P02-C09-A02 · Target-Oriented Engagement')
+                       'P-VIS-03-P02-C09-A03 · Contact Front')
     hook = 'function occupationGoal('
     html = one_replace(html, hook, (LAB/'frontage/support.part').read_text() + hook)
-    hook = '  m.goalX=gx;m.goalZ=gz;'
+    hook = '  m.goalX=m.home.x;m.goalZ=m.home.z;'
+    html = one_replace(html, hook, hook+'m.onFront=false;')
+    hook = '   occupationGoal(s,m,m.profile,aim,rear,side,aggression,claimed,hero,nearby,cs,sn);'
     html = one_replace(html, hook, hook + '''
-  if(lanes&&rear&&s.type==='vanguard'&&front<-.2&&freeSupport(s,m))
-   supportOpening(s,m,target,claimed,nearby,ux,uz,lateral,span);''')
+   if(!group.travelling&&s.regimentHalf===0&&momentumEligible(s)&&useMeleeLanes(s)&&!m.isBackup){
+    const dx=aim.x-s.x,dz=aim.z-s.z,d=Math.hypot(dx,dz);
+    if(d>.001)contactFront(s,m,aim,claimed,nearby,dx/d,dz/d,(m.home.x*dz-m.home.z*dx)/d,d,rear,aggression);
+   }''')
+    hook = 'enemy?(aim?1.25:.56)'
+    html = one_replace(html, hook, 'enemy?(aim?1.25:m.onFront&&!g.travelling?1.04:.56)')
     hook = ' if(!g.resting&&!(m.localMoving&&(dx||dz)))return;'
     html = one_replace(html, hook, '''
- if(enemy&&!g.travelling&&m.localMoving&&freeSupport(s,m)&&
+ if(enemy&&!g.travelling&&m.onFront&&!m.playCue&&!m.anchored&&
     supportGround(s.x+off.x,s.z+off.z,terrain(s.x+off.x,s.z+off.z))){
   m.heading=stepAngle(m.heading,Math.atan2(enemy.x-s.x-off.x,enemy.z-s.z-off.z),5*dt);
   return;
