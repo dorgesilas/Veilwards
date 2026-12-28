@@ -1,0 +1,147 @@
+diff --git a/src/experiments/miniature/frontage/review.part b/src/experiments/miniature/frontage/review.part
+new file mode 100644
+index 0000000..b7930b4
+--- /dev/null
++++ b/src/experiments/miniature/frontage/review.part
+@@ -0,0 +1,10 @@
++// Review shortcuts use regular Training placement and orders.
++function reviewFront(line){
++ resetMiniatures();
++ $('trainingFaction').value='enemy';$('trainingEnemyType').value='wisp';
++ trainingPlacementArmed=true;
++ try{
++  for(const d of line?[0,1,-1,2,-2]:[0])trainingSpawnAt(lanes[chosenRole]+d,8);
++ }finally{trainingPlacementArmed=false;$('trainingFaction').value='ally';}
++ if(state.enemies.length)attackDummy(state.enemies[0]);
++}
+diff --git a/src/experiments/miniature/frontage/support.part b/src/experiments/miniature/frontage/support.part
+index 7a61055..0015e69 100644
+--- a/src/experiments/miniature/frontage/support.part
++++ b/src/experiments/miniature/frontage/support.part
+@@ -9,40 +9,35 @@ function supportGround(x,z,height){
+  return true;
+ }
+ 
+-function freeSupport(s,m){
+- return s.regimentHalf===0&&momentumEligible(s)&&!m.contact&&!m.playCue&&
+-  !m.started&&!m.finishing&&!m.retracting&&!m.anchored&&!m.spearRank;
+-}
+-
+-// Try the near shoulder of the fighter already covering this side.
+-// A useful opening must shorten the distance to the same opponent.
+-function supportOpening(s,m,target,claimed,nearby,ux,uz,lateral,span){
+- const side=Math.sign(lateral);
+- for(let i=0;i<claimed.length;i++){
+-  const peer=claimed[i];
+-  const across=peer.goalX*uz-peer.goalZ*ux;
+-  if(across*side<.2)continue;
+-  const forward=peer.goalX*ux+peer.goalZ*uz-.16;
+-  const x=forward*ux+(across+side*.31)*uz;
+-  const z=forward*uz-(across+side*.31)*ux;
+-  const dx=x-m.off.x,dz=z-m.off.z;
+-  if(dx*dx+dz*dz>1.2**2||x*x+z*z>1.35**2||forward>=span)return;
+-  const tx=target.x-s.x,tz=target.z-s.z;
+-  if((tx-x)**2+(tz-z)**2+.06>=(tx-m.goalX)**2+(tz-m.goalZ)**2)return;
+-  for(let j=0;j<claimed.length;j++){
+-   const p=claimed[j];
+-   if((x-p.goalX)**2+(z-p.goalZ)**2<.30**2)return;
+-  }
+-  const h=terrain(s.x+m.off.x,s.z+m.off.z);
+-  for(let j=0;j<=8;j++){
+-   const u=m.off.x+dx*j/8,v=m.off.z+dz*j/8;
+-   if(!supportGround(s.x+u,s.z+v,h)||!occupationOpen(s,u,v,m.off.x,m.off.z,target,m.profile))return;
+-   for(let k=0;k<nearby.length;k++){
+-    const p=nearby[k];
+-    if((u-p.x)**2+(v-p.z)**2<p.clearance**2)return;
+-   }
+-  }
+-  m.goalX=x;m.goalZ=z;
+-  return;
++// Project the existing lanes into a shallow arc. Keep the middle file
++// behind the two inner fighters so their weapon lanes remain open.
++function contactFront(s,m,target,claimed,nearby,ux,uz,lateral,span,rear,aggression){
++ if(span<.72||span>2.15||aggression<=0)return;
++ const spear=s.type==='lancer',side=Math.sign(lateral);
++ const support=!rear&&Math.abs(lateral)<.18;
++ const depth=spear?.69:target.kind==='brute'?.43:.34;
++ let across=support?0:side*(rear?.75:.225);
++ let forward=span-depth-(support?.36:0);
++ if(rear){
++  // A neighbouring enemy closes only its own flank.
++  const open=!nearby.some(p=>p.clearance>=.25&&
++   (p.x*uz-p.z*ux)*side>0&&Math.abs(p.x*uz-p.z*ux)<1.45&&
++   Math.abs(p.x*ux+p.z*uz-span)<.8);
++  if(open){
++   across=side*(spear?.74:.60);
++   forward+=spear?.23:.24;
++  }else forward-=.04;
++ }
++ forward=Math.min(forward,Math.sqrt(1.33**2-across**2));
++ const strength=Math.min(1,aggression/.7);
++ const x=m.goalX+(ux*forward+uz*across-m.goalX)*strength;
++ const z=m.goalZ+(uz*forward-ux*across-m.goalZ)*strength;
++ if(x*x+z*z>1.34**2||claimed.some(p=>(x-p.goalX)**2+(z-p.goalZ)**2<.31**2))return;
++ const h=terrain(s.x+m.off.x,s.z+m.off.z);
++ for(let j=0;j<=10;j++){
++  const u=m.off.x+(x-m.off.x)*j/10,v=m.off.z+(z-m.off.z)*j/10;
++  if(!supportGround(s.x+u,s.z+v,h)||!occupationOpen(s,u,v,m.off.x,m.off.z,target,m.profile))return;
++  for(const p of nearby)if((u-p.x)**2+(v-p.z)**2<p.clearance**2)return;
+  }
++ m.goalX=x;m.goalZ=z;m.onFront=true;
+ }
+diff --git a/tools/build_miniature_frontage.py b/tools/build_miniature_frontage.py
+index d046898..fd20d7d 100644
+--- a/tools/build_miniature_frontage.py
++++ b/tools/build_miniature_frontage.py
+@@ -5,23 +5,31 @@ from pathlib import Path
+ 
+ from build_miniature_arrival import LAB, ROOT, arrival, one_replace
+ 
+-NAME = 'Veilwards_P-VIS-03-P02-C09_A02_Target_Oriented_Engagement_Solo.html'
++NAME = 'Veilwards_P-VIS-03-P02-C09_A03_Contact_Front_Solo.html'
+ 
+ 
+ def frontage(three):
+     html = arrival(three).decode()
+-    html = one_replace(html, '"buildId":"MOV-02-C08"', '"buildId":"P-VIS-03-P02-C09-A02"')
++    html = one_replace(html, '"buildId":"MOV-02-C08"', '"buildId":"P-VIS-03-P02-C09-A03"')
+     html = one_replace(html, 'MOV-02 · Continuous Arrival (C08 playtest)',
+-                       'P-VIS-03-P02-C09-A02 · Target-Oriented Engagement')
++                       'P-VIS-03-P02-C09-A03 · Contact Front')
+     hook = 'function occupationGoal('
+     html = one_replace(html, hook, (LAB/'frontage/support.part').read_text() + hook)
+-    hook = '  m.goalX=gx;m.goalZ=gz;'
++    hook = '  }else if(remap||slotsChanged||settle||changedTarget||'
++    html = one_replace(html, hook, hook+'(arrived&&organic&&target&&momentumEligible(s)&&isFlatBattlefield())||')
++    hook = '  m.goalX=m.home.x;m.goalZ=m.home.z;'
++    html = one_replace(html, hook, hook+'m.onFront=false;')
++    hook = '   occupationGoal(s,m,m.profile,aim,rear,side,aggression,claimed,hero,nearby,cs,sn);'
+     html = one_replace(html, hook, hook + '''
+-  if(lanes&&rear&&s.type==='vanguard'&&front<-.2&&freeSupport(s,m))
+-   supportOpening(s,m,target,claimed,nearby,ux,uz,lateral,span);''')
++   if(!group.travelling&&s.regimentHalf===0&&momentumEligible(s)&&useMeleeLanes(s)&&!m.isBackup){
++    const dx=aim.x-s.x,dz=aim.z-s.z,d=Math.hypot(dx,dz);
++    if(d>.001)contactFront(s,m,aim,claimed,nearby,dx/d,dz/d,(m.home.x*dz-m.home.z*dx)/d,d,rear,aggression);
++   }''')
++    hook = 'enemy?(aim?1.25:.56)'
++    html = one_replace(html, hook, 'enemy?(aim?1.25:m.onFront&&!g.travelling?1.04:.56)')
+     hook = ' if(!g.resting&&!(m.localMoving&&(dx||dz)))return;'
+     html = one_replace(html, hook, '''
+- if(enemy&&!g.travelling&&m.localMoving&&freeSupport(s,m)&&
++ if(enemy&&!g.travelling&&m.onFront&&!m.playCue&&!m.anchored&&
+     supportGround(s.x+off.x,s.z+off.z,terrain(s.x+off.x,s.z+off.z))){
+   m.heading=stepAngle(m.heading,Math.atan2(enemy.x-s.x-off.x,enemy.z-s.z-off.z),5*dt);
+   return;
+@@ -32,6 +40,12 @@ def frontage(three):
+                        '''   const retained=fresh&&m.anchored&&s.regimentHalf===0&&momentumEligible(s);
+    const x=target.x-s.x-(retained?m.anchorX:m.off.x);
+    const z=target.z-s.z-(retained?m.anchorZ:m.off.z);''')
++    hook = '</nav></footer>'
++    html = one_replace(html,hook,'</nav><nav><button>Reset + line</button><button>Reset + solo</button></nav></footer>')
++    # Append the buttons in the footer to retain existing control indices.
++    hook = 'controls.forEach((button,i)=>button.onclick=actions[i]);'
++    html = one_replace(html,hook,(LAB/'frontage/review.part').read_text() +
++                       'actions.push(()=>reviewFront(true),()=>reviewFront(false));\n' + hook)
+     return html.encode()
+ 
+ 
