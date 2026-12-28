@@ -15,6 +15,8 @@ def frontage(three):
                        'P-VIS-03-P02-C09-A03 · Contact Front')
     hook = 'function occupationGoal('
     html = one_replace(html, hook, (LAB/'frontage/support.part').read_text() + hook)
+    hook = '  }else if(remap||slotsChanged||settle||changedTarget||'
+    html = one_replace(html, hook, hook+'(arrived&&organic&&target&&momentumEligible(s))||')
     hook = '  m.goalX=m.home.x;m.goalZ=m.home.z;'
     html = one_replace(html, hook, hook+'m.onFront=false;')
     hook = '   occupationGoal(s,m,m.profile,aim,rear,side,aggression,claimed,hero,nearby,cs,sn);'
