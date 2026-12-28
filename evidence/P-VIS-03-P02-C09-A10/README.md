@@ -84,3 +84,13 @@ for test in reduce turns controls cost; do python3 "$N/inherit.py" "$test"; done
 for test in report landmarks timing offline film; do python3 "$N/$test.py"; done
 python3 "$N/inherit.py" poses  # expected Spearman entry failure
 ```
+
+## Destination verification
+
+[Delivery d8bd0545b0a3d42f1538d9257a98bdbd6ee44da0](https://github.com/khunphaengaming001-debug/VEILWARDS-MERC-2-Lab/commit/d8bd0545b0a3d42f1538d9257a98bdbd6ee44da0) has full tree `270819725fa7bc10a5c0f08772837efbde18bfa3`. A second repository seeded only with the baseline fetched the destination branch, verified ancestry and passed git fsck. The three downloaded files matched byte for byte. A second clean build from the fetched source reproduced the same HTML. This receipt changes documentation only.
+
+| Pinned file | SHA-256 |
+|---|---|
+| [Failed Solo diagnostic](https://github.com/khunphaengaming001-debug/VEILWARDS-MERC-2-Lab/blob/d8bd0545b0a3d42f1538d9257a98bdbd6ee44da0/artifacts/P-VIS-03-P02-C09-A10/Veilwards_P-VIS-03-P02-C09-A10_FAILED_DIAGNOSTIC_Solo.html) | c79dcd74ec9446240ca186993d94229bfe4598271d7e1d373f20031e0b8d8792 |
+| [Matched clip](https://github.com/khunphaengaming001-debug/VEILWARDS-MERC-2-Lab/blob/d8bd0545b0a3d42f1538d9257a98bdbd6ee44da0/evidence/P-VIS-03-P02-C09-A10/guards.mp4) | 8cec298c13576a2e6ca442ee15907d042244631ce75b599ac0fa96377f19effc |
+| [Compressed trace](https://github.com/khunphaengaming001-debug/VEILWARDS-MERC-2-Lab/blob/d8bd0545b0a3d42f1538d9257a98bdbd6ee44da0/evidence/P-VIS-03-P02-C09-A10/trace.csv.gz) | f16d2540b184712e7ea98eb14b4fce555d8d7f7ac7c58afe126aa73db27b4f59 |
