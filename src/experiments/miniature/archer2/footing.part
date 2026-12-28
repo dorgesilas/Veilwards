@@ -1,0 +1,80 @@
+// Keep the established world-oriented footprint. Sample nearby friendly
+// stations on a staggered cadence, never as a condition for shooting.
+function bowFooting(s,g,m,cells,t){
+ const x=m.off.x,z=m.off.z,wx=s.x+x,wz=s.z+z;
+ let nearest=.38,ux=0,uz=0;
+ const col=Math.floor(wx/2),row=Math.floor(wz/2);
+ for(let j=row-1;j<=row+1;j++)for(let i=col-1;i<=col+1;i++){
+  const list=cells.get(i+32*j);
+  if(!list)continue;
+  for(const other of list){
+   if(other===s||!other.archetype||other.owner!==s.owner||
+      (other.x-wx)**2+(other.z-wz)**2>1.85**2)continue;
+   const friends=individualVisuals.get(other.id);
+   if(!friends)continue;
+   for(const p of friends.members.values()){
+    const dx=wx-other.x-(p.anchored?p.anchorX:p.off.x)-(p.displayX||0);
+    const dz=wz-other.z-(p.anchored?p.anchorZ:p.off.z)-(p.displayZ||0);
+    const d=Math.hypot(dx,dz);
+    if(d<nearest&&d>.001){nearest=d;ux=dx/d;uz=dz/d;}
+   }
+  }
+ }
+ const e=m.guardTarget;
+ const bearing=e?Math.atan2(e.x-wx,e.z-wz):null;
+ const flank=e&&m.lastWatch!=null&&Math.abs(angleDelta(m.lastWatch,bearing))>.85;
+ if(e)m.lastWatch=bearing;
+ const crowded=nearest<.34;
+ if(!crowded&&!flank)return;
+ if(!crowded){
+  // Only widen a rank whose lateral projection overlaps a nearer archer.
+  ux=Math.cos(bearing);uz=-Math.sin(bearing);
+  let aligned=false;
+  for(const p of g.members.values()){
+   const a=p.off.x-x,b=p.off.z-z;
+   if(b*ux-a*uz>.25&&Math.abs(a*ux+b*uz)<.18){
+    if(a*ux+b*uz>0){ux=-ux;uz=-uz;}
+    aligned=true;break;
+   }
+  }
+  if(!aligned)return;
+ }
+ const step=crowded?Math.min(.18,.43-nearest):.13;
+ const gx=x+step*ux,gz=z+step*uz;
+ if(gx*gx+gz*gz>.81**2||!occupationGroundOpen(s,gx,gz,x,z))return;
+ for(const p of g.members.values())if(p!==m&&
+   ((p.off.x-gx)**2+(p.off.z-gz)**2<.32**2||
+    (p.home.x-gx)**2+(p.home.z-gz)**2<.32**2))return;
+ m.home.x=gx;m.home.z=gz;m.nextFoot=t+.85;
+}
+function bowMarch(s,g,t,dt,dx,dz,heading,turning,enemyCells){
+ g.target=g.backupTarget=null;
+ const moving=!!(dx||dz||g.travelling||turning);
+ const shot=bowOrders.get(s);
+ g.resting=!moving;
+ for(const m of g.members.values()){
+  const b=m.bow;
+  const planted=b?.pending||b?.emit||shot&&!shot.closed&&shot!==b?.shot;
+  if(planted&&!moving){
+   m.vx=m.vz=0;m.localMoving=false;m.finishing=true;
+   stepOccupationGait(m,dt);continue;
+  }
+  if(!moving&&dt&&t>=(m.nextFoot??0)&&Math.hypot(m.off.x-m.home.x,m.off.z-m.home.z)<.025){
+   m.nextFoot=t+.22+.013*m.slot;
+   bowFooting(s,g,m,enemyCells(),t);
+  }
+  // A small individual lag through acceleration lets the rear rank
+  // change stride without rotating station assignments around the root.
+  if(dt&&(dx||dz)){
+   const lag=.022+.022*((m.slot*3+s.id)%5);
+   yieldMini(s,m,-dx*lag,-dz*lag);
+  }
+  const prior=m.heading;
+  fluidStep(s,g,m,t,dt,dx,dz,heading,turning);
+  if(turning&&!dx&&!dz){
+   const rate=4.8+1.15*((m.slot*3+s.id)%5);
+   m.heading=stepAngle(prior,s.turnTo??heading,rate*dt);
+  }
+ }
+ separateMarch(s,g,dt);
+}
