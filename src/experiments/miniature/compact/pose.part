@@ -1,0 +1,40 @@
+// These guides are authored in the coat frame, before fitting the two
+// sleeve links. No previous pose, clock or extra joint is needed.
+function compactArm(type,side,elbow,hand){
+ const x=side*hand.x,y=hand.y,z=hand.z;
+ const out=clamp((z-.085)/.11,0,1);
+ if(type==='vanguard'){
+  const raise=clamp((y-.21)/.125,0,1);
+  elbow.set(side*(.084+.009*raise),.204+.049*raise+.028*out,.018+.075*out);
+ }else if(type==='healer'){
+  const lift=clamp((y-.157)/.206,0,1);
+  elbow.set(side*(.083+.014*lift),.217+.067*lift*lift,.041+.055*lift);
+ }else if(side<0){
+  // Bow arm opens as the bow travels forward. Leave the outside of the
+  // forearm clear of the lower limb.
+  const carry=clamp((.194-z)/.085,0,1);
+  captainSocket.x+=.020*carry;
+  captainSocket.y+=.012*carry;
+  captainSocket.z-=.013*carry;
+  elbow.set(-.077,.247+.027*out,.060+.058*out);
+ }else{
+  const draw=clamp((.094-x)/.214,0,1);
+  elbow.set(.081-.109*draw*draw,.221+.119*draw,.034+.080*draw+.12*draw*(1-draw));
+ }
+ // Fit to the authored bend on the plane normal to shoulder -> grip.
+ // Project the guide into the annulus of allowed lengths for both links.
+ reachAxis.subVectors(hand,captainSocket);
+ const span=reachAxis.length();
+ reachAxis.multiplyScalar(1/span);
+ bendPole.subVectors(elbow,captainSocket);
+ const along=bendPole.dot(reachAxis);
+ bendPole.addScaledVector(reachAxis,-along);
+ const mid=span*.5;
+ const offset=Math.min(.011,Math.sqrt(.098**2-.019**2)-mid,(.098**2-.074**2)/(2*span));
+ const above=clamp(along-mid,-offset,offset);
+ const low=Math.sqrt(Math.max(.019**2,.074**2-(mid-Math.abs(above))**2));
+ const high=Math.sqrt(Math.max(0,.098**2-(mid+Math.abs(above))**2));
+ const bend=clamp(bendPole.length(),low,high);
+ elbow.copy(captainSocket).addScaledVector(reachAxis,mid+above)
+  .addScaledVector(bendPole.normalize(),bend);
+}
