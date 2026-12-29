@@ -45,6 +45,8 @@ def articulation(three, *, mixed=False):
                '.rotateZ(angle),color,x,y,z,1,0,color===skin?cloth:undefined);')
         change('.rotateZ(lean),tint,x,y,z);',
                '.rotateZ(lean),tint,x,y,z,1,0,captain&&tint===skin?cloth:undefined);')
+        change('function beginMiniatures(){', 'function beginMiniatures(){extraPalms=0;')
+        change('function finishMiniatures(){', 'function finishMiniatures(){flushPalms();')
         change('function captainArm(type,side,elbow,hand){',
                (LAB/'articulation/hands.part').read_text()+
                'function captainArm(type,side,elbow,hand){')

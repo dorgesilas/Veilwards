@@ -31,7 +31,8 @@
   return stats[role]={role,coat,palm,faceColors:face.size,arms:0,hands:0,gripError:0,capInset:1};
  }
  captainArm=(role,side,e,h)=>{
-  const before=palms.count;
+  const staged=fixed&&role!=='healer';
+  const before=staged?extraPalms:palms.count;
   arm(role,side,e,h);
   const r=stats[role]||inspect(role);
   r.arms++;r.upper=tint(miniSleeves,miniSleeves.count-2);r.lower=tint(miniSleeves,miniSleeves.count-1);
@@ -39,9 +40,9 @@
   check(r.upper===r.coat&&r.lower===(fixed?r.coat:r.cuff),'cloth');
   if(!fixed)return; // C09 Mira places her two palms separately in equipMira
   check(wrists.material.isMeshBasicMaterial&&wrists.material.color.equals(white)&&
-        tint(wrists,wrists.count-1)===r.cuff&&palms.count===before+1,'wrist');
+        tint(wrists,wrists.count-1)===r.cuff&&(staged?extraPalms:palms.count)===before+1,'wrist');
   const palm=new THREE.Matrix4(),lower=new THREE.Matrix4(),v=new THREE.Vector3();
-  palms.getMatrixAt(before,palm);miniSleeves.getMatrixAt(miniSleeves.count-1,lower);
+  palms.getMatrixAt(staged?palms.instanceMatrix.count-extraPalms:before,palm);miniSleeves.getMatrixAt(miniSleeves.count-1,lower);
   r.gripError=Math.max(r.gripError,v.setFromMatrixPosition(palm).distanceTo(h.clone().applyMatrix4(miniRoot)));
   lower.premultiply(palm.invert());
   for(const p of cap){

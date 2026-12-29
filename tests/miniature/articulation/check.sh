@@ -31,9 +31,11 @@ for key in rows.json motion.json sim;do
  if [ "$key" != sim ];then cmp dist/{forced,P03-C10}-$key;fi
 done
 for tag in P03-C09 P03-C10;do
+ host "$tag" tests/miniature/unified/field.js
  host "$tag" "$C/authority.js"
  host "$tag" "$U/materials.js" "$V/arms.js" >"$D/$tag-arms.jsonl"
 done
+cmp dist/P03-C{09,10}-field.json
 cmp dist/P03-C{09,10}-authority.ndjson
 sha256sum dist/P03-C10-authority.ndjson
 for test in performance ranks ranged lifecycle; do

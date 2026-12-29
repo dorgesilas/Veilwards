@@ -2,6 +2,17 @@
 // sleeveSegment has already aligned +Y with the forearm. Keep that basis.
 const wrists=miniBatch(new THREE.CylinderGeometry(.0175,.0175,1,8,1,true),80,
  new THREE.MeshBasicMaterial());
+// The healer rig addresses casting palms by member index. Keep its
+// contiguous prefix even when other squads draw first. Stage other
+// captains at the unused end of the same instance buffer until flush.
+let extraPalms=0;
+function flushPalms(){
+ if(!extraPalms)return;
+ const start=palms.instanceMatrix.count-extraPalms;
+ if(start<palms.count)throw Error('Palm capacity exceeded');
+ palms.instanceMatrix.array.copyWithin(palms.count*16,start*16);
+ palms.count+=extraPalms;extraPalms=0;
+}
 function captainHand(type,hand){
  const length=miniRig.scale.y;
  miniRig.position.copy(hand).addScaledVector(miniAxis,-Math.min(.030,length*.50));
@@ -11,5 +22,9 @@ function captainHand(type,hand){
  // tapered tip inside the existing palm, centered on the actual grip.
  miniRig.position.copy(hand);
  miniRig.scale.set(1.10,Math.max(1.1,(.15*length+.009)/.020),1.10);
- miniPut(palms);
+ if(type==='healer')miniPut(palms);
+ else{
+  miniRig.updateMatrix();miniPart.multiplyMatrices(miniRoot,miniRig.matrix);
+  palms.setMatrixAt(palms.instanceMatrix.count-(++extraPalms),miniPart);
+ }
 }
