@@ -1,0 +1,28 @@
++ set -eu
++ T=tests/miniature
++ D=evidence/P-VIS-03-P04-C02
++ BASE=../run
++ sed -e 's/measure=role;/measure=linkRole=role;linkPass++;/' -e 's/measure=null;/linkRole='\'''\'';measure=null;/' tests/miniature/stability/arms.js
++ sed s/P03-C10/P04-C02/g tests/miniature/articulation/materials.js
++ host P04-C02 tests/miniature/correction/links.js dist/mat5.js dist/sw.js
++ node tests/miniature/healer/host.mjs P04-C02 tests/miniature/correction/links.js dist/mat5.js dist/sw.js
++ gzip
++ grep '^\[' dist/linklog
++ grep '^{' dist/linklog
++ python3 tests/miniature/correction/sockets.py
++ host P04-C02 dist/sockets.js
++ node tests/miniature/healer/host.mjs P04-C02 dist/sockets.js
++ host P04-C02 tests/miniature/correction/wood.js
++ node tests/miniature/healer/host.mjs P04-C02 tests/miniature/correction/wood.js
++ host P04-C02 tests/miniature/correction/clearance.js
++ node tests/miniature/healer/host.mjs P04-C02 tests/miniature/correction/clearance.js
++ host P04-C02 tests/miniature/correction/trace.js
++ node tests/miniature/healer/host.mjs P04-C02 tests/miniature/correction/trace.js
++ gzip -c dist/P04-C02-focus
++ host P04-C02 tests/miniature/articulation/replay.js
++ node tests/miniature/healer/host.mjs P04-C02 tests/miniature/articulation/replay.js
+{"tag":"P04-C02","frames":3700,"motion":4323,"redraw":0,"attacks":66,"rebound":0,"shaft":0,"folds":360,"opens":389}
++ for name in authority10
++ cmp dist/P04-C02-authority10 ../run/dist/P03-C10-authority10
++ sha256sum dist/P04-C02-authority10
+99b57206f717a8ff38b7a0b6c4b7a34377538e153f2c57be09a51fe000cec1d8  dist/P04-C02-authority10

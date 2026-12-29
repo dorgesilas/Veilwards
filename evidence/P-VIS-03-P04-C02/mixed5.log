@@ -1,0 +1,83 @@
++ D=evidence/P-VIS-03-P04-C02
++ T=tests/miniature
++ python3 -B tests/miniature/shared_motion/guards.py mixed5 40
++ for f in articulation/replay stability/trace healer/onset
++ FIXED=1
++ node tests/miniature/healer/host.mjs mixed5 tests/miniature/articulation/replay.js
+{"tag":"mixed5","frames":3700,"motion":5050,"redraw":0,"attacks":66,"rebound":0,"shaft":0,"folds":329,"opens":592}
++ for f in articulation/replay stability/trace healer/onset
++ FIXED=1
++ node tests/miniature/healer/host.mjs mixed5 tests/miniature/stability/trace.js
+{"tag":"mixed5","role":"vanguard","slot":2,"changes":0,"rejects":[4],"poses":[0.57,0.57,0.57,0.57,0.57,0.57,0.57,0.57,0.57,0.57,0.57,0.57,0.57,0.57,0.57,0.57,0.57,0.57,0.57,0.57,0.57,0.57,0.57]}
+{"tag":"mixed5","role":"lancer","slot":2,"changes":0,"rejects":[0],"poses":[0.10000000000000003,0.10000000000000003,0.10000000000000003,0.10000000000000003,0.10000000000000003,0.10000000000000003,0.10000000000000003,0.10000000000000003,0.10000000000000003,0.10000000000000003,0.10000000000000003,0.10000000000000003,0.10000000000000003,0.10000000000000003,0.10000000000000003,0.10000000000000003,0.10000000000000003,0.10000000000000003,0.10000000000000003,0.10000000000000003,0.10000000000000003,0.10000000000000003,0.10000000000000003]}
++ for f in articulation/replay stability/trace healer/onset
++ FIXED=1
++ node tests/miniature/healer/host.mjs mixed5 tests/miniature/healer/onset.js
+vanguard aligned [ [ true, 20, 20, 20, 20 ] ] [ 7, 11 ]
+vanguard right [ [ true, 20, 20, 20, 360 ] ] [ 12, 5 ]
+vanguard reverse [ [ true, 140, 140, 140, 720 ] ] [ 7, 1 ]
+vanguard redirect [
+  [ true, 20, 20, 20, 20 ],
+  [ true, 20, 20, 20, 280 ],
+  [ true, 260, 60, 20, 720 ]
+] [ 3.6751999999999985, 7 ]
+vanguard brake [
+  [ true, 20, 20, 20, 20 ],
+  [ true, NaN, NaN, 20, 20 ],
+  [ true, 140, 140, 140, 720 ]
+] [ 7, 2 ]
+vanguard ridge [ [ true, 20, 20, 20, 20 ] ] [ 7, 11 ]
+vanguard crowd [ [ true, 20, 20, 20, 20 ] ] [ 7, 11 ]
+lancer aligned [ [ true, 20, 20, 20, 20 ] ] [ 7, 11 ]
+lancer right [ [ true, 20, 20, 20, 360 ] ] [ 12, 5 ]
+lancer reverse [ [ true, 140, 140, 140, 720 ] ] [ 7, 1 ]
+lancer redirect [
+  [ true, 20, 20, 20, 20 ],
+  [ true, 20, 20, 20, 300 ],
+  [ true, 280, 80, 20, 720 ]
+] [ 3.413039999999995, 7 ]
+lancer brake [
+  [ true, 20, 20, 20, 20 ],
+  [ true, NaN, NaN, 20, 20 ],
+  [ true, 140, 140, 140, 720 ]
+] [ 7, 2 ]
+lancer ridge [ [ true, 20, 20, 20, 20 ] ] [ 10, 11 ]
+lancer crowd [ [ true, 20, 20, 20, 20 ] ] [ 7, 11 ]
+archer aligned [ [ true, 20, 20, 20, 20 ] ] [ 7, 11 ]
+archer right [ [ true, 20, 20, 20, 360 ] ] [ 12, 5 ]
+archer reverse [ [ true, 140, 140, 20, 720 ] ] [ 7, 1 ]
+archer redirect [
+  [ true, 20, 20, 20, 20 ],
+  [ true, 20, 20, 20, 320 ],
+  [ true, 300, 300, 20, 720 ]
+] [ 3.252960000000005, 7 ]
+archer brake [
+  [ true, 20, 20, 20, 20 ],
+  [ true, NaN, NaN, 20, 20 ],
+  [ true, 140, 140, 20, 720 ]
+] [ 7, 2 ]
+archer ridge [ [ true, 20, 20, 20, 20 ] ] [ 4, 11 ]
+archer crowd [ [ true, 20, 20, 20, 20 ] ] [ 7, 11 ]
+healer aligned [ [ true, 20, 20, 20, 20 ] ] [ 7, 11 ]
+healer right [ [ true, 20, 20, 20, 300 ] ] [ 12, 5 ]
+healer reverse [ [ true, 120, 120, 20, 580 ] ] [ 7, 1 ]
+healer redirect [
+  [ true, 20, 20, 20, 20 ],
+  [ true, 20, 20, 20, 280 ],
+  [ true, 300, 300, 20, 580 ]
+] [ 2.8284000000000002, 7 ]
+healer brake [
+  [ true, 20, 20, 20, 20 ],
+  [ true, NaN, NaN, 20, 20 ],
+  [ true, 120, 120, 20, 580 ]
+] [ 7, 2 ]
+healer ridge [ [ true, 20, 20, 20, 20 ] ] [ 8, 11 ]
+healer crowd [ [ true, 20, 20, 20, 20 ] ] [ 7, 11 ]
++ for key in authority10 sim rows.json motion.json
++ cmp dist/mixed5-authority10 ../run/dist/mixed10-authority10
++ for key in authority10 sim rows.json motion.json
++ cmp dist/mixed5-sim ../run/dist/mixed10-sim
++ for key in authority10 sim rows.json motion.json
++ cmp dist/mixed5-rows.json ../run/dist/mixed10-rows.json
++ for key in authority10 sim rows.json motion.json
++ cmp dist/mixed5-motion.json ../run/dist/mixed10-motion.json
