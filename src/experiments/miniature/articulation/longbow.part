@@ -1,0 +1,23 @@
+ // Keep both the wood and the cord left of the whole hood silhouette.
+ grip.set(-.120,.276+.049*r,.1094+.0806*r+.066*d);
+ // On steps, account for the low limb as well as the tip. Use distance
+ // to the raised tile, so crossing its edge does not snap the hand up.
+ if(!isFlatBattlefield()){
+  const x=p.x+MAP_CENTER.x,z=p.z+(H-1)/2;
+  const inner=.14+.27*d,outer=.69+.50*d;
+  const sn=Math.sin(p.lean),cs=Math.cos(p.lean);
+  let lift=0;
+  function clearance(h,back){
+   tip.set(grip.x,grip.y-h*cs-back*sn,grip.z-back*cs+h*sn).applyMatrix4(miniRoot);
+   const tx=tip.x+MAP_CENTER.x,tz=tip.z+(H-1)/2;
+   for(let i=Math.round(x)-1;i<=Math.round(x)+1;i++)
+    for(let j=Math.round(z)-1;j<=Math.round(z)+1;j++){
+     const gap=Math.max(0,Math.abs(tx-i)-.53,Math.abs(tz-j)-.53);
+     lift=Math.max(lift,(terrain(i,j)+.022-tip.y)*clamp(1-gap/.42,0,1));
+    }
+  }
+  const h=.145*Math.cos(inner),back=.145*Math.sin(inner);
+  clearance(h,back);
+  clearance(h+.14*Math.cos(outer),back+.14*Math.sin(outer));
+  grip.y+=lift/(captainPercent/100*cs);
+ }
