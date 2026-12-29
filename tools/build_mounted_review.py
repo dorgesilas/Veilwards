@@ -9,6 +9,8 @@ def review(three):
     start = html.index(' // Match relaxed grip depth')
     end = html.index(' nock.copy(grip)', start)
     html = one_replace(html, html[start:end], (LAB/'articulation/longbow.part').read_text())
+    html = one_replace(html, '-.112,.196+.082*r', '-.155,.196+.082*r')
+    html = one_replace(html, '.064+.054*r-.060*d', '.084+.054*r-.040*d')
     return html.encode()
 
 
