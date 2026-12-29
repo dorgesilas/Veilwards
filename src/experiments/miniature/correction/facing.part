@@ -1,0 +1,66 @@
+// Resolve the final display angle after pivot/anchor placement. Never feed this
+// angle back into occupation, readiness, station claims or stroke selection.
+const interruptedAt=new WeakMap();
+function actionFacing(s,m,p,t,dt){
+ const base=p.yaw;
+ if(p.faceTime===t&&p.faceMember===m){p.yaw=p.faceYaw;return}
+ const before=p.faceYaw??base;
+ p.faceTime=t;p.faceMember=m;
+ const bow=m.bow,beat=m.captain&&!bow&&!m.support?captainBeats.get(s):null;
+ let rate=17,cue,aim,target,phase;
+ if(bow){
+  rate=15;
+  if(bow.pending||bow.pull>0){
+   cue=bow.shot;target=cue;
+   phase=bow.pending?'draw':'bow return';
+  }
+ }else if(m.support){
+  rate=19;cue=m.cue;target=cue;phase='cast';
+ }else if(beat){
+  const age=t-beat.at;
+  if(!beat.closed&&age<.44||beat.closed&&p.lastId===beat.id&&
+     Math.max(p.lastLoad,p.lastExtend)>8*dt){
+   cue=beat;target=beat.target;phase=beat.closed?'cancel return':'primary';
+  }
+ }else{
+  cue=m.response||(m.gesture.swing?m.strokeCue:null);
+  if(cue){
+   target=cue.target;
+   phase=m.response?(m.responseStart?'stroke':'prepare'):'stroke return';
+  }
+ }
+ const changed=cue!==p.faceCue,stop=interruptedAt.get(s);
+ const moving=s.route.length||s.retreating||s.retired||!s.alive;
+ const cancelled=cue&&stop!==undefined&&(cue.at??cue.start)<stop;
+ if(moving||cancelled||bow&&cue?.closed){
+  p.faceReason='order';p.faceCue=null;p.faceId=null;p.faceAim=null;
+  p.faceYaw=base;p.joinScan=false;return;
+ }
+ if(cue&&target){
+  // A projectile is already committed to the recorded point. A live melee
+  // target may move. Never follow a replacement in a recycled enemy slot.
+  const live=bow||m.support?cue.live:target;
+  const valid=m.support?live?.alive&&!live.retired&&state.squads.includes(live):
+   guardObservable(live)&&state.enemies.includes(live);
+  if(!valid||beat?.closed||!changed&&p.faceLost){
+   aim=changed?before:p.faceAim;
+   p.faceLost=true;phase='last bearing';
+  }else{
+   p.faceLost=false;
+   const dx=target.x-s.x-(m.anchored?m.anchorX:m.off.x);
+   const dz=target.z-s.z-(m.anchored?m.anchorZ:m.off.z);
+   aim=m.support&&live===s||dx*dx+dz*dz<1e-8?before:Math.atan2(dx,dz);
+   if(!m.support&&!bow&&!beat)aim=strikeBearing(s,m,target);
+  }
+  p.faceId=target.id;p.faceCue=cue;p.faceAim=aim;p.faceReason=phase;
+  p.yaw=stepAngle(before,aim,rate*dt);
+  p.joinScan=true;
+ }else{
+  p.faceReason=p.faceCue?'complete':'free';p.faceId=null;p.faceCue=null;p.faceAim=null;
+  if(p.joinScan){
+   p.yaw=stepAngle(before,base,(bow?9:m.support?13+m.slot:11)*dt);
+   p.joinScan=Math.abs(angleDelta(p.yaw,base))>1e-7;
+  }
+ }
+ p.faceYaw=p.yaw;
+}

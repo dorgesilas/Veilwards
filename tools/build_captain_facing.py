@@ -5,6 +5,25 @@ NAME = 'Veilwards_P-VIS-03-P04-C02_Captain_Facing_Mounted_Solo.html'
 parts = LAB/'correction'
 
 
+def facing(html, mixed=False):
+    if not mixed:
+        # Keep C01 station planning identical. A large bearing error should
+        # finish only the old occupation turn, never close the visible beat.
+        html = one_replace(html, ' const aim=Math.atan2(e.x-s.x-m.off.x,e.z-s.z-m.off.z);\n m.heading=stepAngle(prior,aim,17*dt);',
+                           ''' if(beat.turnEnded)return;
+ const aim=Math.atan2(e.x-s.x-m.off.x,e.z-s.z-m.off.z);
+ m.heading=stepAngle(prior,aim,17*dt);''')
+        html = one_replace(html, 'angleDelta(m.heading,aim))>.30)beat.closed=true;',
+                           'angleDelta(m.heading,aim))>.30)beat.turnEnded=true;')
+    marker = 'function sampleMiniature(s,i,m,gx,gz,t,memberReady){'
+    html = one_replace(html, marker, (parts/'facing.part').read_text()+marker)
+    html = one_replace(html, ' guardGait(p,m,dx,dz,dt,reverse);',
+                       ' actionFacing(s,m,p,t,dt);\n guardGait(p,m,dx,dz,dt,reverse);')
+    return one_replace(html, 'const accepted=issueArmedBattlefieldOrder(action);',
+                       '''const accepted=issueArmedBattlefieldOrder(action);
+  if(accepted&&action.type!=='attack')interruptedAt.set(unit,state.time);''')
+
+
 def corrected(three):
     html = review(three).decode()
     start = html.index('function captainArm(')
@@ -25,7 +44,7 @@ def corrected(three):
   secondGrip.z+=.21*r*(1-r);secondGrip.y+=.16*r*(1-r);''')
     html = one_replace(html, 'P04 C01 · Mounted review', 'P04 C02 · Captain facing and mounted review')
     html = one_replace(html, '"buildId":"P-VIS-03-P04-C01"', '"buildId":"P-VIS-03-P04-C02"')
-    return html.encode()
+    return facing(html).encode()
 
 
 if __name__ == '__main__':
