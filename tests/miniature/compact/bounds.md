@@ -1,0 +1,3 @@
+# C03 pose acceptance, declared before scoring
+
+Use the C02 chest frame. For Bran, Wren and Mira allow .074 to .098 per link, against .094 nominal, and at most .188 shoulder-to-hand reach. Shortening up to .020 lets a relaxed elbow tuck down. The .004 upper allowance is for asymmetric arm placement, never for extra weapon travel. Keep the original .000002 submission tolerance. Kael stays .094 ± .000002 and must match the earlier transforms. Keep all historical separation, cuff, hand, cloth, embed and same-time tests. Measure high and wide outliers at each phase, with a common .040 beyond the coat half-width as a reporting threshold, not a substitute for viewing the pose.
