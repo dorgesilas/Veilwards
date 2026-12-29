@@ -5,7 +5,8 @@ function captainArm(type,side,elbow,hand){
  const cross=-side*hand.x;
  const reach=clamp(6*(hand.z-.075)+3*(cross+.09),0,1);
  const radius=type==='archer'?.049:type==='healer'?.051:.055;
- const angle=.50+.68*reach;
+ // Let a cross-body hand at full extension pull the socket onto the chest.
+ const angle=.50+.68*reach+.22*clamp((cross+.01)*16,0,1)*clamp((hand.z-.17)*30,0,1);
  captainSocket.set(side*radius*Math.cos(angle),.297+.17*(hand.y-.25),.052*Math.sin(angle));
  reachAxis.subVectors(hand,captainSocket);
  const span=reachAxis.length();
