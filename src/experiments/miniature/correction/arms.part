@@ -1,0 +1,25 @@
+// A circle of possible elbows is perpendicular to shoulder -> grip.
+// Project the outward/down pole onto it. All distances are in coat space.
+const reachAxis=new THREE.Vector3(),bendPole=new THREE.Vector3();
+function captainArm(type,side,elbow,hand){
+ const cross=-side*hand.x;
+ const reach=clamp(6*(hand.z-.075)+3*(cross+.09),0,1);
+ const radius=type==='archer'?.049:type==='healer'?.051:.055;
+ const angle=.50+.68*reach;
+ captainSocket.set(side*radius*Math.cos(angle),.297+.17*(hand.y-.25),.052*Math.sin(angle));
+ reachAxis.subVectors(hand,captainSocket);
+ const span=reachAxis.length();
+ reachAxis.multiplyScalar(1/span);
+ bendPole.set(side*1.32,-.83,.40);
+ if(type==="archer"){
+  if(side<0)bendPole.set(-.32,-1,.55);
+  else bendPole.set(1,-.83+1.4*clamp((.09-hand.x)*6,0,1),1.25);
+ }
+ bendPole.addScaledVector(reachAxis,-bendPole.dot(reachAxis)).normalize();
+ elbow.lerpVectors(captainSocket,hand,.5)
+  .addScaledVector(bendPole,Math.sqrt(Math.max(0,.094**2-span*span*.25)));
+ const coat=type==='healer'?upperPaint:miniKits[type].color;
+ sleeveSegment(captainSocket,elbow,coat);
+ sleeveSegment(elbow,hand,coat);
+ captainHand(type,hand);
+}

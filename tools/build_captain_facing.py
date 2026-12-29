@@ -1,0 +1,32 @@
+"""P04-C02. Compose over the stamped C01 viewer only."""
+from build_mounted_review import review, build, one_replace, LAB
+
+NAME = 'Veilwards_P-VIS-03-P04-C02_Captain_Facing_Mounted_Solo.html'
+parts = LAB/'correction'
+
+
+def corrected(three):
+    html = review(three).decode()
+    start = html.index('function captainArm(')
+    end = html.index('function commandCoat', start)
+    html = html[:start] + (parts/'arms.part').read_text() + html[end:]
+    # Slide both grips on the unchanged spear. Its tested sweep stays intact.
+    html = one_replace(html, 'secondGrip.copy(firstGrip).addScaledVector(miniAxis,.145);\n  miniElbow.set(-.108',
+                       '''firstGrip.addScaledVector(miniAxis,-Math.max(0,firstGrip.z-.131));
+  secondGrip.copy(firstGrip).addScaledVector(miniAxis,.071);\n  miniElbow.set(-.108''')
+    html = one_replace(html, '.086+.031*guard-.031*a+.122*e', '.086+.031*guard-.031*a+.081*e')
+    html = one_replace(html, '.086+.053*a,.157+.238*a,(m.slot===4?.083:.046)+.093*a',
+                       '.086+(m.slot===4?.034:.053)*a,.157+(m.slot===4?.206:.238)*a,m.slot===4?.083+.074*a:.046+.093*a')
+    start = html.index(' // Keep both the wood')
+    end = html.index(' for(let side=-1;side<=1;side+=2){',start)
+    html = html[:start] + (parts/'bow.part').read_text() + html[end:]
+    html = one_replace(html, '  const inner=.14+.27*d,outer=.69+.50*d;', '')
+    html = one_replace(html, '.lerp(nock,r);', '''.lerp(nock,r);
+  secondGrip.z+=.21*r*(1-r);secondGrip.y+=.16*r*(1-r);''')
+    html = one_replace(html, 'P04 C01 · Mounted review', 'P04 C02 · Captain facing and mounted review')
+    html = one_replace(html, '"buildId":"P-VIS-03-P04-C01"', '"buildId":"P-VIS-03-P04-C02"')
+    return html.encode()
+
+
+if __name__ == '__main__':
+    build(corrected, NAME)

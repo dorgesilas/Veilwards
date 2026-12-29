@@ -1,0 +1,34 @@
+ // The bow stays outside the hood in coat x. Keep the hand inside the
+ // reachable shell on steps by tipping the lower limb back as needed.
+ grip.set(-.120,.276+.038*r,.1094+.055*r+.030*d);
+ const inner=.14+.033*d,outer=.69+.012*d;
+ const h=.145*Math.cos(inner),back=.145*Math.sin(inner);
+ const end=h+.14*Math.cos(outer),tail=back+.14*Math.sin(outer);
+ const draw=.025+.041*r+.050*d;
+ let tilt=0;
+ if(!isFlatBattlefield()){
+  const cs=Math.cos(p.lean),sn=Math.sin(p.lean);
+  const y=grip.y,z=grip.z;
+  // Sample the low limb inside a padded tile footprint, including
+  // the crossing between the low joint and tip.
+  for(let j=0;j<=30;j++){
+   tilt=j*.05;
+   grip.z=z+(.105-z)*Math.min(1,tilt);
+   const c=Math.cos(tilt),sine=Math.sin(tilt);
+   let lift=0;
+   for(let k=0;k<=32;k++){
+    const f=k/16;
+    const u=k<=16?-h*f:-h-(end-h)*(f-1);
+    const v=k<=16?-back*f:-back-(tail-back)*(f-1);
+    const dy=u*c-v*sine,dz=u*sine+v*c;
+    tip.set(grip.x,y+dy*cs+dz*sn,grip.z+dz*cs-dy*sn).applyMatrix4(miniRoot);
+    const x=tip.x+MAP_CENTER.x,w=tip.z+(H-1)/2;
+    for(let a=Math.round(x-.035);a<=Math.round(x+.035);a++)
+     for(let b=Math.round(w-.035);b<=Math.round(w+.035);b++)
+      lift=Math.max(lift,(terrain(a,b)+.025-tip.y)/(captainPercent/100*cs));
+   }
+   if(y+lift<=.425-.45*(grip.z-.105)||j===30){grip.y=y+lift;break}
+  }
+ }
+ const c=Math.cos(p.lean-tilt),sn=Math.sin(p.lean-tilt);
+ nock.set(grip.x,grip.y+.032*r*c-draw*sn,grip.z-draw*c-.032*r*sn);
