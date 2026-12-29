@@ -1,0 +1,141 @@
+// Baked trim, heads and coats in the same miniature shoulder space.
+function commandCoat(type){
+ const w=type==='archer',k=type==='lancer',clothColor=colors[type];
+ const hair=w?'#744436':k?'#bf894e':BRAN_HAIR;
+ return miniGeometry((add,rings,cloth)=>{
+  function oval(color,x,y,z,a,b,c,angle=0){
+   add(new THREE.SphereGeometry(1,9,6).scale(a,b,c).rotateZ(angle),color,x,y,z);
+  }
+  rings(10,[[.094,.078,.072],[.11,.078,.072],[.22,.056,.054],[.31,w?.053:.063,.058],[.34,.05,.05]],clothColor,1,cloth);
+  rings(10,[[.192,.064,.060],[.216,.062,.058]],w?'#d3954c':'#74412b');
+  if(!w){
+   rings(10,[[.22,.062,.059],[.284,.075,.070],[.328,.065,.058]],k?'#577985':'#758094');
+   oval(k?'#827568':BRAN_SCARF,-.013,.244,-.058,.077,.116,.031,-.18);
+  }else{
+   oval('#d3954c',-.003,.265,.057,.011,.084,.009,-.65);
+   oval('#d3954c',.056,.172,-.02,.014,.050,.012,.26);
+  }
+  oval(k?'#827568':w?'#628784':BRAN_SCARF,0,.332,0,k?.097:.079,k?.044:.03,.078);
+  oval('#ffca74',.044,.326,.061,.012,.012,.008);
+  oval(skin,0,.401,.019,.066,.072,.067);
+  oval(hair,0,.416,-.018,.078,.080,.076);
+  for(const side of [-1,1]){
+   oval(hair,side*.062,k?.38:.407,.015,.022,k?.077:.044,.035,side*.18);
+   oval('#442e29',side*.027,.407,.079,.005,.008,.005);
+   if(k)oval(hair,side*.054,.359,-.042,.031,.078,.029,side*.25);
+  }
+  if(w){
+   rings(10,[[.424,.083,.083],[.45,.087,.086],[.49,.065,.062],[.503,.024,.027]],'#628784');
+   oval('#628784',-.078,.414,-.032,.020,.061,.022,-.27);
+  }else{
+   oval(hair,-.017,.459,.048,.067,.026,.034,.27);
+   oval(hair,.045,.454,.047,.034,.024,.030,-.42);
+   if(k)oval('#ad713c',0,.356,.054,.047,.032,.030);
+  }
+ });
+}
+const captainBodies={};
+for(const type of ['vanguard','lancer','archer'])captainBodies[type]=miniBatch(commandCoat(type),40);
+const bucklers=miniBatch(miniGeometry((add,rings)=>{
+ add(new THREE.CylinderGeometry(.082,.082,.025,10).rotateX(Math.PI/2),'#576779');
+ add(new THREE.CylinderGeometry(.069,.069,.03,10).rotateX(Math.PI/2),colors.vanguard);
+ add(new THREE.SphereGeometry(.023,7,4),'#ffbf60',0,0,.012);
+}),40);
+function equipLongbow(kit,p,m,s){
+ const b=m.bow,d=b.pull,r=Math.max(b.raise,d);
+ p.pull=d;
+ grip.set(-.115+.063*r,.276+.049*r,.082+.108*r+.066*d);
+ nock.copy(grip);nock.z-=.064+.124*d;
+ // Counter the pitch of the chest so the two tips stay vertically stacked.
+ const c=Math.cos(p.lean),sn=Math.sin(p.lean);
+ for(let side=-1;side<=1;side+=2){
+  const inner=.14+.27*d,outer=.69+.50*d;
+  const y=side*.145*Math.cos(inner),z=-.145*Math.sin(inner);
+  const h=side*.140*Math.cos(outer),l=-.140*Math.sin(outer);
+  joint.set(grip.x,grip.y+y*c+z*sn,grip.z+z*c-y*sn);
+  tip.set(grip.x,joint.y+h*c+l*sn,joint.z+l*c-h*sn);
+  bowSpan(bowWood,grip,joint);bowSpan(bowWood,joint,tip);bowSpan(bowCord,tip,nock);
+ }
+ miniElbow.set(-.112,.196+.082*r,.052+.069*r);
+ sleeveSegment(leftRoot,miniElbow,kit.color);sleeveSegment(miniElbow,grip,kit.color);
+ miniElbow.set(.105,.201+.118*r,.046-.132*d);
+ sleeveSegment(rightRoot,miniElbow,kit.color);
+ if(r<1){
+  secondGrip.set(.094,.159,.046).lerp(nock,r);
+  sleeveSegment(miniElbow,secondGrip,kit.color);
+ }else sleeveSegment(miniElbow,nock,kit.color);
+ if(b.emit){
+  b.emit=false;
+  if(personalRange(s,m,b.shot,p))launchStreak(p,b,handWorld.copy(grip).applyMatrix4(miniRoot));
+  else miraStats.bowRange++;
+ }
+}
+// Test the scaled grip and both ends of the actual weapon against the
+// displayed rank. Interpolate the relative sweep, including moving peers.
+const testGrip=new THREE.Vector3();
+function captainLane(s,m,p,spear,size,open,store){
+ const pitch=p.angle*open;
+ firstGrip.set((spear?-.064:.092)*(.68+.32*open),
+  .204+(p.handY-.204)*open,.044+(p.handZ-.044)*open);
+ testGrip.copy(firstGrip).applyMatrix4(miniRoot);
+ const sn=Math.sin(p.yaw),cs=Math.cos(p.yaw),span=size*Math.sin(pitch+p.lean);
+ const u=span*sn,v=span*cs;
+ const history=p.lane??=new Map();
+ let clear=true;
+ for(const peer of individualVisuals.get(s.id).members.values()){
+  if(peer===m)continue;
+  const swing=.082*peer.gesture.swing;
+  const x=testGrip.x+MAP_CENTER.x-s.x-(peer.anchored?peer.anchorX:peer.off.x)-swing*Math.sin(peer.heading);
+  const z=testGrip.z+(H-1)/2-s.z-(peer.anchored?peer.anchorZ:peer.off.z)-swing*Math.cos(peer.heading);
+  let last=history.get(peer.slot);
+  if(!last||last.member!==peer){
+   last={x,z,u,v,member:peer};history.set(peer.slot,last);
+  }
+  for(let i=1;i<=8;i++){
+   const f=i/8,a=last.x+(x-last.x)*f,b=last.z+(z-last.z)*f;
+   const dx=last.u+(u-last.u)*f,dz=last.v+(v-last.v)*f;
+   const k=clamp(-(a*dx+b*dz)/(dx*dx+dz*dz||1),spear?-.168:.061,spear?.54:.306);
+   if((a+k*dx)**2+(b+k*dz)**2<(spear?.19:.125)**2){
+    clear=false;if(!store)return false;
+   }
+  }
+  if(store){last.x=x;last.z=z;last.u=u;last.v=v;}
+ }
+ return clear;
+}
+function equipCommander(kit,p,m,s,size,dt){
+ const spear=s.type==='lancer',chop=captainBeats.get(s)?.variant==='chop';
+ const a=p.load,e=p.extend;
+ const guard=Math.min(1,p.stance+a+e);
+ const ready=spear?Math.max(0,p.stance,Math.min(1,(p.readyDraw||0)+dt*(a||e||m.readyLock?7:-4))):guard;
+ p.readyDraw=Math.max(0,ready);
+ p.angle=spear?.18+ready*(1.48-.18)-p.lean:
+  .26+.31*guard+(chop?-.90:.57)*a+(chop?1.28:.93)*e-p.lean;
+ p.handY=spear?.184+.054*ready-.011*a+.011*e:
+  .208+.035*guard+(chop?.095:-.020)*a+(chop?-.032:.009)*e;
+ p.handZ=spear?.061+.047*ready-.078*a+.095*e:
+  .049+.021*guard-.055*a+.122*e;
+ if(p.laneTime!==p.t){
+  let open=Math.min(1,(p.open??1)+dt*4);
+  while(open>0&&!captainLane(s,m,p,spear,size,open,false))open=Math.max(0,open-.03125);
+  p.open=open;p.laneTime=p.t;
+ }
+ p.clear=captainLane(s,m,p,spear,size,p.open,true);
+ miniRig.rotation.set(p.angle*p.open,0,0,'YXZ');
+ if(!spear)miniRig.rotateY(-Math.PI/2);
+ miniAxis.copy(miniUp).applyQuaternion(miniRig.quaternion);
+ miniRig.position.copy(firstGrip);miniRig.scale.setScalar(1);miniPut(kit.weapon);
+ if(spear){
+  secondGrip.copy(firstGrip).addScaledVector(miniAxis,.145);
+  miniElbow.set(-.108,.176+.021*ready,.014+.081*e-.060*a);
+  sleeveSegment(leftRoot,miniElbow,kit.color);sleeveSegment(miniElbow,firstGrip,kit.color);
+ }else{
+  secondGrip.copy(firstGrip);
+  miniElbow.set(-.090,.211,.013);
+  firstGrip.set(-.114,.209+.038*guard,.077+.034*guard);
+  sleeveSegment(leftRoot,miniElbow,kit.color);sleeveSegment(miniElbow,firstGrip,kit.color);
+  miniRig.quaternion.identity();miniRig.scale.setScalar(1);miniRig.position.copy(firstGrip);miniPut(bucklers);
+ }
+ miniElbow.set(spear?.047:.113,.210+.027*guard+(chop?.078:0)*a,.020-.055*a+.108*e);
+ sleeveSegment(rightRoot,miniElbow,kit.color);sleeveSegment(miniElbow,secondGrip,kit.color);
+}

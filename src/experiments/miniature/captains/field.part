@@ -1,0 +1,33 @@
+// Local viewer adapters only. Root movement still sees the original
+// regiment predicates. A primary token exists only at the ordinary strike.
+function fieldBand(s){
+ return s.archetype==='hero'&&s.type!=='healer'&&localSupport(s);
+}
+function fieldMelee(s){return fieldBand(s)&&s.type!=='archer';}
+function fieldBow(s){return bowAlpha(s)||fieldBand(s)&&s.type==='archer';}
+function fieldGuard(s){
+ return guardAlpha(s)||fieldMelee(s)&&s.hp>0&&armyLifecycle(s)==='active'&&!state.pointControl;
+}
+const captainBeats=new WeakMap();
+function observePrimary(s,target,action,at){
+ if(action?.kind!=='main'||action.source!=='basic'||action.actorId!==s.id)return false;
+ const old=captainBeats.get(s);
+ if(old&&action.id<=old.id)return false;
+ const second=!old?false:!old.second;
+ const variant=s.type==='lancer'?(second?'double':'heavy'):s.type==='vanguard'?(second?'drive':'chop'):'draw';
+ captainBeats.set(s,{id:action.id,at,target,second,variant,order:s.tacticalOrder});
+ return true;
+}
+function facePrimary(s,m,prior,t,dt){
+ const beat=captainBeats.get(s);
+ if(!beat||beat.closed||t-beat.at>.46)return;
+ const e=beat.target;
+ if(!guardObservable(e)||s.route.length&&s.tacticalOrder!==beat.order||s.skillCast||s.activeSkillBusyRemaining>0||
+    s.tacticalOrder!==beat.order&&s.tacticalOrder?.targetId!==e.id||
+    dist(s,e)>s.range+.001){
+  beat.closed=true;return;
+ }
+ const aim=Math.atan2(e.x-s.x-m.off.x,e.z-s.z-m.off.z);
+ m.heading=stepAngle(prior,aim,17*dt);
+ if(t-beat.at>.09&&Math.abs(angleDelta(m.heading,aim))>.30)beat.closed=true;
+}

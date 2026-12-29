@@ -1,0 +1,74 @@
+// Shared two-link leg rig. Boots stay in the station frame. Everything
+// above the hip, including all existing hand sockets, uses one tilted frame.
+const captainLegs=miniBatch(new THREE.CylinderGeometry(.015,.013,1,6),160,
+ new THREE.MeshBasicMaterial({color:0x473c48}));
+const hipJoint=new THREE.Vector3(),kneeJoint=new THREE.Vector3(),ankleJoint=new THREE.Vector3();
+const beltFrame=new THREE.Matrix4();
+function captainLeg(side,p){
+ const left=side<0;
+ const x=side*(.031+p.side+.012*p.stance);
+ const z=.008+side*(p.stride-.043*p.stance);
+ const lift=left?p.leftLift:p.rightLift;
+ miniRig.position.set(x,.057+lift,z);miniRig.scale.setScalar(1);miniRig.quaternion.identity();
+ miniPut(miniBoots);
+ ankleJoint.set(x,.083+lift,z);
+ hipJoint.set(side*.029,.18+p.rise,p.weight);
+ const dz=ankleJoint.z-hipJoint.z,dy=hipJoint.y-ankleJoint.y;
+ const flex=Math.sqrt(Math.max(.00004,.056**2-(dy*dy+dz*dz)/4));
+ const bend=flex/Math.hypot(dy,dz);
+ kneeJoint.lerpVectors(ankleJoint,hipJoint,.5);
+ kneeJoint.y+=dz*bend;kneeJoint.z+=dy*bend;
+ bowSpan(captainLegs,ankleJoint,kneeJoint);bowSpan(captainLegs,kneeJoint,hipJoint);
+}
+function accent(age,begin,peak,end){
+ return easeTurn(clamp(Math.min((age-begin)/(peak-begin),(end-age)/(end-peak)),0,1));
+}
+function captainCurve(s,m,p,dt){
+ const t=p.t,b=m.bow,beat=captainBeats.get(s);
+ const melee=!b&&!m.support;
+ const plant=melee?(m.readyLock||individualVisuals.get(s.id).target)&&!s.route.length:
+  b&&b.raise>.1&&!s.route.length;
+ const stance=plant?1-p.gait:0;
+ p.stance=(p.stance||0)+clamp(stance-(p.stance||0),-dt*5,dt*5);
+ p.weight=p.lean=p.extend=p.load=0;
+ p.rise=p.bounce;
+ if(m.support){
+  if(m.cue){
+   const age=t-m.cue.start;
+   p.rise+=.006*accent(age,.08,.17,.42)-.014*accent(age,0,.067,.153);
+  }
+ }else if(b){
+  p.lean=-.115*b.pull;
+  p.rise-=.008*p.stance+.006*b.pull;
+ }else{
+  const age=beat?t-beat.at:Infinity;
+  const variant=beat?.variant,light=variant==='double',chop=variant==='chop';
+  if(beat&&!beat.closed&&age<.44){
+   p.load=accent(age,0,light?.044:chop?.094:.122,light?.107:chop?.274:.228);
+   p.extend=light?.70*accent(age,.042,.112,.182)+accent(age,.18,.268,.42):
+    accent(age,chop?.094:.123,chop?.274:.242,.44);
+  }
+  // Fade an interrupted action immediately. Never resume that action.
+  if(beat?.closed&&p.lastId===beat.id){
+   p.load=Math.max(0,p.lastLoad-8*dt);p.extend=Math.max(0,p.lastExtend-8*dt);
+  }
+  p.lastId=beat?.id;p.lastLoad=p.load;p.lastExtend=p.extend;
+  p.rise+=-.012*p.stance+(chop?.010:light?-.005:-.020)*p.load-(light?.005:.012)*p.extend;
+  p.weight=.023*p.extend-.014*p.load;
+  p.lean=.054*p.stance+.115*p.extend-.032*p.load;
+ }
+}
+function poseCaptain(s,m,p,kit,size){
+ const dt=Math.max(0,p.t-(p.poseTime??p.t));
+ if(p.poseTime!==p.t)captainCurve(s,m,p,dt);
+ p.poseTime=p.t;
+ captainLeg(-1,p);captainLeg(1,p);
+ beltFrame.makeRotationX(p.lean);
+ beltFrame.setPosition(0,p.rise+.18*(1-Math.cos(p.lean)),p.weight-.18*Math.sin(p.lean));
+ miniRoot.multiply(beltFrame);
+ if(m.support){equipMira(m,p,s);return;}
+ const body=captainBodies[s.type];
+ body.setMatrixAt(body.count++,miniRoot);
+ if(m.bow)equipLongbow(kit,p,m,s);
+ else equipCommander(kit,p,m,s,size,dt);
+}
