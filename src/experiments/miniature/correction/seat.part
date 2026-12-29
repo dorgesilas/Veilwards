@@ -1,0 +1,19 @@
+function riderArm(body,side,x,y,z){
+ const reach=clamp((z-.035)*10,0,1);
+ const a=new THREE.Vector3(side*.05*Math.cos(.36+.63*reach),.286,-.026+.05*Math.sin(.36+.63*reach));
+ const h=new THREE.Vector3(x,y,z);
+ const axis=h.clone().sub(a),span=axis.length();
+ axis.normalize();
+ const pole=new THREE.Vector3(side,-1,.15);
+ pole.addScaledVector(axis,-pole.dot(axis)).normalize();
+ const b=a.clone().lerp(h,.5).addScaledVector(pole,Math.sqrt(.088**2-span*span/4));
+ rideLink('arm',body,...b,...a);
+ rideLink('arm',body,...h,...b);
+ ridePiece('mitt',body,x,y,z);
+}
+function submitReins(body){
+ for(const side of [-1,1]){
+  rideMatrix.copy(body).scale(rideScale.set(side,1,1));
+  ridePut('rein',rideMatrix);
+ }
+}
