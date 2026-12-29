@@ -1,0 +1,73 @@
+// Ranged rigs have zero swing. Start after separation, then check the
+// submitted pose again at each release. Never extend the original window.
+function personalRange(s,m,a,p){
+ const x=p?p.x+MAP_CENTER.x:s.x+(m.anchored?m.anchorX:m.off.x);
+ const z=p?p.z+(H-1)/2:s.z+(m.anchored?m.anchorZ:m.off.z);
+ return (x-a.x)**2+(z-a.z)**2<=s.range*s.range;
+}
+function clearStation(s,g,m,x,z){
+ if(x*x+z*z>.85**2||!occupationGroundOpen(s,x,z,m.off.x,m.off.z))return false;
+ const b=g.banner;
+ if(b&&(x-b.x)**2+(z-b.z)**2<.15**2)return false;
+ for(const n of g.members.values()){
+  if(n===m)continue;
+  const gap=(m===g.captain||n===g.captain) ? .32 : .28;
+  if((x-n.off.x)**2+(z-n.off.z)**2<gap*gap)return false;
+ }
+ return true;
+}
+// Short forward probes with two lateral alternatives. Every accepted
+// destination reduces distance. Keep the reached station on cue expiry.
+function rangeStep(s,g,m,a,t,dt){
+ if(!a||!dt)return false;
+ const {x,z}=m.off,dx=a.x-s.x-x,dz=a.z-s.z-z,d=Math.hypot(dx,dz);
+ if(d<=s.range){
+  if(!m.approaching)return false;
+ }else{
+  const reach=Math.min(.09,d-s.range+.04)/d;
+  const side=(m.slot%2?1:-1);
+  for(const k of [0,side,-side,3*side,-3*side]){
+   const stride=reach/Math.sqrt(1+k*k);
+   const u=x+(dx+k*dz)*stride,v=z+(dz-k*dx)*stride;
+   if(!clearStation(s,g,m,u,v))continue;
+   m.goalX=u;m.goalZ=v;g.target=a;
+   fluidStep(s,g,m,t,dt,0,0,m.heading,false);
+   g.target=null;
+   if(!clearStation(s,g,m,m.off.x,m.off.z)){
+    m.off.x=x;m.off.z=z;m.vx=m.vz=0;
+   }
+   m.home.x=m.off.x;m.home.z=m.off.z;m.approaching=true;
+   return true;
+  }
+ }
+ m.vx=m.vz=0;m.localMoving=false;m.finishing=false;
+ stepOccupationGait(m,dt);
+ return true;
+}
+function supportArrival(s,g,cast,t,dt,travel,turning,changed,remap,dx,dz,cells){
+ if(!g.arrival||changed){
+  const members=new Map(g.members);
+  members.set(4,g.captain);
+  g.arrival={members,slots:[...g.slots,4],captain:g.captain,anchored:g.arrival?.anchored,anchorTravel:0};
+ }
+ const view=g.arrival;
+ view.banner=g.banner;view.travelling=travel;
+ let active=false;
+ for(const m of view.members.values()){
+  if(t>=m.watchAt)watchFriend(s,m,t,cells());
+  const q=cast[m.slot],next=q.count?q.queue[q.first]:null;
+  m.patient=m.watch?.alive&&!m.watch.retired?m.watch:null;
+  m.focus=next&&t<next.start+.46?next:m.patient;
+  if(m.focus)active=true;
+ }
+ if((active||remap)&&view.anchored){
+  for(const m of view.members.values())if(m.anchored){
+   m.off.x=m.anchorX;m.off.z=m.anchorZ;m.anchored=m.standing=false;
+  }
+  view.anchored=view.standing=false;
+ }
+ if(fluidRest(view,t,travel||turning,active,dx,dz)&&dt&&!changed&&!remap)
+  keepFormation(s,view,t);
+ g.resting=view.resting;
+ return view;
+}

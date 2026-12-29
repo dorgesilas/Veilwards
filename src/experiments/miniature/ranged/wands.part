@@ -1,0 +1,22 @@
+// Bake legacy meshes about the original .545 grip once. The small interior
+// trim and center fitting are entirely enclosed by the opaque outer orb.
+function wandBatch(captain){
+ const mesh=miniGeometry(add=>{
+  function piece(source,color,x,y,w=1,h=1,d=1){
+   const g=source.geometry.clone();
+   if(!g.index)g.setIndex(Array.from({length:g.attributes.position.count},(_,i)=>i));
+   add(g.scale(w,h,d),color,x,y-.545,0);
+  }
+  if(captain){
+   piece(miraStaff,'#925735',0,0);
+   piece(ball,'#58c8be',.009,1.373,.046,.055,.046);
+  }else{
+   piece(cube,'#e0d3c0',0,.725,.04,1.34,.04);
+   piece(ball,'#f4ece0',0,1.39,.075,.085,.075);
+   for(const x of [-.07,.07])piece(ball,'#f4ece0',x,1.39,.022,.026,.022);
+   piece(ceramicRidge,'#e5d8c5',0,1.31,1.1,1,1.1);
+  }
+ });
+ return miniBatch(mesh,captain?40:160);
+}
+const staffBatch=wandBatch(true),rodBatch=wandBatch(false);
