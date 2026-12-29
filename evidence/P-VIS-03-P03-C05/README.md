@@ -22,7 +22,7 @@ The isolated branch experiment/p-vis-03-p03-c05-occupation began on the destinat
 | C04 delivery | 315651d8597c8f6973c55496100825a2799a9af1 | 14356e64a6671f4cc3ffaf40a31907ea9f769c61 |
 | C05 executable | f41f6d2ab27a4f6941036e30459901beb485887f | 7fb43d4df24aeaf2f4302b943b08d2a02bd2f8ad |
 
-C04 clean source rebuilt to SHA-256 `21e68392ce31146090ea2a597673f8028e9110f523a958cdb4aa96aa5cd36d8c`. Two clean C05 builds produced 2,663,356 bytes, SHA-256 `864cdd0fa133d409c81c383c55f972395f1887ba6cc947045c060ad47183c617`. The branch receipt records the immutable delivery identity and remote download comparison.
+C04 clean source rebuilt to SHA-256 `21e68392ce31146090ea2a597673f8028e9110f523a958cdb4aa96aa5cd36d8c`. Two clean C05 builds produced 2,663,356 bytes, SHA-256 `864cdd0fa133d409c81c383c55f972395f1887ba6cc947045c060ad47183c617`. The [branch receipt](RECEIPT.md) records the immutable delivery identity and remote download comparison.
 
 Only the new opt-in builder and station part affect the candidate. No simulation, root, pathfinding, network, event, damage, upgrade or release changes. C04 supportArrival, gait, C03 movement gate, melee, C02 bow and emitted streak code are inherited. The wand follows secondGrip after palm capture with the original tilt reflected outward. Geometry and palette are unchanged.
 
