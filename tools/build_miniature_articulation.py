@@ -39,6 +39,22 @@ def articulation(three, *, mixed=False):
      .66*Math.min(.42,m.response.interval*.82*.85))draw=Math.min(draw,Math.max(last,.38));
  }""")
     if not mixed:
+        # Use the same flat finish as the cloth for exposed captain skin.
+        # Keep ordinary heads, hair, trim and all follower kit unchanged.
+        change('.rotateZ(angle),color,x,y,z);',
+               '.rotateZ(angle),color,x,y,z,1,0,color===skin?cloth:undefined);')
+        change('.rotateZ(lean),tint,x,y,z);',
+               '.rotateZ(lean),tint,x,y,z,1,0,captain&&tint===skin?cloth:undefined);')
+        change('function captainArm(type,side,elbow,hand){',
+               (LAB/'articulation/hands.part').read_text()+
+               'function captainArm(type,side,elbow,hand){')
+        change(' sleeveSegment(elbow,hand,cuffs[type]);',
+               ' sleeveSegment(elbow,hand,coat);\n captainHand(type,hand);')
+        # captainHand already submitted Mira's palms. miniPart still holds
+        # her actual casting grip when releaseMira snapshots the origin.
+        old = """ miniRig.position.copy(firstGrip);miniPut(palms);
+ miniRig.position.copy(secondGrip);miniPut(palms);"""
+        change(old, ' if(m.slot!==4){\n'+old+'\n }')
         change('"buildId":"P-VIS-03-P03-C09"', '"buildId":"P-VIS-03-P03-C10"')
         change('P03 C09 · Stability and articulation','P03 C10 · Post-attack recovery and materials')
     return html.encode()

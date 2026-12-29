@@ -1,0 +1,15 @@
+// One open band per wrist, shared by every captain in the 40-band fixture.
+// sleeveSegment has already aligned +Y with the forearm. Keep that basis.
+const wrists=miniBatch(new THREE.CylinderGeometry(.0175,.0175,1,8,1,true),80,
+ new THREE.MeshBasicMaterial());
+function captainHand(type,hand){
+ const length=miniRig.scale.y;
+ miniRig.position.copy(hand).addScaledVector(miniAxis,-Math.min(.030,length*.50));
+ miniRig.scale.y=Math.min(.024,length*.30);
+ wrists.setColorAt(wrists.count,cuffs[type]);miniPut(wrists);
+ // The rounded sleeve extends 15% beyond its endpoint. Enclose the
+ // tapered tip inside the existing palm, centered on the actual grip.
+ miniRig.position.copy(hand);
+ miniRig.scale.set(1.10,Math.max(1.1,(.15*length+.009)/.020),1.10);
+ miniPut(palms);
+}
