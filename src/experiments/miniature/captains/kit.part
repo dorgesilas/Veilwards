@@ -44,7 +44,8 @@ const bucklers=miniBatch(miniGeometry((add,rings)=>{
 function equipLongbow(kit,p,m,s){
  const b=m.bow,d=b.pull,r=Math.max(b.raise,d);
  p.pull=d;
- grip.set(-.115+.063*r,.276+.049*r,.082+.108*r+.066*d);
+ // Match relaxed grip depth to the two limb setbacks at the tile edge.
+ grip.set(-.115+.063*r,.276+.049*r,.1094+.0806*r+.066*d);
  nock.copy(grip);nock.z-=.064+.124*d;
  // Counter the pitch of the chest so the two tips stay vertically stacked.
  const c=Math.cos(p.lean),sn=Math.sin(p.lean);
@@ -56,7 +57,7 @@ function equipLongbow(kit,p,m,s){
   tip.set(grip.x,joint.y+h*c+l*sn,joint.z+l*c-h*sn);
   bowSpan(bowWood,grip,joint);bowSpan(bowWood,joint,tip);bowSpan(bowCord,tip,nock);
  }
- miniElbow.set(-.112,.196+.082*r,.052+.069*r);
+ miniElbow.set(-.112,.196+.082*r,.066+.055*r);
  sleeveSegment(leftRoot,miniElbow,kit.color);sleeveSegment(miniElbow,grip,kit.color);
  miniElbow.set(.105,.201+.118*r,.046-.132*d);
  sleeveSegment(rightRoot,miniElbow,kit.color);
