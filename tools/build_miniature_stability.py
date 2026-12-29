@@ -4,7 +4,7 @@ from build_miniature_captains import LAB, build, captains, one_replace
 NAME = "Veilwards_P-VIS-03-P03-C09_Stability_Articulation_Solo.html"
 
 
-def stability(three, *, mixed=False):
+def stability(three, *, mixed=False, march=True):
     html = captains(three, mixed=mixed).decode()
 
     def change(old, new):
@@ -28,6 +28,17 @@ def stability(three, *, mixed=False):
    const next=Math.max(0,open-.03125);
    open=next<p.open&&p.open<open?p.open:next;
   }""")
+    if march:
+        # Keep eligibility for engagement steps, attack spacing and Archer
+        # regiments unchanged. Only the local Training viewer opts in.
+        change("momentumEligible(s)||supportMarch(s));}",
+               "momentumEligible(s)||supportMarch(s)||fieldBand(s));}")
+        change("if(dt&&momentumEligible(s))observePlant",
+               "if(dt&&(momentumEligible(s)||fieldMelee(s)))observePlant")
+        change("if(momentumEligible(s))turningStep",
+               "if(momentumEligible(s)||fieldMelee(s))turningStep")
+        change("// Local viewer adapters only. Root movement still sees the original",
+               "// Local C09 root dispatch also admits fieldBand. Keep the original")
     return html.encode()
 
 
