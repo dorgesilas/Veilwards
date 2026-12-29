@@ -1,0 +1,51 @@
+// Light kit fitted to the slim .305 shoulder and .114 boot. +Z is forward.
+const robe='#8759a1',cream='#fff0cd',hair='#884536',skin='#ffdab3';
+const acolyteHeight=.50*followerPercent/100;
+function supportBody(captain){
+ return miniGeometry((add,rings)=>{
+  function oval(x,y,z,w,h,d,tint,lean=0){
+   add(new THREE.SphereGeometry(1,8,4).scale(w,h,d).rotateZ(lean),tint,x,y,z);
+  }
+  rings(8,[[.095,.083,.078],[.119,.085,.075],[.22,.057,.055],[.309,.056,.054],[.34,.047,.045]],robe);
+  rings(8,[[.094,.084,.079],[.11,.087,.08]],cream);
+  rings(8,[[.201,.064,.062],[.23,.061,.059]],cream);
+  rings(8,[[.281,.074,.066],[.30,.071,.064],[.34,.044,.042]],captain?'#b489c2':robe);
+  oval(0,.398,.023,.066,.071,.067,skin);
+  if(!captain){
+   // Rounded cowl with an inset cream opening, unlike Archer's peaked hood.
+   oval(0,.406,-.009,.089,.094,.081,robe);
+   oval(0,.403,.036,.077,.082,.043,cream);
+   return;
+  }
+  oval(0,.30,-.051,.079,.05,.058,robe);
+  oval(0,.328,-.054,.078,.028,.053,cream);
+  oval(0,.416,-.012,.078,.082,.083,hair);
+  oval(-.023,.455,.061,.063,.022,.026,'#a75739',.53);
+  oval(.046,.452,.055,.038,.021,.024,hair,-.78);
+  for(const side of [-1,1]){
+   oval(side*.064,.39,.032,.023,.068,.024,hair,side*.14);
+   oval(side*.075,.343,.039,.028,.018,.024,'#a75739',side*.46);
+   oval(side*.093,.357,.037,.011,.018,.016,hair,-side*.46);
+  }
+  oval(0,.303,.066,.014,.019,.01,cream);
+ });
+}
+const acolytes=miniBatch(supportBody(false),160),miraBody=miniBatch(supportBody(true),40);
+const palms=miniBatch(new THREE.SphereGeometry(.020,6,3),400,new THREE.MeshBasicMaterial({color:skin}));
+const upperPaint=new THREE.Color(robe),cuffPaint=new THREE.Color(cream);
+const handWorld=new THREE.Vector3();
+function equipMira(m,p){
+ const body=m.slot===4?miraBody:acolytes;
+ body.setMatrixAt(body.count++,miniRoot);
+ const a=m.raise;
+ miniElbow.set(-.079,.226,.006);
+ firstGrip.set(-.083,.152,.032);
+ sleeveSegment(leftRoot,miniElbow,upperPaint);sleeveSegment(miniElbow,firstGrip,cuffPaint);
+ miniElbow.set(.078+.022*a,.226+.095*a,.021+.058*a);
+ secondGrip.set(.086+.053*a,.157+.238*a,.046+.093*a);
+ sleeveSegment(rightRoot,miniElbow,upperPaint);sleeveSegment(miniElbow,secondGrip,cuffPaint);
+ miniRig.scale.setScalar(1);miniRig.quaternion.identity();
+ miniRig.position.copy(firstGrip);miniPut(palms);
+ miniRig.position.copy(secondGrip);miniPut(palms);
+ if(m.cue)releaseMira(m.cue,p,handWorld.setFromMatrixPosition(miniPart));
+}

@@ -1,0 +1,37 @@
+let supportDrill=false;
+function enterRole(role){
+ if((role==='healer')!==supportDrill){
+  chosenRole=role;
+  resetMiniatures();
+ }else chooseRole(role);
+}
+function spawnMira(){
+ $('trainingFaction').value='ally';$('trainingUnit').value='hero:healer';
+ if(!trainingSpawnAt(lanes.healer,5)||!miraBand(state.squads.at(-1)))throw Error('Mira recruit failed');
+}
+function woundRole(role,hit='25'){
+ const u=liveRole(role);
+ if(!u||!supportDrill||u.hp<=u.maxHp*Number(hit)/100)return;
+ if(selectTrainingDamageTarget('ally',u.id))applyTrainingDamage(hit);
+ chooseRole('healer');
+}
+function moveFriend(){
+ const u=liveRole('vanguard');
+ if(!u)return;
+ chooseRole('vanguard');
+ miniatureOrder({type:'move',x:7,z:u.z>6?4:7});
+ chooseRole('healer');
+}
+function rankMira(){
+ const id='mira-additional-healing';
+ changeTrainingUpgrade(id,upgradeLevel(0,id)<2?1:-2);
+ syncRoles();
+}
+function showSupportStatus(){
+ const s=liveRole('healer');
+ if(!s)return;
+ const label='Focused Mend'+(s.cooldown>0?' '+Math.ceil(s.cooldown)+'s':'');
+ if(controls[23].textContent!==label)controls[23].textContent=label;
+ controls[23].disabled=s.cooldown>0;
+ controls[22].disabled=s.hp<=s.maxHp*.75;
+}

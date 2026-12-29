@@ -1,0 +1,107 @@
+function localSupport(s){
+ return state.training&&!state.campaign&&state.phase==='combat'&&!state.ended&&
+  net.mode==='solo'&&net.slot===0&&s.owner===0&&!s.kind&&s.alive&&!s.retired;
+}
+function miraBand(s){
+ return s.type==='healer'&&s.archetype==='hero'&&localSupport(s);
+}
+function supportMarch(s){
+ return localSupport(s)&&(bowAlpha(s)||miraBand(s));
+}
+
+// The captain has her own station. Only the four follower identities
+// enter members/slots, including when the last soldier is lost.
+function supportMember(s,i,position){
+ const off=localOff(...position,s.heading);
+ return {support:true,slot:i,type:s.type,off,home:{...off},heading:s.heading,
+  profile:occupationProfiles.healer,localPhase:0,gesture:{swing:0},lunge:0,
+  watchAt:state.time+.023*i,ready:0,raise:0};
+}
+function watchFriend(s,m,t,cells){
+ const x=s.x+m.off.x,z=s.z+m.off.z;
+ const col=Math.floor(x/2),row=Math.floor(z/2);
+ let best=null,score=Infinity;
+ for(let j=row-2;j<=row+2;j++)for(let i=col-2;i<=col+2;i++){
+  const list=cells.get(i+32*j);
+  if(!list)continue;
+  for(const a of list){
+   if(!a.archetype||a===s||!a.alive||a.retired||a.hp<=0)continue;
+   const wounded=a.hp<a.maxHp;
+   if(!wounded&&!(a.attackPulse>0||a.ordinaryBusyRemaining>0||a.tacticalOrder?.kind==='manualAttack'))continue;
+   const d=Math.hypot(a.x-x,a.z-z);
+   if(d>(a===m.watch?4:3.55))continue;
+   const value=d+(wounded?0:4)-(a===m.watch?.24:0);
+   if(value<score||value===score&&a.id<best.id){best=a;score=value;}
+  }
+ }
+ m.watch=best;m.watchAt=t+.18+.009*m.slot;
+}
+function prepareMira(s,t,dt,cells){
+ let g=individualVisuals.get(s.id);
+ if(g?.owner!==s){
+  const layout=formationLayout(s);
+  g={owner:s,layout,formation:s.formation,members:new Map(),slots:[],x:s.x,z:s.z,
+   captain:supportMember(s,4,layout.hero)};
+  individualVisuals.set(s.id,g);
+  for(let i=0;i<=4;i++)miniatureHistory.delete(s.id*8+i);
+ }
+ const dx=s.x-g.x,dz=s.z-g.z,turning=s.turnProgress<1;
+ const travel=!!(dx||dz||s.route?.length),changed=g.slots.length!==s.soldiers;
+ const remap=g.formation!==s.formation;
+ if(remap){g.layout=formationLayout(s);g.formation=s.formation;}
+ if(changed){
+  g.slots=individualSlots(s);
+  for(let i=0;i<4;i++){
+   if(i>=s.soldiers)g.members.delete(i);
+   else if(!g.members.has(i))g.members.set(i,supportMember(s,i,g.layout.soldiers[i]));
+  }
+ }
+ g.x=s.x;g.z=s.z;g.travelling=travel;g.resting=!travel;
+ const cast=castStorage(s);
+ for(let i=4;i>=0;i--){
+  const m=i===4?g.captain:g.members.get(i);
+  if(!m)continue;
+  if(remap||s.formation!=='balanced'&&(travel||turning))
+   m.home=localOff(...(i===4?g.layout.hero:g.layout.soldiers[i]),s.heading);
+  const cue=nextGesture(cast[i],t);
+  if(t>=m.watchAt)watchFriend(s,m,t,cells());
+  const friend=m.watch?.alive&&!m.watch.retired?m.watch:null;
+  const aim=cue||friend;
+  if(i!==4&&!travel&&dt&&t>=(m.nextFoot??0)){
+   m.nextFoot=t+.23+.013*i;
+   m.guardTarget=aim;
+   bowFooting(s,g,m,cells(),t);
+  }
+  const prior=m.heading;
+  if((dx||dz)&&i!==4){
+   const lag=.022+.022*((i*3+s.id)%5);
+   yieldMini(s,m,-dx*lag,-dz*lag);
+  }
+  fluidStep(s,g,m,t,dt,dx,dz,s.heading,turning);
+  if(i===4)g.hero=m.off;
+  const ready=!!friend&&!travel;
+  m.ready+=clamp(Number(ready)-m.ready,-dt*5,dt*5);
+  m.cue=cue;
+  const a=cue?clamp((t-cue.start)/.16,0,1):0;
+  const lift=cue?easeTurn(a)*(1-easeTurn(clamp((t-cue.start-.29)/.17,0,1))):0;
+  m.raise=.27*m.ready+(1-.27*m.ready)*lift;
+  let bearing=s.heading;
+  if(travel)bearing=dx||dz?Math.atan2(dx,dz):s.turnTo??bearing;
+  else if(aim){
+   const ax=aim.x-s.x-m.off.x,az=aim.z-s.z-m.off.z;
+   bearing=aim.id===s.id||ax*ax+az*az<1e-6?prior:Math.atan2(ax,az);
+  }
+  m.heading=stepAngle(prior,bearing,dt*(cue?19:13+i));
+ }
+ separateMarch(s,g,dt);
+ for(const m of g.members.values()){
+  const x=m.off.x-g.hero.x,z=m.off.z-g.hero.z,d=Math.hypot(x,z);
+  if(d<.32){
+   const step=Math.min(.32-d,dt*.95)/(d||1);
+   yieldMini(s,m,x*step,z*step);
+  }
+ }
+ stepIndependentBanner(g,t,dt,travel,changed||remap,true,undefined,s.formation==='spear'?1:0);
+ const b=g.banner;
+ b.height=terrain(s.x+b.x,s.z+b.z);
+}
