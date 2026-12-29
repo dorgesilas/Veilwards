@@ -1,0 +1,16 @@
+// Chest-local sockets. The same authored elbow and grip that drive the
+// sleeve choose a point inside the front half of the cloth ring. No history.
+const captainSocket=new THREE.Vector3();
+const cuffs={
+ vanguard:new THREE.Color('#593448'),lancer:new THREE.Color('#314258'),
+ archer:new THREE.Color('#76422c'),healer:cuffPaint
+};
+function captainArm(type,side,elbow,hand){
+ const forward=clamp(.27+2.2*(elbow.z-.04)+1.55*(hand.z-.08)-.65*side*hand.x,0,1);
+ const angle=.27+.82*forward;
+ const width=type==='archer'?.044:type==='healer'?.046:.052;
+ captainSocket.set(side*width*Math.cos(angle),.300+.055*(hand.y-.22),.047*Math.sin(angle));
+ const coat=type==='healer'?upperPaint:miniKits[type].color;
+ sleeveSegment(captainSocket,elbow,coat);
+ sleeveSegment(elbow,hand,cuffs[type]);
+}
