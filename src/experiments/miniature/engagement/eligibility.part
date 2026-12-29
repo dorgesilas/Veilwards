@@ -1,0 +1,19 @@
+// Only station pursuit uses the live object. Shot/cast coordinates remain
+// the original personal gate and effect snapshots even after death or exit.
+function stationTarget(s,a,cells,committed=false){
+ if(!a||a===s||a.retired||a.hp<=0)return null;
+ if(s.type==='healer'){
+  if(!a.alive||(!committed&&a.hp>=a.maxHp)||dist(s,a)>3)return null;
+ }else if(!guardObservable(a)||dist(s,a)>s.range+.001)return null;
+ // Check object identity in the shared neighbor grid, including removal
+ // and replacement under the same ID between awareness updates.
+ return cells().get(Math.floor(a.x/2)+32*Math.floor(a.z/2))?.includes(a)?a:null;
+}
+function setEngagement(m,a){
+ if(m.engagement!==a){
+  m.post=false;
+  m.retryPost=0;
+  m.engagement=a;
+ }
+ return a;
+}
