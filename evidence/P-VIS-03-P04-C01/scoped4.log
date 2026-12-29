@@ -1,0 +1,184 @@
+Built 7 artifacts in /workspace/p4/dist
+Verification failed: Node exited with status 1.
+TAP version 13
+# Subtest: Phase 2: Archer Backup applies independently to both detachment cooldowns and attacks
+ok 1 - Phase 2: Archer Backup applies independently to both detachment cooldowns and attacks
+  ---
+  duration_ms: 280.692853
+  type: 'test'
+  ...
+# Subtest: v4.33: Archer Backup never silences unrelated friendly AI while enemies keep acting
+ok 2 - v4.33: Archer Backup never silences unrelated friendly AI while enemies keep acting
+  ---
+  duration_ms: 750.470859
+  type: 'test'
+  ...
+# Subtest: CF2D actual protected Training damage reports prevention and zero actual HP loss
+ok 3 - CF2D actual protected Training damage reports prevention and zero actual HP loss
+  ---
+  duration_ms: 437.934412
+  type: 'test'
+  ...
+# Subtest: CF2E unchanged enemy rates and independent Archer Backup interval
+ok 4 - CF2E unchanged enemy rates and independent Archer Backup interval
+  ---
+  duration_ms: 62.599317
+  type: 'test'
+  ...
+# Subtest: RES-01 arriving at a downed ally on a Neutral move starts assistance
+ok 5 - RES-01 arriving at a downed ally on a Neutral move starts assistance
+  ---
+  duration_ms: 230.21697
+  type: 'test'
+  ...
+# Subtest: RES-01 a newly available rescue takes priority over a fresh autonomous attack on arrival
+not ok 6 - RES-01 a newly available rescue takes priority over a fresh autonomous attack on arrival
+  ---
+  duration_ms: 403.516477
+  type: 'test'
+  location: '/workspace/p4/tests/regression.test.mjs:8007:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    
+    1 !== 0
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 0
+  actual: 1
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///workspace/p4/tests/regression.test.mjs:8015:9)
+    Test.runInAsyncScope (node:async_hooks:227:14)
+    Test.run (node:internal/test_runner/test:1402:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:974:18)
+    Test.postRun (node:internal/test_runner/test:1542:19)
+    Test.run (node:internal/test_runner/test:1467:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:974:7)
+  ...
+# Subtest: RES-01 an ordinary attack committed en route completes before rescue
+not ok 7 - RES-01 an ordinary attack committed en route completes before rescue
+  ---
+  duration_ms: 301.7463
+  type: 'test'
+  location: '/workspace/p4/tests/regression.test.mjs:8020:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    
+    1 !== 0
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 0
+  actual: 1
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///workspace/p4/tests/regression.test.mjs:8027:9)
+    Test.runInAsyncScope (node:async_hooks:227:14)
+    Test.run (node:internal/test_runner/test:1402:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:974:18)
+    Test.postRun (node:internal/test_runner/test:1542:19)
+    Test.run (node:internal/test_runner/test:1467:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:974:7)
+  ...
+# Subtest: RES-01 a committed Warband skill completes before rescue
+ok 8 - RES-01 a committed Warband skill completes before rescue
+  ---
+  duration_ms: 388.754352
+  type: 'test'
+  ...
+# Subtest: RES-01 attackMove retains its player assignment on arrival
+ok 9 - RES-01 attackMove retains its player assignment on arrival
+  ---
+  duration_ms: 1106.725577
+  type: 'test'
+  ...
+# Subtest: RES-01 defend retains its player assignment on arrival
+ok 10 - RES-01 defend retains its player assignment on arrival
+  ---
+  duration_ms: 472.087451
+  type: 'test'
+  ...
+# Subtest: RES-01 a completed Neutral manual attack releases the helper after commitment
+ok 11 - RES-01 a completed Neutral manual attack releases the helper after commitment
+  ---
+  duration_ms: 408.317229
+  type: 'test'
+  ...
+# Subtest: RES-01 a queued player skill takes priority when an ordinary lock ends
+ok 12 - RES-01 a queued player skill takes priority when an ordinary lock ends
+  ---
+  duration_ms: 280.386919
+  type: 'test'
+  ...
+# Subtest: RES-01 Hero Focus exit makes a nearby idle army available
+ok 13 - RES-01 Hero Focus exit makes a nearby idle army available
+  ---
+  duration_ms: 529.96575
+  type: 'test'
+  ...
+# Subtest: RES-01 a Lone Hero finishes its cast before assisting without renewing a basic attack
+ok 14 - RES-01 a Lone Hero finishes its cast before assisting without renewing a basic attack
+  ---
+  duration_ms: 951.56011
+  type: 'test'
+  ...
+# Subtest: RES-01 downed marker selects all in-range helpers and preserves out-of-range orders
+ok 15 - RES-01 downed marker selects all in-range helpers and preserves out-of-range orders
+  ---
+  duration_ms: 500.27161
+  type: 'test'
+  ...
+# Subtest: RES-01 out-of-range or stale downed presses and camera drag never issue a ground order
+ok 16 - RES-01 out-of-range or stale downed presses and camera drag never issue a ground order
+  ---
+  duration_ms: 1503.121254
+  type: 'test'
+  ...
+# Subtest: RES-01 forced ground input over a downed marker still moves
+ok 17 - RES-01 forced ground input over a downed marker still moves
+  ---
+  duration_ms: 435.712315
+  type: 'test'
+  ...
+# Subtest: RES-01 Guest battlefield Assist reaches Host and only Host commits eligible owned helpers
+ok 18 - RES-01 Guest battlefield Assist reaches Host and only Host commits eligible owned helpers
+  ---
+  duration_ms: 1179.730352
+  type: 'test'
+  ...
+# Subtest: RES-01 repeated episodes with two targets and two helpers clear cancellation and assignments
+ok 19 - RES-01 repeated episodes with two targets and two helpers clear cancellation and assignments
+  ---
+  duration_ms: 8358.338602
+  type: 'test'
+  ...
+# Subtest: RES-01 existing rescue persists through a wave and a real next encounter
+ok 20 - RES-01 existing rescue persists through a wave and a real next encounter
+  ---
+  duration_ms: 451.991711
+  type: 'test'
+  ...
+# Subtest: RES-01 Solo with a companion can assist after a committed basic and re-enter recovery
+ok 21 - RES-01 Solo with a companion can assist after a committed basic and re-enter recovery
+  ---
+  duration_ms: 1893.939545
+  type: 'test'
+  ...
+# Subtest: RES-01 opt-in trace logs changing blockers and bounds the retained evidence
+ok 22 - RES-01 opt-in trace logs changing blockers and bounds the retained evidence
+  ---
+  duration_ms: 778.005488
+  type: 'test'
+  ...
+1..22
+# tests 22
+# suites 0
+# pass 20
+# fail 2
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 22314.17697
