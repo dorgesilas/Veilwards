@@ -1,0 +1,147 @@
+// Rigid pieces share one painted material. Build in saddle coordinates once.
+// A separate vertex attribute masks the cloth for team tint.
+function mountedArt(){
+ const coat='#975437',mane='#38232a',boot='#392c33',
+  leather='#57312a',iron='#577185',steel='#9eb9c9',silver='#dce6ec',
+  cloth='#ffffff',pale='#f2dfbd',ink='#252634';
+ const parts=new Map(),material=new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide});
+ material.customProgramCacheKey=()=>'mounted-painted-1';
+ material.onBeforeCompile=s=>{
+  s.vertexShader='attribute float teamBand;\n'+s.vertexShader.replace('#include <color_vertex>',`
+   vColor = vec3(1.);
+   #ifdef USE_COLOR
+    vColor *= color;
+   #endif
+   #ifdef USE_INSTANCING_COLOR
+    vColor *= mix(vec3(1.),instanceColor,teamBand);
+   #endif
+   vec3 n = normalize(mat3(instanceMatrix) * normal);
+   vColor *= .66+.41*max(0.,dot(n,normalize(vec3(5.,9.,4.))))+.16*max(n.y,0.);
+  `);
+ };
+ let xyz,rgb,team;
+ const colorsByHex=new Map();
+ function triangle(a,b,c,tint){
+  if(!colorsByHex.has(tint))colorsByHex.set(tint,new THREE.Color(tint));
+  const col=colorsByHex.get(tint);
+  for(const v of [a,b,c]){xyz.push(...v);rgb.push(col.r,col.g,col.b);team.push(tint===cloth?1:0)}
+ }
+ // Loft rings [y, half width, half depth, z, x, color above].
+ function loft(rows,tint,n=6){
+  let prev;
+  for(let j=0;j<rows.length;j++){
+   const [y,w,d,z=0,x=0]=rows[j],ring=[];
+   for(let i=0;i<n;i++){
+    const a=(i+.5)*2*Math.PI/n;
+    ring.push([x+w*Math.sin(a),y,z+d*Math.cos(a)]);
+   }
+   if(prev)for(let i=0;i<n;i++){
+    const k=(i+1)%n,c=rows[j-1][5]||tint;
+    if(rows[j-1][1])triangle(prev[i],prev[k],ring[i],c);
+    if(w)triangle(ring[i],prev[k],ring[k],c);
+   }
+   if((!j||j===rows.length-1)&&w)for(let i=2;i<n;i++)
+    triangle(ring[0],ring[j?i-1:i],ring[j?i:i-1],tint);
+   prev=ring;
+  }
+ }
+ function oval(x,y,z,w,h,d,c,n=6){
+  loft([[-1,.55],[.08,1],[1,.56]].map(([a,b])=>[y+h*a,w*b,d*b,z,x]),c,n);
+ }
+ function bar(a,b,r,c,end=r,n=4){
+  const v=new THREE.Vector3(...b).sub(new THREE.Vector3(...a)).normalize();
+  const u=new THREE.Vector3(Math.abs(v.x)<.9?1:0,Math.abs(v.x)<.9?0:1,0).cross(v).normalize();
+  const w=v.clone().cross(u);
+  const ring=(p,r)=>Array.from({length:n},(_,i)=>{
+   const t=i*Math.PI*2/n;
+   return new THREE.Vector3(...p).addScaledVector(u,r*Math.cos(t)).addScaledVector(w,r*Math.sin(t)).toArray();
+  });
+  const l=ring(a,r),h=ring(b,end);
+  for(let i=0;i<n;i++){
+   const k=(i+1)%n;
+   triangle(l[i],l[k],h[i],c);triangle(l[k],h[k],h[i],c);
+   if(i>1){triangle(l[0],l[i],l[i-1],c);triangle(h[0],h[i-1],h[i],c)}
+  }
+ }
+ function bake(name,build,capacity=6){
+  xyz=[];rgb=[];team=[];build();
+  const g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.Float32BufferAttribute(xyz,3));
+  g.setAttribute('color',new THREE.Float32BufferAttribute(rgb,3));
+  g.setAttribute('teamBand',new THREE.Uint8BufferAttribute(team,1));
+  g.computeVertexNormals();g.computeBoundingBox();
+  const batch=new THREE.InstancedMesh(g,material,capacity);
+  batch.name='Mounted '+name;batch.frustumCulled=false;batch.count=0;batch.visible=false;
+  batch.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  parts.set(name,batch);scene.add(batch);
+ }
+ // Body pivot at the barrel. Crest and muzzle belong to the neck joint.
+ bake('barrel',()=>{
+  loft([[-.115,.055,.171],[-.063,.122,.24],[.025,.133,.259],[.115,.086,.19]],coat,8);
+  // Single breastplate. The broad team cloth continues down both flanks.
+  loft([[-.076,.052,.024,.207],[.008,.124,.05,.216],[.055,.119,.042,.203]],steel,8);
+  loft([[.045,.14,.13,-.034,0,cloth],[.105,.119,.136,-.034],[.135,.095,.102,-.044]],leather);
+  for(const side of [-1,1]){
+   const flap=(y,z)=>[side*.13,y,z];
+   const a=flap(.074,-.172),b=flap(-.071,-.14),c=flap(.074,.082),d=flap(-.055,.061);
+   triangle(a,b,c,cloth);triangle(c,b,d,cloth);
+  }
+ });
+ bake('neck',()=>{
+  loft([[-.05,.093,.097],[.087,.105,.109,.044],[.222,.065,.08,.097]],coat);
+  loft([[.01,.04,.04,-.086],[.14,.05,.064,-.02],[.254,.026,.045,.073]],mane,5);
+  // The slope of the face and ears carry the silhouette without facial marks.
+  loft([[.074,.052,.051,.23],[.135,.072,.08,.211],[.226,.085,.105,.124],[.255,.055,.066,.11]],coat);
+  for(const side of [-1,1])loft([[.226,.037,.037,.099,side*.046],
+   [.315,0,0,.109,side*.074]],mane,4);
+  loft([[.14,.027,.022,.272],[.22,.079,.037,.211],[.25,.065,.029,.166]],steel);
+ });
+ bake('tail',()=>loft([[-.192,.015,.024,-.081],[-.115,.044,.043,-.076],[0,.033,.041,0]],mane,5));
+ // The leg links and hoof retain the original contact origins.
+ bake('thigh',()=>loft([[0,.031,.034],[1,.059,.063]],coat,5),24);
+ bake('shin',()=>loft([[0,.026,.027],[1,.033,.034]],coat,5),24);
+ bake('hoof',()=>loft([[0,.034,.046,.008],[.052,.026,.029]],boot,6),24);
+ for(const bow of [false,true])bake(bow?'archer':'knight',()=>{
+  for(const s of [-1,1]){
+   bar([s*.06,.137,-.042],[s*.135,.067,.052],.044,leather,.036);
+   bar([s*.138,.077,.052],[s*.145,-.024,.022],.037,boot,.03);
+   bar([s*.145,-.027,.005],[s*.145,-.027,.09],.033,boot);
+   oval(s*.101,.267,-.02,.054,bow?.038:.053,.067,bow?cloth:steel);
+  }
+  loft([[.111,.084,.084,-.043,0,cloth],[.18,.082,.073,-.037],
+   [.269,.105,.09,-.018],[.303,.073,.061,-.023]],bow?leather:steel,8);
+  if(bow){
+   loft([[.283,.052,.059,-.014],[.35,.094,.095,-.015],[.407,.092,.092,-.019]],pale,8);
+   loft([[.386,.114,.12,-.022],[.444,.094,.095,-.032],[.473,.045,.052,-.047]],cloth,8);
+   bar([-.06,.152,-.113],[.058,.344,-.123],.04,leather);
+  }else{
+   loft([[.295,.078,.076,-.012,0,iron],[.343,.106,.112,-.006,0,ink],
+    [.376,.114,.123,-.009],[.447,.101,.104,-.018],[.486,.048,.059,-.029]],steel,8);
+   loft([[.46,.031,.05,-.027],[.505,.03,.078,-.049],[.528,.016,.049,-.07]],cloth,4);
+  }
+ });
+ bake('arm',()=>loft([[0,.031,.031],[1,.04,.04]],iron,5),24);
+ bake('mitt',()=>oval(0,0,0,.034,.034,.035,pale),12);
+ bake('lance',()=>{
+  bar([0,-.22,0],[0,.76,0],.012,leather,.009,6);
+  bar([0,.72,0],[0,.775,0],.018,iron,.018,6);
+  loft([[.76,.024,.024],[.81,.035,.035],[.94,0,0]],silver,4);
+ });
+ bake('pennant',()=>{
+  bar([0,0,0],[0,1.21,0],.009,leather);
+  triangle([0,1.2,0],[.29,1.13,0],[0,1.02,0],cloth);
+  oval(0,1.22,0,.02,.025,.02,pale);
+ });
+ bake('bow',()=>{
+  for(const s of [-1,1]){
+   bar([0,0,0],[0,.113*s,-.012],.014,leather,.011);
+   bar([0,.113*s,-.012],[0,.197*s,-.073],.012,leather,.008);
+  }
+ });
+ bake('rein',()=>bar([0,0,0],[0,1,0],.005,leather,.005,3),12);
+ bake('string',()=>bar([0,0,0],[0,1,0],.002,pale,.002,3),12);
+ bake('shade',()=>loft([[0,.143,.267],[.001,.143,.267]],ink,10));
+ const shadow=parts.get('shade');
+ shadow.material=new THREE.MeshBasicMaterial({color:0x1b1d2b,transparent:true,opacity:.27,depthWrite:false,side:THREE.DoubleSide});
+ return parts;
+}

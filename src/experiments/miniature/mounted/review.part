@@ -1,0 +1,107 @@
+// Display only. No squad, member, health or order is created by this fixture.
+const mountedParts=mountedArt(),rideTeam=new THREE.Color(),rideUp=new THREE.Vector3(0,1,0);
+const reviewBands=[
+ {name:'Alpha',x:5.30,color:'#42c9de',slots:[0,1,2],backup:false},
+ {name:'Bravo',x:11.48,color:'#f09b49',slots:[0,1,2],backup:true}
+];
+const reviewOffsets=[[-.59,3.55],[.59,3.55],[0,2.45]];
+const reviewLance=.67;
+const rideMatrix=new THREE.Matrix4(),rideRotation=new THREE.Quaternion(),rideEuler=new THREE.Euler();
+const ridePoint=new THREE.Vector3(),rideScale=new THREE.Vector3(),rideDir=new THREE.Vector3();
+function rideTransform(out,parent,x,y,z,yaw=0,pitch=0,roll=0,k=1){
+ rideRotation.setFromEuler(rideEuler.set(pitch,yaw,roll,'YXZ'));
+ out.compose(ridePoint.set(x,y,z),rideRotation,rideScale.setScalar(k));
+ if(parent)out.premultiply(parent);
+ return out;
+}
+function ridePut(name,matrix){
+ const b=mountedParts.get(name),i=b.count++;
+ b.setMatrixAt(i,matrix);
+ if(name!=='shade')b.setColorAt(i,rideTeam);
+}
+function ridePiece(name,parent,x,y,z,pitch=0,roll=0){
+ ridePut(name,rideTransform(rideMatrix,parent,x,y,z,0,pitch,roll));
+}
+function rideLink(name,parent,x,y,z,X,Y,Z){
+ rideDir.set(X-x,Y-y,Z-z);
+ const d=rideDir.length();
+ rideRotation.setFromUnitVectors(rideUp,rideDir.normalize());
+ rideMatrix.compose(ridePoint.set(x,y,z),rideRotation,rideScale.set(1,d,1));
+ if(parent)rideMatrix.premultiply(parent);
+ ridePut(name,rideMatrix);
+}
+function riderArm(body,side,x,y,z){
+ const elbow=side*.146;
+ rideLink('arm',body,elbow,.182,.038,side*.103,.263,-.016);
+ rideLink('arm',body,x,y,z,elbow,.182,.038);
+ ridePiece('mitt',body,x,y,z);
+}
+function showRider(root,archer){
+ const body=rideTransform(new THREE.Matrix4(),root,0,.295,0);
+ ridePut('barrel',body);ridePut(archer?'archer':'knight',body);
+ ridePiece('neck',body,0,.027,.132);ridePiece('tail',body,0,.067,-.22);
+ ridePiece('shade',root,0,.007,0);
+ for(const side of [-1,1])for(const end of [-1,1]){
+  const x=.081*side,z=.163*end,k=.211*end;
+  ridePiece('hoof',root,x,0,z);
+  rideLink('shin',root,x,.039,z,x,.17,k);
+  rideLink('thigh',root,x,.17,k,.073*side,.299,.151*end);
+ }
+ const x=archer?-.20:-.212,y=archer?.266:.223,z=.125;
+ riderArm(body,-1,x,y,z);
+ riderArm(body,1,.08,.195,.116);
+ for(const sign of [-1,1])rideLink('rein',body,sign*.066,.157,.351,.08,.195,.116);
+ if(archer){
+  ridePiece('bow',body,x,y,z);
+  rideLink('string',body,x,y-.197,z-.073,x,y+.197,z-.073);
+ }else ridePiece('lance',body,x,y,z,reviewLance);
+}
+let reviewVisible=true;
+function refreshReview(){
+ for(const b of mountedParts.values())b.count=0;
+ if(reviewVisible)for(const band of reviewBands){
+  rideTeam.set(band.color);
+  const root=new THREE.Matrix4();
+  function place(x,z){
+   rideTransform(root,null,x-MAP_CENTER.x,terrain(x,z)+.002,z-(H-1)/2,0,0,0,.80);
+  }
+  for(const slot of band.slots){
+   const [dx,z]=reviewOffsets[slot];place(band.x+dx,z);
+   showRider(root,slot===2&&band.backup);
+  }
+  if(band.slots.length){
+   place(band.x+.61,2.43);
+   ridePut('pennant',root);
+  }
+ }
+ for(const b of mountedParts.values()){
+  b.visible=b.count>0;b.instanceMatrix.needsUpdate=true;
+  if(b.instanceColor)b.instanceColor.needsUpdate=true;
+ }
+}
+function reviewControls(){
+ const row=document.createElement('nav');
+ row.id='riderReview';
+ function button(label,act){
+  const el=document.createElement('button');el.textContent=label;el.onclick=act;row.append(el);return el;
+ }
+ const toggle=button('Preview · on',()=>{
+  reviewVisible=!reviewVisible;toggle.textContent='Preview · '+(reviewVisible?'on':'off');refreshReview();
+ });
+ for(const band of reviewBands){
+  const focus=button(band.name,()=>{
+   Object.assign(cameraRig,{x:band.x-MAP_CENTER.x,z:3.86-(H-1)/2,span:Math.max(3.95,2.1*playableView.h/playableView.w),yaw:.12});resize();
+  });
+  focus.style.borderBottom='3px solid '+band.color;
+  const count=button(band.name+' 3',()=>{
+   band.slots=({3:[0,2],2:[2],1:[],0:[0,1,2]})[band.slots.length];
+   count.textContent=band.name+' '+band.slots.length;refreshReview();
+  });
+  const role=button('Bow',()=>{
+   band.backup=!band.backup;role.setAttribute('aria-pressed',String(band.backup));refreshReview();
+  });
+  role.setAttribute('aria-pressed',String(band.backup));
+ }
+ panel.querySelector('header').append(row);
+}
+reviewControls();
