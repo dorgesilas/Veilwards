@@ -1,0 +1,94 @@
+// A station constraint, never a transform of the displayed figure.
+const restRadius=.85,sectorCos=Math.cos(37.5*Math.PI/180);
+function stationSector(s,a,x,z){
+ const rr=x*x+z*z;
+ if(rr<=restRadius**2)return true;
+ if(!a||rr>1.25**2)return false;
+ const dx=a.x-s.x,dz=a.z-s.z,ll=dx*dx+dz*dz;
+ return ll>1e-6&&x*dx+z*dz>=sectorCos*Math.sqrt(rr*ll);
+}
+function groupBearing(g){
+ let first=null;
+ for(const m of g.members.values()){
+  if(!m.engagement)continue;
+  if(m.engagement===g.axis)return;
+  first??=m.engagement;
+ }
+ g.axis=first;
+}
+function releaseStand(g){
+ for(const m of g.members.values())if(m.anchored){
+  m.off.x=m.anchorX;m.off.z=m.anchorZ;
+  m.anchored=m.standing=false;
+ }
+ g.anchored=g.standing=false;
+}
+function retryStand(s,g,t,dt,moving,active,remap){
+ if(!dt)return;
+ if(g.anchored&&!moving){
+  for(const m of g.members.values()){
+   if(m.anchored&&(active||remap||m.anchorX**2+m.anchorZ**2>restRadius**2)){
+    releaseStand(g);break;
+   }
+  }
+ }
+ if(active||moving||remap){g.retryStand=0;return;}
+ if(g.resting&&!g.anchored&&t>=(g.retryStand??0)){
+  keepFormation(s,g,t);
+  g.retryStand=t+.24;
+ }
+}
+// Bounded radial landing search. Claims are separate from attack goals.
+const landingAngles=[0,.09,-.09,.12,-.12,.18,-.18,.36,-.36,.48,-.48,.56,-.56,.8,-.8].map(a=>[Math.cos(a),Math.sin(a)]);
+function chooseLanding(s,g,m,t){
+ const {x,z}=m.off,r=Math.hypot(x,z);
+ let best=Infinity;
+ for(const radius of [.845,.72,.57]){
+  for(const [c,b] of landingAngles){
+   const u=(x*c-z*b)*radius/r,v=(z*c+x*b)*radius/r;
+   const d=(u-x)**2+(v-z)**2;
+   if(d>=best||!occupationGroundOpen(s,u,v,x,z)||
+      !occupationGroundOpen(s,(u+x)/2,(v+z)/2,x,z)||!clearPost(g,m,u,v,true))continue;
+   best=d;m.landX=u;m.landZ=v;m.landing=true;
+   if(!b&&radius===.845)return;
+  }
+ }
+ if(m.landing)return;
+ // The radial segment may be cut off by the inside rank. Try one
+ // tangential step within the hard leash, only for a clear landing.
+ for(const turn of [.24,-.24,.4,-.4,.58,-.58,.8,-.8]){
+  const angle=Math.atan2(x,z)-turn,reach=Math.min(1.33,r+.16);
+  const sx=reach*Math.sin(angle),sz=reach*Math.cos(angle);
+  if(!occupationGroundOpen(s,sx,sz,x,z)||!clearPost(g,m,sx,sz,true))continue;
+  for(const shift of [0,turn*.5,turn,1.5*turn]){
+   const a=Math.atan2(sx,sz)-shift,u=.845*Math.sin(a),v=.845*Math.cos(a);
+   const d=Math.hypot(u-x,v-z);
+   if(d>=best||!occupationGroundOpen(s,u,v,sx,sz)||
+      !occupationGroundOpen(s,(sx+u)/2,(sz+v)/2,sx,sz)||!clearPost(g,m,u,v,true,sx,sz))continue;
+   best=d;m.landX=u;m.landZ=v;m.landing=true;m.sideX=sx;m.sideZ=sz;
+  }
+ }
+ if(!m.landing)m.retryLand=t+.18+.009*m.slot;
+}
+function cohesion(s,g,m,t,moving,enemy){
+ if(moving||enemy||g.reforming){
+  m.sideX=undefined;
+  m.landing=false;m.retryLand=0;m.releaseHome=!g.reforming;
+  return;
+ }
+ const {x,z}=m.off;
+ if(x*x+z*z<=restRadius**2){
+  if(m.releaseHome||m.landing){
+   m.home.x=x;m.home.z=z;m.sideX=undefined;m.landing=m.releaseHome=false;
+  }
+  return;
+ }
+ m.releaseHome=true;
+ if(m.sideX!==undefined&&Math.hypot(x-m.sideX,z-m.sideZ)<.012)m.sideX=undefined;
+ if(m.landing&&!clearPost(g,m,m.sideX??m.landX,m.sideX===undefined?m.landZ:m.sideZ,true))m.landing=false;
+ if(!m.landing)m.sideX=undefined;
+ if(!m.landing&&t>=(m.retryLand??0))chooseLanding(s,g,m,t);
+}
+function pursuitCap(m,aim,outside){
+ return 1.65*(outside?m.profile.step:aim?1.25:.56);
+}

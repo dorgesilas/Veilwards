@@ -1,0 +1,34 @@
+// Keep a fighter through its ordinary action interval. A wound is a
+// separate preview and never changes the authoritative target selector.
+function watchFriend(s,m,t,cells){
+ const x=s.x+(m.anchored?m.anchorX:m.off.x),z=s.z+(m.anchored?m.anchorZ:m.off.z);
+ const col=Math.floor(x/2),row=Math.floor(z/2),scan=.18+.009*m.slot;
+ let patient=null,ratio=Infinity,near=Infinity,fighter=null,range=Infinity,until=0;
+ for(let j=row-2;j<=row+2;j++)for(let i=col-2;i<=col+2;i++){
+  const list=cells.get(i+32*j);
+  if(!list)continue;
+  for(const a of list){
+   if(!a.archetype||a===s||!a.alive||a.retired||a.hp<=0||a.owner!==s.owner)continue;
+   const d=Math.hypot(a.x-x,a.z-z),held=a===m.fighter;
+   if(a.hp<a.maxHp&&dist(s,a)<=3){
+    const hp=a.hp/a.maxHp;
+    if(hp<ratio||hp===ratio&&(a===m.preview||patient!==m.preview&&
+       (d<near||d===near&&a.id<patient.id))){
+     ratio=hp;patient=a;near=d;
+    }
+    continue;
+   }
+   if(d>(held?4:3.55))continue;
+   const active=a.attackPulse>0||a.ordinaryBusyRemaining>0||a.tacticalOrder?.kind==='manualAttack';
+   if(!active&&!(held&&t<m.fightUntil))continue;
+   if(!fighter||held||fighter!==m.fighter&&(d<range||d===range&&a.id<fighter.id)){
+    fighter=a;range=d;until=active?t+(a.ordinaryScheduledInterval||ORDINARY_ACTION_CONFIG.baseInterval)+scan:m.fightUntil;
+   }
+  }
+ }
+ m.fighter=fighter;m.fightUntil=until;m.preview=patient;
+ m.watch=patient||fighter;m.watchAt=t+scan;
+}
+function presentFriend(a,cells){
+ return a?.alive&&!a.retired&&a.hp>0&&cells().get(Math.floor(a.x/2)+32*Math.floor(a.z/2))?.includes(a);
+}
