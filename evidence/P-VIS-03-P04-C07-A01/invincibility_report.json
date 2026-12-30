@@ -1,0 +1,234 @@
+{
+  "freshDefaults": {
+    "mode": "A",
+    "warband": "vanguard",
+    "opponent": "wisp",
+    "formation": "shield",
+    "invincibleAllies": true,
+    "invincibleEnemies": true,
+    "impactResponse": false,
+    "hpVisible": true,
+    "allyInvulnerable": true,
+    "enemyInvulnerable": true,
+    "enemyTrainingDummy": false
+  },
+  "sustainedOnOn": {
+    "vanguard_vs_swift": {
+      "durationSec": 36,
+      "allyHp": "185->185",
+      "enemyHp": "45->45",
+      "minSoldiers": 4,
+      "minLivingEnemy": 3,
+      "allyMainActions": 18,
+      "enemyStrikes": 37,
+      "maxAllyFlash": 0.16,
+      "maxEnemyFlash": 0.17,
+      "protectedAllyObs": 37,
+      "protectedEnemyObs": 18
+    },
+    "vanguard_vs_wisp": {
+      "durationSec": 36,
+      "allyHp": "185->185",
+      "enemyHp": "55->55",
+      "minSoldiers": 4,
+      "minLivingEnemy": 2,
+      "allyMainActions": 18,
+      "enemyStrikes": 29,
+      "maxAllyFlash": 0.16,
+      "maxEnemyFlash": 0.17,
+      "protectedAllyObs": 29,
+      "protectedEnemyObs": 18
+    },
+    "vanguard_vs_brute": {
+      "durationSec": 36,
+      "allyHp": "185->185",
+      "enemyHp": "120->120",
+      "minSoldiers": 4,
+      "minLivingEnemy": 1,
+      "allyMainActions": 18,
+      "enemyStrikes": 27,
+      "maxAllyFlash": 0.16,
+      "maxEnemyFlash": 0.17,
+      "protectedAllyObs": 27,
+      "protectedEnemyObs": 18
+    },
+    "lancer_vs_swift": {
+      "durationSec": 36,
+      "allyHp": "169->169",
+      "enemyHp": "45->45",
+      "minSoldiers": 4,
+      "minLivingEnemy": 3,
+      "allyMainActions": 18,
+      "enemyStrikes": 37,
+      "maxAllyFlash": 0.16,
+      "maxEnemyFlash": 0.17,
+      "protectedAllyObs": 37,
+      "protectedEnemyObs": 18
+    },
+    "lancer_vs_wisp": {
+      "durationSec": 36,
+      "allyHp": "169->169",
+      "enemyHp": "55->55",
+      "minSoldiers": 4,
+      "minLivingEnemy": 2,
+      "allyMainActions": 18,
+      "enemyStrikes": 29,
+      "maxAllyFlash": 0.16,
+      "maxEnemyFlash": 0.17,
+      "protectedAllyObs": 29,
+      "protectedEnemyObs": 18
+    },
+    "lancer_vs_brute": {
+      "durationSec": 36,
+      "allyHp": "169->169",
+      "enemyHp": "120->120",
+      "minSoldiers": 4,
+      "minLivingEnemy": 1,
+      "allyMainActions": 18,
+      "enemyStrikes": 27,
+      "maxAllyFlash": 0.16,
+      "maxEnemyFlash": 0.17,
+      "protectedAllyObs": 27,
+      "protectedEnemyObs": 18
+    }
+  },
+  "protectionMatrix": {
+    "ON_ON": {
+      "invincibleAllies": true,
+      "invincibleEnemies": true,
+      "allyHp": "185->185",
+      "allySoldiers": 4,
+      "allyAlive": true,
+      "allyRetired": false,
+      "enemyHp": "120->120",
+      "enemyLivingFigures": 1,
+      "metrics": {
+        "impactAlly": 0,
+        "impactAllyProt": 18,
+        "impactEnemy": 0,
+        "impactEnemyProt": 12
+      }
+    },
+    "ON_OFF": {
+      "invincibleAllies": true,
+      "invincibleEnemies": false,
+      "allyHp": "185->185",
+      "allySoldiers": 4,
+      "allyAlive": true,
+      "allyRetired": false,
+      "enemyHp": "120->0",
+      "enemyLivingFigures": 0,
+      "metrics": {
+        "impactAlly": 0,
+        "impactAllyProt": 5,
+        "impactEnemy": 3,
+        "impactEnemyProt": 0
+      }
+    },
+    "OFF_ON": {
+      "invincibleAllies": false,
+      "invincibleEnemies": true,
+      "allyHp": "185->0",
+      "allySoldiers": 0,
+      "allyAlive": false,
+      "allyRetired": true,
+      "enemyHp": "120->120",
+      "enemyLivingFigures": 1,
+      "metrics": {
+        "impactAlly": 16,
+        "impactAllyProt": 0,
+        "impactEnemy": 0,
+        "impactEnemyProt": 11
+      }
+    },
+    "OFF_OFF": {
+      "invincibleAllies": false,
+      "invincibleEnemies": false,
+      "allyHp": "185->152.2",
+      "allySoldiers": 3,
+      "allyAlive": true,
+      "allyRetired": false,
+      "enemyHp": "120->0",
+      "enemyLivingFigures": 0,
+      "metrics": {
+        "impactAlly": 5,
+        "impactAllyProt": 0,
+        "impactEnemy": 3,
+        "impactEnemyProt": 0
+      }
+    }
+  },
+  "liveToggle": {
+    "phase1Hp": [
+      185,
+      120
+    ],
+    "phase2WoundedHp": [
+      152,
+      55.5
+    ],
+    "phase2Soldiers": 3,
+    "phase3PreservedHp": [
+      152,
+      55.5
+    ],
+    "noResetOrTeleport": true
+  },
+  "persistence": {
+    "retained": "ON/OFF",
+    "transitions": [
+      "setMode_C",
+      "replay",
+      "warband_lancer",
+      "opponent_swift",
+      "formation_spear",
+      "mirror_on"
+    ]
+  },
+  "protectedImpact": {
+    "ON_ON_impOFF_hpON": {
+      "maxAllyImp": 0,
+      "maxEnemyImp": 0,
+      "allyImpDirZ": 0,
+      "enemyImpDirZ": 0,
+      "protectedAllyObs": 6,
+      "protectedEnemyObs": 4,
+      "allyPills": 240,
+      "enemyPills": 240
+    },
+    "ON_ON_impON_hpON": {
+      "maxAllyImp": 0.632,
+      "maxEnemyImp": 0.887,
+      "allyImpDirZ": -0.54,
+      "enemyImpDirZ": -0.833,
+      "protectedAllyObs": 6,
+      "protectedEnemyObs": 4,
+      "allyPills": 240,
+      "enemyPills": 240
+    },
+    "ON_ON_impON_hpOFF": {
+      "maxAllyImp": 0.632,
+      "maxEnemyImp": 0.887,
+      "allyImpDirZ": -0.54,
+      "enemyImpDirZ": -0.833,
+      "protectedAllyObs": 6,
+      "protectedEnemyObs": 4,
+      "allyPills": 0,
+      "enemyPills": 0
+    }
+  },
+  "onOnModeParity": {
+    "A_imp0_hp1": true,
+    "B_imp0_hp1": true,
+    "B_imp1_hp1": true,
+    "B_imp1_hp0": true,
+    "C_imp0_hp1": true,
+    "D_imp0_hp1": true,
+    "E_imp0_hp1": true
+  },
+  "controls": {
+    "legacyPassiveOk": true,
+    "archerMainActions": 1
+  },
+  "failures": []
+}
