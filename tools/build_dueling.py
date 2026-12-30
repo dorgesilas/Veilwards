@@ -1,7 +1,7 @@
 """P04-C06 isolated Training Solo dueling footwork over the pinned C04 viewer."""
 from build_footwork import cinematic, LAB, one_replace, build
 
-NAME = 'Veilwards_P-VIS-03-P04-C06_Dueling_Footwork_Solo.html'
+NAME = 'Veilwards_P-VIS-03-P04-C06-A01_Dueling_Footwork_Solo.html'
 
 
 def dueling(html):
@@ -123,8 +123,8 @@ def dueling(html):
 
 def build_dueling(three):
     html = dueling(cinematic(three).decode())
-    html = one_replace(html, 'P04 C04 · Cinematic footwork', 'P04 C06 · Dueling footwork')
-    return one_replace(html, '"buildId":"P-VIS-03-P04-C04"', '"buildId":"P-VIS-03-P04-C06"').encode()
+    html = one_replace(html, 'P04 C04 · Cinematic footwork', 'P04 C06-A01 · Dueling footwork')
+    return one_replace(html, '"buildId":"P-VIS-03-P04-C04"', '"buildId":"P-VIS-03-P04-C06-A01"').encode()
 
 
 if __name__ == '__main__':

@@ -29,10 +29,40 @@ function passiveReason(m,t){
  return null;
 }
 
-function reserveGap(m,n,x,z){
+function bodyGap(m,n,curD,origD){
  const r=(m.captain||n.captain)?.34:.30;
- const extra=(m.captain||m.bow?0:.082)+(n.captain||n.bow?0:.082);
- return Math.max(r,Math.min(r+extra,Math.hypot(x,z)));
+ if(m.bow||n.bow){
+  const extra=(m.captain||m.bow?0:.082)+(n.captain||n.bow?0:.082);
+  return Math.max(r,Math.min(r+extra,Math.min(curD,origD)));
+ }
+ // Melee-to-melee between attacks: enforce 0.30/0.34 body clearance without a
+ // continuous 360-degree 0.082+0.082 lunge bubble. If a tight formation already
+ // starts below r (e.g. 0.28 in Shield/Spear), disallow compression while
+ // permitting figures to open spacing; once >= r, full 0.30/0.34 applies.
+ return Math.max(.28,Math.min(r,curD,origD));
+}
+
+function reserveGap(m,n,x,z){
+ const d=Math.hypot(x,z);
+ return bodyGap(m,n,d,d);
+}
+
+// Protect a melee captain's close-in weapon sweep corridor (Bran right-hand sword
+// 0.125, Kael left-side spear 0.190) against a same-unit follower stepping into
+// the zone where follower windup/lunge (-0.026..+0.072) crosses captainLane.
+function inCapWeaponTrap(cap,fol,rx,rz){
+ const hx=Math.sin(cap.heading),hz=Math.cos(cap.heading);
+ const spear=cap.type==='lancer';
+ const gx=spear?-.083:.120,rad=spear?.190:.125,zMin=spear?-.12:.06,zMax=.36;
+ const fhx=Math.sin(fol.heading),fhz=Math.cos(fol.heading);
+ for(let s=-1;s<=1;s++){
+  const sw=s<0?-.026:s>0?.072:0;
+  const fx=rx+sw*fhx,fz=rz+sw*fhz;
+  const ff=fx*hx+fz*hz,fs=fx*hz-fz*hx;
+  const kz=clamp(ff,zMin,zMax);
+  if((fs-gx)*(fs-gx)+(ff-kz)*(ff-kz)<rad*rad)return true;
+ }
+ return false;
 }
 
 function linkOf(c,m){
@@ -208,19 +238,37 @@ const peerPtA={x:0,z:0},peerPtB={x:0,z:0};
 function footPeer(s,a,c,other,p){
  const px=other.x-s.x+footX(p),pz=other.z-s.z+footZ(p);
  const b=other===s&&linkOf(c,p);
- const curDist=Math.hypot(px-a.wx[0],pz-a.wz[0]);
- const origDist=b?Math.hypot(b.startWx-a.startWx,b.startWz-a.startWz):
-  Math.hypot(other.x+footX(p)-a.startWx,other.z+footZ(p)-a.startWz);
- const r0=reserveGap(a.m,p,Math.min(curDist,origDist),0)-1e-8;
+ const rxCur=px-a.wx[0],rzCur=pz-a.wz[0];
+ const rxOrig=b?b.startWx-a.startWx:other.x+footX(p)-a.startWx;
+ const rzOrig=b?b.startWz-a.startWz:other.z+footZ(p)-a.startWz;
+ const curDist=Math.hypot(rxCur,rzCur),origDist=Math.hypot(rxOrig,rzOrig);
+ const r0=bodyGap(a.m,p,curDist,origDist)-1e-8;
  const pad=(a.arcPad||0)+(b?b.arcPad||0:0);
+ // Contextual live lunge check: when a non-captain melee peer is actively
+ // lunging right now, also check against its live displayed lunging body.
+ const sw=!b&&!p.captain&&!p.bow&&p.gesture.swing?.082*p.gesture.swing:0;
+ const lx=sw?px+sw*Math.sin(p.heading):px,lz=sw?pz+sw*Math.cos(p.heading):pz;
+ const swR=sw?bodyGap(a.m,p,Math.hypot(lx-a.wx[0],lz-a.wz[0]),Math.hypot(lx-a.wx[0],lz-a.wz[0]))-1e-8:0;
  // Simultaneous relative motion across every curved/linear sub-segment.
- // Sagitta pad vanishes at exact arc vertices (q=0, q=1) so valid moves away
- // from neighbors inside the lunge reserve are never falsely rejected.
  for(let k=0;k<footArcSteps;k++){
   const ax=a.wx[k],az=a.wz[k],adx=a.wx[k+1]-ax,adz=a.wz[k+1]-az;
   const bx=b?b.wx[k]:px,bz=b?b.wz[k]:pz;
   const bdx=b?b.wx[k+1]-bx:0,bdz=b?b.wz[k+1]-bz:0;
   if(footNearPad(ax-bx,az-bz,adx-bdx,adz-bdz,0,0,r0,pad))return other!==s?'unit':'body';
+  if(sw&&footNearPad(ax-lx,az-lz,adx,adz,0,0,swR,pad))return other!==s?'unit':'body';
+ }
+ // Same-unit captain weapon corridor protection: prevent entering the captain's
+ // close-in sword/spear sweep zone if the pair started outside it.
+ if(other===s){
+  const cap=a.m.captain&&!a.m.bow?a.m:p.captain&&!p.bow?p:null;
+  const fol=cap===a.m?p:cap===p?a.m:null;
+  if(cap&&fol&&!fol.bow&&!inCapWeaponTrap(cap,fol,(cap===a.m?1:-1)*rxOrig,(cap===a.m?1:-1)*rzOrig)){
+   const sgn=cap===a.m?1:-1;
+   for(let k=1;k<=footArcSteps;k++){
+    const bx=b?b.wx[k]:px,bz=b?b.wz[k]:pz;
+    if(inCapWeaponTrap(cap,fol,sgn*(bx-a.wx[k]),sgn*(bz-a.wz[k])))return 'body';
+   }
+  }
  }
  if(b||!p.foot?.active||!p.foot.chain)return;
  // Disjoint swept capsules against every remaining sub-segment of an
