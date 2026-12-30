@@ -1,0 +1,159 @@
+// Training-only combat anchors. off, home, response ranking, rangefinding
+// and command routes remain the occupation controller's inputs.
+const finishStepSpeed=2;
+const footOrders=new WeakMap();
+function observeFootOrder(s,a){
+ if(a.queue&&s.orderQueue?.length)return;
+ footOrders.set(s,{stop:a.type==='hold'});
+}
+function footHash(x){
+ x=Math.imul(x^(x>>>16),0x7feb352d);
+ x=Math.imul(x^(x>>>15),0x846ca68b);
+ return (x^(x>>>16))>>>0;
+}
+function footKey(s,m,life){
+ return footHash(Math.imul(s.id+1,73856093)^Math.imul(m.slot+7,19349663)^
+  Math.imul(life,83492791)^(m.type==='archer'?17:m.type==='lancer'?31:43));
+}
+function footX(m){return m.foot?.placed?m.foot.x:m.anchored?m.anchorX:m.off.x}
+function footZ(m){return m.foot?.placed?m.foot.z:m.anchored?m.anchorZ:m.off.z}
+function footNear(x,z,dx,dz,u,v,r){
+ const l=dx*dx+dz*dz,k=l?clamp(((u-x)*dx+(v-z)*dz)/l,0,1):0;
+ return (x+k*dx-u)**2+(z+k*dz-v)**2<r*r;
+}
+// The existing neighborhood grid is shared with occupation and threat scans.
+// Test the entire chord, including earlier reservations in member order.
+function footSpace(s,g,m,f,x,z,cells){
+ const ox=f.x,oz=f.z,dx=x-ox,dz=z-oz,e=f.enemy;
+ const radius=m.captain?.14:.11,level=terrain(s.x+ox,s.z+oz);
+ const limit=m.bow?visualRange(s):s.type==='lancer'?3:2;
+ if(!stationSector(s,e,x,z)||!stationSector(s,e,ox,oz))return 'sector';
+ if(Math.max((s.x+x-e.x)**2+(s.z+z-e.z)**2,(s.x+ox-e.x)**2+(s.z+oz-e.z)**2)>(limit-.025)**2)return 'range';
+ if(!m.bow&&Math.abs(level-terrain(e.x,e.z))>.06)return 'height';
+ // Reject a ridge crossing, including the outside boot and bow side.
+ const pad=m.bow?.21:radius;
+ for(let i=Math.round(s.x+Math.min(ox,x)-pad);i<=Math.round(s.x+Math.max(ox,x)+pad);i++)
+  for(let j=Math.round(s.z+Math.min(oz,z)-pad);j<=Math.round(s.z+Math.max(oz,z)+pad);j++)
+   if(blocked(i,j)||terrain(i,j)!==level)return 'ground';
+ if(!clearPost(g,m,x,z,true,ox,oz))return 'claim';
+ const col=Math.floor(s.x/2),row=Math.floor(s.z/2);
+ for(let a=col-1;a<=col+1;a++)for(let b=row-1;b<=row+1;b++){
+  const bucket=cells.get(a+32*b);
+  if(!bucket)continue;
+  for(const other of bucket){
+   const u=other.x-s.x,v=other.z-s.z;
+   if(other.kind){
+    if(footNear(ox,oz,dx,dz,u,v,other.kind==='brute'?.42:.30))return 'enemy';
+    continue;
+   }
+   const group=other===s?g:individualVisuals.get(other.id);
+   if(!group){if(footNear(ox,oz,dx,dz,u,v,.65))return 'neighbor';continue}
+   for(const peer of group.members.values()){
+    if(peer===m)continue;
+    const r=peer.captain||m.captain?.34:.30;
+    const px=u+footX(peer),pz=v+footZ(peer);
+    if(footNear(ox,oz,dx,dz,px,pz,r))return 'body';
+    const q=peer.foot;
+    if(q?.active){
+     // Reserve both chords including crossings between their endpoints.
+     for(let j=1;j<=8;j++)
+      if(footNear(ox,oz,dx,dz,px+(q.tx-other.x-footX(peer))*j/8,pz+(q.tz-other.z-footZ(peer))*j/8,r+.003))return 'reserved';
+    }
+   }
+  }
+ }
+ return null;
+}
+function chooseFoot(s,g,m,f,e,cells){
+ const key=footHash(f.key^Math.imul(f.sequence,0x9e3779b1));
+ if(key/4294967296>=.40)return 'miss';
+ const dir=Math.floor(footHash(key^9137)/4294967296*(m.bow?3:4));
+ const length=.25+.15*footHash(key^7351)/4294967296;
+ const angle=Math.atan2(e.x-s.x-f.x,e.z-s.z-f.z)+[Math.PI/2,-Math.PI/2,Math.PI,0][dir];
+ const x=f.x+length*Math.sin(angle),z=f.z+length*Math.cos(angle);
+ f.enemy=e;f.direction=dir;f.length=length;
+ const reason=footSpace(s,g,m,f,x,z,cells());
+ if(reason)return reason;
+ f.tx=s.x+x;f.tz=s.z+z;f.active=f.placed=true;f.fast=f.returning=false;
+ return 'start';
+}
+function walkCombatAnchor(s,g,m,f,dt,dx,dz,prepare,move,cells){
+ const live=stationTarget(s,f.enemy,cells,true);
+ const x=m.anchored?m.anchorX:m.off.x,z=m.anchored?m.anchorZ:m.off.z;
+ const speed=m.profile.step;
+ if(f.active){
+  // Keep a fixed world endpoint even when a new order moves the root.
+  f.x-=dx;f.z-=dz;
+  const tx=f.tx-s.x,tz=f.tz-s.z;
+  if(prepare||!live||footSpace(s,g,m,f,tx,tz,cells())){
+   f.active=false;
+   if(!live||move)f.returning=true;
+   return;
+  }else{
+   const rate=speed*(f.fast?finishStepSpeed:1);
+   const travel=advanceFormationOffset(s,f,tx,tz,dt,rate,rate);
+   if(!travel||(tx-f.x)**2+(tz-f.z)**2<1e-10)f.active=false;
+   return;
+  }
+ }
+ // A new recipient or a range edge gives the station back to occupation.
+ const shot=m.bow?.pending&&m.bow.shot;
+ const focus=shot||live;
+ const radius=m.bow?visualRange(s):s.type==='lancer'?3:2;
+ const edge=focus&&(s.x+f.x-focus.x)**2+(s.z+f.z-focus.z)**2>radius*radius;
+ if(move||!live||edge||m.anchored||m.localMoving||!stationSector(s,f.enemy,f.x,f.z)||
+    !m.bow&&g.target!==f.enemy||m.bow&&m.engagement&&m.engagement!==f.enemy||
+    !occupationGroundOpen(s,f.x,f.z,x,z))f.returning=true;
+ if(f.returning&&(!prepare||edge||move)){
+  // Regroup toward the live controller from the last world plant.
+  f.x-=dx;f.z-=dz;
+  const rate=Math.max(speed,Math.hypot(dx,dz)/dt);
+  if(!advanceFormationOffset(s,f,x,z,dt,rate,rate)&&!occupationGroundOpen(s,f.x,f.z,x,z)){
+   f.x+=dx;f.z+=dz;
+  }
+  if((f.x-x)**2+(f.z-z)**2<1e-10)f.placed=f.returning=false;
+ }
+}
+function combatFootwork(s,g,t,dt,dx,dz,moving,changed,cells){
+ if(!dt||!state.training||net.mode!=='solo'||s.owner!==net.slot||s.retired||!s.alive||
+    !(g.organic||s.type==='archer'&&s.archetype!=='lone'))return;
+ const order=footOrders.get(s);
+ for(const m of g.members.values()){
+  if(m.isBackup||m.isBanner||m.support)continue;
+  const b=m.bow,beat=m.captain&&!b?captainBeats.get(s):null;
+  const cue=b?b.shot:beat||m.response;
+  if(!m.foot&&!cue)continue;
+  let f=m.foot;
+  if(!f||f.owner!==s||f.type!==s.type){
+   const lives=g.footLives??=[];
+   const life=lives[m.slot]=(lives[m.slot]||0)+1;
+   f=m.foot={owner:s,type:s.type,key:footKey(s,m,life),sequence:0,order,command:s.tacticalOrder};
+  }
+  const command=f.order!==order||f.command!==s.tacticalOrder&&!!s.tacticalOrder||s.retreating&&!f.retreat;
+  const stop=f.order!==order&&order?.stop;
+  f.order=order;f.command=s.tacticalOrder;f.retreat=s.retreating;
+  const move=moving||dx||dz||changed||command||s.retreating;
+  const prepare=b?b.pending||b.emit:beat?!beat.closed&&t-beat.at<.44:!!m.response;
+  if(stop||changed){f.active=false;f.returning=changed;}
+  else if(command&&f.active)f.fast=true;
+  if(f.placed)walkCombatAnchor(s,g,m,f,dt,dx,dz,prepare,move&&!stop,cells);
+  if(prepare&&cue!==f.seen){
+   f.seen=cue;f.pending=cue;f.fired=false;
+   f.sequence++;
+  }
+  const q=f.pending;
+  if(!q)continue;
+  if(q.closed||move&&!prepare||!b&&!beat&&(m.choice==='order'||m.choice==='invalid')){
+   f.pending=null;continue;
+  }
+  if(b?b.released===q:beat?t-q.at>=.20&&prepare:m.responseStart&&m.gesture.swing>0)f.fired=true;
+  if(prepare||(b?b.pull:!beat&&m.gesture.swing))continue;
+  f.pending=null;
+  const e=b?q.live:q.target;
+  if(!f.fired||!guardObservable(e))continue;
+  if(move||m.localMoving||m.anchored||f.returning||f.active||s.route.length||
+     !b&&g.target!==e||b&&!personalRange(s,m,q)||!validResponseTarget(e,cells()))continue;
+  if(!f.placed){f.x=m.off.x;f.z=m.off.z}
+  chooseFoot(s,g,m,f,e,cells);
+ }
+}
