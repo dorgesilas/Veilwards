@@ -53,6 +53,13 @@ function footSpace(s,g,m,f,x,z,cells){
     const r=(peer.captain||m.captain) ? .34 : .30;
     const px=u+footX(peer),pz=v+footZ(peer);
     if(footNear(ox,oz,dx,dz,px,pz,r))return 'body';
+    // Preserve a swept margin for both subsequent melee lunges.
+    // Allow a close formation to open, never to compress that margin.
+    if(!m.bow){
+     const reserve=r+(m.captain?0:.082)+(peer.captain||peer.bow?0:.082);
+     const gap=Math.min(reserve,Math.hypot(px-ox,pz-oz));
+     if(footNear(ox,oz,dx,dz,px,pz,gap-1e-8))return 'lunge';
+    }
     const q=peer.foot;
     if(q?.active){
      // Reserve both chords including crossings between their endpoints.
@@ -102,7 +109,7 @@ function walkCombatAnchor(s,g,m,f,dt,dx,dz,prepare,move,cells){
  const radius=m.bow?visualRange(s):s.type==='lancer'?3:2;
  const edge=focus&&(s.x+f.x-focus.x)**2+(s.z+f.z-focus.z)**2>radius*radius;
  if(move||!live||edge||m.anchored||m.localMoving||!stationSector(s,f.enemy,f.x,f.z)||
-    !m.bow&&g.target!==f.enemy||m.bow&&m.engagement&&m.engagement!==f.enemy||
+    !m.bow&&g.target!==f.enemy||shot&&shot.live!==f.enemy||
     !occupationGroundOpen(s,f.x,f.z,x,z))f.returning=true;
  if(f.returning&&(!prepare||edge||move)){
   // Regroup toward the live controller from the last world plant.
