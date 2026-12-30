@@ -1,0 +1,75 @@
++ D=evidence/P-VIS-03-P04-C04
++ U=tests/miniature/footwork
++ bash tests/miniature/footwork/control.sh
+P04-C03:ref
+P04-C04:off
+P04-C04:on
+mixed5:ref
+mixed7:off
+mixed7:on
++ for v in P04-C03:ref P04-C04:off P04-C04:on
++ MODE=ref
++ node tests/miniature/healer/host.mjs P04-C03 tests/miniature/footwork/commands.js
++ for v in P04-C03:ref P04-C04:off P04-C04:on
++ MODE=off
++ node tests/miniature/healer/host.mjs P04-C04 tests/miniature/footwork/commands.js
++ for v in P04-C03:ref P04-C04:off P04-C04:on
++ MODE=on
++ node tests/miniature/healer/host.mjs P04-C04 tests/miniature/footwork/commands.js
++ cp dist/P04-C04on.orders evidence/P-VIS-03-P04-C04/commands.jsonl
++ for trio in 'P04-C03ref P04-C04off P04-C04on' 'mixed5ref mixed7off mixed7on'
++ set -- P04-C03ref P04-C04off P04-C04on
++ for test in "$2" "$3"
++ cmp dist/P04-C03ref-authority dist/P04-C04off-authority
++ [[ P04-C03ref != mixed* ]]
++ cmp dist/P04-C03ref-orders dist/P04-C04off-orders
++ for test in "$2" "$3"
++ cmp dist/P04-C03ref-authority dist/P04-C04on-authority
++ [[ P04-C03ref != mixed* ]]
++ cmp dist/P04-C03ref-orders dist/P04-C04on-orders
++ cmp dist/P04-C03ref-visual dist/P04-C04off-visual
++ for tag in "$@"
++ sha256sum dist/P04-C03ref-authority dist/P04-C03ref-visual
+4ec59ecc3eeb0a8a442542b1af70a8889c776fd4acc3ddd954e6f84e9a467884  dist/P04-C03ref-authority
+d98afb1460f629152b561d51b80db38a209706a41211617acea1ec25dca9841d  dist/P04-C03ref-visual
++ for tag in "$@"
++ sha256sum dist/P04-C04off-authority dist/P04-C04off-visual
+4ec59ecc3eeb0a8a442542b1af70a8889c776fd4acc3ddd954e6f84e9a467884  dist/P04-C04off-authority
+d98afb1460f629152b561d51b80db38a209706a41211617acea1ec25dca9841d  dist/P04-C04off-visual
++ for tag in "$@"
++ sha256sum dist/P04-C04on-authority dist/P04-C04on-visual
+4ec59ecc3eeb0a8a442542b1af70a8889c776fd4acc3ddd954e6f84e9a467884  dist/P04-C04on-authority
+9a6af82b65bc20a91bbc783dfeb1590f2938ffcb54dc7b594b3705bb3c6e905c  dist/P04-C04on-visual
++ for tag in "$1" "$3"
++ gzip -1c dist/P04-C03ref-visual
++ for tag in "$1" "$3"
++ gzip -1c dist/P04-C04on-visual
++ for trio in 'P04-C03ref P04-C04off P04-C04on' 'mixed5ref mixed7off mixed7on'
++ set -- mixed5ref mixed7off mixed7on
++ for test in "$2" "$3"
++ cmp dist/mixed5ref-authority dist/mixed7off-authority
++ [[ mixed5ref != mixed* ]]
++ for test in "$2" "$3"
++ cmp dist/mixed5ref-authority dist/mixed7on-authority
++ [[ mixed5ref != mixed* ]]
++ cmp dist/mixed5ref-visual dist/mixed7off-visual
++ for tag in "$@"
++ sha256sum dist/mixed5ref-authority dist/mixed5ref-visual
+aec01490e714ec7cf48238c894b9054c2feade48870bcc32e6ad27294fa88678  dist/mixed5ref-authority
+685ced5830ada0853e525e179c564a489e6cc017b568b3fd5cf46b305ea8f3bf  dist/mixed5ref-visual
++ for tag in "$@"
++ sha256sum dist/mixed7off-authority dist/mixed7off-visual
+aec01490e714ec7cf48238c894b9054c2feade48870bcc32e6ad27294fa88678  dist/mixed7off-authority
+685ced5830ada0853e525e179c564a489e6cc017b568b3fd5cf46b305ea8f3bf  dist/mixed7off-visual
++ for tag in "$@"
++ sha256sum dist/mixed7on-authority dist/mixed7on-visual
+aec01490e714ec7cf48238c894b9054c2feade48870bcc32e6ad27294fa88678  dist/mixed7on-authority
+d613b757b10de4d8b5e8a238ff247333777c7b5069260657b8289dfc41e2e6ae  dist/mixed7on-visual
++ for tag in "$1" "$3"
++ gzip -1c dist/mixed5ref-visual
++ for tag in "$1" "$3"
++ gzip -1c dist/mixed7on-visual
++ sha256sum dist/P04-C03ref-orders dist/P04-C04off-orders dist/P04-C04on-orders
+554985d546091364171d49e2cdcba60aaf96799299f824b83c00092b98212ecf  dist/P04-C03ref-orders
+554985d546091364171d49e2cdcba60aaf96799299f824b83c00092b98212ecf  dist/P04-C04off-orders
+554985d546091364171d49e2cdcba60aaf96799299f824b83c00092b98212ecf  dist/P04-C04on-orders

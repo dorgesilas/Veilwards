@@ -1,0 +1,238 @@
+Built 7 artifacts in /workspace/Veilwards/dist
+TAP version 13
+# Subtest: Mira recruits with a functioning automatic heal and Focused Mend skill
+ok 1 - Mira recruits with a functioning automatic heal and Focused Mend skill
+  ---
+  duration_ms: 154.091888
+  type: 'test'
+  ...
+# Subtest: Phase 2: Archer Backup applies independently to both detachment cooldowns and attacks
+ok 2 - Phase 2: Archer Backup applies independently to both detachment cooldowns and attacks
+  ---
+  duration_ms: 60.362589
+  type: 'test'
+  ...
+# Subtest: v4.33: Archer Backup never silences unrelated friendly AI while enemies keep acting
+ok 3 - v4.33: Archer Backup never silences unrelated friendly AI while enemies keep acting
+  ---
+  duration_ms: 111.146297
+  type: 'test'
+  ...
+# Subtest: CF Batch1 math: Warband hero plus 0 soldiers uses 60/10 contributions
+ok 4 - CF Batch1 math: Warband hero plus 0 soldiers uses 60/10 contributions
+  ---
+  duration_ms: 58.839905
+  type: 'test'
+  ...
+# Subtest: CF Batch1 math: Warband hero plus 1 soldiers uses 60/10 contributions
+ok 5 - CF Batch1 math: Warband hero plus 1 soldiers uses 60/10 contributions
+  ---
+  duration_ms: 44.046598
+  type: 'test'
+  ...
+# Subtest: CF Batch1 math: Warband hero plus 2 soldiers uses 60/10 contributions
+ok 6 - CF Batch1 math: Warband hero plus 2 soldiers uses 60/10 contributions
+  ---
+  duration_ms: 45.599125
+  type: 'test'
+  ...
+# Subtest: CF Batch1 math: Warband hero plus 3 soldiers uses 60/10 contributions
+ok 7 - CF Batch1 math: Warband hero plus 3 soldiers uses 60/10 contributions
+  ---
+  duration_ms: 60.275356
+  type: 'test'
+  ...
+# Subtest: CF Batch1 math: Warband hero plus 4 soldiers uses 60/10 contributions
+ok 8 - CF Batch1 math: Warband hero plus 4 soldiers uses 60/10 contributions
+  ---
+  duration_ms: 71.35763
+  type: 'test'
+  ...
+# Subtest: CF Batch1 precision: existing fixed Warband and higher Lone skills retain coefficients and cooldowns
+ok 9 - CF Batch1 precision: existing fixed Warband and higher Lone skills retain coefficients and cooldowns
+  ---
+  duration_ms: 98.782354
+  type: 'test'
+  ...
+# Subtest: CF2 Mira basic and Focused Mend keep 17/72 HP values and restore fully recovered segments
+ok 10 - CF2 Mira basic and Focused Mend keep 17/72 HP values and restore fully recovered segments
+  ---
+  duration_ms: 70.235303
+  type: 'test'
+  ...
+# Subtest: CF2D actual protected Training damage reports prevention and zero actual HP loss
+ok 11 - CF2D actual protected Training damage reports prevention and zero actual HP loss
+  ---
+  duration_ms: 66.015038
+  type: 'test'
+  ...
+# Subtest: CF2E unchanged enemy rates and independent Archer Backup interval
+ok 12 - CF2E unchanged enemy rates and independent Archer Backup interval
+  ---
+  duration_ms: 44.317447
+  type: 'test'
+  ...
+# Subtest: CF2E instant Warband skill and ordinary action cannot execute simultaneously
+ok 13 - CF2E instant Warband skill and ordinary action cannot execute simultaneously
+  ---
+  duration_ms: 55.412912
+  type: 'test'
+  ...
+# Subtest: RES-01 arriving at a downed ally on a Neutral move starts assistance
+ok 14 - RES-01 arriving at a downed ally on a Neutral move starts assistance
+  ---
+  duration_ms: 98.83929
+  type: 'test'
+  ...
+# Subtest: RES-01 a newly available rescue takes priority over a fresh autonomous attack on arrival
+not ok 15 - RES-01 a newly available rescue takes priority over a fresh autonomous attack on arrival
+  ---
+  duration_ms: 39.975029
+  type: 'test'
+  location: '/workspace/Veilwards/tests/regression.test.mjs:8007:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+
+    1 !== 0
+
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 0
+  actual: 1
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///workspace/Veilwards/tests/regression.test.mjs:8015:9)
+    Test.runInAsyncScope (node:async_hooks:227:14)
+    Test.run (node:internal/test_runner/test:1402:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:974:18)
+    Test.postRun (node:internal/test_runner/test:1542:19)
+    Test.run (node:internal/test_runner/test:1467:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:974:7)
+  ...
+# Subtest: RES-01 an ordinary attack committed en route completes before rescue
+not ok 16 - RES-01 an ordinary attack committed en route completes before rescue
+  ---
+  duration_ms: 37.637743
+  type: 'test'
+  location: '/workspace/Veilwards/tests/regression.test.mjs:8020:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+
+    1 !== 0
+
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 0
+  actual: 1
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///workspace/Veilwards/tests/regression.test.mjs:8027:9)
+    Test.runInAsyncScope (node:async_hooks:227:14)
+    Test.run (node:internal/test_runner/test:1402:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:974:18)
+    Test.postRun (node:internal/test_runner/test:1542:19)
+    Test.run (node:internal/test_runner/test:1467:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:974:7)
+  ...
+# Subtest: RES-01 a committed Warband skill completes before rescue
+ok 17 - RES-01 a committed Warband skill completes before rescue
+  ---
+  duration_ms: 40.683491
+  type: 'test'
+  ...
+# Subtest: RES-01 attackMove retains its player assignment on arrival
+ok 18 - RES-01 attackMove retains its player assignment on arrival
+  ---
+  duration_ms: 57.982477
+  type: 'test'
+  ...
+# Subtest: RES-01 defend retains its player assignment on arrival
+ok 19 - RES-01 defend retains its player assignment on arrival
+  ---
+  duration_ms: 58.550908
+  type: 'test'
+  ...
+# Subtest: RES-01 a completed Neutral manual attack releases the helper after commitment
+ok 20 - RES-01 a completed Neutral manual attack releases the helper after commitment
+  ---
+  duration_ms: 48.68007
+  type: 'test'
+  ...
+# Subtest: RES-01 a queued player skill takes priority when an ordinary lock ends
+ok 21 - RES-01 a queued player skill takes priority when an ordinary lock ends
+  ---
+  duration_ms: 48.425432
+  type: 'test'
+  ...
+# Subtest: RES-01 Hero Focus exit makes a nearby idle army available
+ok 22 - RES-01 Hero Focus exit makes a nearby idle army available
+  ---
+  duration_ms: 37.709522
+  type: 'test'
+  ...
+# Subtest: RES-01 a Lone Hero finishes its cast before assisting without renewing a basic attack
+ok 23 - RES-01 a Lone Hero finishes its cast before assisting without renewing a basic attack
+  ---
+  duration_ms: 44.721524
+  type: 'test'
+  ...
+# Subtest: RES-01 downed marker selects all in-range helpers and preserves out-of-range orders
+ok 24 - RES-01 downed marker selects all in-range helpers and preserves out-of-range orders
+  ---
+  duration_ms: 49.461429
+  type: 'test'
+  ...
+# Subtest: RES-01 out-of-range or stale downed presses and camera drag never issue a ground order
+ok 25 - RES-01 out-of-range or stale downed presses and camera drag never issue a ground order
+  ---
+  duration_ms: 117.552078
+  type: 'test'
+  ...
+# Subtest: RES-01 forced ground input over a downed marker still moves
+ok 26 - RES-01 forced ground input over a downed marker still moves
+  ---
+  duration_ms: 44.341523
+  type: 'test'
+  ...
+# Subtest: RES-01 Guest battlefield Assist reaches Host and only Host commits eligible owned helpers
+ok 27 - RES-01 Guest battlefield Assist reaches Host and only Host commits eligible owned helpers
+  ---
+  duration_ms: 103.660233
+  type: 'test'
+  ...
+# Subtest: RES-01 repeated episodes with two targets and two helpers clear cancellation and assignments
+ok 28 - RES-01 repeated episodes with two targets and two helpers clear cancellation and assignments
+  ---
+  duration_ms: 691.252746
+  type: 'test'
+  ...
+# Subtest: RES-01 existing rescue persists through a wave and a real next encounter
+ok 29 - RES-01 existing rescue persists through a wave and a real next encounter
+  ---
+  duration_ms: 78.767359
+  type: 'test'
+  ...
+# Subtest: RES-01 Solo with a companion can assist after a committed basic and re-enter recovery
+ok 30 - RES-01 Solo with a companion can assist after a committed basic and re-enter recovery
+  ---
+  duration_ms: 156.615115
+  type: 'test'
+  ...
+# Subtest: RES-01 opt-in trace logs changing blockers and bounds the retained evidence
+ok 31 - RES-01 opt-in trace logs changing blockers and bounds the retained evidence
+  ---
+  duration_ms: 98.121754
+  type: 'test'
+  ...
+1..31
+# tests 31
+# suites 0
+# pass 29
+# fail 2
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 2996.376442
+Verification failed: Node exited with status 1.
