@@ -104,3 +104,36 @@
  unit.alive=false;tick(.04);require(!individualVisuals.has(unit.id),'death');
  console.log(JSON.stringify({removed:4,replacements:4,death:'cleared'}));
 })();
+(()=>{
+ boot();enterRole('archer');const s=unit=liveRole('archer');
+ state.squads=[s];const [a,b]=state.enemies;state.enemies=[a,b];
+ Object.assign(a,{x:s.x-.72,z:s.z+2});Object.assign(b,{x:s.x+.76,z:s.z+2});
+ clearNavSpatialGrid();miniatureOrder({type:'hold'});
+ let prior=0,after=0,p=null;
+ const old=chooseFoot;
+ chooseFoot=(...args)=>{
+  const r=old(...args);
+  if(r==='start'){
+   if(!tuning.chance)throw Error('zero');
+   if(p)after++;else prior++;
+  }
+  return r;
+ };
+ for(let i=0;i<160;i++){
+  tick(.025);
+  if(!p){
+   const m=[...individualVisuals.get(s.id).members.values()].find(m=>m.foot.active);
+   if(!m)continue;
+   const f=m.foot;
+   p={f,tx:f.tx,tz:f.tz,speed:f.chain.speed,at:state.time};
+   Object.assign(tuning,{chance:0,speed:10,min:40,max:50});
+  }
+  if(p.f.active&&(p.tx!==p.f.tx||p.tz!==p.f.tz||p.speed!==p.f.chain.speed))throw Error('retuned in flight');
+ }
+ if(!prior||after||!p.f.covered)throw Error('live edit');
+ console.log('live edit kept accepted trajectory',p.at,p.f.covered,prior,after);
+ Object.assign(tuning,footDefaults);
+ for(let i=0;i<100;i++)tick(.025);
+ if(!after)throw Error('reset');
+ console.log('new starts after reset',after);
+})();

@@ -249,7 +249,7 @@ function combatFootwork(s,g,t,dt,dx,dz,moving,changed,cells){
   f.prepare=b?b.pending||b.emit:beat?!beat.closed&&t-beat.at<.44:!!m.response;
   f.phase=footPhase(m,t);f.previousSwing=m.gesture.swing;
   f.pivot=miniatureHistory.get(s.id*8+m.slot)?.pivoting;
-  f.focus=b?(b.pending||b.pull?b.shot?.live:m.guardTarget||b.shot?.live):
+  f.focus=b?(b.shot?.live||m.engagement||m.guardTarget):
    (f.phase!=='free'?(cue||m.strokeCue)?.target:g.target);
   if(f.active){
    f.x-=dx;f.z-=dz;

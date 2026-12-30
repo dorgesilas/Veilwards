@@ -28,7 +28,7 @@ function footControls(){
  reset.textContent='Reset footwork';
  reset.onclick=()=>{Object.assign(tuning,footDefaults);refresh()};
  body.append(reset);refresh();
- for(const event of ['pointerdown','pointermove','pointerup','pointercancel','click','dblclick','keydown','keyup','wheel','touchstart','touchmove','touchend'])
+ for(const event of ['input','change','pointerdown','pointermove','pointerup','pointercancel','click','dblclick','keydown','keyup','wheel','touchstart','touchmove','touchend'])
   box.addEventListener(event,e=>e.stopPropagation());
  panel.querySelector('header').append(box);
 }
