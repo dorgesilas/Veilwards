@@ -19,7 +19,7 @@ def refine(html):
                        '(reverse?-1:1)*(fighting?19:10)*travel*dt')
     html = one_replace(html, ' guardGait(p,m,dx,dz,dt,reverse);',
                        ''' guardGait(p,m,dx,dz,dt,reverse);
- if(fighting){
+ if(fighting||m.foot?.placed&&!m.foot.returning&&!travel){
   p.leftLift*=.58;p.rightLift*=.58;p.stride*=.62;p.bounce*=.45;
   p.fighting=true;
  }else p.fighting=false;''')

@@ -41,7 +41,7 @@ function putLink(c,m,e,d){
 function propagate(g,c,t){
  // Add only the nearest unresolved blocker. Project the relative chord
  // against all earlier links, so the second yield covers their union.
- while(true){
+ while(c.n<=3){
   let next,need=0,nearest=Infinity;
   for(const peer of g.members.values()){
    if(linkOf(c,peer))continue;
@@ -69,6 +69,7 @@ function propagate(g,c,t){
 function footBoundary(s,g,a){
  const m=a.m,ox=a.x,oz=a.z,x=ox+a.dx,z=oz+a.dz,e=a.e;
  if(!guardObservable(e))return 'loss';
+ if(m.bow&&g.axis&&(!stationSector(s,g.axis,x,z)||!stationSector(s,g.axis,ox,oz)))return 'sector';
  if(!stationSector(s,e,x,z)||!stationSector(s,e,ox,oz))return 'sector';
  // Rest disk plus forward sector is nonconvex at the two corners.
  // Check the crossing out of the disk, not just the distant endpoint.
@@ -129,11 +130,16 @@ function footSpace(s,g,c,cells){
   for(const p of g.members.values()){
    if(p!==a.m&&(reason=footPeer(s,a,c,s,p)))return reason;
   }
-  for(let j=col-1;j<=col+1;j++)for(let k=row-1;k<=row+1;k++){
+  // Two neighboring formations can each extend 1.25 from the root.
+  // Bound the grid walk even in pathological piles. Fail closed on overflow.
+  let budget=64;
+  for(let j=col-2;j<=col+2;j++)for(let k=row-2;k<=row+2;k++){
    const bucket=cells.get(j+32*k);
    if(!bucket)continue;
    for(const other of bucket){
     if(other===s)continue;
+    if(--budget<0)return 'density';
+    if(Math.abs(other.x-s.x)>3.1||Math.abs(other.z-s.z)>3.1)continue;
     const group=!other.kind&&individualVisuals.get(other.id);
     if(group){
      for(const p of group.members.values())if((reason=footPeer(s,a,c,other,p)))return reason;
@@ -147,7 +153,7 @@ function planFoot(s,g,c,m,e,t,d,cells){
  c.n=0;
  putLink(c,m,e,d);
  const why=propagate(g,c,t)||footSpace(s,g,c,cells);
- if(why)return why;
+ if(why){c.n=0;return why}
  let duration=0;
  for(let i=0;i<c.n;i++){
   const a=c.links[i];
@@ -185,7 +191,7 @@ function endLinks(c,t,reason){
   if(f?.chain!==c)continue;
   if(f.passive&&f.covered>1e-8)f.until=t+.5;
   if(!f.covered&&!f.hadStation)f.placed=false;
-  f.ended=t;f.active=f.fast=false;f.chain=null;
+  f.ended=t;f.active=f.fast=f.passive=false;f.chain=null;
   if(f.move&&!f.stop||reason==='loss')f.returning=f.placed;
  }
  c.n=0;
