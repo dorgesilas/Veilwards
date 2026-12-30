@@ -1,0 +1,42 @@
+// Keep tuning out of the indexed command buttons and the field gestures.
+function footControls(){
+ const box=document.createElement('details');
+ box.id='footControls';
+ box.innerHTML=`<summary>Footwork</summary><div></div>`;
+ const body=box.querySelector('div'),inputs=[];
+ function refresh(){
+  for(const [key,input,out] of inputs){
+   input.value=tuning[key];
+   out.textContent=key==='chance'?tuning[key]+'%':
+    key==='duration'?(tuning[key]/100).toFixed(2)+' s':
+    (tuning[key]/100).toFixed(2)+' tile';
+   input.setAttribute('aria-valuetext',out.textContent);
+  }
+ }
+ for(const [key,label,min,max,step] of [
+  ['chance','Attempt',0,100,1],
+  ['duration','Step time',30,240,5],
+  ['min','Minimum',5,25,1],
+  ['max','Maximum',5,25,1]
+ ]){
+  const row=document.createElement('label'),input=document.createElement('input'),out=document.createElement('output');
+  row.textContent=label;
+  input.type='range';input.min=min;input.max=max;input.step=step;
+  input.setAttribute('aria-label',label);
+  input.oninput=()=>{
+   tuning[key]=Number(input.value);
+   if(key==='min')tuning.max=Math.max(tuning.max,tuning.min);
+   if(key==='max')tuning.min=Math.min(tuning.min,tuning.max);
+   refresh();
+  };
+  inputs.push([key,input,out]);row.append(input,out);body.append(row);
+ }
+ const reset=document.createElement('button');
+ reset.textContent='Reset footwork';
+ reset.onclick=()=>{Object.assign(tuning,footDefaults);refresh()};
+ body.append(reset);refresh();
+ for(const event of ['input','change','pointerdown','pointermove','pointerup','pointercancel','click','dblclick','keydown','keyup','wheel','touchstart','touchmove','touchend'])
+  box.addEventListener(event,e=>e.stopPropagation());
+ panel.querySelector('header').append(box);
+}
+footControls();

@@ -1,0 +1,593 @@
+// P04-C06 dueling footwork: fixed-duration circular arcs, 50/50 single vs
+// out-and-back with planted pause, fixed-station 0.25 cap, curved-sweep
+// clearance and up to 3-member same-unit outward yielding.
+const footDefaults={chance:100,duration:120,min:12,max:18};
+const tuning={...footDefaults};
+const footCap=.25,footArcSteps=4;
+
+function footPhase(m,t){
+ const f=m.foot,b=m.bow;
+ if(b)return b.pending||b.emit?'plant':b.pull?'recover':'free';
+ if(m.captain){
+  const beat=captainBeats.get(f.owner);
+  if(!beat||beat.closed||t-beat.at>=.44)return 'free';
+  const peak=beat.variant==='double'?.268:beat.variant==='chop'?.274:.242;
+  return t-beat.at<=peak?'plant':'recover';
+ }
+ if(!m.response)return m.gesture.swing?'recover':'free';
+ // Require a positive, declining swing after contact, never a wind-up.
+ return m.responseStart&&m.gesture.swing>0&&m.gesture.swing<f.previousSwing?'recover':'plant';
+}
+
+function passiveReason(m,t){
+ const f=m.foot;
+ if(!f||m.isBackup||m.isBanner||m.support||m.anchored||m.localMoving||
+    m.finishing||m.post||m.landing||f.returning||!f.focus||f.move||f.pivot)return 'fixed';
+ if(f.active||f.paused||f.ended===t)return 'busy';
+ if(f.phase==='plant')return 'attack';
+ if(t+1e-9<f.until)return 'cooldown';
+ return null;
+}
+
+function reserveGap(m,n,x,z){
+ const r=(m.captain||n.captain)?.34:.30;
+ const extra=(m.captain||m.bow?0:.082)+(n.captain||n.bow?0:.082);
+ return Math.max(r,Math.min(r+extra,Math.hypot(x,z)));
+}
+
+function linkOf(c,m){
+ for(let i=0;i<c.n;i++)if(c.links[i].m===m)return c.links[i];
+}
+
+function ensureLinkPts(a){
+ if(!a.wx){a.wx=new Float64Array(footArcSteps+1);a.wz=new Float64Array(footArcSteps+1);a.tmp={x:0,z:0};}
+ return a;
+}
+
+// Evaluate link local offset (relative to squad root s) at progress u in [0,1].
+function sampleLinkAt(s,a,u,out){
+ if(a.arc){
+  const th=a.theta0+u*a.dTheta;
+  out.x=a.px+a.R*Math.sin(th)-s.x;
+  out.z=a.pz+a.R*Math.cos(th)-s.z;
+ }else{
+  out.x=a.startWx+u*a.dx-s.x;
+  out.z=a.startWz+u*a.dz-s.z;
+ }
+}
+
+// Populate N+1 waypoints in squad-root local frame from start progress u0 to 1.
+function fillLinkWaypoints(s,a,u0=0){
+ ensureLinkPts(a);
+ const span=1-u0;
+ for(let k=0;k<=footArcSteps;k++){
+  const u=u0+span*k/footArcSteps;
+  if(a.arc){
+   const th=a.theta0+u*a.dTheta;
+   a.wx[k]=a.px+a.R*Math.sin(th)-s.x;
+   a.wz[k]=a.pz+a.R*Math.cos(th)-s.z;
+  }else{
+   a.wx[k]=a.startWx+u*a.dx-s.x;
+   a.wz[k]=a.startWz+u*a.dz-s.z;
+  }
+ }
+ // Conservative sagitta pad over each sub-chord so polygonal sweep never
+ // under-estimates curved clearance.
+ a.arcPad=a.arc&&a.R>1e-6?(a.d*span)*(a.d*span)/(128*a.R):0;
+}
+
+function putArcLink(s,c,m,e,px,pz,R,theta0,dTheta,arcLen){
+ const a=ensureLinkPts(c.links[c.n++]);
+ a.m=m;a.e=e;a.arc=true;
+ a.px=px;a.pz=pz;a.R=R;a.theta0=theta0;a.dTheta=dTheta;a.d=arcLen;
+ a.x=px+R*Math.sin(theta0)-s.x;
+ a.z=pz+R*Math.cos(theta0)-s.z;
+ const ex=px+R*Math.sin(theta0+dTheta)-s.x;
+ const ez=pz+R*Math.cos(theta0+dTheta)-s.z;
+ a.dx=ex-a.x;a.dz=ez-a.z;
+ fillLinkWaypoints(s,a,0);
+}
+
+function putLinearLink(s,c,m,e,d){
+ const a=ensureLinkPts(c.links[c.n++]);
+ a.m=m;a.e=e;a.arc=false;a.d=d;
+ a.x=footX(m);a.z=footZ(m);
+ a.startWx=s.x+a.x;a.startWz=s.z+a.z;
+ a.dx=d*c.u;a.dz=d*c.v;
+ fillLinkWaypoints(s,a,0);
+}
+
+function footNearPad(x,z,dx,dz,u,v,r,pad){
+ const l=dx*dx+dz*dz,q=l?clamp(((u-x)*dx+(v-z)*dz)/l,0,1):0;
+ const rr=r+(pad?4*q*(1-q)*pad:0);
+ return (x+q*dx-u)**2+(z+q*dz-v)**2<rr*rr;
+}
+
+function segNear(ax,az,adx,adz,bx,bz,bdx,bdz,r,pad=0){
+ const cross=bdx*adz-bdz*adx;
+ if(cross){
+  const h=((ax-bx)*adz-(az-bz)*adx)/cross;
+  const k=((ax-bx)*bdz-(az-bz)*bdx)/cross;
+  if(h>=0&&h<=1&&k>=0&&k<=1)return true;
+ }
+ return footNearPad(ax,az,adx,adz,bx,bz,r,pad)||
+        footNearPad(ax,az,adx,adz,bx+bdx,bz+bdz,r,pad)||
+        footNearPad(bx,bz,bdx,bdz,ax,az,r,pad)||
+        footNearPad(bx,bz,bdx,bdz,ax+adx,az+adz,r,pad);
+}
+
+function propagate(s,g,c,t){
+ // Add only the nearest unresolved same-unit blocker along the chord/push axis.
+ // Check all curved waypoints of existing links so the passive displacement
+ // clears the union of curved + linear paths simultaneously.
+ while(c.n<=3){
+  let next,need=0,nearest=Infinity;
+  for(const peer of g.members.values()){
+   if(linkOf(c,peer))continue;
+   const px=footX(peer),pz=footZ(peer),rank=px*c.u+pz*c.v;
+   if(rank>=nearest)continue;
+   let d=0;
+   for(let i=0;i<c.n;i++){
+    const a=c.links[i];
+    const rx0=px-a.wx[0],rz0=pz-a.wz[0];
+    if(rx0*c.u+rz0*c.v<=0)continue;
+    const r=reserveGap(a.m,peer,rx0,rz0);
+    for(let k=1;k<=footArcSteps;k++){
+     const u=k/footArcSteps;
+     const rx=px-a.wx[k],rz=pz-a.wz[k];
+     const along=rx*c.u+rz*c.v,side=rx*c.v-rz*c.u;
+     if(side*side>=r*r)continue;
+     const req=(Math.sqrt(r*r-side*side)-along)/u;
+     if(req>1e-8)d=Math.max(d,Math.min(a.d,Math.max(.025,req+.00005)));
+    }
+   }
+   if(d){next=peer;need=d;nearest=rank;}
+  }
+  if(!next)return;
+  if(c.n===3)return 'fourth';
+  const why=passiveReason(next,t);
+  if(why)return why;
+  putLinearLink(s,c,next,next.foot.focus,need);
+ }
+}
+
+function footBoundary(s,g,a){
+ const m=a.m,f=m.foot,e=a.e;
+ if(!guardObservable(e))return 'loss';
+ const bx=f.hasBase?f.baseX:a.wx[0],bz=f.hasBase?f.baseZ:a.wz[0];
+ const limit=m.bow?visualRange(s):s.type==='lancer'?3:2;
+ const limit2=(limit-.025)**2;
+ const ox=a.wx[0],oz=a.wz[0];
+ const level=terrain(s.x+ox,s.z+oz),pad=m.bow?.21:m.captain?.14:.11;
+ if(!m.bow&&Math.abs(level-terrain(e.x,e.z))>.06)return 'height';
+
+ let minX=ox,maxX=ox,minZ=oz,maxZ=oz;
+ for(let k=0;k<=footArcSteps;k++){
+  const x=a.wx[k],z=a.wz[k];
+  if(x<minX)minX=x;if(x>maxX)maxX=x;if(z<minZ)minZ=z;if(z>maxZ)maxZ=z;
+  // Fixed pre-footwork combat station displacement cap (CF-28).
+  // Vertex points lie exactly on the circular arc; check exact 0.25 cap.
+  if((x-bx)**2+(z-bz)**2>footCap*footCap+1e-9)return 'cap';
+  if(m.bow&&g.axis&&!stationSector(s,g.axis,x,z))return 'sector';
+  if(!stationSector(s,e,x,z))return 'sector';
+  if((s.x+x-e.x)**2+(s.z+z-e.z)**2>limit2)return 'range';
+ }
+ // Validate each curved sub-chord for nonconvex sector corner, ground,
+ // occupation, banner and static reservations.
+ for(let i=Math.round(s.x+minX-pad);i<=Math.round(s.x+maxX+pad);i++)
+  for(let j=Math.round(s.z+minZ-pad);j<=Math.round(s.z+maxZ+pad);j++)
+   if(blocked(i,j)||terrain(i,j)!==level)return 'ground';
+
+ const ap=a.arcPad||0;
+ for(let k=0;k<footArcSteps;k++){
+  const x0=a.wx[k],z0=a.wz[k],x1=a.wx[k+1],z1=a.wz[k+1];
+  const sdx=x1-x0,sdz=z1-z0;
+  if((x1*x1+z1*z1>.85**2)!==(x0*x0+z0*z0>.85**2)){
+   const flip=x1*x1+z1*z1<.85**2,px=flip?x1:x0,pz=flip?z1:z0;
+   const u=flip?-sdx:sdx,v=flip?-sdz:sdz;
+   const kk=u*u+v*v,bb=px*u+pz*v;
+   if(kk>1e-12){
+    const q=Math.min(1,(-bb+Math.sqrt(Math.max(0,bb*bb+kk*(.85**2-px*px-pz*pz))))/kk+1e-7);
+    if(!stationSector(s,e,px+q*u,pz+q*v))return 'sector';
+   }
+  }
+  if(!occupationOpen(s,x1,z1,x0,z0,e,m.profile))return 'ground';
+  if(g.banner&&footNearPad(x0,z0,sdx,sdz,g.banner.x,g.banner.z,.15,ap))return 'banner';
+  for(const p of g.members.values()){
+   if(p===m)continue;
+   const gap=(m.captain||p.captain)?.32:.28;
+   if(m.bow&&(p.localMoving||p.post)&&dist(s,e)>=visualRange(s)-.25)return 'approach';
+   if(p.landing&&(footNearPad(x0,z0,sdx,sdz,p.landX,p.landZ,gap,ap)||
+      p.sideX!==undefined&&footNearPad(x0,z0,sdx,sdz,p.sideX,p.sideZ,gap,ap))||
+      p.post&&footNearPad(x0,z0,sdx,sdz,p.goalX,p.goalZ,gap,ap))return 'claim';
+  }
+ }
+}
+
+const peerPtA={x:0,z:0},peerPtB={x:0,z:0};
+function footPeer(s,a,c,other,p){
+ const px=other.x-s.x+footX(p),pz=other.z-s.z+footZ(p);
+ const r0=reserveGap(a.m,p,px-a.wx[0],pz-a.wz[0])-1e-8;
+ const b=other===s&&linkOf(c,p);
+ const pad=(a.arcPad||0)+(b?b.arcPad||0:0);
+ // Simultaneous relative motion across every curved/linear sub-segment.
+ // Sagitta pad vanishes at exact arc vertices (q=0, q=1) so valid moves away
+ // from neighbors inside the lunge reserve are never falsely rejected.
+ for(let k=0;k<footArcSteps;k++){
+  const ax=a.wx[k],az=a.wz[k],adx=a.wx[k+1]-ax,adz=a.wz[k+1]-az;
+  const bx=b?b.wx[k]:px,bz=b?b.wz[k]:pz;
+  const bdx=b?b.wx[k+1]-bx:0,bdz=b?b.wz[k+1]-bz:0;
+  if(footNearPad(ax-bx,az-bz,adx-bdx,adz-bdz,0,0,r0,pad))return other!==s?'unit':'body';
+ }
+ if(b||!p.foot?.active||!p.foot.chain)return;
+ // Disjoint swept capsules against every remaining sub-segment of an
+ // independent active chain (curved or linear), even if either stops early.
+ const pc=p.foot.chain,pl=linkOf(pc,p);
+ if(!pl)return;
+ const pSpan=1-(pc.uProg||0),pPad=pl.arc&&pl.R>1e-6?(pl.d*pSpan)*(pl.d*pSpan)/(128*pl.R):0;
+ const segPad=(a.arcPad||0)+pPad;
+ const ox=other.x-s.x,oz=other.z-s.z;
+ for(let j=0;j<footArcSteps;j++){
+  const u0=(pc.uProg||0)+pSpan*j/footArcSteps,u1=(pc.uProg||0)+pSpan*(j+1)/footArcSteps;
+  sampleLinkAt(other,pl,u0,peerPtA);sampleLinkAt(other,pl,u1,peerPtB);
+  const bx=ox+peerPtA.x,bz=oz+peerPtA.z,bdx=peerPtB.x-peerPtA.x,bdz=peerPtB.z-peerPtA.z;
+  for(let k=0;k<footArcSteps;k++){
+   const ax=a.wx[k],az=a.wz[k],adx=a.wx[k+1]-ax,adz=a.wz[k+1]-az;
+   if(segNear(ax,az,adx,adz,bx,bz,bdx,bdz,r0,segPad))return 'reserved';
+  }
+ }
+}
+
+function footSpace(s,g,c,cells){
+ const col=Math.floor(s.x/2),row=Math.floor(s.z/2);
+ for(let i=0;i<c.n;i++){
+  const a=c.links[i];
+  let reason=footBoundary(s,g,a);
+  if(reason)return reason;
+  for(const p of g.members.values()){
+   if(p!==a.m&&(reason=footPeer(s,a,c,s,p)))return reason;
+  }
+  let budget=64;
+  for(let j=col-2;j<=col+2;j++)for(let k=row-2;k<=row+2;k++){
+   const bucket=cells.get(j+32*k);
+   if(!bucket)continue;
+   for(const other of bucket){
+    if(other===s)continue;
+    if(--budget<0)return 'density';
+    if(Math.abs(other.x-s.x)>3.1||Math.abs(other.z-s.z)>3.1)continue;
+    const group=!other.kind&&individualVisuals.get(other.id);
+    if(group){
+     for(const p of group.members.values())if((reason=footPeer(s,a,c,other,p)))return reason;
+    }else{
+     const rad=(other.kind?(other.kind==='brute'?.42:.30):.65)+(a.arcPad||0);
+     for(let q=0;q<footArcSteps;q++){
+      if(footNear(a.wx[q],a.wz[q],a.wx[q+1]-a.wx[q],a.wz[q+1]-a.wz[q],other.x-s.x,other.z-s.z,rad))
+       return other.kind?'enemy':'unit';
+     }
+    }
+   }
+  }
+ }
+}
+
+function footInwardBias(f,ox,oz,tx,tz){
+ // Compute room to the fixed 0.25 cap circle along side 0 (+t) vs side 1 (-t).
+ // Perfectly symmetric (0.50 / 0.50) at the stable station; biases inward as
+ // displacement approaches 0.25.
+ if(!f.hasBase)return .5;
+ const dx=ox-f.baseX,dz=oz-f.baseZ,r2=dx*dx+dz*dz;
+ if(r2<1e-12)return .5;
+ const p=dx*tx+dz*tz;
+ const perp2=Math.max(0,r2-p*p);
+ const half=Math.sqrt(Math.max(0,footCap*footCap-perp2));
+ const room0=Math.max(0,half-p),room1=Math.max(0,half+p);
+ return room0+room1>1e-9?room0/(room0+room1):.5;
+}
+
+function planFoot(s,g,c,m,e,t,d,sign,stepTime,isDouble,pauseDur,cells){
+ const ox=footX(m),oz=footZ(m);
+ const px=e.x,pz=e.z;
+ const rx=s.x+ox-px,rz=s.z+oz-pz,R=Math.hypot(rx,rz);
+ if(R<1e-4)return 'range';
+ const theta0=Math.atan2(rx,rz);
+ const dTheta=sign*(d/R);
+ const ex=px+R*Math.sin(theta0+dTheta)-s.x,ez=pz+R*Math.cos(theta0+dTheta)-s.z;
+ const cdx=ex-ox,cdz=ez-oz,clen=Math.hypot(cdx,cdz);
+ if(clen<1e-8)return 'range';
+ c.u=cdx/clen;c.v=cdz/clen;
+ c.n=0;
+ putArcLink(s,c,m,e,px,pz,R,theta0,dTheta,d);
+ const why=propagate(s,g,c,t)||footSpace(s,g,c,cells);
+ if(why){c.n=0;return why;}
+ c.stage='out';c.stepTime=stepTime;c.elapsed=0;c.uProg=0;
+ c.fast=false;c.born=t;c.px=px;c.pz=pz;c.R=R;c.theta0=theta0;c.dTheta=dTheta;c.arcLen=d;
+ c.isDouble=isDouble;c.pauseDur=pauseDur;
+ for(let i=0;i<c.n;i++){
+  const a=c.links[i],f=a.m.foot;
+  f.hadStation=f.placed;
+  if(!f.hasBase){f.baseX=a.x;f.baseZ=a.z;f.hasBase=true;}
+  f.x=a.x;f.z=a.z;f.tx=s.x+a.wx[footArcSteps];f.tz=s.z+a.wz[footArcSteps];
+  f.enemy=a.e;f.chain=c;f.active=f.placed=true;
+  f.stage='out';f.paused=false;f.hasRet=false;
+  f.fast=f.returning=false;f.passive=i>0;f.covered=0;
+  f.stepSign=sign;f.stepProg=0;f.stepDist=a.d;f.stepDur=stepTime;f.stepArc=i===0;
+ }
+ return 'start';
+}
+
+function planReturn(s,g,m,f,t,cells){
+ const ret=f.hasRet?f.ret:null;
+ if(!ret||!guardObservable(ret.enemy))return 'loss';
+ const ox=footX(m),oz=footZ(m);
+ const c=f.plan??={links:[{},{},{}]};
+ // Reverse arc from current actual station back to maneuver starting point.
+ // No propagation or pushing on return (CF-32).
+ const rx=s.x+ox-ret.px,rz=s.z+oz-ret.pz,R=Math.hypot(rx,rz);
+ if(R<1e-4)return 'range';
+ const theta0=Math.atan2(rx,rz);
+ const dTheta=angleDelta(theta0,ret.theta1);
+ const arcLen=Math.abs(dTheta)*R;
+ if(arcLen<1e-5)return 'range';
+ c.n=0;
+ putArcLink(s,c,m,ret.enemy,ret.px,ret.pz,R,theta0,dTheta,arcLen);
+ const why=footSpace(s,g,c,cells);
+ if(why){c.n=0;return why;}
+ c.stage='return';c.stepTime=ret.stepTime;c.elapsed=0;c.uProg=0;
+ c.fast=false;c.born=t;c.px=ret.px;c.pz=ret.pz;c.R=R;c.theta0=theta0;c.dTheta=dTheta;c.arcLen=arcLen;
+ c.isDouble=false;c.pauseDur=0;
+ const a=c.links[0];
+ f.hadStation=true;
+ f.x=a.x;f.z=a.z;f.tx=s.x+a.wx[footArcSteps];f.tz=s.z+a.wz[footArcSteps];
+ f.enemy=ret.enemy;f.chain=c;f.active=f.placed=true;
+ f.stage='return';f.paused=false;f.hasRet=false;
+ f.fast=f.returning=false;f.passive=false;f.covered=0;
+ f.stepSign=dTheta<0?-1:1;f.stepProg=0;f.stepDist=arcLen;f.stepDur=ret.stepTime;f.stepArc=true;
+ return 'start';
+}
+
+function chooseFoot(s,g,m,f,e,cells,t){
+ const key=footHash(f.key^Math.imul(f.sequence,0x9e3779b1));
+ if(key/4294967296>=tuning.chance/100)return 'miss';
+ // Sample single vs double (50/50) and pause duration (0.40-0.60 s) before validation.
+ const isDouble=f.double=(footHash(key^4129)/4294967296)<.5;
+ const pauseDur=f.pauseDur=.40+.20*(footHash(key^6217)/4294967296);
+ const minD=clamp(tuning.min,5,25)/100;
+ const maxD=clamp(Math.max(tuning.max,tuning.min),5,25)/100;
+ const stepTime=clamp(tuning.duration,30,240)/100;
+ const d=f.length=minD+(maxD-minD)*(footHash(key^7351)/4294967296);
+ const ox=footX(m),oz=footZ(m);
+ const rx=s.x+ox-e.x,rz=s.z+oz-e.z,R=Math.hypot(rx,rz);
+ if(R<1e-4)return 'range';
+ // Tangent for side 0 (sign=-1, local +X): (-rz/R, +rx/R).
+ const pSide0=footInwardBias(f,ox,oz,-rz/R,rx/R);
+ const dir=f.direction=(footHash(key^9137)/4294967296)<pSide0?0:1;
+ const sign=dir===0?-1:1;
+ if(f.active||f.paused||f.ended===t)return 'busy';
+ const c=f.plan??={links:[{},{},{}]};
+ const grid=cells();
+ f.shortened=false;
+ let result=planFoot(s,g,c,m,e,t,d,sign,stepTime,isDouble,pauseDur,grid);
+ // At most one shortened retry in the same direction, never below chosen min.
+ if(result!=='start'&&d>minD+1e-6){
+  const sd=Math.max(minD,d*.55);
+  if(sd<d-1e-6){
+   const r2=planFoot(s,g,c,m,e,t,sd,sign,stepTime,isDouble,pauseDur,grid);
+   if(r2==='start')f.shortened=true;
+   result=r2;
+  }
+ }
+ return result;
+}
+
+function endLinks(c,t,reason,carry=0){
+ const stage=c.stage,isDouble=c.isDouble,pauseDur=c.pauseDur;
+ const px=c.px,pz=c.pz,R=c.R,theta0=c.theta0,dTheta=c.dTheta,arcLen=c.arcLen,stepTime=c.stepTime;
+ const wasFast=c.fast;
+ for(let i=0;i<c.n;i++){
+  const a=c.links[i],f=a.m.foot;
+  if(f?.chain!==c)continue;
+  if(f.passive&&f.covered>1e-8)f.until=t+.5;
+  if(!f.covered&&!f.hadStation){f.placed=false;f.hasBase=false;}
+  f.active=f.fast=f.passive=false;f.chain=null;
+  // Only the initiator enters the planted pause after a clean, full outgoing double.
+  if(i===0&&stage==='out'&&reason==='finish'&&isDouble&&!wasFast&&
+     !f.move&&!f.stop&&!f.prepare&&f.phase!=='plant'&&f.covered>1e-8){
+   f.stage='pause';f.paused=true;f.pauseElapsed=carry;f.pauseDuration=pauseDur;
+   const r=f.ret??={px:0,pz:0,R:0,theta0:0,theta1:0,arcLen:0,stepTime:1.2,enemy:null,seq:0};
+   r.px=px;r.pz=pz;r.R=R;r.theta0=theta0+dTheta;r.theta1=theta0;r.arcLen=arcLen;
+   r.stepTime=stepTime;r.enemy=a.e;r.seq=f.sequence;f.hasRet=true;
+   f.stepProg=1;
+  }else{
+   f.ended=t;f.stage=null;f.paused=false;f.hasRet=false;
+   if(f.move&&!f.stop||reason==='loss')f.returning=f.placed;
+  }
+ }
+ c.n=0;
+}
+
+function endPause(f,t,reason){
+ f.paused=false;f.stage=null;f.hasRet=false;f.ended=t;
+ if(f.move&&!f.stop||reason==='loss'||reason==='order')f.returning=f.placed;
+}
+
+const walkGoal={x:0,z:0};
+function walkLinks(s,g,c,t,dt,cells){
+ let reason;
+ for(let i=0;i<c.n;i++){
+  const a=c.links[i],m=a.m,f=m.foot;
+  if(g.members.get(m.slot)!==m||f?.chain!==c||f.changed){reason='replacement';continue;}
+  if(f.fast)c.fast=true;
+  if(m.finishing||f.phase==='plant')reason='plant';
+  else if(f.stop||f.move&&!f.fast||!f.fast&&(m.localMoving||m.anchored))reason='order';
+  else if(!stationTarget(s,a.e,cells,true))reason='loss';
+  fillLinkWaypoints(s,a,c.uProg);
+  // Keep link start locked to actual f.x, f.z in current root frame.
+  a.wx[0]=f.x;a.wz[0]=f.z;
+  f.tx=s.x+a.wx[footArcSteps];f.tz=s.z+a.wz[footArcSteps];
+ }
+ reason=reason||footSpace(s,g,c,cells());
+ if(reason){endLinks(c,t,reason);return;}
+ let nextU,carry=0;
+ if(c.fast){
+  let remTime=0;
+  for(let i=0;i<c.n;i++){
+   const a=c.links[i],remDist=a.d*(1-c.uProg);
+   remTime=Math.max(remTime,remDist/(finishStepSpeed*a.m.profile.step));
+  }
+  const du=remTime>1e-9?Math.min(1-c.uProg,dt/remTime):1-c.uProg;
+  nextU=Math.min(1,c.uProg+du);
+ }else{
+  c.elapsed+=dt;
+  if(c.elapsed>=c.stepTime){
+   nextU=1;carry=Math.max(0,c.elapsed-c.stepTime);
+  }else{
+   nextU=c.elapsed/c.stepTime;
+  }
+ }
+ // Stage all offsets before committing any. Terrain rejection is atomic.
+ for(let i=0;i<c.n;i++){
+  const a=c.links[i],f=a.m.foot;
+  sampleLinkAt(s,a,nextU,walkGoal);
+  const sdx=walkGoal.x-f.x,sdz=walkGoal.z-f.z,dist2=sdx*sdx+sdz*sdz;
+  a.nx=f.x;a.nz=f.z;
+  if(dist2>1e-12){
+   const tmp=a.tmp;tmp.x=f.x;tmp.z=f.z;
+   const rate=Math.sqrt(dist2)/dt;
+   a.step=advanceFormationOffset(s,tmp,walkGoal.x,walkGoal.z,dt,rate,rate);
+   if(!a.step){endLinks(c,t,'ground');return;}
+   a.nx=tmp.x;a.nz=tmp.z;
+  }else{
+   a.step=0;
+  }
+ }
+ c.uProg=nextU;
+ for(let i=0;i<c.n;i++){
+  const a=c.links[i],f=a.m.foot;
+  f.x=a.nx;f.z=a.nz;f.covered+=a.step;f.stride=t;f.stepProg=nextU;
+ }
+ if(nextU>=1)endLinks(c,t,'finish',carry);
+}
+
+function stepPause(s,g,m,f,t,dt,dx,dz,cells,chains){
+ if(f.changed){endPause(f,t,'replacement');return;}
+ if(m.finishing||f.phase==='plant'){endPause(f,t,'plant');return;}
+ if(f.stop){endPause(f,t,'stop');return;}
+ if(f.move||m.localMoving||m.anchored){endPause(f,t,'order');return;}
+ const ret=f.hasRet?f.ret:null;
+ const limit=m.bow?visualRange(s):s.type==='lancer'?3:2;
+ if(!ret||!stationTarget(s,ret.enemy,cells,true)||!m.bow&&g.target!==ret.enemy||
+    (s.x+f.x-ret.enemy.x)**2+(s.z+f.z-ret.enemy.z)**2>limit*limit||
+    !stationSector(s,ret.enemy,f.x,f.z)){
+  endPause(f,t,'loss');
+  if(f.placed&&dt){
+   walkCombatAnchor(s,g,m,f,dt,dx,dz,f.prepare,false,cells);
+   if(!f.placed){f.hasBase=false;f.stage=null;f.hasRet=false;}
+  }
+  return;
+ }
+ f.pauseElapsed+=dt;
+ if(f.pauseElapsed<f.pauseDuration)return;
+ const carry=Math.max(0,f.pauseElapsed-f.pauseDuration);
+ f.paused=false;
+ const res=planReturn(s,g,m,f,t,cells());
+ if(res==='start'){
+  const c=f.chain;
+  chains.push(c);
+  if(carry>1e-9)walkLinks(s,g,c,t,carry,cells);
+  if(!c.n){const idx=chains.indexOf(c);if(idx>=0)chains.splice(idx,1);}
+ }else{
+  f.stage=null;f.hasRet=false;f.ended=t;f.returnSkip=res;
+ }
+}
+
+function combatFootwork(s,g,t,dt,dx,dz,moving,changed,cells){
+ if(!dt||!state.training||state.campaign||net.mode!=='solo'||s.owner!==net.slot||s.retired||!s.alive||
+    !(g.organic||s.type==='archer'&&(bowAlpha(s)||typeof fieldBand==='function'&&fieldBand(s))))return;
+ const order=footOrders.get(s);
+ const chains=g.chains??=[];
+ // Snapshot current cue, order and posture of every eligible participant first.
+ for(const m of g.members.values()){
+  if(m.isBackup||m.isBanner||m.support)continue;
+  const b=m.bow,beat=m.captain&&!b?captainBeats.get(s):null;
+  const cue=b?b.shot:beat||m.response;
+  let f=m.foot;
+  if(!f||f.owner!==s||f.type!==s.type){
+   const lives=g.footLives??=[];
+   const life=lives[m.slot]=(lives[m.slot]||0)+1;
+   f=m.foot={owner:s,type:s.type,key:footKey(s,m,life),sequence:0,order,command:s.tacticalOrder};
+  }
+  const command=f.order!==order||f.command!==s.tacticalOrder&&!!s.tacticalOrder||
+   s.retreating&&!f.retreat||f.queued&&!s.orderQueue?.length&&s.route.length;
+  f.queued=!!s.orderQueue?.length;
+  f.stop=f.order!==order&&order?.stop;
+  f.order=order;f.command=s.tacticalOrder;f.retreat=s.retreating;
+  f.changed=changed;f.move=moving||dx||dz||changed||command||s.retreating;
+  f.prepare=b?b.pending||b.emit:beat?!beat.closed&&t-beat.at<.44:!!m.response;
+  f.phase=footPhase(m,t);f.previousSwing=m.gesture.swing;
+  f.pivot=miniatureHistory.get(s.id*8+m.slot)?.pivoting;
+  f.focus=b?(b.shot?.live||m.engagement||m.guardTarget):
+   (f.phase!=='free'?(cue||m.strokeCue)?.target:g.target);
+  if(f.active){
+   f.x-=dx;f.z-=dz;
+   if(f.hasBase){f.baseX-=dx;f.baseZ-=dz;}
+   if(command&&!f.stop)f.fast=true;
+  }else if(f.paused){
+   // Interrupt planted pause synchronously on order, movement, stop, prep or loss
+   // so commands hand control straight back without waiting a frame.
+   if(f.changed||m.finishing||f.phase==='plant'||f.stop||f.move||m.localMoving||m.anchored){
+    const why=f.changed?'replacement':m.finishing||f.phase==='plant'?'plant':f.stop?'stop':'order';
+    endPause(f,t,why);
+    if(f.placed&&m.finishing){f.x-=dx;f.z-=dz;f.returning=true;}
+    else if(f.placed){
+     walkCombatAnchor(s,g,m,f,dt,dx,dz,f.prepare,f.move&&!f.stop,cells);
+     if(!f.placed){f.hasBase=false;f.stage=null;f.hasRet=false;}
+    }
+   }
+  }else if(f.placed&&m.finishing){
+   f.x-=dx;f.z-=dz;f.returning=true;
+  }else if(f.placed){
+   if(changed)f.returning=true;
+   walkCombatAnchor(s,g,m,f,dt,dx,dz,f.prepare,f.move&&!f.stop,cells);
+   if(!f.placed){f.hasBase=false;f.stage=null;f.paused=false;f.hasRet=false;}
+  }
+  if(f.prepare&&cue!==f.seen){
+   f.seen=cue;f.pending=cue;f.fired=false;f.sequence++;
+  }
+ }
+ // Advance active chains (outgoing or returning).
+ for(let i=chains.length-1;i>=0;i--){
+  const c=chains[i];
+  walkLinks(s,g,c,t,dt,cells);
+  if(!c.n)chains.splice(i,1);
+ }
+ // Advance planted pauses (only for initiators that were already paused before
+ // this frame's outgoing finished; newly paused initiators already carry their
+ // exact fractional remainder).
+ for(const m of g.members.values()){
+  const f=m.foot;
+  if(!f?.paused||m.isBackup||m.isBanner||m.support)continue;
+  // If outgoing just finished on this update, pauseElapsed already holds carry.
+  if(f.stride===t){
+   if(f.pauseElapsed>=f.pauseDuration)stepPause(s,g,m,f,t,0,dx,dz,cells,chains);
+  }else{
+   stepPause(s,g,m,f,t,dt,dx,dz,cells,chains);
+  }
+ }
+ // Evaluate new initiation opportunities in stable member order.
+ for(const m of g.members.values()){
+  const f=m.foot,q=f?.pending;
+  if(!q||m.isBackup||m.isBanner||m.support)continue;
+  const b=m.bow,beat=m.captain&&!b?captainBeats.get(s):null;
+  if(q.closed||f.move&&!f.prepare||!b&&!beat&&(m.choice==='order'||m.choice==='invalid')){
+   f.pending=null;continue;
+  }
+  if(b?b.released===q:beat?t-q.at>=.20&&f.prepare:m.responseStart&&m.gesture.swing>0)f.fired=true;
+  if(f.prepare||(b?b.pull:!beat&&m.gesture.swing))continue;
+  f.pending=null;
+  const e=b?q.live:q.target;
+  if(!f.fired||!guardObservable(e))continue;
+  if(m.finishing||f.move||m.localMoving||m.anchored||f.pivot||f.returning||s.route.length||
+     !b&&g.target!==e||b&&!personalRange(s,m,q)||!validResponseTarget(e,cells()))continue;
+  if(chooseFoot(s,g,m,f,e,cells,t)==='start')chains.push(f.chain);
+ }
+}
