@@ -26,7 +26,22 @@ def footwork(html):
     html = one_replace(html, 'if(!m.support&&!bow&&!beat)aim=strikeBearing(s,m,target);',
                        '''if(!m.support&&!bow&&!beat)aim=m.foot?.placed?
     aim+(s.type==='lancer'?.028:-.30)+(m.cueAngle||0):strikeBearing(s,m,target);''')
-    return html
+    # Preserve independent awareness. Only the displayed guard uses the
+    # planted origin. The canonical heading still schedules responses.
+    insert("  p.faceReason=p.faceCue?'complete':'free';", """
+  if(m.foot?.placed&&!m.foot.returning){
+   const watch=m.guardTarget||m.foot.enemy;
+   if(guardObservable(watch)){
+    const bearing=Math.atan2(watch.x-s.x-footX(m),watch.z-s.z-footZ(m));
+    p.yaw=stepAngle(before,bearing,(bow?9:11)*dt);
+   }
+  }
+""")
+    html = one_replace(html, "p.yaw=stepAngle(before,base,(bow?9:m.support?13+m.slot:11)*dt);",
+                       "p.yaw=stepAngle(before,p.yaw,(bow?9:m.support?13+m.slot:11)*dt);")
+    # Do not turn a C03 range rejection into a visual projectile.
+    return html.replace('if(personalRange(s,m,b.shot,p))launchStreak',
+                        'if((!m.foot?.placed||personalRange(s,m,b.shot))&&personalRange(s,m,b.shot,p))launchStreak')
 
 
 def cinematic(three):
