@@ -54,7 +54,7 @@ function runEncounter(opts, seconds = 12, dt = 1 / 30) {
   return out;
  };
 
- const {ally, enemy} = window.__SMALL_DUEL__.start(opts);
+ const {ally, enemy} = window.__SMALL_DUEL__.start({invincibleAllies: false, invincibleEnemies: false, ...opts});
  const startAllyHp = ally.hp, startEnemyHp = enemy.hp;
  const trace = [];
  let minDistAtEnemyAttack = Infinity, maxDistAtEnemyAttack = 0;
@@ -320,7 +320,7 @@ for (const mode of modes) {
  // Mode B: cancel recovery cleanly with Stop and Move
  const evs = [];
  window.__SMALL_DUEL__.setEventSink((t, tm, d) => evs.push({t, tm, ...d}));
- window.__SMALL_DUEL__.start({mode: 'B', warband: 'vanguard', opponent: 'brute', formation: 'balanced', seed: 1});
+ window.__SMALL_DUEL__.start({mode: 'B', warband: 'vanguard', opponent: 'brute', formation: 'balanced', seed: 1, invincibleAllies: false, invincibleEnemies: false});
  let stoppedInRec = false, movedInRec = false;
  for (let k = 0; k < 240; k++) {
   stepSim(1 / 30, true);
@@ -335,7 +335,7 @@ for (const mode of modes) {
   }
  }
  // Move during Mode B recovery
- window.__SMALL_DUEL__.start({mode: 'B', warband: 'vanguard', opponent: 'brute', formation: 'balanced', seed: 1});
+ window.__SMALL_DUEL__.start({mode: 'B', warband: 'vanguard', opponent: 'brute', formation: 'balanced', seed: 1, invincibleAllies: false, invincibleEnemies: false});
  for (let k = 0; k < 240; k++) {
   stepSim(1 / 30, true);
   const g = individualVisuals.get(state.squads[0].id);
@@ -367,7 +367,7 @@ for (const mode of modes) {
  cBlockedSeen += rShield.metrics.cBlocked;
 
  // Stop during Mode C step
- window.__SMALL_DUEL__.start({mode: 'C', warband: 'vanguard', opponent: 'brute', formation: 'balanced', seed: 1});
+ window.__SMALL_DUEL__.start({mode: 'C', warband: 'vanguard', opponent: 'brute', formation: 'balanced', seed: 1, invincibleAllies: false, invincibleEnemies: false});
  for (let k = 0; k < 300; k++) {
   stepSim(1 / 30, true);
   const g = individualVisuals.get(state.squads[0].id);
@@ -380,7 +380,7 @@ for (const mode of modes) {
   }
  }
  // Move & retarget during Mode C step
- window.__SMALL_DUEL__.start({mode: 'C', warband: 'vanguard', opponent: 'brute', formation: 'balanced', seed: 1});
+ window.__SMALL_DUEL__.start({mode: 'C', warband: 'vanguard', opponent: 'brute', formation: 'balanced', seed: 1, invincibleAllies: false, invincibleEnemies: false});
  for (let k = 0; k < 300; k++) {
   stepSim(1 / 30, true);
   const g = individualVisuals.get(state.squads[0].id);
@@ -392,7 +392,7 @@ for (const mode of modes) {
   }
  }
  // Retarget to a newly spawned second enemy during Mode C step
- window.__SMALL_DUEL__.start({mode: 'C', warband: 'vanguard', opponent: 'brute', formation: 'balanced', seed: 1});
+ window.__SMALL_DUEL__.start({mode: 'C', warband: 'vanguard', opponent: 'brute', formation: 'balanced', seed: 1, invincibleAllies: false, invincibleEnemies: false});
  spawn({position: {x: 7, z: 10}, kind: 'wisp', side: 0, invulnerable: false, trainingDummy: false});
  const e2 = state.enemies[1];
  for (let k = 0; k < 300; k++) {

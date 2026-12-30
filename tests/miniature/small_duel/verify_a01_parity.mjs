@@ -11,7 +11,7 @@ for (const [label, warband, opponent, formation] of [
  ['lancer_shield_vs_brute', 'lancer', 'brute', 'shield'],
 ]) {
  if (typeof window.__SMALL_DUEL__ === 'object') {
-  window.__SMALL_DUEL__.start({mode: 'A', warband, opponent, formation, seed: 1, impactResponse: false, hpVisible: true});
+  window.__SMALL_DUEL__.start({mode: 'A', warband, opponent, formation, seed: 1, invincibleAllies: false, invincibleEnemies: false, impactResponse: false, hpVisible: true});
  } else {
   // Equivalent live encounter inside untouched A01 HTML using identical opening state.
   $('trainingClearAll').onclick();
@@ -85,6 +85,8 @@ console.log(JSON.stringify(out));
 const tmpProbe = '/tmp/p04_c07_a01_parity_probe.js';
 fs.writeFileSync(tmpProbe, probe);
 
+const targetHtml = process.argv[2] || 'dist/Veilwards_P-VIS-03-P04-C07-A01_Small_Duel_Solo.html';
+
 const a01Out = JSON.parse(execFileSync('node', [
  'tests/miniature/small_duel/host.mjs',
  'artifacts/P-VIS-03-P04-C06-A01/Veilwards_P-VIS-03-P04-C06-A01_Dueling_Footwork_Solo.html',
@@ -93,23 +95,31 @@ const a01Out = JSON.parse(execFileSync('node', [
 
 const c07Out = JSON.parse(execFileSync('node', [
  'tests/miniature/small_duel/host.mjs',
- 'dist/Veilwards_P-VIS-03-P04-C07_Small_Duel_Solo.html',
+ 'artifacts/P-VIS-03-P04-C07/Veilwards_P-VIS-03-P04-C07_Small_Duel_Solo.html',
+ tmpProbe,
+], {encoding: 'utf8'}));
+
+const candOut = JSON.parse(execFileSync('node', [
+ 'tests/miniature/small_duel/host.mjs',
+ targetHtml,
  tmpProbe,
 ], {encoding: 'utf8'}));
 
 const report = {};
 for (const key of Object.keys(a01Out)) {
- const gameplayExact = JSON.stringify(a01Out[key].trace) === JSON.stringify(c07Out[key].trace);
- const footExact = JSON.stringify(a01Out[key].footTrace) === JSON.stringify(c07Out[key].footTrace);
+ const gameplayVsA01 = JSON.stringify(a01Out[key].trace) === JSON.stringify(candOut[key].trace);
+ const footVsA01 = JSON.stringify(a01Out[key].footTrace) === JSON.stringify(candOut[key].footTrace);
+ const gameplayVsC07 = JSON.stringify(c07Out[key].trace) === JSON.stringify(candOut[key].trace);
+ const footVsC07 = JSON.stringify(c07Out[key].footTrace) === JSON.stringify(candOut[key].footTrace);
+ const callsVsC07 = c07Out[key].drawCalls === candOut[key].drawCalls;
+ const trisVsC07 = c07Out[key].triangles === candOut[key].triangles;
  report[key] = {
-  gameplayTraceExactMatch: gameplayExact,
-  friendlyFootworkExactMatch: footExact,
-  a01EndDrawCalls: a01Out[key].drawCalls,
-  c07EndDrawCalls: c07Out[key].drawCalls,
-  a01EndTriangles: a01Out[key].triangles,
-  c07EndTriangles: c07Out[key].triangles,
+  gameplayVsA01, footVsA01,
+  gameplayVsC07, footVsC07,
+  drawCallsVsC07: `${c07Out[key].drawCalls} vs ${candOut[key].drawCalls}`,
+  trianglesVsC07: `${c07Out[key].triangles} vs ${candOut[key].triangles}`,
  };
- if (!gameplayExact || !footExact) {
+ if (!gameplayVsA01 || !footVsA01 || !gameplayVsC07 || !footVsC07 || !callsVsC07 || !trisVsC07) {
   console.error('PARITY MISMATCH on', key, report[key]);
   process.exit(1);
  }

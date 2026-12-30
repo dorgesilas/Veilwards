@@ -15,7 +15,7 @@ import struct
 from build_dueling import build_dueling, LAB, one_replace, build
 
 ROOT = Path(__file__).resolve().parent.parent
-NAME = 'Veilwards_P-VIS-03-P04-C07_Small_Duel_Solo.html'
+NAME = 'Veilwards_P-VIS-03-P04-C07-A01_Small_Duel_Solo.html'
 
 # Exact EN-VIS-INT-01-P01 (8925945657b25cea68ecfd46a680e502abafbe2c) asset specs & SHA-256 verification.
 ENEMY_VISUAL_SECTIONS = ('body', 'right_leg', 'right_arm', 'left_leg', 'left_arm')
@@ -427,20 +427,46 @@ function stepCoordinated(s,m,group,hero,target,dt,marching,waypoint,speedLimit=m
   }}""",
     )
 
-    # 6. Confirmed damage observation hooks for Independent Switch 1 (Additional impact response).
-    # Zero modification to damage math, ordering, or pipeline!
+    # 6. Confirmed damage and protected-contact visual observation hooks for Independent Switch 1.
+    # Zero modification to damage math, ordering, authoritative immunity, lifesteal, or facing!
     html = one_replace(
         html,
         " dispatchCombatEffects('damage',action,{target,amount:actual});\n return actual;",
         " dispatchCombatEffects('damage',action,{target,amount:actual});\n"
-        " if(removed>0&&!defense.invulnerable&&typeof recordDuelImpact==='function')recordDuelImpact('enemy',target,actor,removed,state.time);\n"
+        " if(typeof recordDuelImpact==='function'){\n"
+        "  if(removed>0&&!defense.invulnerable)recordDuelImpact('enemy',target,actor,removed,state.time,false);\n"
+        "  else if(defense.invulnerable&&amount>0&&!target.trainingDummy&&typeof duelState!=='undefined'&&duelState.active&&duelState.invincibleEnemies){\n"
+        "   const nominal=amount*Math.max(0,1-(defense.netDR||0));\n"
+        "   if(nominal>0)recordDuelImpact('enemy',target,actor,nominal,state.time,true);\n"
+        "  }\n"
+        " }\n"
         " return actual;",
+    )
+    html = one_replace(
+        html,
+        " if(defense.invulnerable){\n"
+        "  const before=combatRecorderBefore(target,'ally');\n"
+        "  combatRecorderDamage(action,target,before,incoming?.raw??amount,0,defense,0);return 0;\n"
+        " }",
+        " if(defense.invulnerable){\n"
+        "  const before=combatRecorderBefore(target,'ally');\n"
+        "  combatRecorderDamage(action,target,before,incoming?.raw??amount,0,defense,0);\n"
+        "  if(typeof duelState!=='undefined'&&duelState.active&&duelState.invincibleAllies&&target.invulnerable===true){\n"
+        "   const rawIn=incoming&&Number.isFinite(incoming.raw)?incoming.raw:amount;\n"
+        "   const nominal=rawIn*Math.max(0,1-(defense.netDR||0));\n"
+        "   if(nominal>0){\n"
+        "    target.flash=.16;\n"
+        "    if(typeof recordDuelImpact==='function')recordDuelImpact('ally',target,attacker,nominal,state.time,true);\n"
+        "   }\n"
+        "  }\n"
+        "  return 0;\n"
+        " }",
     )
     html = one_replace(
         html,
         " dispatchCombatEffects('damage',action,{target,amount:actual});\n // Keep the ordinary enemy's reaction-before-defeat ordering.",
         " dispatchCombatEffects('damage',action,{target,amount:actual});\n"
-        " if(actual>0&&typeof recordDuelImpact==='function')recordDuelImpact('ally',target,attacker,actual,state.time);\n"
+        " if(actual>0&&typeof recordDuelImpact==='function')recordDuelImpact('ally',target,attacker,actual,state.time,false);\n"
         " // Keep the ordinary enemy's reaction-before-defeat ordering.",
     )
 
@@ -694,8 +720,8 @@ function stepCoordinated(s,m,group,hero,target,dt,marching,waypoint,speedLimit=m
     )
 
     # 12. Update build title and buildId stamp cleanly.
-    html = one_replace(html, 'P04 C06-A01 · Dueling footwork', 'P04 C07 · Small duel comparison')
-    html = one_replace(html, '"buildId":"P-VIS-03-P04-C06-A01"', '"buildId":"P-VIS-03-P04-C07"')
+    html = one_replace(html, 'P04 C06-A01 · Dueling footwork', 'P04 C07-A01 · Small duel comparison')
+    html = one_replace(html, '"buildId":"P-VIS-03-P04-C06-A01"', '"buildId":"P-VIS-03-P04-C07-A01"')
     return html
 
 

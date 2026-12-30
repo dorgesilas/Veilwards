@@ -67,6 +67,16 @@ function duelDefaultCamera(){
  resize();
 }
 
+function applyDuelInvincibility(){
+ if(!duelState.active||!state)return;
+ for(const s of state.squads){
+  if(!s.retired&&s.alive)s.invulnerable=!!duelState.invincibleAllies;
+ }
+ for(const e of state.enemies){
+  if(!e.trainingDummy)e.invulnerable=!!duelState.invincibleEnemies;
+ }
+}
+
 function startSmallDuel(preserveCamera=false){
  const savedCam=preserveCamera?{x:cameraRig.x,z:cameraRig.z,yaw:cameraRig.yaw,span:cameraRig.span}:null;
  duelState.active=true;
@@ -92,13 +102,14 @@ function startSmallDuel(preserveCamera=false){
  ally.stanceFrom=null;
  ally.stanceStart=null;
  ally.stanceProgress=1;
+ ally.invulnerable=!!duelState.invincibleAllies;
  const allyAim=Math.atan2(pos.enemy.x-pos.ally.x,pos.enemy.z-pos.ally.z);
  ally.heading=ally.bodyHeading=ally.aimHeading=ally.turnTo=allyAim;
  ally.turnProgress=1;
 
  // Spawn ONE live enemy army (Swift 3@1.10, Wisp 2@1.50, or Brute 1@1.80) with
- // real combat stats, 1.10 reach, no invulnerability, and no dummy flag.
- spawn({position:pos.enemy,kind:duelState.opponent,side:0,invulnerable:false,trainingDummy:false});
+ // real combat stats, 1.10 reach, trainingDummy=false, and independent invincibility.
+ spawn({position:pos.enemy,kind:duelState.opponent,side:0,invulnerable:!!duelState.invincibleEnemies,trainingDummy:false});
  const enemy=state.enemies[0];
  // Deterministic opening cadence/phase from encounter seed (zero Math.random drift).
  enemy.attack=.18+.14*duelSeedFloat(1);
@@ -127,6 +138,7 @@ function startSmallDuel(preserveCamera=false){
  logDuelEvent('duel_start',{
   mode:duelState.mode,warband:duelState.warband,opponent:duelState.opponent,
   formation:duelState.formation,seed:duelState.seed,mirrored:duelState.mirrored,
+  invincibleAllies:duelState.invincibleAllies,invincibleEnemies:duelState.invincibleEnemies,
   impactResponse:duelState.impactResponse,hpVisible:duelState.hpVisible
  });
  return {ally,enemy};
@@ -215,6 +227,11 @@ sdPanel.innerHTML=`
   <button type="button" data-formation="shield">Shield</button>
   <button type="button" data-formation="balanced">Balanced</button>
   <button type="button" data-formation="spear">Spear</button>
+ </div>
+ <div class="sd-row" data-group="protection">
+  <span class="sd-label">Protect</span>
+  <button type="button" id="sdInvAllies" aria-pressed="true">Invincible allies: On</button>
+  <button type="button" id="sdInvEnemies" aria-pressed="true">Invincible enemies: On</button>
  </div>
  <div class="sd-row" data-group="switches">
   <span class="sd-label">Switches</span>
@@ -307,7 +324,9 @@ function syncSmallDuelUI(){
  const wName=duelState.warband==='lancer'?'Lancers':'Vanguard';
  const oName=duelState.opponent[0].toUpperCase()+duelState.opponent.slice(1);
  const fName=duelState.formation[0].toUpperCase()+duelState.formation.slice(1);
- $('smallDuelSummary').textContent=`${duelState.mode} · ${DUEL_MODES[duelState.mode]} | ${wName} ${fName} vs ${oName} | Imp:${duelState.impactResponse?'On':'Off'} HP:${duelState.hpVisible?'On':'Off'}`;
+ const invTag=duelState.invincibleAllies&&duelState.invincibleEnemies?'A+E':
+  duelState.invincibleAllies?'Allies':duelState.invincibleEnemies?'Enemies':'Off';
+ $('smallDuelSummary').textContent=`${duelState.mode} · ${DUEL_MODES[duelState.mode]} | ${wName} ${fName} vs ${oName} | Inv:${invTag} Imp:${duelState.impactResponse?'On':'Off'} HP:${duelState.hpVisible?'On':'Off'}`;
  for(const b of sdPanel.querySelectorAll('[data-mode]'))
   b.setAttribute('aria-pressed',String(b.dataset.mode===duelState.mode));
  for(const b of sdPanel.querySelectorAll('[data-warband]'))
@@ -316,6 +335,10 @@ function syncSmallDuelUI(){
   b.setAttribute('aria-pressed',String(b.dataset.opponent===duelState.opponent));
  for(const b of sdPanel.querySelectorAll('[data-formation]'))
   b.setAttribute('aria-pressed',String(b.dataset.formation===duelState.formation));
+ $('sdInvAllies').textContent='Invincible allies: '+(duelState.invincibleAllies?'On':'Off');
+ $('sdInvAllies').setAttribute('aria-pressed',String(duelState.invincibleAllies));
+ $('sdInvEnemies').textContent='Invincible enemies: '+(duelState.invincibleEnemies?'On':'Off');
+ $('sdInvEnemies').setAttribute('aria-pressed',String(duelState.invincibleEnemies));
  $('sdImpact').textContent='Impact: '+(duelState.impactResponse?'On':'Off');
  $('sdImpact').setAttribute('aria-pressed',String(duelState.impactResponse));
  $('sdHp').textContent='HP: '+(duelState.hpVisible?'On':'Off');
@@ -393,6 +416,18 @@ for(const b of sdPanel.querySelectorAll('[data-formation]')){
   startSmallDuel(true);
  };
 }
+$('sdInvAllies').onclick=()=>{
+ duelState.invincibleAllies=!duelState.invincibleAllies;
+ applyDuelInvincibility();
+ syncSmallDuelUI();dirty=true;
+ logDuelEvent('toggle_invincible_allies',{enabled:duelState.invincibleAllies});
+};
+$('sdInvEnemies').onclick=()=>{
+ duelState.invincibleEnemies=!duelState.invincibleEnemies;
+ applyDuelInvincibility();
+ syncSmallDuelUI();dirty=true;
+ logDuelEvent('toggle_invincible_enemies',{enabled:duelState.invincibleEnemies});
+};
 $('sdImpact').onclick=()=>{
  duelState.impactResponse=!duelState.impactResponse;
  if(!duelState.impactResponse)clearDuelImpacts();
@@ -431,6 +466,8 @@ window.__SMALL_DUEL__={
   if(opts.formation)duelState.formation=opts.formation;
   if(opts.seed!==undefined)duelState.seed=opts.seed;
   if(opts.mirrored!==undefined)duelState.mirrored=!!opts.mirrored;
+  if(opts.invincibleAllies!==undefined)duelState.invincibleAllies=!!opts.invincibleAllies;
+  if(opts.invincibleEnemies!==undefined)duelState.invincibleEnemies=!!opts.invincibleEnemies;
   if(opts.impactResponse!==undefined)duelState.impactResponse=!!opts.impactResponse;
   if(opts.hpVisible!==undefined)duelState.hpVisible=!!opts.hpVisible;
   if(opts.closeInspect!==undefined)duelState.closeInspect=!!opts.closeInspect;
@@ -443,6 +480,13 @@ window.__SMALL_DUEL__={
   Object.assign(tuning,footDefaults);
   startSmallDuel(preserveCamera);
   return true;
+ },
+ setInvincibleAllies:(on)=>{duelState.invincibleAllies=!!on;applyDuelInvincibility();syncSmallDuelUI();dirty=true;},
+ setInvincibleEnemies:(on)=>{duelState.invincibleEnemies=!!on;applyDuelInvincibility();syncSmallDuelUI();dirty=true;},
+ setInvincible:(allies,enemies)=>{
+  if(allies!==undefined)duelState.invincibleAllies=!!allies;
+  if(enemies!==undefined)duelState.invincibleEnemies=!!enemies;
+  applyDuelInvincibility();syncSmallDuelUI();dirty=true;
  },
  setImpact:(on)=>{duelState.impactResponse=!!on;if(!on)clearDuelImpacts();syncSmallDuelUI();dirty=true;},
  setHp:(on)=>{duelState.hpVisible=!!on;syncSmallDuelUI();dirty=true;},
@@ -457,11 +501,13 @@ window.__SMALL_DUEL__={
   warband:duelState.warband,
   opponent:duelState.opponent,
   formation:duelState.formation,
+  invincibleAllies:duelState.invincibleAllies,
+  invincibleEnemies:duelState.invincibleEnemies,
   impactResponse:duelState.impactResponse,
   hpVisible:duelState.hpVisible,
   manualModified:duelState.manualModified,
-  squads:state.squads.map(s=>({id:s.id,type:s.type,x:s.x,z:s.z,hp:s.hp,maxHp:s.maxHp,soldiers:s.soldiers,alive:s.alive,retired:s.retired,formation:s.formation,attack:s.attack,hitCount:s.hitCount,mainActionCount:s.mainActionCount})),
-  enemies:state.enemies.map(e=>({id:e.id,kind:e.kind,x:e.x,z:e.z,hp:e.hp,maxHp:e.maxHp,attack:e.attack,attackPulse:e.attackPulse,invulnerable:e.invulnerable,trainingDummy:e.trainingDummy})),
+  squads:state.squads.map(s=>({id:s.id,type:s.type,x:s.x,z:s.z,hp:s.hp,maxHp:s.maxHp,soldiers:s.soldiers,alive:s.alive,retired:s.retired,invulnerable:!!s.invulnerable,flash:s.flash||0,formation:s.formation,attack:s.attack,hitCount:s.hitCount,mainActionCount:s.mainActionCount})),
+  enemies:state.enemies.map(e=>({id:e.id,kind:e.kind,x:e.x,z:e.z,hp:e.hp,maxHp:e.maxHp,attack:e.attack,attackPulse:e.attackPulse,invulnerable:!!e.invulnerable,flash:e.flash||0,trainingDummy:!!e.trainingDummy})),
   metrics:{...duelMetrics}
  })
 };

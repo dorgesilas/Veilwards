@@ -53,6 +53,8 @@ const duelState={
  formation:'shield',
  seed:1,
  mirrored:false,
+ invincibleAllies:true,
+ invincibleEnemies:true,
  impactResponse:false,
  hpVisible:true,
  manualModified:false,
@@ -66,7 +68,8 @@ const duelMetrics={
  eAttempts:0,eStarts:0,eBlocked:0,eHolds:0,eWeaponCrossings:0,
  bRecoveries:0,bCancelled:0,
  dTransitions:0,
- impactAllyEvents:0,impactEnemyEvents:0
+ impactAllyEvents:0,impactEnemyEvents:0,
+ impactAllyProtectedEvents:0,impactEnemyProtectedEvents:0
 };
 
 function resetDuelMetrics(){
@@ -111,12 +114,17 @@ function sampleImpactEnvelope(rec,t){
  return env*rec.amp;
 }
 
-function recordDuelImpact(side,target,attacker,amount,t){
+function recordDuelImpact(side,target,attacker,amount,t,protectedContact=false){
  if(!duelState.active||!target||!(amount>0))return;
  if(side==='ally'){
   if(!target.alive||target.retired||target.hp<=0)return;
-  duelMetrics.impactAllyEvents++;
-  logDuelEvent('impact_ally',{targetId:target.id,attackerId:attacker?.id??null,amount,enabled:duelState.impactResponse});
+  if(protectedContact){
+   duelMetrics.impactAllyProtectedEvents++;
+   logDuelEvent('impact_ally_protected',{targetId:target.id,attackerId:attacker?.id??null,nominalStrength:amount,hpRemoved:0,protected:true,enabled:duelState.impactResponse});
+  }else{
+   duelMetrics.impactAllyEvents++;
+   logDuelEvent('impact_ally',{targetId:target.id,attackerId:attacker?.id??null,amount,protected:false,enabled:duelState.impactResponse});
+  }
   if(!duelState.impactResponse)return;
   let rec=duelAllyImpacts.get(target);
   const prev=rec?sampleImpactEnvelope(rec,t):0;
@@ -130,8 +138,13 @@ function recordDuelImpact(side,target,attacker,amount,t){
   else{rec.at=t;rec.amp=amp;rec.dx=dx/len;rec.dz=dz/len;}
  }else{
   if(target.hp<=0)return;
-  duelMetrics.impactEnemyEvents++;
-  logDuelEvent('impact_enemy',{targetId:target.id,attackerId:attacker?.id??null,amount,enabled:duelState.impactResponse});
+  if(protectedContact){
+   duelMetrics.impactEnemyProtectedEvents++;
+   logDuelEvent('impact_enemy_protected',{targetId:target.id,attackerId:attacker?.id??null,nominalStrength:amount,hpRemoved:0,protected:true,enabled:duelState.impactResponse});
+  }else{
+   duelMetrics.impactEnemyEvents++;
+   logDuelEvent('impact_enemy',{targetId:target.id,attackerId:attacker?.id??null,amount,protected:false,enabled:duelState.impactResponse});
+  }
   if(!duelState.impactResponse)return;
   let rec=duelEnemyImpacts.get(target);
   const prev=rec?sampleImpactEnvelope(rec,t):0;
