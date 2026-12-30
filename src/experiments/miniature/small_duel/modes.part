@@ -1,0 +1,731 @@
+// P-VIS-03 / P04-C07: Five independently selectable friendly melee presentation
+// modes (A-E) + two independent diagnostic switches (Additional impact response,
+// HP visibility). Strictly viewer-local: zero gameplay RNG, zero balance/AI/reach
+// changes, and archers/Mira/mounted previews remain untouched.
+
+const DUEL_MODES=Object.freeze({
+ A:'Current',
+ B:'Recovery',
+ C:'Recovery + step',
+ D:'Active guard',
+ E:'Minimal step'
+});
+
+// Shared fixed post-strike recovery durations (0.35-0.55 s) across Modes B and C.
+// Slot 4 is the Warband captain; slots 0-3 are the four melee followers.
+const DUEL_REC_DURATIONS=Object.freeze([.38,.44,.49,.41,.48]);
+
+// Mode C trial parameters (documented in evidence/P-VIS-03-P04-C07/README.md).
+// Vanguard before clearance: 30% left, 30% right, 25% short backward, 15% hold.
+// Lancers: fewer, shorter steps (18% left, 18% right, 14% short backward, 50% hold).
+const DUEL_C_CONFIG=Object.freeze({
+ vanguard:{pLeft:.30,pRight:.60,pBack:.85,sideMin:.12,sideMax:.16,backMin:.08,backMax:.10,dur:.70,rearScale:.50},
+ lancer:{pLeft:.18,pRight:.36,pBack:.50,sideMin:.09,sideMax:.12,backMin:.06,backMax:.08,dur:.68,rearScale:.45}
+});
+
+// Mode E minimal lateral step parameters (no B extension, no D guard loop, no chains).
+const DUEL_E_CONFIG=Object.freeze({
+ vanguard:{pLeft:.35,pRight:.70,min:.08,max:.11,dur:.55},
+ lancer:{pLeft:.25,pRight:.50,min:.07,max:.09,dur:.55}
+});
+
+// Mode D compact upper-body guard postures (no fake wind-ups, no yaw steering).
+// Vanguard: [swordX, swordY, swordZ, swordAngle, bucklerY, bucklerZ, bodyRise, bodyLean, bodyShiftX]
+const DUEL_D_VANGUARD=Object.freeze([
+ [0,0,0,0,0,0,0,0,0],
+ [-.008,.012,-.014,-.12,.020,.018,-.009,.028,-.009],
+ [.010,.006,.012,.14,-.012,-.010,-.004,-.018,.010],
+ [-.005,-.010,-.016,-.06,.016,.022,-.012,.034,.004]
+]);
+// Lancer: [axialSlide, spearPitch, bodyRise, bodyLean, bodyShiftX]
+const DUEL_D_LANCER=Object.freeze([
+ [0,0,0,0,0],
+ [-.022,.038,-.009,.026,-.007],
+ [.018,-.032,-.003,-.014,.008],
+ [-.014,.020,-.011,.032,.003]
+]);
+
+const duelState={
+ active:true,
+ mode:'A',
+ warband:'vanguard',
+ opponent:'wisp',
+ formation:'shield',
+ seed:1,
+ mirrored:false,
+ impactResponse:false,
+ hpVisible:true,
+ manualModified:false,
+ closeInspect:false
+};
+
+// Optional diagnostic sink for annotated event timelines and clearance metrics.
+let duelEventSink=null;
+const duelMetrics={
+ cAttempts:0,cStarts:0,cBlocked:0,cHolds:0,cOmittedTiming:0,cLeft:0,cRight:0,cBack:0,
+ eAttempts:0,eStarts:0,eBlocked:0,eHolds:0,eWeaponCrossings:0,
+ bRecoveries:0,bCancelled:0,
+ dTransitions:0,
+ impactAllyEvents:0,impactEnemyEvents:0
+};
+
+function resetDuelMetrics(){
+ for(const k in duelMetrics)duelMetrics[k]=0;
+}
+
+function logDuelEvent(type,data){
+ if(typeof duelEventSink==='function')duelEventSink(type,state?.time??0,data);
+}
+
+function duelMeleeApplies(s,m){
+ if(!duelState.active||!s||!m)return false;
+ if(s.type!=='vanguard'&&s.type!=='lancer')return false;
+ if(m.bow||m.support||m.isBackup||m.isBanner)return false;
+ return true;
+}
+
+function duelSmooth(x){
+ const v=clamp(x,0,1);
+ return v*v*(3-2*v);
+}
+
+// -------- Independent Switch 1: Group-level Additional Impact Response --------
+// Strictly group-level (matching the engine's authoritative squad/enemy damage
+// identity without fabricating a per-member victim). Feet remain fixed.
+const duelAllyImpacts=new WeakMap();
+const duelEnemyImpacts=new WeakMap();
+const DUEL_IMPACT_DUR=.22;
+
+function clearDuelImpacts(){
+ // WeakMaps release automatically on entity replacement; explicit clear on live entities.
+ if(state?.squads)for(const s of state.squads)duelAllyImpacts.delete(s);
+ if(state?.enemies)for(const e of state.enemies)duelEnemyImpacts.delete(e);
+}
+
+function sampleImpactEnvelope(rec,t){
+ if(!rec||t<rec.at)return 0;
+ const age=t-rec.at;
+ if(age>=DUEL_IMPACT_DUR)return 0;
+ const rise=.055;
+ const env=age<rise?duelSmooth(age/rise):1-duelSmooth((age-rise)/(DUEL_IMPACT_DUR-rise));
+ return env*rec.amp;
+}
+
+function recordDuelImpact(side,target,attacker,amount,t){
+ if(!duelState.active||!target||!(amount>0))return;
+ if(side==='ally'){
+  if(!target.alive||target.retired||target.hp<=0)return;
+  duelMetrics.impactAllyEvents++;
+  logDuelEvent('impact_ally',{targetId:target.id,attackerId:attacker?.id??null,amount,enabled:duelState.impactResponse});
+  if(!duelState.impactResponse)return;
+  let rec=duelAllyImpacts.get(target);
+  const prev=rec?sampleImpactEnvelope(rec,t):0;
+  const dx=attacker?target.x-attacker.x:Math.sin(target.heading||0);
+  const dz=attacker?target.z-attacker.z:Math.cos(target.heading||0);
+  const len=Math.hypot(dx,dz)||1;
+  const pulse=clamp(.42+amount/Math.max(12,target.maxHp*.12),.45,.90);
+  // Cap repeated impulses so sustained fire compresses cleanly without stacking.
+  const amp=clamp(prev*.38+pulse,0,1);
+  if(!rec){rec={at:t,amp,dx:dx/len,dz:dz/len};duelAllyImpacts.set(target,rec);}
+  else{rec.at=t;rec.amp=amp;rec.dx=dx/len;rec.dz=dz/len;}
+ }else{
+  if(target.hp<=0)return;
+  duelMetrics.impactEnemyEvents++;
+  logDuelEvent('impact_enemy',{targetId:target.id,attackerId:attacker?.id??null,amount,enabled:duelState.impactResponse});
+  if(!duelState.impactResponse)return;
+  let rec=duelEnemyImpacts.get(target);
+  const prev=rec?sampleImpactEnvelope(rec,t):0;
+  const dx=attacker?target.x-attacker.x:Math.sin(target.heading||0);
+  const dz=attacker?target.z-attacker.z:Math.cos(target.heading||0);
+  const len=Math.hypot(dx,dz)||1;
+  const pulse=clamp(.42+amount/Math.max(10,target.maxHp*.35),.45,.90);
+  const amp=clamp(prev*.38+pulse,0,1);
+  if(!rec){rec={at:t,amp,dx:dx/len,dz:dz/len};duelEnemyImpacts.set(target,rec);}
+  else{rec.at=t;rec.amp=amp;rec.dx=dx/len;rec.dz=dz/len;}
+ }
+}
+
+function sampleAllyImpact(s,p,t){
+ if(!duelState.active||!duelState.impactResponse||!s||!s.alive||s.retired||s.hp<=0)return 0;
+ const rec=duelAllyImpacts.get(s);
+ if(!rec)return 0;
+ const raw=sampleImpactEnvelope(rec,t);
+ if(raw<=1e-5)return 0;
+ // Respect strike release priority: attenuate during active forward strike peak.
+ const strikeAtten=1-.65*clamp(Math.max(p.extend||0,p.swing>0?p.swing:0),0,1);
+ const val=raw*strikeAtten;
+ const cs=Math.cos(p.yaw),sn=Math.sin(p.yaw);
+ // Local hit direction: +Z is forward, +X is right.
+ p.impLocalZ=(rec.dx*sn+rec.dz*cs)*val;
+ p.impLocalX=(rec.dx*cs-rec.dz*sn)*val;
+ return val;
+}
+
+function sampleEnemyImpact(e,m,t,strike){
+ if(!duelState.active||!duelState.impactResponse||!e||e.hp<=0||!m?.visible)return 0;
+ const rec=duelEnemyImpacts.get(e);
+ if(!rec)return 0;
+ const raw=sampleImpactEnvelope(rec,t);
+ if(raw<=1e-5)return 0;
+ const atten=1-.65*clamp(strike||0,0,1);
+ const val=raw*atten;
+ const cs=Math.cos(m.heading),sn=Math.sin(m.heading);
+ e._impZ=(rec.dx*sn+rec.dz*cs)*val;
+ e._impX=(rec.dx*cs-rec.dz*sn)*val;
+ return val;
+}
+
+// -------- Mode B & C: Post-strike Recovery State (Local Pose Age Only) --------
+function ensureDuelRec(m){
+ let r=m.duelRec;
+ if(!r){
+  r={active:false,age:0,dur:DUEL_REC_DURATIONS[m.slot]||.44,blend:0,
+     seenBeatId:-1,beatPeaked:false,beatTarget:null,beatStartedAt:-Infinity,
+     seenResp:null,respFired:false,respTarget:null,respStartedAt:-Infinity,
+     seq:0,justFinished:false,finishTarget:null,finishStartedAt:-Infinity};
+  m.duelRec=r;
+ }
+ return r;
+}
+
+function cancelDuelRec(r,reason,slot){
+ if(r.active){
+  r.active=false;
+  duelMetrics.bCancelled++;
+  logDuelEvent('recovery_cancel',{slot,reason,age:r.age,dur:r.dur});
+ }
+ r.justFinished=false;
+}
+
+function updateMemberRecovery(s,g,m,f,t,dt){
+ const r=ensureDuelRec(m);
+ r.justFinished=false;
+ const beat=m.captain?captainBeats.get(s):null;
+ const invalid=!s.alive||s.retired||s.hp<=0||m.finishing||f.move||f.stop||
+  m.localMoving||m.anchored||f.pivot||s.route.length>0||!g.target||!guardObservable(g.target);
+
+ if(m.captain){
+  if(beat){
+   const age=t-beat.at;
+   const isDouble=beat.variant==='double';
+   const isChop=beat.variant==='chop';
+   const peakAt=isDouble?.268:isChop?.274:.242;
+   const endAt=isDouble?.42:.44;
+   if(beat.id!==r.seenBeatId){
+    // New captain strike started: immediately cancel any prior recovery without snapping.
+    if(r.active)cancelDuelRec(r,'new_prep',m.slot);
+    r.seenBeatId=beat.id;r.beatPeaked=false;r.beatTarget=beat.target;r.beatStartedAt=beat.at;
+   }
+   if(beat.closed){
+    r.beatPeaked=false;
+    if(r.active)cancelDuelRec(r,'beat_closed',m.slot);
+   }else{
+    if(age>=peakAt&&age<endAt)r.beatPeaked=true;
+    if(r.beatPeaked&&age>=endAt&&!r.active){
+     r.beatPeaked=false;
+     if(!invalid&&guardObservable(r.beatTarget)&&g.target===r.beatTarget){
+      r.active=true;r.age=Math.min(.04,Math.max(0,age-endAt));
+      r.dur=DUEL_REC_DURATIONS[m.slot]||.48;
+      r.blend=1;r.seq++;r.finishTarget=r.beatTarget;r.finishStartedAt=r.beatStartedAt;
+      duelMetrics.bRecoveries++;
+      logDuelEvent('recovery_start',{slot:m.slot,captain:true,variant:beat.variant||'thrust',dur:r.dur,seq:r.seq});
+     }
+    }
+   }
+  }
+ }else{
+  const resp=m.response;
+  if(resp&&resp!==r.seenResp){
+   if(r.active)cancelDuelRec(r,'new_prep',m.slot);
+   r.seenResp=resp;r.respFired=false;r.respTarget=resp.target;r.respStartedAt=resp.at;
+  }
+  if(resp&&m.responseStart&&m.gesture.swing>0)r.respFired=true;
+  if(resp&&(m.choice==='order'||m.choice==='invalid'))r.respFired=false;
+  if(!resp&&r.respFired&&m.gesture.swing<=1e-6){
+   r.respFired=false;
+   if(!invalid&&guardObservable(r.respTarget)&&g.target===r.respTarget){
+    r.active=true;r.age=0;r.dur=DUEL_REC_DURATIONS[m.slot]||.42;
+    r.blend=1;r.seq++;r.finishTarget=r.respTarget;r.finishStartedAt=r.respStartedAt;
+    duelMetrics.bRecoveries++;
+    logDuelEvent('recovery_start',{slot:m.slot,captain:false,dur:r.dur,seq:r.seq});
+   }
+  }
+ }
+
+ if(r.active){
+  if(invalid||!guardObservable(r.finishTarget)||g.target!==r.finishTarget){
+   cancelDuelRec(r,f.stop?'stop':f.move||s.route.length?'move':'loss',m.slot);
+  }else{
+   r.age+=dt;
+   if(r.age>=r.dur){
+    r.active=false;r.age=r.dur;r.blend=0;r.justFinished=true;
+    logDuelEvent('recovery_end',{slot:m.slot,captain:!!m.captain,dur:r.dur,seq:r.seq});
+   }else{
+    r.blend=1;
+   }
+  }
+ }else if(r.blend>0&&dt>0){
+  r.blend*=Math.exp(-14*dt);
+  if(r.blend<1e-4)r.blend=0;
+ }
+}
+
+// -------- Mode C: One Optional Direct Grounded Step After B Recovery --------
+function warbandHasActiveStep(g){
+ for(const peer of g.members.values()){
+  if(peer.foot?.active)return true;
+ }
+ return false;
+}
+
+function memberExposedSlot(s,g,m,e){
+ const tx=e.x-s.x,tz=e.z-s.z,len=Math.hypot(tx,tz)||1;
+ const ux=tx/len,uz=tz/len;
+ // Forward projection toward target + lateral flank exposure using existing formation offsets.
+ const score=peer=>{
+  const px=footX(peer),pz=footZ(peer);
+  return px*ux+pz*uz+.45*Math.abs(px*uz-pz*ux);
+ };
+ const mine=score(m);
+ let ahead=0,total=0;
+ for(const peer of g.members.values()){
+  if(peer.isBackup||peer.isBanner||peer.support)continue;
+  total++;
+  if(score(peer)>mine+.04)ahead++;
+ }
+ // Front/flank slots (or captain when exposed) are preferred over deep interior slots.
+ return ahead<Math.ceil(total*.6);
+}
+
+function attemptModeCStep(s,g,m,f,e,cells,t,startedAt){
+ const cfg=DUEL_C_CONFIG[s.type];
+ if(!cfg)return 'unsupported';
+ if(warbandHasActiveStep(g))return 'warband_busy';
+ if(f.active||f.paused||f.ended===t)return 'busy';
+ // Observable timing sufficiency check only (no privileged future combat prediction).
+ const nominalRate=s.rate||2.0;
+ const elapsedSinceStrike=Number.isFinite(startedAt)?t-startedAt:0;
+ if(elapsedSinceStrike+cfg.dur>nominalRate-.12){
+  duelMetrics.cOmittedTiming++;
+  logDuelEvent('c_omit_timing',{slot:m.slot,elapsed:elapsedSinceStrike,dur:cfg.dur,rate:nominalRate});
+  return 'timing';
+ }
+ duelMetrics.cAttempts++;
+ const exposed=memberExposedSlot(s,g,m,e);
+ const key=footHash(f.key^Math.imul(f.sequence+17,0x9e3779b1)^0x517cc1b7);
+ const scale=exposed?1:cfg.rearScale;
+ const uRoll=key/4294967296;
+ let choice='hold';
+ if(uRoll<cfg.pLeft*scale)choice='left';
+ else if(uRoll<cfg.pRight*scale)choice='right';
+ else if(uRoll<cfg.pBack*scale)choice='back';
+ if(choice==='hold'){
+  duelMetrics.cHolds++;
+  logDuelEvent('c_choice',{slot:m.slot,choice:'hold',exposed,result:'hold'});
+  return 'hold';
+ }
+ const ox=footX(m),oz=footZ(m);
+ const rx=e.x-(s.x+ox),rz=e.z-(s.z+oz),R=Math.hypot(rx,rz);
+ if(R<1e-4)return 'range';
+ // Unit vector toward threat (tx, tz) and lateral left/right (-tz, tx) / (tz, -tx).
+ const tx=rx/R,tz=rz/R;
+ const magRoll=footHash(key^7351)/4294967296;
+ let d,ux,uz;
+ if(choice==='back'){
+  d=cfg.backMin+(cfg.backMax-cfg.backMin)*magRoll;
+  ux=-tx;uz=-tz;
+ }else{
+  d=cfg.sideMin+(cfg.sideMax-cfg.sideMin)*magRoll;
+  const sgn=choice==='left'?1:-1;
+  ux=-tz*sgn;uz=tx*sgn;
+ }
+ const c=f.plan??={links:[{},{},{}]};
+ c.u=ux;c.v=uz;c.n=0;
+ putLinearLink(s,c,m,e,d);
+ // Validate full direct sweep: bodies, terrain, formation, 0.25 cap, reach,
+ // active swings, and captain weapon lanes. No propagate, no retry, no push!
+ const why=footSpace(s,g,c,cells());
+ if(why){
+  c.n=0;
+  duelMetrics.cBlocked++;
+  logDuelEvent('c_blocked',{slot:m.slot,choice,d,reason:why,exposed});
+  return why;
+ }
+ const a=c.links[0];
+ c.stage='out';c.stepTime=cfg.dur;c.elapsed=0;c.uProg=0;
+ c.fast=false;c.born=t;c.px=e.x;c.pz=e.z;c.R=R;c.theta0=0;c.dTheta=0;c.arcLen=d;
+ c.isDouble=false;c.pauseDur=0;
+ f.hadStation=f.placed;
+ if(!f.hasBase){f.baseX=a.x;f.baseZ=a.z;f.hasBase=true;}
+ f.x=a.x;f.z=a.z;f.tx=s.x+a.wx[footArcSteps];f.tz=s.z+a.wz[footArcSteps];
+ f.wfStartWx=s.x+a.wx[0];f.wfStartWz=s.z+a.wz[0];f.wfEndWx=f.tx;f.wfEndWz=f.tz;f.wfDist=a.d;
+ f.enemy=e;f.chain=c;f.active=f.placed=true;
+ f.stage='out';f.paused=false;f.hasRet=false;
+ f.fast=f.returning=false;f.passive=false;f.covered=0;
+ f.stepSign=choice==='left'?-1:1;f.stepProg=0;f.stepDist=a.d;f.stepDur=cfg.dur;f.stepArc=false;
+ f.cDir=choice;
+ duelMetrics.cStarts++;
+ if(choice==='left')duelMetrics.cLeft++;
+ else if(choice==='right')duelMetrics.cRight++;
+ else duelMetrics.cBack++;
+ logDuelEvent('c_start',{slot:m.slot,captain:!!m.captain,choice,d,dur:cfg.dur,exposed});
+ return 'start';
+}
+
+// -------- Mode E: Minimal Bounded Lateral Offset (Simplified Clearance) --------
+function minimalStepClear(s,g,m,f,e,ox,oz,nx,nz,cells){
+ if(!guardObservable(e))return 'loss';
+ const bx=f.hasBase?f.baseX:ox,bz=f.hasBase?f.baseZ:oz;
+ // Keep 0.25 tile cap from stable pre-footwork station (never rebase).
+ if((nx-bx)**2+(nz-bz)**2>footCap*footCap+1e-9)return 'cap';
+ if(!stationSector(s,e,nx,nz))return 'sector';
+ const limit=s.type==='lancer'?3:2;
+ if((s.x+nx-e.x)**2+(s.z+nz-e.z)**2>(limit-.025)**2)return 'range';
+ const level=terrain(s.x+ox,s.z+oz),pad=m.captain?.14:.11;
+ if(Math.abs(level-terrain(e.x,e.z))>.06)return 'height';
+ for(let i=Math.round(s.x+Math.min(ox,nx)-pad);i<=Math.round(s.x+Math.max(ox,nx)+pad);i++)
+  for(let j=Math.round(s.z+Math.min(oz,nz)-pad);j<=Math.round(s.z+Math.max(oz,nz)+pad);j++)
+   if(blocked(i,j)||terrain(i,j)!==level)return 'ground';
+ if(!occupationOpen(s,nx,nz,ox,oz,e,m.profile))return 'ground';
+ if(g.banner&&footNear(ox,oz,nx-ox,nz-oz,g.banner.x,g.banner.z,.15))return 'banner';
+ // Cheap bounded local body check ONLY (midpoint + endpoint against current positions).
+ // No elaborate swept chains, no predictive weapon corridors, no neighbor pushing.
+ const mx=(ox+nx)*.5,mz=(oz+nz)*.5;
+ for(const p of g.members.values()){
+  if(p===m)continue;
+  const px=footX(p),pz=footZ(p);
+  const curD=Math.hypot(px-ox,pz-oz);
+  const r=bodyGap(m,p,curD,curD)-1e-6;
+  if((nx-px)**2+(nz-pz)**2<r*r||(mx-px)**2+(mz-pz)**2<r*r)return 'body';
+ }
+ // Enemy body circle check (reject obvious penetration / body merging).
+ const col=Math.floor(s.x/2),row=Math.floor(s.z/2);
+ for(let j=col-1;j<=col+1;j++)for(let k=row-1;k<=row+1;k++){
+  const bucket=cells.get(j+32*k);
+  if(!bucket)continue;
+  for(const other of bucket){
+   if(!other.kind||other.hp<=0)continue;
+   const er=other.kind==='brute'?.42:.30;
+   const ex=other.x-s.x,ez=other.z-s.z;
+   if((nx-ex)**2+(nz-ez)**2<er*er||(mx-ex)**2+(mz-ez)**2<er*er)return 'enemy';
+  }
+ }
+ return null;
+}
+
+function attemptModeEStep(s,g,m,f,e,cells,t){
+ const cfg=DUEL_E_CONFIG[s.type];
+ if(!cfg||f.active||f.paused||f.ended===t)return 'busy';
+ duelMetrics.eAttempts++;
+ const key=footHash(f.key^Math.imul(f.sequence+31,0x9e3779b1)^0x27d4eb2d);
+ const uRoll=key/4294967296;
+ let sgn=0;
+ if(uRoll<cfg.pLeft)sgn=1;
+ else if(uRoll<cfg.pRight)sgn=-1;
+ else{
+  duelMetrics.eHolds++;
+  logDuelEvent('e_choice',{slot:m.slot,choice:'hold'});
+  return 'hold';
+ }
+ const ox=footX(m),oz=footZ(m);
+ const rx=e.x-(s.x+ox),rz=e.z-(s.z+oz),R=Math.hypot(rx,rz);
+ if(R<1e-4)return 'range';
+ const ux=(-rz/R)*sgn,uz=(rx/R)*sgn;
+ const d=cfg.min+(cfg.max-cfg.min)*(footHash(key^7351)/4294967296);
+ const nx=ox+ux*d,nz=oz+uz*d;
+ const grid=cells();
+ const why=minimalStepClear(s,g,m,f,e,ox,oz,nx,nz,grid);
+ if(why){
+  duelMetrics.eBlocked++;
+  logDuelEvent('e_blocked',{slot:m.slot,dir:sgn>0?'left':'right',d,reason:why});
+  return why;
+ }
+ // Measure diagnostic visual compromise: would A01/C captain weapon corridor have rejected this?
+ let weaponCrossing=false;
+ for(const p of g.members.values()){
+  if(p===m)continue;
+  const cap=m.captain?m:p.captain?p:null,fol=cap===m?p:cap===p?m:null;
+  if(cap&&fol&&!fol.bow){
+   const sgnC=cap===m?1:-1;
+   const rx0=sgnC*(footX(p)-ox),rz0=sgnC*(footZ(p)-oz);
+   const rx1=sgnC*(footX(p)-nx),rz1=sgnC*(footZ(p)-nz);
+   if(!inCapWeaponTrap(cap,fol,rx0,rz0)&&inCapWeaponTrap(cap,fol,rx1,rz1)){
+    weaponCrossing=true;duelMetrics.eWeaponCrossings++;break;
+   }
+  }
+ }
+ const c=f.plan??={links:[{},{},{}]};
+ c.u=ux;c.v=uz;c.n=0;
+ putLinearLink(s,c,m,e,d);
+ const a=c.links[0];
+ c.stage='out';c.stepTime=cfg.dur;c.elapsed=0;c.uProg=0;
+ c.fast=false;c.born=t;c.px=e.x;c.pz=e.z;c.R=R;c.theta0=0;c.dTheta=0;c.arcLen=d;
+ c.isDouble=false;c.pauseDur=0;c.minimal=true;
+ f.hadStation=f.placed;
+ if(!f.hasBase){f.baseX=a.x;f.baseZ=a.z;f.hasBase=true;}
+ f.x=a.x;f.z=a.z;f.tx=s.x+a.wx[footArcSteps];f.tz=s.z+a.wz[footArcSteps];
+ f.wfStartWx=s.x+a.wx[0];f.wfStartWz=s.z+a.wz[0];f.wfEndWx=f.tx;f.wfEndWz=f.tz;f.wfDist=a.d;
+ f.enemy=e;f.chain=c;f.active=f.placed=true;
+ f.stage='out';f.paused=false;f.hasRet=false;
+ f.fast=f.returning=false;f.passive=false;f.covered=0;
+ f.stepSign=sgn>0?-1:1;f.stepProg=0;f.stepDist=a.d;f.stepDur=cfg.dur;f.stepArc=false;
+ duelMetrics.eStarts++;
+ logDuelEvent('e_start',{slot:m.slot,captain:!!m.captain,dir:sgn>0?'left':'right',d,dur:cfg.dur,weaponCrossing});
+ return 'start';
+}
+
+// Lightweight step advancement for Mode E (no full curved footSpace re-plan, just
+// priority/order/target/body safety and grounded advanceFormationOffset).
+function walkMinimalLink(s,g,c,t,dt,cells){
+ const a=c.links[0],m=a.m,f=m.foot;
+ let reason;
+ if(g.members.get(m.slot)!==m||f?.chain!==c||f.changed)reason='replacement';
+ else if(m.finishing||f.phase==='plant')reason='plant';
+ else if(f.stop||f.move&&!f.fast||!f.fast&&(m.localMoving||m.anchored))reason='order';
+ else if(!stationTarget(s,a.e,cells,true))reason='loss';
+ if(!reason){
+  const tx=f.tx-s.x,tz=f.tz-s.z;
+  const check=minimalStepClear(s,g,m,f,a.e,f.x,f.z,tx,tz,cells());
+  if(check)reason=check;
+ }
+ if(reason){endLinks(c,t,reason);return;}
+ c.elapsed+=dt;
+ const nextU=Math.min(1,c.elapsed/c.stepTime);
+ const gx=a.startWx+nextU*a.dx-s.x,gz=a.startWz+nextU*a.dz-s.z;
+ const sdx=gx-f.x,sdz=gz-f.z,dist2=sdx*sdx+sdz*sdz;
+ if(dist2>1e-12){
+  const tmp=a.tmp;tmp.x=f.x;tmp.z=f.z;
+  const rate=Math.sqrt(dist2)/dt;
+  const step=advanceFormationOffset(s,tmp,gx,gz,dt,rate,rate);
+  if(!step){endLinks(c,t,'ground');return;}
+  f.x=tmp.x;f.z=tmp.z;f.covered+=step;
+ }
+ c.uProg=nextU;f.stride=t;f.stepProg=nextU;
+ if(nextU>=1)endLinks(c,t,'finish',0);
+}
+
+// -------- Mode D: Active Guard (Independent Phase & Irregular Holds) --------
+function ensureDuelGuard(s,m,f){
+ let dg=m.duelGuard;
+ if(!dg){
+  const h=footHash((f?.key||footKey(s,m,1))^0x6c8e9cf5);
+  const startPose=h%4;
+  const hold=.32+.58*((h>>>8)&255)/255;
+  dg={pose:startPose,nextPose:startPose,trans:0,transDur:.36,hold,step:1,blend:0,transitioning:false};
+  m.duelGuard=dg;
+ }
+ return dg;
+}
+
+function updateMemberActiveGuard(s,g,m,f,t,dt){
+ const dg=ensureDuelGuard(s,m,f);
+ const beat=m.captain?captainBeats.get(s):null;
+ const busy=f.prepare||f.phase==='plant'||(!m.captain&&m.gesture.swing>0)||
+  (m.captain&&beat&&!beat.closed&&t-beat.at<.44);
+ const validIdle=s.alive&&!s.retired&&s.hp>0&&g.target&&guardObservable(g.target)&&
+  !m.finishing&&!f.move&&!f.stop&&!m.localMoving&&!m.anchored&&!f.pivot&&!s.route.length&&!busy;
+ if(validIdle){
+  dg.blend=Math.min(1,dg.blend+dt*5.5);
+  if(dg.transitioning){
+   dg.trans+=dt;
+   if(dg.trans>=dg.transDur){
+    dg.pose=dg.nextPose;dg.transitioning=false;dg.trans=0;
+    const h=footHash((f?.key||1)^Math.imul(dg.step++,0x9e3779b1));
+    // Irregular holds (0.55-1.30 s) per member to avoid metronomic rocking.
+    dg.hold=.55+.75*(h/4294967296);
+   }
+  }else{
+   dg.hold-=dt;
+   if(dg.hold<=0){
+    const h=footHash((f?.key||1)^Math.imul(dg.step++,0x85ebca6b));
+    let next=h%4;
+    if(next===dg.pose)next=(next+1+(h>>>4)%3)%4;
+    dg.nextPose=next;
+    dg.transDur=.30+.14*(((h>>>8)&255)/255);
+    dg.trans=0;dg.transitioning=true;
+    duelMetrics.dTransitions++;
+    logDuelEvent('d_guard_shift',{slot:m.slot,captain:!!m.captain,from:dg.pose,to:next,dur:dg.transDur});
+   }
+  }
+ }else{
+  dg.blend*=Math.exp(-14*dt);
+  if(dg.blend<1e-4)dg.blend=0;
+ }
+}
+
+// -------- Unified Mode Dispatcher Called From combatFootwork --------
+// Returns true if the active mode handled friendly melee (bypassing A01's
+// displaced melee stepping work completely), or false to run A01 untouched.
+function stepSmallDuelFootwork(s,g,t,dt,dx,dz,moving,changed,cells){
+ if(!duelState.active)return false;
+ if(s.type!=='vanguard'&&s.type!=='lancer')return false;
+ const mode=duelState.mode;
+ // Mode A: run exact A01 combatFootwork untouched!
+ if(mode==='A')return false;
+ if(!dt||!state.training||state.campaign||net.mode!=='solo'||s.owner!==net.slot||s.retired||!s.alive||!g.organic)return true;
+ const order=footOrders.get(s);
+ const chains=g.chains??=[];
+
+ for(const m of g.members.values()){
+  if(m.isBackup||m.isBanner||m.support)continue;
+  const beat=m.captain?captainBeats.get(s):null;
+  const cue=beat||m.response;
+  let f=m.foot;
+  if(!f||f.owner!==s||f.type!==s.type){
+   const lives=g.footLives??=[];
+   const life=lives[m.slot]=(lives[m.slot]||0)+1;
+   f=m.foot={owner:s,type:s.type,key:footKey(s,m,life),sequence:0,order,command:s.tacticalOrder};
+  }
+  const command=f.order!==order||f.command!==s.tacticalOrder&&!!s.tacticalOrder||
+   s.retreating&&!f.retreat||f.queued&&!s.orderQueue?.length&&s.route.length;
+  f.queued=!!s.orderQueue?.length;
+  f.stop=f.order!==order&&order?.stop;
+  f.order=order;f.command=s.tacticalOrder;f.retreat=s.retreating;
+  f.changed=changed;f.move=moving||dx||dz||changed||command||s.retreating;
+  f.prepare=beat?!beat.closed&&t-beat.at<.44:!!m.response;
+  f.phase=footPhase(m,t);f.previousSwing=m.gesture.swing;
+  f.pivot=miniatureHistory.get(s.id*8+m.slot)?.pivoting;
+  f.focus=f.phase!=='free'?(cue||m.strokeCue)?.target:g.target;
+
+  // Modes B and D never step: release any lingering station cleanly if present.
+  if(mode==='B'||mode==='D'){
+   if(f.active&&f.chain){endLinks(f.chain,t,'mode');}
+   if(f.paused)endPause(f,t,'mode');
+   if(f.placed){
+    f.returning=true;
+    walkCombatAnchor(s,g,m,f,dt,dx,dz,f.prepare,true,cells);
+    if(!f.placed){f.hasBase=false;f.stage=null;f.paused=false;f.hasRet=false;}
+   }
+  }else{
+   // Modes C and E: maintain active single-member step or return to formation on order/loss.
+   if(f.active){
+    f.x-=dx;f.z-=dz;
+    if(f.hasBase){f.baseX-=dx;f.baseZ-=dz;}
+    if(command&&!f.stop)f.fast=true;
+   }else if(f.placed&&m.finishing){
+    f.x-=dx;f.z-=dz;f.returning=true;
+   }else if(f.placed){
+    if(changed)f.returning=true;
+    walkCombatAnchor(s,g,m,f,dt,dx,dz,f.prepare,f.move&&!f.stop,cells);
+    if(!f.placed){f.hasBase=false;f.stage=null;f.paused=false;f.hasRet=false;}
+   }
+  }
+  if(f.prepare&&cue!==f.seen){
+   f.seen=cue;f.pending=cue;f.fired=false;f.sequence++;
+  }
+  if(mode==='B'||mode==='C')updateMemberRecovery(s,g,m,f,t,dt);
+  else if(m.duelRec){m.duelRec.active=false;m.duelRec.blend=0;m.duelRec.justFinished=false;}
+  if(mode==='D')updateMemberActiveGuard(s,g,m,f,t,dt);
+  else if(m.duelGuard){m.duelGuard.blend=0;}
+ }
+
+ // Advance active steps for Mode C or Mode E.
+ if(mode==='C'||mode==='E'){
+  for(let i=chains.length-1;i>=0;i--){
+   const c=chains[i];
+   if(c.minimal)walkMinimalLink(s,g,c,t,dt,cells);
+   else walkLinks(s,g,c,t,dt,cells);
+   if(!c.n)chains.splice(i,1);
+  }
+ }
+
+ // Mode C: evaluate optional single step after identical B recovery completes.
+ // Prefer exposed slots first when multiple members complete on the same tick.
+ if(mode==='C'){
+  const ready=[];
+  for(const m of g.members.values()){
+   if(m.isBackup||m.isBanner||m.support)continue;
+   const r=m.duelRec,f=m.foot;
+   if(!r?.justFinished||!f)continue;
+   const e=r.finishTarget;
+   if(!guardObservable(e)||g.target!==e)continue;
+   if(m.finishing||f.move||f.stop||m.localMoving||m.anchored||f.pivot||f.returning||s.route.length||!validResponseTarget(e,cells()))continue;
+   ready.push([memberExposedSlot(s,g,m,e)?0:1,m.slot,m,f,e,r.finishStartedAt]);
+  }
+  ready.sort((a,b)=>a[0]-b[0]||a[1]-b[1]);
+  for(const [,,m,f,e,startedAt] of ready){
+   if(attemptModeCStep(s,g,m,f,e,cells,t,startedAt)==='start'){
+    chains.push(f.chain);
+    break; // At most one stepping member per Warband at a time!
+   }
+  }
+ }
+
+ // Mode E: evaluate minimal lateral step after ordinary A01 individual recovery.
+ if(mode==='E'){
+  for(const m of g.members.values()){
+   const f=m.foot,q=f?.pending;
+   if(!q||m.isBackup||m.isBanner||m.support)continue;
+   const beat=m.captain?captainBeats.get(s):null;
+   if(q.closed||f.move&&!f.prepare||!beat&&(m.choice==='order'||m.choice==='invalid')){
+    f.pending=null;continue;
+   }
+   if(beat?t-q.at>=.20&&f.prepare:m.responseStart&&m.gesture.swing>0)f.fired=true;
+   if(f.prepare||(!beat&&m.gesture.swing))continue;
+   f.pending=null;
+   const e=q.target;
+   if(!f.fired||!guardObservable(e))continue;
+   if(m.finishing||f.move||f.stop||m.localMoving||m.anchored||f.pivot||f.returning||s.route.length||
+      g.target!==e||!validResponseTarget(e,cells()))continue;
+   if(attemptModeEStep(s,g,m,f,e,cells,t)==='start')chains.push(f.chain);
+  }
+ }
+ return true;
+}
+
+// -------- Pose Samplers (Applied in Captain & Follower Rendering) --------
+// Idempotent on same-time redraws (keyed by t and member identity).
+function sampleDuelPoseOverlay(s,m,p,t){
+ if(p.duelPoseTime===t&&p.duelPoseMember===m)return;
+ p.duelPoseTime=t;p.duelPoseMember=m;
+ p.dRecEnv=0;p.dRecFollow=0;
+ p.dGuardSwordX=0;p.dGuardSwordY=0;p.dGuardSwordZ=0;p.dGuardSwordA=0;
+ p.dGuardBucklerY=0;p.dGuardBucklerZ=0;
+ p.dGuardSpearSlide=0;p.dGuardSpearPitch=0;
+ p.dBodyRise=0;p.dBodyLean=0;p.dBodyShiftX=0;
+ p.dImp=0;p.impLocalX=0;p.impLocalZ=0;
+ if(!duelMeleeApplies(s,m))return;
+
+ const mode=duelState.mode;
+ // Modes B & C: visible post-strike recovery settle (strictly local pose age).
+ if((mode==='B'||mode==='C')&&m.duelRec&&(m.duelRec.active||m.duelRec.blend>1e-4)){
+  const r=m.duelRec;
+  const u=clamp(r.age/Math.max(.01,r.dur),0,1);
+  const b=r.blend;
+  // Smooth gather-and-return envelope (peaks around u=0.42, returns cleanly to 0 at u=1).
+  const env=Math.sin(Math.PI*Math.pow(u,.82))*b;
+  const follow=(1-duelSmooth(u))*b;
+  p.dRecEnv=env;
+  p.dRecFollow=follow;
+  p.dBodyRise+=-.012*env;
+  p.dBodyLean+=(s.type==='lancer'?.044:.054)*follow;
+ }
+
+ // Mode D: compact active upper-body guard variation (feet stay planted).
+ if(mode==='D'&&m.duelGuard&&m.duelGuard.blend>1e-4){
+  const dg=m.duelGuard,b=dg.blend;
+  const k=dg.transitioning?duelSmooth(dg.trans/Math.max(.01,dg.transDur)):0;
+  if(s.type==='vanguard'){
+   const a=DUEL_D_VANGUARD[dg.pose],c=DUEL_D_VANGUARD[dg.nextPose];
+   const lerp=j=>(a[j]+(c[j]-a[j])*k)*b;
+   p.dGuardSwordX=lerp(0);p.dGuardSwordY=lerp(1);p.dGuardSwordZ=lerp(2);p.dGuardSwordA=lerp(3);
+   p.dGuardBucklerY=lerp(4);p.dGuardBucklerZ=lerp(5);
+   p.dBodyRise+=lerp(6);p.dBodyLean+=lerp(7);p.dBodyShiftX+=lerp(8);
+  }else{
+   const a=DUEL_D_LANCER[dg.pose],c=DUEL_D_LANCER[dg.nextPose];
+   const lerp=j=>(a[j]+(c[j]-a[j])*k)*b;
+   p.dGuardSpearSlide=lerp(0);p.dGuardSpearPitch=lerp(1);
+   p.dBodyRise+=lerp(2);p.dBodyLean+=lerp(3);p.dBodyShiftX+=lerp(4);
+  }
+ }
+
+ // Independent Switch 1: Group-level Additional Impact Response (feet fixed).
+ const imp=sampleAllyImpact(s,p,t);
+ if(imp>1e-5){
+  p.dImp=imp;
+  // Restrained directional torso compression & recoil, never stun/knockback/parry.
+  p.dBodyRise+=-.013*imp;
+  p.dBodyLean+=clamp(p.impLocalZ,-.8,1)*.085;
+  p.dBodyShiftX+=clamp(p.impLocalX,-.6,.6)*.014;
+ }
+}

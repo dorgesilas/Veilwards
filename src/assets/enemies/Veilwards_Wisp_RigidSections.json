@@ -1,0 +1,83 @@
+{
+  "asset": "Veilwards_Wisp_RigidSections.glb",
+  "source": "Veilwards_Wisp_FlatColor.glb",
+  "axes": {
+    "up": "+Y",
+    "forward": "+Z",
+    "character_left": "+X"
+  },
+  "ground_y": 0,
+  "height_including_horns": 2.0,
+  "height_excluding_horns": 1.837811,
+  "scale_instruction": "Scale crown excluding horns (1.837811 source units) to 1.2 times ordinary allied soldier crown height.",
+  "sections": [
+    {
+      "name": "body",
+      "pivot_root_xyz": [
+        0.0,
+        1.0,
+        0.0
+      ],
+      "triangles": 330
+    },
+    {
+      "name": "left_arm",
+      "pivot_root_xyz": [
+        0.278163,
+        1.277577,
+        -0.021788
+      ],
+      "triangles": 142
+    },
+    {
+      "name": "right_arm",
+      "pivot_root_xyz": [
+        -0.311578,
+        1.286175,
+        -0.012799
+      ],
+      "triangles": 140
+    },
+    {
+      "name": "left_leg",
+      "pivot_root_xyz": [
+        0.153688,
+        0.666927,
+        0.003029
+      ],
+      "triangles": 64
+    },
+    {
+      "name": "right_leg",
+      "pivot_root_xyz": [
+        -0.153688,
+        0.666927,
+        0.003029
+      ],
+      "triangles": 64
+    }
+  ],
+  "total_triangles": 740,
+  "original_triangles": 700,
+  "added_joint_closure_triangles": 40,
+  "right_hand_grip_approx_root_xyz": [
+    -0.635,
+    0.69,
+    0.04
+  ],
+  "right_hand_grip_approx_arm_local_xyz": [
+    -0.323422,
+    -0.596175,
+    0.052799
+  ],
+  "notes": [
+    "Five rigid mesh nodes; no skeleton, no textures, one shared material with COLOR_0.",
+    "Rest pose reproduces original silhouette apart from small joint closure overlaps.",
+    "Joint pivots selected at mesh seam centers, not anatomically exact shoulder/hip centers.",
+    "Shoulder armor moves with arms; horns and eye move with body.",
+    "Preserve rigid local transforms when baking into existing instance batches.",
+    "Sword not included; use C02 sword or separate prop, tune grip visually.",
+    "Eye is an intentionally open flat disc; body sections capped at cuts.",
+    "Motion preview is offline geometry posing, not engine verification. Check large rotations and terrain clearance in lab."
+  ]
+}
