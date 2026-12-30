@@ -251,13 +251,10 @@ def record_split_clip(browser, mode, clip_name, keyframe_name, left_title, right
                 for k in range(n_frames):
                     t1 = p1.evaluate('(dt) => window.__FILM_STEP__(dt).t', dt)
                     t2 = p2.evaluate('(dt) => window.__FILM_STEP__(dt).t', dt)
-                    b1 = p1.screenshot(type='png')
-                    b2 = p2.screenshot(type='png')
-                    im1 = Image.open(io.BytesIO(b1)).convert('RGB')
-                    im2 = Image.open(io.BytesIO(b2)).convert('RGB')
-                    # Exact 1:1 native center crop (639 px wide each, 2 px center divider = 1280 px total)
-                    c1 = im1.crop((320, 0, 959, 720))
-                    c2 = im2.crop((320, 0, 959, 720))
+                    b1 = p1.screenshot(type='jpeg', quality=95, clip={'x': 320, 'y': 0, 'width': 639, 'height': 720})
+                    b2 = p2.screenshot(type='jpeg', quality=95, clip={'x': 320, 'y': 0, 'width': 639, 'height': 720})
+                    c1 = Image.open(io.BytesIO(b1)).convert('RGB')
+                    c2 = Image.open(io.BytesIO(b2)).convert('RGB')
                     canvas = Image.new('RGB', (1280, 720), (14, 22, 30))
                     canvas.paste(c1, (0, 0))
                     canvas.paste(c2, (641, 0))
@@ -290,24 +287,28 @@ def record_split_clip(browser, mode, clip_name, keyframe_name, left_title, right
 
 
 def main():
+    only = sys.argv[3] if len(sys.argv) > 3 else 'ALL'
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True, args=CHROMIUM_ARGS)
         try:
-            verify_viewports(browser)
-            record_split_clip(
-                browser, 'B',
-                '01_compare_B_original_vs_strong.mp4',
-                'compare_B_rts_keyframe.png',
-                'A01 Baseline · B · Recovery (original)',
-                'A02 Candidate · B · Strong recovery (planted)',
-            )
-            record_split_clip(
-                browser, 'D',
-                '02_compare_D_original_vs_strong.mp4',
-                'compare_D_rts_keyframe.png',
-                'A01 Baseline · D · Active guard (original)',
-                'A02 Candidate · D · Active guard (strong, planted)',
-            )
+            if only in ('ALL', 'VIEW'):
+                verify_viewports(browser)
+            if only in ('ALL', 'B'):
+                record_split_clip(
+                    browser, 'B',
+                    '01_compare_B_original_vs_strong.mp4',
+                    'compare_B_rts_keyframe.png',
+                    'A01 Baseline · B · Recovery (original)',
+                    'A02 Candidate · B · Strong recovery (planted)',
+                )
+            if only in ('ALL', 'D'):
+                record_split_clip(
+                    browser, 'D',
+                    '02_compare_D_original_vs_strong.mp4',
+                    'compare_D_rts_keyframe.png',
+                    'A01 Baseline · D · Active guard (original)',
+                    'A02 Candidate · D · Active guard (strong, planted)',
+                )
         finally:
             browser.close()
 
