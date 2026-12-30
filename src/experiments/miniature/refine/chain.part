@@ -1,0 +1,282 @@
+// One scratch plan per leader, reused only after the entire reservation ends.
+// All links translate along the same axis and share a progress fraction.
+// The slowest member fixes duration. No link can arrive early or outrun its rate.
+const footDefaults={chance:100,speed:35,min:15,max:25};
+const tuning={...footDefaults};
+function footPhase(m,t){
+ const f=m.foot,b=m.bow;
+ if(b)return b.pending||b.emit?'plant':b.pull?'recover':'free';
+ if(m.captain){
+  const beat=captainBeats.get(f.owner);
+  if(!beat||beat.closed||t-beat.at>=.44)return 'free';
+  const peak=beat.variant==='double'?.268:beat.variant==='chop'?.274:.242;
+  return t-beat.at<=peak?'plant':'recover';
+ }
+ if(!m.response)return m.gesture.swing?'recover':'free';
+ // Require a positive, declining swing after contact, never a wind-up.
+ return m.responseStart&&m.gesture.swing>0&&m.gesture.swing<f.previousSwing?'recover':'plant';
+}
+function passiveReason(m,t){
+ const f=m.foot;
+ if(!f||m.isBackup||m.isBanner||m.support||m.anchored||m.localMoving||
+    m.post||m.landing||f.returning||!f.focus||f.move||f.pivot)return 'fixed';
+ if(f.active||f.ended===t)return 'busy';
+ if(f.phase==='plant')return 'attack';
+ if(t+1e-9<f.until)return 'cooldown';
+ return null;
+}
+function reserveGap(m,n,x,z){
+ const r=(m.captain||n.captain) ? .34:.30;
+ const extra=(m.captain||m.bow?0:.082)+(n.captain||n.bow?0:.082);
+ return Math.max(r,Math.min(r+extra,Math.hypot(x,z)));
+}
+function linkOf(c,m){
+ for(let i=0;i<c.n;i++)if(c.links[i].m===m)return c.links[i];
+}
+function putLink(c,m,e,d){
+ const a=c.links[c.n++];
+ a.m=m;a.e=e;a.x=footX(m);a.z=footZ(m);a.d=d;
+ a.dx=d*c.u;a.dz=d*c.v;
+}
+function propagate(g,c,t){
+ // Add only the nearest unresolved blocker. Project the relative chord
+ // against all earlier links, so the second yield covers their union.
+ while(true){
+  let next,need=0,nearest=Infinity;
+  for(const peer of g.members.values()){
+   if(linkOf(c,peer))continue;
+   const px=footX(peer),pz=footZ(peer),rank=px*c.u+pz*c.v;
+   if(rank>=nearest)continue;
+   let d=0;
+   for(let i=0;i<c.n;i++){
+    const a=c.links[i],x=px-a.x,z=pz-a.z;
+    const along=x*c.u+z*c.v,side=x*c.v-z*c.u;
+    if(along<=0)continue;
+    const r=reserveGap(a.m,peer,x,z);
+    if(side*side>=r*r)continue;
+    const push=a.d-along+Math.sqrt(r*r-side*side);
+    if(push>1e-8)d=Math.max(d,Math.min(a.d,Math.max(.025,push+.00001)));
+   }
+   if(d){next=peer;need=d;nearest=rank}
+  }
+  if(!next)return;
+  if(c.n===3)return 'fourth';
+  const why=passiveReason(next,t);
+  if(why)return why;
+  putLink(c,next,next.foot.focus,need);
+ }
+}
+function footBoundary(s,g,a){
+ const m=a.m,ox=a.x,oz=a.z,x=ox+a.dx,z=oz+a.dz,e=a.e;
+ if(!guardObservable(e))return 'loss';
+ if(!stationSector(s,e,x,z)||!stationSector(s,e,ox,oz))return 'sector';
+ // Rest disk plus forward sector is nonconvex at the two corners.
+ // Check the crossing out of the disk, not just the distant endpoint.
+ if((x*x+z*z>.85**2)!==(ox*ox+oz*oz>.85**2)){
+  const flip=x*x+z*z<.85**2,px=flip?x:ox,pz=flip?z:oz;
+  const u=flip?-a.dx:a.dx,v=flip?-a.dz:a.dz;
+  const k=u*u+v*v,b=px*u+pz*v;
+  const q=Math.min(1,(-b+Math.sqrt(Math.max(0,b*b+k*(.85**2-px*px))))/k+1e-7);
+  if(!stationSector(s,e,px+q*u,pz+q*v))return 'sector';
+ }
+ const limit=m.bow?visualRange(s):s.type==='lancer'?3:2;
+ if(Math.max((s.x+x-e.x)**2+(s.z+z-e.z)**2,(s.x+ox-e.x)**2+(s.z+oz-e.z)**2)>(limit-.025)**2)return 'range';
+ const level=terrain(s.x+ox,s.z+oz),pad=m.bow?.21:m.captain?.14:.11;
+ if(!m.bow&&Math.abs(level-terrain(e.x,e.z))>.06)return 'height';
+ for(let i=Math.round(s.x+Math.min(ox,x)-pad);i<=Math.round(s.x+Math.max(ox,x)+pad);i++)
+  for(let j=Math.round(s.z+Math.min(oz,z)-pad);j<=Math.round(s.z+Math.max(oz,z)+pad);j++)
+   if(blocked(i,j)||terrain(i,j)!==level)return 'ground';
+ if(!occupationOpen(s,x,z,ox,oz,e,m.profile))return 'ground';
+ // clearPost's banner, landing, side and goal reservations never yield.
+ if(g.banner&&footNear(ox,oz,a.dx,a.dz,g.banner.x,g.banner.z,.15))return 'banner';
+ for(const p of g.members.values()){
+  if(p===m)continue;
+  const gap=(m.captain||p.captain) ? .32:.28;
+  // While bow rangefinding is still advancing another file at the
+  // range edge, preserve its approach as well as its final claim.
+  if(m.bow&&(p.localMoving||p.post)&&dist(s,e)>=visualRange(s)-.25)return 'approach';
+  if(p.landing&&(footNear(ox,oz,a.dx,a.dz,p.landX,p.landZ,gap)||
+     p.sideX!==undefined&&footNear(ox,oz,a.dx,a.dz,p.sideX,p.sideZ,gap))||
+     p.post&&footNear(ox,oz,a.dx,a.dz,p.goalX,p.goalZ,gap))return 'claim';
+ }
+}
+function footPeer(s,a,c,other,p){
+ const x=other.x-s.x+footX(p),z=other.z-s.z+footZ(p);
+ const r=reserveGap(a.m,p,x-a.x,z-a.z)-1e-8;
+ // Relative motion covers every instant, including the original clearPost
+ // peer radius. A displaced member owns the displayed claim, not two posts.
+ const b=other===s&&linkOf(c,p);
+ const dx=a.dx-(b?b.dx:0),dz=a.dz-(b?b.dz:0);
+ if(footNear(a.x,a.z,dx,dz,x,z,r))return other!==s?'unit':'body';
+ if(b||!p.foot?.active)return;
+ // Independent chains need disjoint swept capsules even after a stop.
+ const u=p.foot.tx-s.x-x,v=p.foot.tz-s.z-z;
+ const cross=u*a.dz-v*a.dx;
+ if(cross){
+  const h=((a.x-x)*a.dz-(a.z-z)*a.dx)/cross;
+  const k=((a.x-x)*v-(a.z-z)*u)/cross;
+  if(h>=0&&h<=1&&k>=0&&k<=1)return 'reserved';
+ }
+ if(footNear(a.x,a.z,a.dx,a.dz,x+u,z+v,r)||
+    footNear(x,z,u,v,a.x,a.z,r)||footNear(x,z,u,v,a.x+a.dx,a.z+a.dz,r))return 'reserved';
+}
+function footSpace(s,g,c,cells){
+ const col=Math.floor(s.x/2),row=Math.floor(s.z/2);
+ for(let i=0;i<c.n;i++){
+  const a=c.links[i];
+  let reason=footBoundary(s,g,a);
+  if(reason)return reason;
+  for(const p of g.members.values()){
+   if(p!==a.m&&(reason=footPeer(s,a,c,s,p)))return reason;
+  }
+  for(let j=col-1;j<=col+1;j++)for(let k=row-1;k<=row+1;k++){
+   const bucket=cells.get(j+32*k);
+   if(!bucket)continue;
+   for(const other of bucket){
+    if(other===s)continue;
+    const group=!other.kind&&individualVisuals.get(other.id);
+    if(group){
+     for(const p of group.members.values())if((reason=footPeer(s,a,c,other,p)))return reason;
+    }else if(footNear(a.x,a.z,a.dx,a.dz,other.x-s.x,other.z-s.z,
+       other.kind?(other.kind==='brute'?.42:.30):.65))return other.kind?'enemy':'unit';
+   }
+  }
+ }
+}
+function planFoot(s,g,c,m,e,t,d,cells){
+ c.n=0;
+ putLink(c,m,e,d);
+ const why=propagate(g,c,t)||footSpace(s,g,c,cells);
+ if(why)return why;
+ let duration=0;
+ for(let i=0;i<c.n;i++){
+  const a=c.links[i];
+  duration=Math.max(duration,a.d/a.m.profile.step);
+ }
+ c.time=duration;c.speed=tuning.speed/100;c.fast=false;c.born=t;
+ for(let i=0;i<c.n;i++){
+  const a=c.links[i],f=a.m.foot;
+  f.hadStation=f.placed;f.x=a.x;f.z=a.z;f.tx=s.x+a.x+a.dx;f.tz=s.z+a.z+a.dz;
+  f.enemy=a.e;f.chain=c;f.active=f.placed=true;
+  f.fast=f.returning=false;f.passive=i>0;f.covered=0;
+ }
+ return 'start';
+}
+function footDraw(m,key){
+ const w=footHash(key^9137)/4294967296;
+ return m.bow?(w<.45?0:w<.90?1:2):(w<.35?0:w<.70?1:w<.90?3:2);
+}
+function chooseFoot(s,g,m,f,e,cells,t){
+ const key=footHash(f.key^Math.imul(f.sequence,0x9e3779b1));
+ if(key/4294967296>=tuning.chance/100)return 'miss';
+ const dir=f.direction=footDraw(m,key);
+ const d=f.length=(tuning.min+(tuning.max-tuning.min)*footHash(key^7351)/4294967296)/100;
+ if(f.active||f.ended===t)return 'busy';
+ const angle=Math.atan2(e.x-s.x-footX(m),e.z-s.z-footZ(m))+(dir===0?Math.PI/2:dir===1?-Math.PI/2:dir===2?Math.PI:0);
+ const c=f.plan??={links:[{},{},{}]};
+ c.u=Math.sin(angle);c.v=Math.cos(angle);
+ const grid=cells(),result=planFoot(s,g,c,m,e,t,d,grid);
+ // At most one shorter chord, never a new bearing or a tiny retry.
+ return result!=='start'&&d>=.13?planFoot(s,g,c,m,e,t,d*.55,grid):result;
+}
+function endLinks(c,t,reason){
+ for(let i=0;i<c.n;i++){
+  const a=c.links[i],f=a.m.foot;
+  if(f?.chain!==c)continue;
+  if(f.passive&&f.covered>1e-8)f.until=t+.5;
+  if(!f.covered&&!f.hadStation)f.placed=false;
+  f.ended=t;f.active=f.fast=false;f.chain=null;
+  if(f.move&&!f.stop||reason==='loss')f.returning=f.placed;
+ }
+ c.n=0;
+}
+function walkLinks(s,g,c,t,dt,cells){
+ // Carry all anchors into the current root frame before evaluating a path.
+ let reason,remaining=0;
+ for(let i=0;i<c.n;i++){
+  const a=c.links[i],m=a.m,f=m.foot;
+  if(g.members.get(m.slot)!==m||f?.chain!==c||f.changed){reason='replacement';continue}
+  if(f.fast)c.fast=true;
+  if(f.phase==='plant')reason='plant';
+  else if(f.stop||f.move&&!f.fast||!f.fast&&(m.localMoving||m.anchored))reason='order';
+  else if(!stationTarget(s,a.e,cells,true))reason='loss';
+  a.x=f.x;a.z=f.z;a.dx=f.tx-s.x-a.x;a.dz=f.tz-s.z-a.z;
+  remaining=Math.max(remaining,Math.hypot(a.dx,a.dz)/m.profile.step);
+ }
+ reason=reason||footSpace(s,g,c,cells());
+ if(reason){endLinks(c,t,reason);return}
+ const part=Math.min(1,dt*(c.fast?finishStepSpeed:c.speed)/remaining);
+ // Stage all offsets before committing any. Terrain rejection is atomic.
+ for(let i=0;i<c.n;i++){
+  const a=c.links[i],rate=Math.hypot(a.dx,a.dz)*part/dt;
+  a.step=advanceFormationOffset(s,a,a.x+a.dx,a.z+a.dz,dt,rate,rate);
+  if(!a.step){endLinks(c,t,'ground');return}
+ }
+ for(let i=0;i<c.n;i++){
+  const a=c.links[i],f=a.m.foot;
+  f.x=a.x;f.z=a.z;f.covered+=a.step;f.stride=t;
+ }
+ if(part===1)endLinks(c,t,'finish');
+}
+function combatFootwork(s,g,t,dt,dx,dz,moving,changed,cells){
+ if(!dt||!state.training||state.campaign||net.mode!=='solo'||s.owner!==net.slot||s.retired||!s.alive||
+    !(g.organic||s.type==='archer'&&(bowAlpha(s)||typeof fieldBand==='function'&&fieldBand(s))))return;
+ const order=footOrders.get(s);
+ const chains=g.chains??=[];
+ // Snapshot the current cue, order and posture of every possible participant.
+ for(const m of g.members.values()){
+  if(m.isBackup||m.isBanner||m.support)continue;
+  const b=m.bow,beat=m.captain&&!b?captainBeats.get(s):null;
+  const cue=b?b.shot:beat||m.response;
+  let f=m.foot;
+  if(!f||f.owner!==s||f.type!==s.type){
+   const lives=g.footLives??=[];
+   const life=lives[m.slot]=(lives[m.slot]||0)+1;
+   f=m.foot={owner:s,type:s.type,key:footKey(s,m,life),sequence:0,order,command:s.tacticalOrder};
+  }
+  const command=f.order!==order||f.command!==s.tacticalOrder&&!!s.tacticalOrder||
+   s.retreating&&!f.retreat||f.queued&&!s.orderQueue?.length&&s.route.length;
+  f.queued=!!s.orderQueue?.length;
+  f.stop=f.order!==order&&order?.stop;
+  f.order=order;f.command=s.tacticalOrder;f.retreat=s.retreating;
+  f.changed=changed;f.move=moving||dx||dz||changed||command||s.retreating;
+  f.prepare=b?b.pending||b.emit:beat?!beat.closed&&t-beat.at<.44:!!m.response;
+  f.phase=footPhase(m,t);f.previousSwing=m.gesture.swing;
+  f.pivot=miniatureHistory.get(s.id*8+m.slot)?.pivoting;
+  f.focus=b?(b.pending||b.pull?b.shot?.live:m.guardTarget||b.shot?.live):
+   (f.phase!=='free'?(cue||m.strokeCue)?.target:g.target);
+  if(f.active){
+   f.x-=dx;f.z-=dz;
+   if(command&&!f.stop)f.fast=true;
+  }else if(f.placed){
+   if(changed)f.returning=true;
+   walkCombatAnchor(s,g,m,f,dt,dx,dz,f.prepare,f.move&&!f.stop,cells);
+  }
+  if(f.prepare&&cue!==f.seen){
+   f.seen=cue;f.pending=cue;f.fired=false;f.sequence++;
+  }
+ }
+ for(let i=chains.length-1;i>=0;i--){
+  const c=chains[i];
+  walkLinks(s,g,c,t,dt,cells);
+  if(!c.n)chains.splice(i,1);
+ }
+ // Stable formation member order breaks ties. An accepted reservation is
+ // visible to later requests on this same update, before anyone travels.
+ for(const m of g.members.values()){
+  const f=m.foot,q=f?.pending;
+  if(!q||m.isBackup||m.isBanner||m.support)continue;
+  const b=m.bow,beat=m.captain&&!b?captainBeats.get(s):null;
+  if(q.closed||f.move&&!f.prepare||!b&&!beat&&(m.choice==='order'||m.choice==='invalid')){
+   f.pending=null;continue;
+  }
+  if(b?b.released===q:beat?t-q.at>=.20&&f.prepare:m.responseStart&&m.gesture.swing>0)f.fired=true;
+  if(f.prepare||(b?b.pull:!beat&&m.gesture.swing))continue;
+  f.pending=null;
+  const e=b?q.live:q.target;
+  if(!f.fired||!guardObservable(e))continue;
+  if(f.move||m.localMoving||m.anchored||f.pivot||f.returning||s.route.length||
+     !b&&g.target!==e||b&&!personalRange(s,m,q)||!validResponseTarget(e,cells()))continue;
+  if(chooseFoot(s,g,m,f,e,cells,t)==='start')chains.push(f.chain);
+ }
+}
