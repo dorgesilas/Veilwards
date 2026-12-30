@@ -1,0 +1,212 @@
+TAP version 13
+# Subtest: callback statistics use wall duration and bounded numeric percentiles
+ok 1 - callback statistics use wall duration and bounded numeric percentiles
+  ---
+  duration_ms: 4.572385
+  type: 'test'
+  ...
+# Subtest: the render budget, delta clamp and disabled clock reads are reflected in the HUD
+ok 2 - the render budget, delta clamp and disabled clock reads are reflected in the HUD
+  ---
+  duration_ms: 3.613517
+  type: 'test'
+  ...
+# Subtest: a rounded 60 Hz callback stream uses the 60 Hz budget with bounded render intervals
+ok 3 - a rounded 60 Hz callback stream uses the 60 Hz budget with bounded render intervals
+  ---
+  duration_ms: 5.827447
+  type: 'test'
+  ...
+# Subtest: a rounded 75 Hz callback stream uses the 60 Hz budget with bounded render intervals
+ok 4 - a rounded 75 Hz callback stream uses the 60 Hz budget with bounded render intervals
+  ---
+  duration_ms: 5.203178
+  type: 'test'
+  ...
+# Subtest: a rounded 90 Hz callback stream uses the 60 Hz budget with bounded render intervals
+ok 5 - a rounded 90 Hz callback stream uses the 60 Hz budget with bounded render intervals
+  ---
+  duration_ms: 7.633316
+  type: 'test'
+  ...
+# Subtest: a rounded 120 Hz callback stream uses the 60 Hz budget with bounded render intervals
+ok 6 - a rounded 120 Hz callback stream uses the 60 Hz budget with bounded render intervals
+  ---
+  duration_ms: 9.670252
+  type: 'test'
+  ...
+# Subtest: a rounded 144 Hz callback stream uses the 60 Hz budget with bounded render intervals
+ok 7 - a rounded 144 Hz callback stream uses the 60 Hz budget with bounded render intervals
+  ---
+  duration_ms: 9.885404
+  type: 'test'
+  ...
+# Subtest: a rounded 165 Hz callback stream uses the 60 Hz budget with bounded render intervals
+ok 8 - a rounded 165 Hz callback stream uses the 60 Hz budget with bounded render intervals
+  ---
+  duration_ms: 8.595605
+  type: 'test'
+  ...
+# Subtest: the render deadline tolerates jitter and drops overdue renders after a long gap
+ok 9 - the render deadline tolerates jitter and drops overdue renders after a long gap
+  ---
+  duration_ms: 4.107792
+  type: 'test'
+  ...
+# Subtest: callback supply below 60 Hz limits render cadence without skipping callbacks
+ok 10 - callback supply below 60 Hz limits render cadence without skipping callbacks
+  ---
+  duration_ms: 3.339034
+  type: 'test'
+  ...
+# Subtest: missed callbacks under CPU load never duplicate updates or cause a render backlog
+ok 11 - missed callbacks under CPU load never duplicate updates or cause a render backlog
+  ---
+  duration_ms: 4.899746
+  type: 'test'
+  ...
+# Subtest: enabled frame metrics count game submissions once and compare clamped progression
+ok 12 - enabled frame metrics count game submissions once and compare clamped progression
+  ---
+  duration_ms: 5.181495
+  type: 'test'
+  ...
+# Subtest: pathfinding attributes simulations and each visual preview without nested double counts
+ok 13 - pathfinding attributes simulations and each visual preview without nested double counts
+  ---
+  duration_ms: 3.55214
+  type: 'test'
+  ...
+# Subtest: shadow accounting excludes unused and invisible pooled meshes and restores the renderer hook
+ok 14 - shadow accounting excludes unused and invisible pooled meshes and restores the renderer hook
+  ---
+  duration_ms: 3.006353
+  type: 'test'
+  ...
+# Subtest: snapshot instrumentation leaves payload identity intact and distinguishes skipped sends and sizes
+ok 15 - snapshot instrumentation leaves payload identity intact and distinguishes skipped sends and sizes
+  ---
+  duration_ms: 11.079504
+  type: 'test'
+  ...
+# Subtest: matched plans alternate and Training placement sets fit the real map and range
+ok 16 - matched plans alternate and Training placement sets fit the real map and range
+  ---
+  duration_ms: 2.761517
+  type: 'test'
+  ...
+# Subtest: warm-up, partial stop, explicit metadata and hook cleanup
+ok 17 - warm-up, partial stop, explicit metadata and hook cleanup
+  ---
+  duration_ms: 4.631512
+  type: 'test'
+  ...
+# Subtest: capture ends at the configured wall boundary and returns an immutable case
+ok 18 - capture ends at the configured wall boundary and returns an immutable case
+  ---
+  duration_ms: 2.729578
+  type: 'test'
+  ...
+# Subtest: normal battle windows retain wave-relative timing and exclude shop callbacks
+ok 19 - normal battle windows retain wave-relative timing and exclude shop callbacks
+  ---
+  duration_ms: 1.942977
+  type: 'test'
+  ...
+[Veilwards] Frame failure {
+  phase: 'scene-preparation',
+  classification: 'recoverable-presentation',
+  role: 'solo',
+  attempt: 1,
+  statePhase: 'combat',
+  gameTime: 1,
+  name: 'Error',
+  message: 'fixture renderer failed'
+}
+# Subtest: WebRTC counters include only matched channels and export aggregate bytes
+ok 20 - WebRTC counters include only matched channels and export aggregate bytes
+  ---
+  duration_ms: 10.291099
+  type: 'test'
+  ...
+# Subtest: mesh diagnostics isolate active painted sphere casters and receiver overlays
+ok 21 - mesh diagnostics isolate active painted sphere casters and receiver overlays
+  ---
+  duration_ms: 1.222412
+  type: 'test'
+  ...
+# Subtest: diagnostic modes check one factor, export metadata and restore on completion or interrupted Training
+ok 22 - diagnostic modes check one factor, export metadata and restore on completion or interrupted Training
+  ---
+  duration_ms: 11.030539
+  type: 'test'
+  ...
+# Subtest: selective receivers remove only live painted figure sphere overlays without changing casters
+ok 23 - selective receivers remove only live painted figure sphere overlays without changing casters
+  ---
+  duration_ms: 1.929497
+  type: 'test'
+  ...
+# Subtest: selective diagnostic overrides local full mode and restores it on finish, interruption and render failure
+ok 24 - selective diagnostic overrides local full mode and restores it on finish, interruption and render failure
+  ---
+  duration_ms: 8.661566
+  type: 'test'
+  ...
+# Subtest: OPT-02C local receiver policy defaults selective; benchmark reference is independent; rollback is immediate
+ok 25 - OPT-02C local receiver policy defaults selective; benchmark reference is independent; rollback is immediate
+  ---
+  duration_ms: 1.00352
+  type: 'test'
+  ...
+# Subtest: manual Reference cases allow a fresh room between repetitions and clean up on context loss
+ok 26 - manual Reference cases allow a fresh room between repetitions and clean up on context loss
+  ---
+  duration_ms: 2.545711
+  type: 'test'
+  ...
+# Subtest: Lab matches Fast and Full against either shadow condition and exports the resolved policies
+ok 27 - Lab matches Fast and Full against either shadow condition and exports the resolved policies
+  ---
+  duration_ms: 8.898932
+  type: 'test'
+  ...
+# Subtest: Lab selects silhouette mode independently and keeps the local fallback after capture
+ok 28 - Lab selects silhouette mode independently and keeps the local fallback after capture
+  ---
+  duration_ms: 3.533654
+  type: 'test'
+  ...
+# Subtest: explicit resolution overrides compose once with the legacy diagnostic and restore on failure
+ok 29 - explicit resolution overrides compose once with the legacy diagnostic and restore on failure
+  ---
+  duration_ms: 2.159423
+  type: 'test'
+  ...
+# Subtest: capture, hold and diagnostic cleanup failures leave independent restoration intact
+ok 30 - capture, hold and diagnostic cleanup failures leave independent restoration intact
+  ---
+  duration_ms: 1.923488
+  type: 'test'
+  ...
+# Subtest: a final capture observation failure still closes the capture and terminates the run
+ok 31 - a final capture observation failure still closes the capture and terminates the run
+  ---
+  duration_ms: 2.024404
+  type: 'test'
+  ...
+# Subtest: NAV-01-P01 A/B/C navigation comparison plans stay bounded and restore Config C on completion or stop
+ok 32 - NAV-01-P01 A/B/C navigation comparison plans stay bounded and restore Config C on completion or stop
+  ---
+  duration_ms: 2.461773
+  type: 'test'
+  ...
+1..32
+# tests 32
+# suites 0
+# pass 32
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 188.534417
