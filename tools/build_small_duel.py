@@ -15,7 +15,7 @@ import struct
 from build_dueling import build_dueling, LAB, one_replace, build
 
 ROOT = Path(__file__).resolve().parent.parent
-NAME = 'Veilwards_P-VIS-03-P04-C07-A01_Small_Duel_Solo.html'
+NAME = 'Veilwards_P-VIS-03-P04-C07-A02_Small_Duel_Solo.html'
 
 # Exact EN-VIS-INT-01-P01 (8925945657b25cea68ecfd46a680e502abafbe2c) asset specs & SHA-256 verification.
 ENEMY_VISUAL_SECTIONS = ('body', 'right_leg', 'right_arm', 'left_leg', 'left_arm')
@@ -600,12 +600,19 @@ function stepCoordinated(s,m,group,hero,target,dt,marching,waypoint,speedLimit=m
     )
 
     # 9. Apply local pose overlays (Modes B, C, D & friendly additional impact response) cleanly
-    # in sampleMiniature, captainCurve, poseCaptain, equipCommander, submitMiniature, and equipMiniature.
+    # in sampleMiniature, captainLeg, captainCurve, poseCaptain, equipCommander, submitMiniature, and equipMiniature.
+    # Modes A, C, and E keep exact A01 math when !p.dStrongActive; Modes B and D use coherent hip-pivot
+    # upper-body articulation (feet strictly planted) and peer-safe weapon/guard overlays.
     html = one_replace(
         html,
         ' if(p.preparedMelee&&!m.captain)samplePreparation(s,p,m,t,s.type===\'lancer\');\n return p;',
         ' if(p.preparedMelee&&!m.captain)samplePreparation(s,p,m,t,s.type===\'lancer\');\n'
         ' sampleDuelPoseOverlay(s,m,p,t);\n return p;',
+    )
+    html = one_replace(
+        html,
+        ' hipJoint.set(side*.029+(p.wfBodyX||0),.18+p.rise+(p.wfBodyY||0),p.weight+(p.wfBodyZ||0));',
+        ' hipJoint.set(side*.029+(p.wfBodyX||0)+(p.dBodyShiftX||0),.18+p.rise+(p.wfBodyY||0),p.weight+(p.wfBodyZ||0)+(p.dBodyShiftZ||0));',
     )
     html = one_replace(
         html,
@@ -615,8 +622,16 @@ function stepCoordinated(s,m,group,hero,target,dt,marching,waypoint,speedLimit=m
     )
     html = one_replace(
         html,
+        ' beltFrame.makeRotationX(p.lean);\n'
         ' beltFrame.setPosition(p.wfBodyX||0,p.rise+(p.wfBodyY||0)+.18*(1-Math.cos(p.lean)),p.weight+(p.wfBodyZ||0)-.18*Math.sin(p.lean));',
-        ' beltFrame.setPosition((p.wfBodyX||0)+(p.dBodyShiftX||0),p.rise+(p.wfBodyY||0)+.18*(1-Math.cos(p.lean)),p.weight+(p.wfBodyZ||0)-.18*Math.sin(p.lean));',
+        ' if(p.dBodyRoll||p.dBodyTwist){\n'
+        '  beltFrame.makeRotationFromEuler(duelPivotEuler.set(p.lean,p.dBodyTwist||0,p.dBodyRoll||0,\'YXZ\'));\n'
+        '  const be=beltFrame.elements;\n'
+        '  beltFrame.setPosition((p.wfBodyX||0)+(p.dBodyShiftX||0)-be[4]*.18,p.rise+(p.wfBodyY||0)+.18*(1-be[5]),p.weight+(p.wfBodyZ||0)+(p.dBodyShiftZ||0)-be[6]*.18);\n'
+        ' }else{\n'
+        '  beltFrame.makeRotationX(p.lean);\n'
+        '  beltFrame.setPosition((p.wfBodyX||0)+(p.dBodyShiftX||0),p.rise+(p.wfBodyY||0)+.18*(1-Math.cos(p.lean)),p.weight+(p.wfBodyZ||0)+(p.dBodyShiftZ||0)-.18*Math.sin(p.lean));\n'
+        ' }',
     )
     html = one_replace(
         html,
@@ -626,65 +641,182 @@ function stepCoordinated(s,m,group,hero,target,dt,marching,waypoint,speedLimit=m
   .208+.035*guard+(chop?.095:-.020)*a+(chop?-.032:.009)*e;
  p.handZ=spear?.086+.044*ready-.044*a+.095*e:
   .086+.031*guard-.031*a+.081*e;""",
-        """ p.angle=(spear?.18+ready*(1.48-.18)+(p.dGuardSpearPitch||0):
-  .26+.31*guard+(chop?-.90:.57)*a+(chop?1.28:.93)*e-.34*(p.dRecEnv||0)+(p.dGuardSwordA||0))-p.lean;
+        """ const cRec=p.dStrongActive?0:(p.dRecEnv||0);
+ p.angle=(spear?.18+ready*(1.48-.18)+(p.dGuardSpearPitch||0):
+  .26+.31*guard+(chop?-.90:.57)*a+(chop?1.28:.93)*e-.34*cRec+(p.dGuardSwordA||0))-p.lean;
  p.handY=spear?.184+.054*ready-.011*a+.011*e:
-  .208+.035*guard+(chop?.095:-.020)*a+(chop?-.032:.009)*e-.020*(p.dRecEnv||0)+(p.dGuardSwordY||0);
+  .208+.035*guard+(chop?.095:-.020)*a+(chop?-.032:.009)*e-.020*cRec+(p.dGuardSwordY||0);
  p.handZ=spear?.086+.044*ready-.044*a+.095*e:
-  .086+.031*guard-.031*a+.081*e-.036*(p.dRecEnv||0)+(p.dGuardSwordZ||0);""",
+  .086+.031*guard-.031*a+.081*e-.036*cRec+(p.dGuardSwordZ||0);""",
     )
     html = one_replace(
         html,
-        ' if(spear){\n  firstGrip.addScaledVector(miniAxis,-Math.max(0,(firstGrip.z-.090)*.58));',
-        ' if(spear){\n'
-        '  const dAx=-.055*(p.dRecEnv||0)+(p.dGuardSpearSlide||0);\n'
-        '  if(dAx)firstGrip.addScaledVector(miniAxis,dAx);\n'
-        '  firstGrip.addScaledVector(miniAxis,-Math.max(0,(firstGrip.z-.090)*.58));',
+        """ miniRig.rotation.set(p.angle*p.open-(spear?p.lean*(1-p.open):0),0,0,'YXZ');
+ if(!spear)miniRig.rotateY(-Math.PI/2);
+ miniAxis.copy(miniUp).applyQuaternion(miniRig.quaternion);
+ miniRig.position.copy(firstGrip);miniRig.scale.setScalar(1);miniPut(kit.weapon);
+ if(spear){
+  firstGrip.addScaledVector(miniAxis,-Math.max(0,(firstGrip.z-.090)*.58));
+  secondGrip.copy(firstGrip).addScaledVector(miniAxis,.060);
+  miniElbow.set(-.108,.176+.021*ready,.055+.081*e-.022*a);
+  captainArm(s.type,-1,miniElbow,firstGrip);
+ }else{
+  secondGrip.copy(firstGrip);
+  miniElbow.set(-.096,.211,.050);
+  firstGrip.set(-.114,.209+.038*guard,.092+.034*guard);
+  captainArm(s.type,-1,miniElbow,firstGrip);
+  miniRig.quaternion.identity();miniRig.scale.setScalar(1);miniRig.position.copy(firstGrip);miniPut(bucklers);
+ }""",
+        """ if(p.dStrongActive){
+  if(spear){
+   // When front followers hold p.open narrow (upright spear in front of chest), keep pitch
+   // gently forward-neutral and express guard through outward (-X) cant + axial slide so the
+   // shaft never clips Kael's head/hair or front peers.
+   const safePitch=p.open<.5?clamp(-(p.dStrongSpearPitch||0)*.28,-.04,.16):(p.dStrongSpearPitch||0);
+   const safeRoll=Math.max(0,p.dStrongSpearRoll||0);
+   miniRig.rotation.set(p.angle*p.open-p.lean*(1-p.open)+safePitch,0,safeRoll,'YXZ');
+   miniAxis.copy(miniUp).applyQuaternion(miniRig.quaternion);
+   const sAx=p.dStrongSpearSlide||0;
+   if(sAx)firstGrip.addScaledVector(miniAxis,sAx);
+   miniRig.position.copy(firstGrip);miniRig.scale.setScalar(1);miniPut(kit.weapon);
+   firstGrip.addScaledVector(miniAxis,-Math.max(0,(firstGrip.z-.090)*.58));
+   secondGrip.copy(firstGrip).addScaledVector(miniAxis,.060);
+   miniElbow.set(-.108,.176+.021*ready,.055+.081*e-.022*a);
+   captainArm(s.type,-1,miniElbow,firstGrip);
+  }else{
+   const safeZ=p.open<.85?Math.min(.008,p.dStrongSwordZ||0):(p.dStrongSwordZ||0);
+   const safeA=p.open<.85?Math.min(.10,p.dStrongSwordA||0):(p.dStrongSwordA||0);
+   firstGrip.x+=(p.dStrongSwordX||0);
+   firstGrip.y+=(p.dStrongSwordY||0);
+   firstGrip.z+=safeZ;
+   miniRig.rotation.set(p.angle*p.open+safeA,p.dStrongSwordAz||0,p.dStrongSwordRoll||0,'YXZ');
+   miniRig.rotateY(-Math.PI/2);
+   miniAxis.copy(miniUp).applyQuaternion(miniRig.quaternion);
+   miniRig.position.copy(firstGrip);miniRig.scale.setScalar(1);miniPut(kit.weapon);
+   secondGrip.copy(firstGrip);
+   miniElbow.set(-.096,.211,.050);
+   firstGrip.set(-.114+(p.dBodyShiftX||0)*.4+(p.dStrongBucklerX||0),.209+.038*guard+(p.dStrongBucklerY||0),Math.min(.166,.092+.034*guard+(p.dStrongBucklerZ||0)+.012*(p.dImp||0)));
+   captainArm(s.type,-1,miniElbow,firstGrip);
+   miniRig.quaternion.identity();miniRig.scale.setScalar(1);miniRig.position.copy(firstGrip);miniPut(bucklers);
+  }
+ }else{
+  miniRig.rotation.set(p.angle*p.open-(spear?p.lean*(1-p.open):0),0,0,'YXZ');
+  if(!spear)miniRig.rotateY(-Math.PI/2);
+  miniAxis.copy(miniUp).applyQuaternion(miniRig.quaternion);
+  miniRig.position.copy(firstGrip);miniRig.scale.setScalar(1);miniPut(kit.weapon);
+  if(spear){
+   const dAx=-.055*cRec+(p.dGuardSpearSlide||0);
+   if(dAx)firstGrip.addScaledVector(miniAxis,dAx);
+   firstGrip.addScaledVector(miniAxis,-Math.max(0,(firstGrip.z-.090)*.58));
+   secondGrip.copy(firstGrip).addScaledVector(miniAxis,.060);
+   miniElbow.set(-.108,.176+.021*ready,.055+.081*e-.022*a);
+   captainArm(s.type,-1,miniElbow,firstGrip);
+  }else{
+   secondGrip.copy(firstGrip);
+   miniElbow.set(-.096,.211,.050);
+   firstGrip.set(-.114+(p.dBodyShiftX||0)*.4,.209+.038*guard+.014*cRec+(p.dGuardBucklerY||0),.092+.034*guard-.016*cRec+(p.dGuardBucklerZ||0)+.012*(p.dImp||0));
+   captainArm(s.type,-1,miniElbow,firstGrip);
+   miniRig.quaternion.identity();miniRig.scale.setScalar(1);miniRig.position.copy(firstGrip);miniPut(bucklers);
+  }
+ }""",
     )
-    html = one_replace(
-        html,
-        '  firstGrip.set(-.114,.209+.038*guard,.092+.034*guard);',
-        '  firstGrip.set(-.114+(p.dBodyShiftX||0)*.4,.209+.038*guard+.014*(p.dRecEnv||0)+(p.dGuardBucklerY||0),.092+.034*guard-.016*(p.dRecEnv||0)+(p.dGuardBucklerZ||0)+.012*(p.dImp||0));',
-    )
-    # Follower body settle & shift (boots stay planted; upper body shifts/settles cleanly).
+    # Follower body settle, hip-pivot upper-body articulation (boots stay 100% planted!).
     html = one_replace(
         html,
         """ const wfCs=p.wfBodyX||p.wfBodyZ?Math.cos(p.yaw):1,wfSn=p.wfBodyX||p.wfBodyZ?Math.sin(p.yaw):0;
  const wfShX=size*((p.wfBodyX||0)*wfCs+(p.wfBodyZ||0)*wfSn),wfShZ=size*(-(p.wfBodyX||0)*wfSn+(p.wfBodyZ||0)*wfCs);""",
-        """ const dShX=(p.wfBodyX||0)+(p.dBodyShiftX||0),dShZ=p.wfBodyZ||0;
+        """ const dShX=(p.wfBodyX||0)+(p.dStrongActive?(p.dBodyShiftX||0)*.25:(p.dBodyShiftX||0)),dShZ=(p.wfBodyZ||0)+(p.dStrongActive?(p.dBodyShiftZ||0)*.25:0);
  const wfCs=dShX||dShZ?Math.cos(p.yaw):1,wfSn=dShX||dShZ?Math.sin(p.yaw):0;
  const wfShX=size*(dShX*wfCs+dShZ*wfSn),wfShZ=size*(-dShX*wfSn+dShZ*wfCs);""",
     )
     html = one_replace(
         html,
-        ' miniRoot.elements[13]+=size*(p.bounce+(p.wfBodyY||0));',
-        ' miniRoot.elements[13]+=size*(p.bounce+(p.wfBodyY||0)+(p.dBodyRise||0));',
+        """ miniRoot.elements[12]+=wfShX;
+ miniRoot.elements[13]+=size*(p.bounce+(p.wfBodyY||0));
+ miniRoot.elements[14]+=wfShZ;""",
+        """ if(p.dStrongActive){
+  beltFrame.makeRotationFromEuler(duelPivotEuler.set(p.dBodyLean||0,p.dBodyTwist||0,p.dBodyRoll||0,'YXZ'));
+  const be=beltFrame.elements;
+  const h=.14;
+  beltFrame.setPosition((p.wfBodyX||0)+(p.dBodyShiftX||0)-be[4]*h,p.bounce+(p.wfBodyY||0)+(p.dBodyRise||0)+h*(1-be[5]),(p.wfBodyZ||0)+(p.dBodyShiftZ||0)-be[6]*h);
+  miniRoot.multiply(beltFrame);
+ }else{
+  miniRoot.elements[12]+=wfShX;
+  miniRoot.elements[13]+=size*(p.bounce+(p.wfBodyY||0)+(p.dBodyRise||0));
+  miniRoot.elements[14]+=wfShZ;
+ }""",
     )
-    # Follower sword/spear local recovery & active guard offsets (protectBlade stays right after!).
+    # Follower sword/spear local recovery & active guard offsets (protectBlade stays intact for strikes & forward lanes!).
     html = one_replace(
         html,
         """ if(!spear&&p.preparedMelee){
   swordPose(p,reach);
   protectBlade(s,m,p,p.t-(p.bladeTime??p.t));
   p.bladeTime=p.t;
- }""",
-        """ if(!spear&&p.preparedMelee){
+ }
+ miniRig.rotation.set(miniKey[3],miniKey[4],0,'YXZ');""",
+        """ const cRec=p.dStrongActive?0:(p.dRecEnv||0);
+ if(!spear&&p.preparedMelee){
   swordPose(p,reach);
-  if(p.dRecEnv||p.dGuardSwordX||p.dGuardSwordY||p.dGuardSwordZ||p.dGuardSwordA){
-   miniKey[0]+=-.010*(p.dRecEnv||0)+(p.dGuardSwordX||0);
-   miniKey[1]+=-.018*(p.dRecEnv||0)+(p.dGuardSwordY||0);
-   miniKey[2]+=-.032*(p.dRecEnv||0)+(p.dGuardSwordZ||0);
-   miniKey[3]+=-.30*(p.dRecEnv||0)+(p.dGuardSwordA||0);
+  if(!p.dStrongActive&&(cRec||p.dGuardSwordX||p.dGuardSwordY||p.dGuardSwordZ||p.dGuardSwordA)){
+   miniKey[0]+=-.010*cRec+(p.dGuardSwordX||0);
+   miniKey[1]+=-.018*cRec+(p.dGuardSwordY||0);
+   miniKey[2]+=-.032*cRec+(p.dGuardSwordZ||0);
+   miniKey[3]+=-.30*cRec+(p.dGuardSwordA||0);
   }
   protectBlade(s,m,p,p.t-(p.bladeTime??p.t));
   p.bladeTime=p.t;
  }
- if(spear&&p.dGuardSpearPitch)miniKey[3]+=p.dGuardSpearPitch;""",
+ if(!spear&&p.dStrongActive&&reach<=1e-4){
+  // Apply peer-safe B/D guard overlay at final hierarchy after protectBlade so rear/crowded
+  // followers still visibly draw back, raise, and cant their sword without poking forward peers.
+  const tight=(p.bladeOpen??1)<.85;
+  const sX=p.dStrongSwordX||0,sY=p.dStrongSwordY||0;
+  const sZ=tight?Math.min(.008,p.dStrongSwordZ||0):(p.dStrongSwordZ||0);
+  const sA=tight?Math.min(.12,p.dStrongSwordA||0):(p.dStrongSwordA||0);
+  miniKey[0]+=sX;miniKey[1]+=sY;miniKey[2]+=sZ;
+  miniKey[3]+=sA;miniKey[4]+=(p.dStrongSwordAz||0);
+  miniKey[8]+=sX*.55;miniKey[9]+=sY*.55;miniKey[10]=Math.max(-.022,miniKey[10]+sZ*.50);
+ }
+ if(spear){
+  if(p.dStrongActive&&reach<=1e-4){
+   const safeSP=p.guard<.5?clamp(-(p.dStrongSpearPitch||0)*.25,-.04,.14):(p.dStrongSpearPitch||0);
+   miniKey[3]+=safeSP;
+  }else if(p.dGuardSpearPitch){
+   miniKey[3]+=p.dGuardSpearPitch;
+  }
+ }
+ miniRig.rotation.set(miniKey[3],miniKey[4],p.dStrongActive&&reach<=1e-4?(spear?Math.max(0,p.dStrongSpearRoll||0):(p.dStrongSwordRoll||0)):0,'YXZ');""",
     )
     html = one_replace(
         html,
-        '  firstGrip.addScaledVector(miniAxis,p.preparedMelee?p.slide:.064*stroke);',
-        '  firstGrip.addScaledVector(miniAxis,(p.preparedMelee?p.slide:.064*stroke)-.068*(p.dRecEnv||0)+(p.dGuardSpearSlide||0));',
+        """ if(spear){
+  // Keep both contacts on the same rigid shaft. A blocked rear member
+  // retains C02's compact upright response instead of thrusting through peers.
+  firstGrip.addScaledVector(miniAxis,p.preparedMelee?p.slide:.064*stroke);
+  firstGrip.z+=.025*(1-blend)*reach;
+  secondGrip.copy(firstGrip).addScaledVector(miniAxis,.145);
+ }""",
+        """ if(spear){
+  // Keep both contacts on the same rigid shaft. A blocked rear member
+  // retains C02's compact upright response instead of thrusting through peers.
+  let sSlide=p.dStrongActive&&reach<=1e-4?(p.dStrongSpearSlide||0):-.068*cRec+(p.dGuardSpearSlide||0);
+  const baseSlide=p.preparedMelee?p.slide:.064*stroke;
+  if(p.dStrongActive&&reach<=1e-4&&miniAxis.z>.12){
+   // Keep the rear hand cleanly in front/beside the hip (z >= -0.018) so arms never pull behind the coat.
+   const curZ=firstGrip.z+miniAxis.z*baseSlide;
+   const minAllowed=(-.018-curZ)/miniAxis.z;
+   if(sSlide<minAllowed)sSlide=Math.min(0,minAllowed);
+  }
+  firstGrip.addScaledVector(miniAxis,baseSlide+sSlide);
+  firstGrip.z+=.025*(1-blend)*reach;
+  secondGrip.copy(firstGrip).addScaledVector(miniAxis,.145);
+  if(p.dStrongActive&&reach<=1e-4&&sSlide){
+   const eS=sSlide*.42;
+   miniKey[5]+=miniAxis.x*eS;miniKey[6]+=miniAxis.y*eS;miniKey[7]=Math.max(-.028,miniKey[7]+miniAxis.z*eS);
+   miniKey[8]+=miniAxis.x*eS;miniKey[9]+=miniAxis.y*eS;miniKey[10]=Math.max(-.028,miniKey[10]+miniAxis.z*eS);
+  }
+ }""",
     )
     html = one_replace(
         html,
@@ -693,9 +825,20 @@ function stepCoordinated(s,m,group,hero,target,dt,marching,waypoint,speedLimit=m
     )
     html = one_replace(
         html,
-        ' sleeveSegment(miniElbow,spear?firstGrip:idleEnd,kit.color);',
-        ' const leftTarget=spear?firstGrip:duelLeftHand.set(idleEnd.x+(p.dBodyShiftX||0)*.5,idleEnd.y+.014*(p.dRecEnv||0)+(p.dGuardBucklerY||0)*.8,idleEnd.z+.012*(p.dRecEnv||0)+(p.dGuardBucklerZ||0)*.8+.012*(p.dImp||0));\n'
-        ' sleeveSegment(miniElbow,leftTarget,kit.color);',
+        """ miniElbow.fromArray(miniKey,5);
+ sleeveSegment(leftRoot,miniElbow,kit.color);
+ sleeveSegment(miniElbow,spear?firstGrip:idleEnd,kit.color);""",
+        """ miniElbow.fromArray(miniKey,5);
+ if(!spear&&p.dStrongActive){
+  miniElbow.x+=(p.dStrongLeftArmX||0)*.52;
+  miniElbow.y+=(p.dStrongLeftArmY||0)*.52;
+  miniElbow.z=Math.max(-.015,miniElbow.z+(p.dStrongLeftArmZ||0)*.52);
+ }
+ sleeveSegment(leftRoot,miniElbow,kit.color);
+ const leftTarget=spear?firstGrip:(p.dStrongActive
+  ?duelLeftHand.set(idleEnd.x+(p.dStrongLeftArmX||0),idleEnd.y+(p.dStrongLeftArmY||0),idleEnd.z+(p.dStrongLeftArmZ||0)+.012*(p.dImp||0))
+  :duelLeftHand.set(idleEnd.x+(p.dBodyShiftX||0)*.5,idleEnd.y+.014*cRec+(p.dGuardBucklerY||0)*.8,idleEnd.z+.012*cRec+(p.dGuardBucklerZ||0)*.8+.012*(p.dImp||0)));
+ sleeveSegment(miniElbow,leftTarget,kit.color);""",
     )
 
     # 10. Expose enemyVisual / setEnemyContactShadows / setEnemyVisualMode on __VEILWARDS_DEV__.
@@ -720,8 +863,8 @@ function stepCoordinated(s,m,group,hero,target,dt,marching,waypoint,speedLimit=m
     )
 
     # 12. Update build title and buildId stamp cleanly.
-    html = one_replace(html, 'P04 C06-A01 · Dueling footwork', 'P04 C07-A01 · Small duel comparison')
-    html = one_replace(html, '"buildId":"P-VIS-03-P04-C06-A01"', '"buildId":"P-VIS-03-P04-C07-A01"')
+    html = one_replace(html, 'P04 C06-A01 · Dueling footwork', 'P04 C07-A02 · Planted combat expression')
+    html = one_replace(html, '"buildId":"P-VIS-03-P04-C06-A01"', '"buildId":"P-VIS-03-P04-C07-A02"')
     return html
 
 

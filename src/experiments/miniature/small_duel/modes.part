@@ -5,17 +5,18 @@
 
 const DUEL_MODES=Object.freeze({
  A:'Current',
- B:'Recovery',
+ B:'Strong recovery',
  C:'Recovery + step',
- D:'Active guard',
+ D:'Active guard (strong)',
  E:'Minimal step'
 });
 
-// Shared fixed post-strike recovery durations (0.35-0.55 s) across Modes B and C.
-// Slot 4 is the Warband captain; slots 0-3 are the four melee followers.
-const DUEL_REC_DURATIONS=Object.freeze([.38,.44,.49,.41,.48]);
+// Mode C preserves the exact original C07/A01 post-strike recovery durations (0.38-0.49 s).
+const DUEL_REC_DURATIONS_C=Object.freeze([.38,.44,.49,.41,.48]);
+// Mode B (P04-C07-A02) extends pronounced post-strike recovery to 0.84-0.98 s (staggered per slot).
+const DUEL_REC_DURATIONS_B=Object.freeze([.84,.92,.98,.86,.95]);
 
-// Mode C trial parameters (documented in evidence/P-VIS-03-P04-C07/README.md).
+// Mode C trial parameters (unchanged from C07/A01).
 // Vanguard before clearance: 30% left, 30% right, 25% short backward, 15% hold.
 // Lancers: fewer, shorter steps (18% left, 18% right, 14% short backward, 50% hold).
 const DUEL_C_CONFIG=Object.freeze({
@@ -23,26 +24,32 @@ const DUEL_C_CONFIG=Object.freeze({
  lancer:{pLeft:.18,pRight:.36,pBack:.50,sideMin:.09,sideMax:.12,backMin:.06,backMax:.08,dur:.68,rearScale:.45}
 });
 
-// Mode E minimal lateral step parameters (no B extension, no D guard loop, no chains).
+// Mode E minimal lateral step parameters (unchanged from C07/A01).
 const DUEL_E_CONFIG=Object.freeze({
  vanguard:{pLeft:.35,pRight:.70,min:.08,max:.11,dur:.55},
  lancer:{pLeft:.25,pRight:.50,min:.07,max:.09,dur:.55}
 });
 
-// Mode D compact upper-body guard postures (no fake wind-ups, no yaw steering).
-// Vanguard: [swordX, swordY, swordZ, swordAngle, bucklerY, bucklerZ, bodyRise, bodyLean, bodyShiftX]
+// Mode D (P04-C07-A02) pronounced in-place active guard keys (5 reusable stances per archetype;
+// zero foot translation, zero fake wind-ups, zero yaw retargeting).
+// Vanguard key: [bodyPitch, bodyRoll, bodyTwist, bodyRise, shiftX, shiftZ,
+//                swordX, swordY, swordZ, swordPitch, swordAz, swordRoll,
+//                buckX, buckY, buckZ, leftArmX, leftArmY, leftArmZ]
 const DUEL_D_VANGUARD=Object.freeze([
- [0,0,0,0,0,0,0,0,0],
- [-.008,.012,-.014,-.12,.020,.018,-.009,.028,-.009],
- [.010,.006,.012,.14,-.012,-.010,-.004,-.018,.010],
- [-.005,-.010,-.016,-.06,.016,.022,-.012,.034,.004]
+ [ .02,  .00,  .00, -.005,  .000,  .000,  .000,  .000,  .000,  .00,  .00,  .00,  .000,  .000,  .000,  .000,  .000,  .000],
+ [ .21, -.16,  .23, -.026, -.020, -.012,  .024,  .044, -.046, -.72,  .24, -.18, -.016,  .054,  .038, -.030,  .062,  .056],
+ [-.18,  .18, -.22, -.018,  .022, -.018,  .028, -.036, -.022,  .28,  .32,  .22,  .010, -.024,  .008,  .014, -.018,  .012],
+ [-.13, -.14,  .18,  .004, -.016,  .008, -.010,  .054, -.042, -.88, -.24, -.24, -.012,  .038,  .030, -.024,  .048,  .042],
+ [ .24,  .15, -.18, -.030,  .018,  .012,  .018,  .016, -.034, -.36,  .26,  .16, -.010,  .026,  .044, -.022,  .038,  .052]
 ]);
-// Lancer: [axialSlide, spearPitch, bodyRise, bodyLean, bodyShiftX]
+// Lancer key: [bodyPitch, bodyRoll, bodyTwist, bodyRise, shiftX, shiftZ,
+//              spearSlide, spearPitch, spearRoll]
 const DUEL_D_LANCER=Object.freeze([
- [0,0,0,0,0],
- [-.022,.038,-.009,.026,-.007],
- [.018,-.032,-.003,-.014,.008],
- [-.014,.020,-.011,.032,.003]
+ [ .02,  .00,  .00, -.004,  .000,  .000,  .000,  .00,  .00],
+ [-.20,  .17, -.22, -.022,  .020, -.016, -.072, -.30,  .28],
+ [ .22, -.17,  .21, -.030, -.018,  .012,  .026,  .14,  .04],
+ [-.14, -.16,  .19, -.005, -.018, -.010, -.062, -.34,  .34],
+ [ .16,  .18, -.24, -.024,  .022,  .008, -.045, -.14,  .18]
 ]);
 
 const duelState={
@@ -188,11 +195,11 @@ function sampleEnemyImpact(e,m,t,strike){
  return val;
 }
 
-// -------- Mode B & C: Post-strike Recovery State (Local Pose Age Only) --------
+// -------- Mode B (Strong) & Mode C (Original): Post-strike Recovery State --------
 function ensureDuelRec(m){
  let r=m.duelRec;
  if(!r){
-  r={active:false,age:0,dur:DUEL_REC_DURATIONS[m.slot]||.44,blend:0,
+  r={active:false,age:0,dur:DUEL_REC_DURATIONS_C[m.slot]||.44,blend:0,
      seenBeatId:-1,beatPeaked:false,beatTarget:null,beatStartedAt:-Infinity,
      seenResp:null,respFired:false,respTarget:null,respStartedAt:-Infinity,
      seq:0,justFinished:false,finishTarget:null,finishStartedAt:-Infinity};
@@ -210,8 +217,10 @@ function cancelDuelRec(r,reason,slot){
  r.justFinished=false;
 }
 
-function updateMemberRecovery(s,g,m,f,t,dt){
+function updateMemberRecovery(s,g,m,f,t,dt,mode){
  const r=ensureDuelRec(m);
+ const strong=mode==='B';
+ const durs=strong?DUEL_REC_DURATIONS_B:DUEL_REC_DURATIONS_C;
  r.justFinished=false;
  const beat=m.captain?captainBeats.get(s):null;
  const invalid=!s.alive||s.retired||s.hp<=0||m.finishing||f.move||f.stop||
@@ -238,10 +247,10 @@ function updateMemberRecovery(s,g,m,f,t,dt){
      r.beatPeaked=false;
      if(!invalid&&guardObservable(r.beatTarget)&&g.target===r.beatTarget){
       r.active=true;r.age=Math.min(.04,Math.max(0,age-endAt));
-      r.dur=DUEL_REC_DURATIONS[m.slot]||.48;
+      r.dur=durs[m.slot]||(strong?.92:.48);
       r.blend=1;r.seq++;r.finishTarget=r.beatTarget;r.finishStartedAt=r.beatStartedAt;
       duelMetrics.bRecoveries++;
-      logDuelEvent('recovery_start',{slot:m.slot,captain:true,variant:beat.variant||'thrust',dur:r.dur,seq:r.seq});
+      logDuelEvent('recovery_start',{slot:m.slot,captain:true,variant:beat.variant||'thrust',dur:r.dur,seq:r.seq,strong});
      }
     }
    }
@@ -257,10 +266,10 @@ function updateMemberRecovery(s,g,m,f,t,dt){
   if(!resp&&r.respFired&&m.gesture.swing<=1e-6){
    r.respFired=false;
    if(!invalid&&guardObservable(r.respTarget)&&g.target===r.respTarget){
-    r.active=true;r.age=0;r.dur=DUEL_REC_DURATIONS[m.slot]||.42;
+    r.active=true;r.age=0;r.dur=durs[m.slot]||(strong?.88:.42);
     r.blend=1;r.seq++;r.finishTarget=r.respTarget;r.finishStartedAt=r.respStartedAt;
     duelMetrics.bRecoveries++;
-    logDuelEvent('recovery_start',{slot:m.slot,captain:false,dur:r.dur,seq:r.seq});
+    logDuelEvent('recovery_start',{slot:m.slot,captain:false,dur:r.dur,seq:r.seq,strong});
    }
   }
  }
@@ -272,13 +281,13 @@ function updateMemberRecovery(s,g,m,f,t,dt){
    r.age+=dt;
    if(r.age>=r.dur){
     r.active=false;r.age=r.dur;r.blend=0;r.justFinished=true;
-    logDuelEvent('recovery_end',{slot:m.slot,captain:!!m.captain,dur:r.dur,seq:r.seq});
+    logDuelEvent('recovery_end',{slot:m.slot,captain:!!m.captain,dur:r.dur,seq:r.seq,strong});
    }else{
     r.blend=1;
    }
   }
  }else if(r.blend>0&&dt>0){
-  r.blend*=Math.exp(-14*dt);
+  r.blend*=Math.exp((strong?-26:-14)*dt);
   if(r.blend<1e-4)r.blend=0;
  }
 }
@@ -517,14 +526,15 @@ function walkMinimalLink(s,g,c,t,dt,cells){
  if(nextU>=1)endLinks(c,t,'finish',0);
 }
 
-// -------- Mode D: Active Guard (Independent Phase & Irregular Holds) --------
+// -------- Mode D (Strong): Active Guard (Staggered Phases & Varied Holds) --------
 function ensureDuelGuard(s,m,f){
  let dg=m.duelGuard;
  if(!dg){
   const h=footHash((f?.key||footKey(s,m,1))^0x6c8e9cf5);
-  const startPose=h%4;
-  const hold=.32+.58*((h>>>8)&255)/255;
-  dg={pose:startPose,nextPose:startPose,trans:0,transDur:.36,hold,step:1,blend:0,transitioning:false};
+  // Stagger starting braced stances (keys 1..4) and initial dwell times across slots.
+  const startPose=1+(h%4);
+  const hold=.10+.34*(((h>>>8)&255)/255);
+  dg={pose:startPose,nextPose:startPose,trans:0,transDur:.56,hold,step:1,blend:0,transitioning:false};
   m.duelGuard=dg;
  }
  return dg;
@@ -538,30 +548,32 @@ function updateMemberActiveGuard(s,g,m,f,t,dt){
  const validIdle=s.alive&&!s.retired&&s.hp>0&&g.target&&guardObservable(g.target)&&
   !m.finishing&&!f.move&&!f.stop&&!m.localMoving&&!m.anchored&&!f.pivot&&!s.route.length&&!busy;
  if(validIdle){
-  dg.blend=Math.min(1,dg.blend+dt*5.5);
+  dg.blend=Math.min(1,dg.blend+dt*5.0);
   if(dg.transitioning){
    dg.trans+=dt;
    if(dg.trans>=dg.transDur){
     dg.pose=dg.nextPose;dg.transitioning=false;dg.trans=0;
     const h=footHash((f?.key||1)^Math.imul(dg.step++,0x9e3779b1));
-    // Irregular holds (0.55-1.30 s) per member to avoid metronomic rocking.
-    dg.hold=.55+.75*(h/4294967296);
+    // Varied short-to-medium bracing holds (0.22-0.58 s) so motion feels tense and staggered, not frozen or metronomic.
+    dg.hold=.22+.36*(h/4294967296);
    }
   }else{
    dg.hold-=dt;
    if(dg.hold<=0){
     const h=footHash((f?.key||1)^Math.imul(dg.step++,0x85ebca6b));
-    let next=h%4;
-    if(next===dg.pose)next=(next+1+(h>>>4)%3)%4;
+    // Choose among the 4 distinct non-neutral guard keys (1..4) most of the time, occasionally passing through 0.
+    let next=(h&7)===0?0:1+((h>>>3)%4);
+    if(next===dg.pose)next=1+(dg.pose%4);
     dg.nextPose=next;
-    dg.transDur=.30+.14*(((h>>>8)&255)/255);
+    // Deliberate, weighty in-place transitions (0.46-0.70 s).
+    dg.transDur=.46+.24*(((h>>>8)&255)/255);
     dg.trans=0;dg.transitioning=true;
     duelMetrics.dTransitions++;
     logDuelEvent('d_guard_shift',{slot:m.slot,captain:!!m.captain,from:dg.pose,to:next,dur:dg.transDur});
    }
   }
  }else{
-  dg.blend*=Math.exp(-14*dt);
+  dg.blend*=Math.exp(-22*dt);
   if(dg.blend<1e-4)dg.blend=0;
  }
 }
@@ -626,7 +638,7 @@ function stepSmallDuelFootwork(s,g,t,dt,dx,dz,moving,changed,cells){
   if(f.prepare&&cue!==f.seen){
    f.seen=cue;f.pending=cue;f.fired=false;f.sequence++;
   }
-  if(mode==='B'||mode==='C')updateMemberRecovery(s,g,m,f,t,dt);
+  if(mode==='B'||mode==='C')updateMemberRecovery(s,g,m,f,t,dt,mode);
   else if(m.duelRec){m.duelRec.active=false;m.duelRec.blend=0;m.duelRec.justFinished=false;}
   if(mode==='D')updateMemberActiveGuard(s,g,m,f,t,dt);
   else if(m.duelGuard){m.duelGuard.blend=0;}
@@ -642,7 +654,7 @@ function stepSmallDuelFootwork(s,g,t,dt,dx,dz,moving,changed,cells){
   }
  }
 
- // Mode C: evaluate optional single step after identical B recovery completes.
+ // Mode C: evaluate optional single step after original C07/A01 recovery completes.
  // Prefer exposed slots first when multiple members complete on the same tick.
  if(mode==='C'){
   const ready=[];
@@ -687,6 +699,9 @@ function stepSmallDuelFootwork(s,g,t,dt,dx,dz,moving,changed,cells){
 }
 
 // -------- Pose Samplers (Applied in Captain & Follower Rendering) --------
+// Reusable scratch Euler & helper to keep hot rendering strictly zero-allocation.
+const duelPivotEuler=new THREE.Euler(0,0,0,'YXZ');
+
 // Idempotent on same-time redraws (keyed by t and member identity).
 function sampleDuelPoseOverlay(s,m,p,t){
  if(p.duelPoseTime===t&&p.duelPoseMember===m)return;
@@ -695,17 +710,26 @@ function sampleDuelPoseOverlay(s,m,p,t){
  p.dGuardSwordX=0;p.dGuardSwordY=0;p.dGuardSwordZ=0;p.dGuardSwordA=0;
  p.dGuardBucklerY=0;p.dGuardBucklerZ=0;
  p.dGuardSpearSlide=0;p.dGuardSpearPitch=0;
- p.dBodyRise=0;p.dBodyLean=0;p.dBodyShiftX=0;
+ p.dBodyRise=0;p.dBodyLean=0;p.dBodyShiftX=0;p.dBodyShiftZ=0;
+ p.dBodyRoll=0;p.dBodyTwist=0;
+ p.dStrongActive=false;
+ p.dStrongSwordX=0;p.dStrongSwordY=0;p.dStrongSwordZ=0;p.dStrongSwordA=0;p.dStrongSwordAz=0;p.dStrongSwordRoll=0;
+ p.dStrongBucklerX=0;p.dStrongBucklerY=0;p.dStrongBucklerZ=0;
+ p.dStrongLeftArmX=0;p.dStrongLeftArmY=0;p.dStrongLeftArmZ=0;
+ p.dStrongSpearSlide=0;p.dStrongSpearPitch=0;p.dStrongSpearRoll=0;
  p.dImp=0;p.impLocalX=0;p.impLocalZ=0;
  if(!duelMeleeApplies(s,m))return;
 
  const mode=duelState.mode;
- // Modes B & C: visible post-strike recovery settle (strictly local pose age).
- if((mode==='B'||mode==='C')&&m.duelRec&&(m.duelRec.active||m.duelRec.blend>1e-4)){
+ // Deterministic real-strike priority gate (strictly a function of (s,m,t), never reads post-render p.extend).
+ const beat=m.captain?captainBeats.get(s):null;
+ const inStrike=m.captain?!!(beat&&!beat.closed&&(t-beat.at)<.44):!!(m.response||m.gesture.swing>1e-4);
+
+ // Mode C: keep EXACT original C07/A01 compact recovery parameters and outputs unchanged.
+ if(mode==='C'&&m.duelRec&&(m.duelRec.active||m.duelRec.blend>1e-4)){
   const r=m.duelRec;
   const u=clamp(r.age/Math.max(.01,r.dur),0,1);
   const b=r.blend;
-  // Smooth gather-and-return envelope (peaks around u=0.42, returns cleanly to 0 at u=1).
   const env=Math.sin(Math.PI*Math.pow(u,.82))*b;
   const follow=(1-duelSmooth(u))*b;
   p.dRecEnv=env;
@@ -714,21 +738,88 @@ function sampleDuelPoseOverlay(s,m,p,t){
   p.dBodyLean+=(s.type==='lancer'?.044:.054)*follow;
  }
 
- // Mode D: compact active upper-body guard variation (feet stay planted).
- if(mode==='D'&&m.duelGuard&&m.duelGuard.blend>1e-4){
+ // Mode B (P04-C07-A02): Pronounced step-free post-strike follow-through, draw-back & settle.
+ if(mode==='B'&&!inStrike&&m.duelRec&&(m.duelRec.active||m.duelRec.blend>1e-4)){
+  const r=m.duelRec;
+  const u=clamp(r.age/Math.max(.01,r.dur),0,1);
+  const b=r.blend;
+  // Asymmetric curves: both strictly 0 at u=0 and u=1 (zero snap).
+  // dip: brisk weight follow-through peaking at u=0.20; draw: deliberate weighted recoil peaking at u=0.46 then slow settle.
+  const dip=u<.40?Math.pow(Math.sin(Math.PI*(u/.40)),1.25)*b:0;
+  const draw=(u<.46?duelSmooth(u/.46):1-duelSmooth((u-.46)/.54))*b;
+  if(dip>1e-4||draw>1e-4){
+   p.dStrongActive=true;
+   p.dRecEnv=draw;
+   p.dRecFollow=dip;
+   if(s.type==='vanguard'){
+    p.dBodyLean+=.17*dip-.22*draw;
+    p.dBodyRoll+=-.08*dip+.18*draw;
+    p.dBodyTwist+=-.14*dip+.24*draw;
+    p.dBodyRise+=-.014*dip-.028*draw;
+    p.dBodyShiftX+=-.020*draw;
+    p.dBodyShiftZ+=.014*dip-.022*draw;
+    p.dStrongSwordX+=.026*draw;
+    p.dStrongSwordY+=-.022*dip+.052*draw;
+    p.dStrongSwordZ+=.014*dip-.048*draw;
+    p.dStrongSwordA+=.20*dip-.82*draw;
+    p.dStrongSwordAz+=.30*draw;
+    p.dStrongSwordRoll+=-.22*draw;
+    p.dStrongBucklerX+=-.014*draw;
+    p.dStrongBucklerY+=-.014*dip+.052*draw;
+    p.dStrongBucklerZ+=-.008*dip+.036*draw;
+    p.dStrongLeftArmX+=-.032*draw;
+    p.dStrongLeftArmY+=-.012*dip+.064*draw;
+    p.dStrongLeftArmZ+=.058*draw;
+   }else{
+    p.dBodyLean+=.16*dip-.22*draw;
+    p.dBodyRoll+=.08*dip-.18*draw;
+    p.dBodyTwist+=.12*dip-.24*draw;
+    p.dBodyRise+=-.014*dip-.028*draw;
+    p.dBodyShiftX+=.022*draw;
+    p.dBodyShiftZ+=.012*dip-.020*draw;
+    p.dStrongSpearSlide+=(m.captain?-.075:-.082)*draw;
+    p.dStrongSpearPitch+=.08*dip-.36*draw;
+    p.dStrongSpearRoll+=.30*draw;
+   }
+  }
+ }
+
+ // Mode D (P04-C07-A02): Pronounced step-free active guard bracing throughout engaged quiet intervals.
+ if(mode==='D'&&!inStrike&&m.duelGuard&&m.duelGuard.blend>1e-4){
   const dg=m.duelGuard,b=dg.blend;
   const k=dg.transitioning?duelSmooth(dg.trans/Math.max(.01,dg.transDur)):0;
+  p.dStrongActive=true;
   if(s.type==='vanguard'){
    const a=DUEL_D_VANGUARD[dg.pose],c=DUEL_D_VANGUARD[dg.nextPose];
-   const lerp=j=>(a[j]+(c[j]-a[j])*k)*b;
-   p.dGuardSwordX=lerp(0);p.dGuardSwordY=lerp(1);p.dGuardSwordZ=lerp(2);p.dGuardSwordA=lerp(3);
-   p.dGuardBucklerY=lerp(4);p.dGuardBucklerZ=lerp(5);
-   p.dBodyRise+=lerp(6);p.dBodyLean+=lerp(7);p.dBodyShiftX+=lerp(8);
+   p.dBodyLean+=(a[0]+(c[0]-a[0])*k)*b;
+   p.dBodyRoll+=(a[1]+(c[1]-a[1])*k)*b;
+   p.dBodyTwist+=(a[2]+(c[2]-a[2])*k)*b;
+   p.dBodyRise+=(a[3]+(c[3]-a[3])*k)*b;
+   p.dBodyShiftX+=(a[4]+(c[4]-a[4])*k)*b;
+   p.dBodyShiftZ+=(a[5]+(c[5]-a[5])*k)*b;
+   p.dStrongSwordX=(a[6]+(c[6]-a[6])*k)*b;
+   p.dStrongSwordY=(a[7]+(c[7]-a[7])*k)*b;
+   p.dStrongSwordZ=(a[8]+(c[8]-a[8])*k)*b;
+   p.dStrongSwordA=(a[9]+(c[9]-a[9])*k)*b;
+   p.dStrongSwordAz=(a[10]+(c[10]-a[10])*k)*b;
+   p.dStrongSwordRoll=(a[11]+(c[11]-a[11])*k)*b;
+   p.dStrongBucklerX=(a[12]+(c[12]-a[12])*k)*b;
+   p.dStrongBucklerY=(a[13]+(c[13]-a[13])*k)*b;
+   p.dStrongBucklerZ=(a[14]+(c[14]-a[14])*k)*b;
+   p.dStrongLeftArmX=(a[15]+(c[15]-a[15])*k)*b;
+   p.dStrongLeftArmY=(a[16]+(c[16]-a[16])*k)*b;
+   p.dStrongLeftArmZ=(a[17]+(c[17]-a[17])*k)*b;
   }else{
    const a=DUEL_D_LANCER[dg.pose],c=DUEL_D_LANCER[dg.nextPose];
-   const lerp=j=>(a[j]+(c[j]-a[j])*k)*b;
-   p.dGuardSpearSlide=lerp(0);p.dGuardSpearPitch=lerp(1);
-   p.dBodyRise+=lerp(2);p.dBodyLean+=lerp(3);p.dBodyShiftX+=lerp(4);
+   p.dBodyLean+=(a[0]+(c[0]-a[0])*k)*b;
+   p.dBodyRoll+=(a[1]+(c[1]-a[1])*k)*b;
+   p.dBodyTwist+=(a[2]+(c[2]-a[2])*k)*b;
+   p.dBodyRise+=(a[3]+(c[3]-a[3])*k)*b;
+   p.dBodyShiftX+=(a[4]+(c[4]-a[4])*k)*b;
+   p.dBodyShiftZ+=(a[5]+(c[5]-a[5])*k)*b;
+   p.dStrongSpearSlide=(a[6]+(c[6]-a[6])*k)*b*(m.captain?1:1.25);
+   p.dStrongSpearPitch=(a[7]+(c[7]-a[7])*k)*b;
+   p.dStrongSpearRoll=(a[8]+(c[8]-a[8])*k)*b;
   }
  }
 

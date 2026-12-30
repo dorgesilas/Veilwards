@@ -18,9 +18,11 @@ for (let k = 0; k < 120; k++) {
 // Run 5 matched repetitions of 180 active combat frames (900 frames total per mode).
 const frameCpu = [];
 const enemyCpu = [];
-let sumCalls = 0, sumTris = 0, navReqs = 0, activeSteps = 0, totalFrames = 0;
+let sumCalls = 0, sumTris = 0, navReqs = 0, footSpaceCalls = 0, activeSteps = 0, totalFrames = 0;
 const origFP = findPath;
 findPath = function(...a) { navReqs++; return origFP.apply(this, a); };
+const origFS = footSpace;
+footSpace = function(...a) { footSpaceCalls++; return origFS.apply(this, a); };
 
 if (typeof globalThis.gc === 'function') globalThis.gc();
 const liveBeforeKB = process.memoryUsage().heapUsed / 1024;
@@ -28,7 +30,7 @@ const liveBeforeKB = process.memoryUsage().heapUsed / 1024;
 let midEv = null;
 let allocProxyBytes = 0;
 for (let rep = 0; rep < 5; rep++) {
- window.__SMALL_DUEL__.start({mode: '${mode}', warband: 'vanguard', opponent: 'brute', formation: 'balanced', seed: 1, impactResponse: false, hpVisible: true});
+ window.__SMALL_DUEL__.start({mode: '${mode}', warband: 'vanguard', opponent: 'brute', formation: 'balanced', seed: 1, invincibleAllies: true, invincibleEnemies: true, impactResponse: false, hpVisible: true});
  if (typeof setEnemyVisualMode === 'function') setEnemyVisualMode('${enemyVisualOn ? 'full' : 'original'}');
  // Advance 60 frames (2.0 s) into engaged combat
  for (let k = 0; k < 60; k++) {
@@ -59,6 +61,7 @@ for (let rep = 0; rep < 5; rep++) {
  }
 }
 findPath = origFP;
+footSpace = origFS;
 if (typeof globalThis.gc === 'function') globalThis.gc();
 const liveAfterKB = process.memoryUsage().heapUsed / 1024;
 
@@ -81,7 +84,9 @@ console.log(JSON.stringify({
  liveHeapAfterKB: Number(liveAfterKB.toFixed(1)),
  liveHeapDeltaKB: Number((liveAfterKB - liveBeforeKB).toFixed(1)),
  navRequests: navReqs,
+ footSpaceCalls,
  activeStepFrames: activeSteps,
+ mMetrics: {...window.__SMALL_DUEL__.metrics},
  miraDrops: miraStats.drops,
  bowDrops: miraStats.bowDrops,
  enemyBatches: ev.activeSectionBatches,
@@ -90,13 +95,15 @@ console.log(JSON.stringify({
 }));
 `;
 
+const targetHtml = process.argv[2] || 'dist/Veilwards_P-VIS-03-P04-C07-A02_Small_Duel_Solo.html';
+
 function runOne(mode, enemyVisualOn) {
  const p = `/tmp/p04_c07_perf_${mode}_${enemyVisualOn ? 'full' : 'orig'}.js`;
  fs.writeFileSync(p, script(mode, enemyVisualOn));
  const out = execFileSync('node', [
   '--expose-gc', '--max-semi-space-size=1', '--trace-gc',
   'tests/miniature/small_duel/host.mjs',
-  'dist/Veilwards_P-VIS-03-P04-C07_Small_Duel_Solo.html',
+  targetHtml,
   p,
  ], {encoding: 'utf8', maxBuffer: 16 * 1024 * 1024});
  let allocMB = 0, gcEvents = 0;
@@ -118,7 +125,8 @@ function runOne(mode, enemyVisualOn) {
 }
 
 const results = {
- workload: 'Vanguard Balanced vs Brute (5 reps x 150 active combat frames = 750 frames/mode, warmed 120 frames, Node Three.js host)',
+ targetHtml,
+ workload: 'Vanguard Balanced vs Brute ON/ON (5 reps x 150 active combat frames = 750 frames/mode, warmed 120 frames, Node Three.js host)',
  byMode: {},
  commonOpponentComparison: {},
 };
