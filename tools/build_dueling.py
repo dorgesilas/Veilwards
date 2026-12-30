@@ -110,16 +110,10 @@ def dueling(html):
         html = one_replace(html, ''' beltFrame.makeRotationX(p.lean);
  beltFrame.setPosition(0,p.rise+.18*(1-Math.cos(p.lean)),p.weight-.18*Math.sin(p.lean));''',
                            ''' beltFrame.makeRotationX(p.lean);
- if(p.wfRoll){
-  const cr=Math.cos(p.wfRoll),sr=Math.sin(p.wfRoll),e=beltFrame.elements;
-  const e0=e[0],e1=e[1],e2=e[2],e4=e[4],e5=e[5],e6=e[6];
-  e[0]=e0*cr+e4*sr;e[1]=e1*cr+e5*sr;e[2]=e2*cr+e6*sr;
-  e[4]=-e0*sr+e4*cr;e[5]=-e1*sr+e5*cr;e[6]=-e2*sr+e6*cr;
- }
  beltFrame.setPosition(p.wfBodyX||0,p.rise+(p.wfBodyY||0)+.18*(1-Math.cos(p.lean)),p.weight+(p.wfBodyZ||0)-.18*Math.sin(p.lean));''')
     if "function captainCurve(" in html:
         html = one_replace(html, 'const stance=plant?1-p.gait:0;',
-                       'const stance=plant?1-p.gait*(p.fighting?.2:1):0;')
+                       'const stance=plant?(p.wfBlend?.995:1-p.gait*(p.fighting?.2:1)):0;')
 
     if 'reviewControls();' in html:
         html = one_replace(html, 'reviewControls();', 'reviewControls();\n'+(folder/'controls.part').read_text())

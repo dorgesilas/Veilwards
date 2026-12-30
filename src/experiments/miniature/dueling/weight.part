@@ -25,20 +25,19 @@ function sampleWeightTransfer(s,i,m,p,gx,gz,t,dt){
    const s1=wfSmooth(u/u1);
    fLead=s1;fBody=.34*s1;fTrail=0;
    leadLift=liftPeak*Math.sin(Math.PI*(u/u1));trailLift=0;
-   dip=-dipPeak*.45*s1;roll=-lead*.045*amp*s1;
+   dip=-dipPeak*.45*s1;
    p.wfPhase='lead';
   }else if(u<=u2){
    const s2=wfSmooth((u-u1)/(u2-u1));
    fLead=1;fBody=.34+.36*s2;fTrail=0;
    leadLift=0;trailLift=0;
    dip=-dipPeak*(.45+.55*Math.sin(Math.PI*((u-u1)/(u2-u1))));
-   roll=lead*.055*amp*(2*s2-1);
    p.wfPhase='shift';
   }else{
    const s3=wfSmooth((u-u2)/(1-u2));
    fLead=1;fBody=.70+.30*s3;fTrail=s3;
    leadLift=0;trailLift=liftPeak*.85*Math.sin(Math.PI*((u-u2)/(1-u2)));
-   dip=-dipPeak*.45*(1-s3);roll=lead*.055*amp*(1-s3);
+   dip=-dipPeak*.45*(1-s3);
    p.wfPhase='gather';
   }
   const bodyX=(fBody-u)*stepLx,bodyZ=(fBody-u)*stepLz;
@@ -61,14 +60,14 @@ function sampleWeightTransfer(s,i,m,p,gx,gz,t,dt){
    p.wfLX=leadX;p.wfLZ=leadZ;p.wfLLift=leadLift;
    p.wfRX=trailX;p.wfRZ=trailZ;p.wfRLift=trailLift;
   }
-  p.wfBodyX=bodyX;p.wfBodyZ=bodyZ;p.wfBodyY=dip;p.wfRoll=roll;
+  p.wfBodyX=bodyX;p.wfBodyZ=bodyZ;p.wfBodyY=dip;p.wfRoll=0;
   // Conform grounded boots gently to local terrain height variation on slopes.
   const baseG=terrain(gx,gz);
   const bxL=-.031+p.wfLX,bzL=.008+p.wfLZ;
   const bxR=.031+p.wfRX,bzR=.008+p.wfRZ;
   p.wfLY=clamp(terrain(gx+size*(bxL*cs+bzL*sn),gz+size*(-bxL*sn+bzL*cs))-baseG,-.04,.04)/size;
   p.wfRY=clamp(terrain(gx+size*(bxR*cs+bzR*sn),gz+size*(-bxR*sn+bzR*cs))-baseG,-.04,.04)/size;
-  p.wfActive=true;p.wfLead=lead;
+  p.wfActive=true;p.wfBlend=true;p.wfLead=lead;
   // Suppress walking oscillation and whole-body bounce while weight-transfer owns the feet.
   p.gait=0;p.stride=0;p.side=0;p.leftLift=0;p.rightLift=0;p.bounce=0;p.fighting=true;
  }else{
@@ -78,15 +77,14 @@ function sampleWeightTransfer(s,i,m,p,gx,gz,t,dt){
   if(cleanFinish){
    p.wfBodyX=p.wfBodyZ=p.wfBodyY=p.wfRoll=0;
    p.wfLX=p.wfLZ=p.wfRX=p.wfRZ=p.wfLLift=p.wfRLift=p.wfLY=p.wfRY=0;
-  }else if(dt&&(p.wfBodyX||p.wfBodyZ||p.wfBodyY||p.wfRoll||p.wfLX||p.wfLZ||p.wfRX||p.wfRZ||p.wfLLift||p.wfRLift||p.wfLY||p.wfRY)){
+  }else if(dt&&(p.wfBodyX||p.wfBodyZ||p.wfBodyY||p.wfLX||p.wfLZ||p.wfRX||p.wfRZ||p.wfLLift||p.wfRLift||p.wfLY||p.wfRY)){
    const k=Math.exp(-16*dt),kL=Math.exp(-28*dt);
-   p.wfBodyX*=k;p.wfBodyZ*=k;p.wfBodyY*=k;p.wfRoll*=k;
+   p.wfBodyX*=k;p.wfBodyZ*=k;p.wfBodyY*=k;p.wfRoll=0;
    p.wfLX*=k;p.wfLZ*=k;p.wfRX*=k;p.wfRZ*=k;
    p.wfLLift*=kL;p.wfRLift*=kL;p.wfLY*=k;p.wfRY*=k;
    if(Math.abs(p.wfBodyX)<1e-5)p.wfBodyX=0;
    if(Math.abs(p.wfBodyZ)<1e-5)p.wfBodyZ=0;
    if(Math.abs(p.wfBodyY)<1e-5)p.wfBodyY=0;
-   if(Math.abs(p.wfRoll)<1e-5)p.wfRoll=0;
    if(Math.abs(p.wfLX)<1e-5)p.wfLX=0;
    if(Math.abs(p.wfLZ)<1e-5)p.wfLZ=0;
    if(Math.abs(p.wfRX)<1e-5)p.wfRX=0;
@@ -96,5 +94,6 @@ function sampleWeightTransfer(s,i,m,p,gx,gz,t,dt){
    if(Math.abs(p.wfLY)<1e-5)p.wfLY=0;
    if(Math.abs(p.wfRY)<1e-5)p.wfRY=0;
   }
+  p.wfBlend=!!(p.wfBodyX||p.wfBodyZ||p.wfBodyY||p.wfLX||p.wfLZ||p.wfRX||p.wfRZ||p.wfLLift||p.wfRLift||p.wfLY||p.wfRY);
  }
 }
