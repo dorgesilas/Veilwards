@@ -19,7 +19,7 @@ function footPhase(m,t){
 function passiveReason(m,t){
  const f=m.foot;
  if(!f||m.isBackup||m.isBanner||m.support||m.anchored||m.localMoving||
-    m.post||m.landing||f.returning||!f.focus||f.move||f.pivot)return 'fixed';
+    m.finishing||m.post||m.landing||f.returning||!f.focus||f.move||f.pivot)return 'fixed';
  if(f.active||f.ended===t)return 'busy';
  if(f.phase==='plant')return 'attack';
  if(t+1e-9<f.until)return 'cooldown';
@@ -203,7 +203,7 @@ function walkLinks(s,g,c,t,dt,cells){
   const a=c.links[i],m=a.m,f=m.foot;
   if(g.members.get(m.slot)!==m||f?.chain!==c||f.changed){reason='replacement';continue}
   if(f.fast)c.fast=true;
-  if(f.phase==='plant')reason='plant';
+  if(m.finishing||f.phase==='plant')reason='plant';
   else if(f.stop||f.move&&!f.fast||!f.fast&&(m.localMoving||m.anchored))reason='order';
   else if(!stationTarget(s,a.e,cells,true))reason='loss';
   a.x=f.x;a.z=f.z;a.dx=f.tx-s.x-a.x;a.dz=f.tz-s.z-a.z;
@@ -254,6 +254,10 @@ function combatFootwork(s,g,t,dt,dx,dz,moving,changed,cells){
   if(f.active){
    f.x-=dx;f.z-=dz;
    if(command&&!f.stop)f.fast=true;
+  }else if(f.placed&&m.finishing){
+   // The original controller keeps the last committed stance fixed in
+   // world space while the squad departs. Regroup only after it releases.
+   f.x-=dx;f.z-=dz;f.returning=true;
   }else if(f.placed){
    if(changed)f.returning=true;
    walkCombatAnchor(s,g,m,f,dt,dx,dz,f.prepare,f.move&&!f.stop,cells);
@@ -281,7 +285,7 @@ function combatFootwork(s,g,t,dt,dx,dz,moving,changed,cells){
   f.pending=null;
   const e=b?q.live:q.target;
   if(!f.fired||!guardObservable(e))continue;
-  if(f.move||m.localMoving||m.anchored||f.pivot||f.returning||s.route.length||
+  if(m.finishing||f.move||m.localMoving||m.anchored||f.pivot||f.returning||s.route.length||
      !b&&g.target!==e||b&&!personalRange(s,m,q)||!validResponseTarget(e,cells()))continue;
   if(chooseFoot(s,g,m,f,e,cells,t)==='start')chains.push(f.chain);
  }
