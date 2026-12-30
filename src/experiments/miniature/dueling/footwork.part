@@ -80,8 +80,8 @@ function putArcLink(s,c,m,e,px,pz,R,theta0,dTheta,arcLen){
  const a=ensureLinkPts(c.links[c.n++]);
  a.m=m;a.e=e;a.arc=true;
  a.px=px;a.pz=pz;a.R=R;a.theta0=theta0;a.dTheta=dTheta;a.d=arcLen;
- a.x=px+R*Math.sin(theta0)-s.x;
- a.z=pz+R*Math.cos(theta0)-s.z;
+ a.startWx=px+R*Math.sin(theta0);a.startWz=pz+R*Math.cos(theta0);
+ a.x=a.startWx-s.x;a.z=a.startWz-s.z;
  const ex=px+R*Math.sin(theta0+dTheta)-s.x;
  const ez=pz+R*Math.cos(theta0+dTheta)-s.z;
  a.dx=ex-a.x;a.dz=ez-a.z;
@@ -207,8 +207,11 @@ function footBoundary(s,g,a){
 const peerPtA={x:0,z:0},peerPtB={x:0,z:0};
 function footPeer(s,a,c,other,p){
  const px=other.x-s.x+footX(p),pz=other.z-s.z+footZ(p);
- const r0=reserveGap(a.m,p,px-a.wx[0],pz-a.wz[0])-1e-8;
  const b=other===s&&linkOf(c,p);
+ const curDist=Math.hypot(px-a.wx[0],pz-a.wz[0]);
+ const origDist=b?Math.hypot(b.startWx-a.startWx,b.startWz-a.startWz):
+  Math.hypot(other.x+footX(p)-a.startWx,other.z+footZ(p)-a.startWz);
+ const r0=reserveGap(a.m,p,Math.min(curDist,origDist),0)-1e-8;
  const pad=(a.arcPad||0)+(b?b.arcPad||0:0);
  // Simultaneous relative motion across every curved/linear sub-segment.
  // Sagitta pad vanishes at exact arc vertices (q=0, q=1) so valid moves away
@@ -307,6 +310,7 @@ function planFoot(s,g,c,m,e,t,d,sign,stepTime,isDouble,pauseDur,cells){
   f.hadStation=f.placed;
   if(!f.hasBase){f.baseX=a.x;f.baseZ=a.z;f.hasBase=true;}
   f.x=a.x;f.z=a.z;f.tx=s.x+a.wx[footArcSteps];f.tz=s.z+a.wz[footArcSteps];
+  f.wfStartWx=s.x+a.wx[0];f.wfStartWz=s.z+a.wz[0];f.wfEndWx=f.tx;f.wfEndWz=f.tz;f.wfDist=a.d;
   f.enemy=a.e;f.chain=c;f.active=f.placed=true;
   f.stage='out';f.paused=false;f.hasRet=false;
   f.fast=f.returning=false;f.passive=i>0;f.covered=0;
@@ -338,6 +342,7 @@ function planReturn(s,g,m,f,t,cells){
  const a=c.links[0];
  f.hadStation=true;
  f.x=a.x;f.z=a.z;f.tx=s.x+a.wx[footArcSteps];f.tz=s.z+a.wz[footArcSteps];
+ f.wfStartWx=s.x+a.wx[0];f.wfStartWz=s.z+a.wz[0];f.wfEndWx=f.tx;f.wfEndWz=f.tz;f.wfDist=arcLen;
  f.enemy=ret.enemy;f.chain=c;f.active=f.placed=true;
  f.stage='return';f.paused=false;f.hasRet=false;
  f.fast=f.returning=false;f.passive=false;f.covered=0;

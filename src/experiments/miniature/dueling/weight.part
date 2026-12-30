@@ -1,0 +1,100 @@
+// CF-34 Trial B: Progress-driven lateral lead-foot step, double-support weight
+// transfer, and trailing-foot gather for ordinary infantry and captains.
+// Uses only existing miniBoots, captainLegs, beltFrame and miniRoot matrices.
+function wfSmooth(x){return x*x*(3-2*x);}
+function sampleWeightTransfer(s,i,m,p,gx,gz,t,dt){
+ if(p.wfTime===t&&p.wfMember===m)return;
+ p.wfTime=t;p.wfMember=m;
+ const size=m.support||(typeof fieldBand==='function'&&fieldBand(s))?(i===4?captainPercent:followerPercent)/100:1;
+ const f=m.foot;
+ const active=!!(f&&f.active&&!f.fast&&f.wfDist>1e-6);
+ if(active){
+  const u=clamp(f.stepProg||0,0,1);
+  const cs=Math.cos(p.yaw),sn=Math.sin(p.yaw);
+  const cdx=f.wfEndWx-f.wfStartWx,cdz=f.wfEndWz-f.wfStartWz;
+  const stepLx=(cdx*cs-cdz*sn)/size;
+  const stepLz=(cdx*sn+cdz*cs)/size;
+  const lead=Math.abs(stepLx)>=1e-4?(stepLx>=0?1:-1):(stepLz>=0?1:-1);
+  const amp=clamp(f.wfDist/.12,.22,1);
+  const isCap=!!(i===4&&m.captain&&typeof articulated!=='undefined'&&articulated);
+  const liftPeak=(isCap?.022:.020)*amp;
+  const dipPeak=(m.bow?.005:isCap?.014:.008)*amp;
+  const u1=.36,u2=.68;
+  let fLead,fBody,fTrail,leadLift,trailLift,dip,roll;
+  if(u<=u1){
+   const s1=wfSmooth(u/u1);
+   fLead=s1;fBody=.34*s1;fTrail=0;
+   leadLift=liftPeak*Math.sin(Math.PI*(u/u1));trailLift=0;
+   dip=-dipPeak*.45*s1;roll=-lead*.045*amp*s1;
+   p.wfPhase='lead';
+  }else if(u<=u2){
+   const s2=wfSmooth((u-u1)/(u2-u1));
+   fLead=1;fBody=.34+.36*s2;fTrail=0;
+   leadLift=0;trailLift=0;
+   dip=-dipPeak*(.45+.55*Math.sin(Math.PI*((u-u1)/(u2-u1))));
+   roll=lead*.055*amp*(2*s2-1);
+   p.wfPhase='shift';
+  }else{
+   const s3=wfSmooth((u-u2)/(1-u2));
+   fLead=1;fBody=.70+.30*s3;fTrail=s3;
+   leadLift=0;trailLift=liftPeak*.85*Math.sin(Math.PI*((u-u2)/(1-u2)));
+   dip=-dipPeak*.45*(1-s3);roll=lead*.055*amp*(1-s3);
+   p.wfPhase='gather';
+  }
+  const bodyX=(fBody-u)*stepLx,bodyZ=(fBody-u)*stepLz;
+  let leadRelX=(fLead-fBody)*stepLx,leadRelZ=(fLead-fBody)*stepLz;
+  let trailRelX=(fTrail-fBody)*stepLx,trailRelZ=(fTrail-fBody)*stepLz;
+  // Bound boot-to-body spread to the physical rig envelope:
+  // captains use 2-link hip-knee-ankle reach (0.082 local); followers lack
+  // thigh/shin cylinders so boots stay anchored beneath the 0.074 coat hem.
+  const maxRel=isCap?.082:.062;
+  const lMag=Math.hypot(leadRelX,leadRelZ);
+  if(lMag>maxRel){const sc=maxRel/lMag;leadRelX*=sc;leadRelZ*=sc;}
+  const tMag=Math.hypot(trailRelX,trailRelZ);
+  if(tMag>maxRel){const sc=maxRel/tMag;trailRelX*=sc;trailRelZ*=sc;}
+  const leadX=bodyX+leadRelX,leadZ=bodyZ+leadRelZ;
+  const trailX=bodyX+trailRelX,trailZ=bodyZ+trailRelZ;
+  if(lead>0){
+   p.wfRX=leadX;p.wfRZ=leadZ;p.wfRLift=leadLift;
+   p.wfLX=trailX;p.wfLZ=trailZ;p.wfLLift=trailLift;
+  }else{
+   p.wfLX=leadX;p.wfLZ=leadZ;p.wfLLift=leadLift;
+   p.wfRX=trailX;p.wfRZ=trailZ;p.wfRLift=trailLift;
+  }
+  p.wfBodyX=bodyX;p.wfBodyZ=bodyZ;p.wfBodyY=dip;p.wfRoll=roll;
+  // Conform grounded boots gently to local terrain height variation on slopes.
+  const baseG=terrain(gx,gz);
+  const bxL=-.031+p.wfLX,bzL=.008+p.wfLZ;
+  const bxR=.031+p.wfRX,bzR=.008+p.wfRZ;
+  p.wfLY=clamp(terrain(gx+size*(bxL*cs+bzL*sn),gz+size*(-bxL*sn+bzL*cs))-baseG,-.04,.04)/size;
+  p.wfRY=clamp(terrain(gx+size*(bxR*cs+bzR*sn),gz+size*(-bxR*sn+bzR*cs))-baseG,-.04,.04)/size;
+  p.wfActive=true;p.wfLead=lead;
+  // Suppress walking oscillation and whole-body bounce while weight-transfer owns the feet.
+  p.gait=0;p.stride=0;p.side=0;p.leftLift=0;p.rightLift=0;p.bounce=0;p.fighting=true;
+ }else{
+  p.wfActive=false;p.wfLead=0;
+  p.wfPhase=f?.paused?'pause':null;
+  const cleanFinish=!!(f&&f.stride===t&&f.stepProg>=1);
+  if(cleanFinish){
+   p.wfBodyX=p.wfBodyZ=p.wfBodyY=p.wfRoll=0;
+   p.wfLX=p.wfLZ=p.wfRX=p.wfRZ=p.wfLLift=p.wfRLift=p.wfLY=p.wfRY=0;
+  }else if(dt&&(p.wfBodyX||p.wfBodyZ||p.wfBodyY||p.wfRoll||p.wfLX||p.wfLZ||p.wfRX||p.wfRZ||p.wfLLift||p.wfRLift||p.wfLY||p.wfRY)){
+   const k=Math.exp(-16*dt),kL=Math.exp(-28*dt);
+   p.wfBodyX*=k;p.wfBodyZ*=k;p.wfBodyY*=k;p.wfRoll*=k;
+   p.wfLX*=k;p.wfLZ*=k;p.wfRX*=k;p.wfRZ*=k;
+   p.wfLLift*=kL;p.wfRLift*=kL;p.wfLY*=k;p.wfRY*=k;
+   if(Math.abs(p.wfBodyX)<1e-5)p.wfBodyX=0;
+   if(Math.abs(p.wfBodyZ)<1e-5)p.wfBodyZ=0;
+   if(Math.abs(p.wfBodyY)<1e-5)p.wfBodyY=0;
+   if(Math.abs(p.wfRoll)<1e-5)p.wfRoll=0;
+   if(Math.abs(p.wfLX)<1e-5)p.wfLX=0;
+   if(Math.abs(p.wfLZ)<1e-5)p.wfLZ=0;
+   if(Math.abs(p.wfRX)<1e-5)p.wfRX=0;
+   if(Math.abs(p.wfRZ)<1e-5)p.wfRZ=0;
+   if(Math.abs(p.wfLLift)<1e-5)p.wfLLift=0;
+   if(Math.abs(p.wfRLift)<1e-5)p.wfRLift=0;
+   if(Math.abs(p.wfLY)<1e-5)p.wfLY=0;
+   if(Math.abs(p.wfRY)<1e-5)p.wfRY=0;
+  }
+ }
+}
