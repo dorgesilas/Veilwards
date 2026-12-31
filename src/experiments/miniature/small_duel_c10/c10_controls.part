@@ -1,0 +1,1393 @@
+// P-VIS-03 / P04-C10: Small Duel — Combat Recovery, Transitional Guard, Compact Sidestep & Facing Response.
+// Three mutually exclusive comparison modes sharing C09's Spread ON, physical enemy flinch OFF,
+// single aggregate main contact cue ON, visible-footprint distributed strike aim ON, and planted footwork bypass:
+//   A — C09 baseline:        C09 Mode B planted ready stance (no hop/sidestep), unchanged
+//   B — Recovery guard:      C09 planted bypass + Lancer scaled shaft fix + transitional combat stance
+//                            + weapon recovery/standby + smoothed visual facing; no sidestep
+//   C — Recovery + sidestep: Identical to B + compact optional post-attack follower sidestep (default)
+// Strictly viewer-local: zero gameplay RNG, zero damage/AI/reach/hitbox/authority changes.
+
+const C10_MODES=Object.freeze({
+ A:{short:'A · C09 baseline',desc:'C09 Mode B planted ready stance (static crouch, unsmoothed facing, no sidestep)'},
+ B:{short:'B · Recovery guard',desc:'Planted bypass · transitional guard · weapon recovery & standby · smooth facing · Lancer shaft fix'},
+ C:{short:'C · Recovery + sidestep',desc:'Recovery guard + compact low-lift follower sidestep (50% default, captains planted)'}
+});
+const C09_MODES=C10_MODES;
+
+// C10 compact sidestep parameters (Section 7):
+// Replaces C09's high 0.085-tile bunny-hop with a crisp, grounded lateral weight-shift/mini-hop:
+//   lift: 0.024 tiles (~72% lower than C09's 0.085t — tiny vertical accent, never a jump)
+//   dist: 0.16–0.20 tiles horizontal, dur: 0.32s (~slightly slower/weightier than C09's 0.30s)
+//   stable tether <= 0.25 tiles from unhopped local occupation station, zero cumulative drift.
+const C10_STEP_CONFIG=Object.freeze({
+ distMin:.16,
+ distMax:.20,
+ lift:.024,
+ dur:.32,
+ prepFrac:.12,
+ landFrac:.16,
+ tetherMax:.25,
+ catchUpDur:.85,
+ maxDelay:.08
+});
+const C09_HOP_CONFIG=C10_STEP_CONFIG;
+
+// Viewer-local soft body separation padding preserved from C09 Mode B/C (~23% softer than legacy 0.28 / 0.32 / 0.25).
+const C09_BODY_GAP_BASE=.28;
+const C09_BODY_GAP_SOFT=.215;
+const C09_CAP_GAP_BASE=.32;
+const C09_CAP_GAP_SOFT=.245;
+const C09_CLAIM_GAP_BASE=.25;
+const C09_CLAIM_GAP_SOFT=.195;
+
+const duelState={
+ active:true,
+ mode:'C',
+ hopChance:50, // 0..100 (default 50% for Mode C sidestep; inert in A/B)
+ warband:'vanguard',
+ opponent:'wisp',
+ formation:'shield',
+ seed:1,
+ mirrored:false,
+ invincibleAllies:true,
+ invincibleEnemies:true,
+ hpVisible:true,
+ manualModified:false,
+ closeInspect:false
+};
+
+let duelEventSink=null;
+const duelMetrics={
+ spreadAssigned:0,spreadOmittedWindow:0,spreadCancelledStale:0,spreadCancelledOrder:0,
+ contactCuesOpened:0,contactMainFired:0,contactFollowObserved:0,contactFallbackFired:0,
+ contactDropped:0,contactSuppressedEarlyEffect:0,contactSuppressedEarlyStrike:0,
+ contactDuplicatePrevented:0,
+ footworkBypassTicks:0,
+ bypassedProtectBlade:0,bypassedSettleShaft:0,bypassedCaptainLane:0,
+ hopRolls:0,hopSkippedChance:0,hopCandidates:0,hopAccepted:0,hopBlocked:0,
+ hopDirLeft:0,hopDirRight:0,hopDirBack:0,
+ hopMaxTetherOffset:0,hopMaxDisp:0,hopCatchUps:0,
+ frontStrikes:0,rearStrikes:0,
+ impactAllyEvents:0,impactEnemyEvents:0,
+ impactAllyProtectedEvents:0,impactEnemyProtectedEvents:0,
+ // C10 specific recovery, facing, and Lancer shaft diagnostics
+ recoveryStarted:0,recoveryStandbyEntered:0,recoverySkippedShort:0,
+ recoveryCaptainStarted:0,
+ recoveryVar0:0,recoveryVar1:0,recoveryVar2:0,
+ facingSmoothUpdates:0,facingTargetSwitches:0,facingStrikeLocks:0,
+ lancerScaledChecks:0,lancerScaledPassed:0
+};
+
+function resetDuelMetrics(){
+ for(const k in duelMetrics)duelMetrics[k]=0;
+}
+
+function logDuelEvent(type,data){
+ if(typeof duelEventSink==='function')duelEventSink(type,state?.time??0,data);
+}
+
+function duelMeleeSquad(s){
+ return !!(duelState.active&&s&&s.archetype==='hero'&&(s.type==='vanguard'||s.type==='lancer'));
+}
+
+function duelMeleeMember(s,m){
+ if(!duelMeleeSquad(s)||!m)return false;
+ if(m.bow||m.support||m.isBackup||m.isBanner)return false;
+ return true;
+}
+
+// In C10, Mode A IS C09 Mode B (planted bypass + soft spacing, no hop),
+// so ALL THREE modes A/B/C stay on C09's zero-cost planted bypass!
+function c09IsBC(s){
+ return !!(duelState.active&&(duelState.mode==='A'||duelState.mode==='B'||duelState.mode==='C')&&duelMeleeSquad(s));
+}
+
+// Modes B & C enable C10's Lancer scaled shaft fix, transitional guard, recovery/standby, and smoothed visual facing.
+function c10IsBC(s){
+ return !!(duelState.active&&(duelState.mode==='B'||duelState.mode==='C')&&duelMeleeSquad(s));
+}
+
+// Mode C enables the compact post-attack follower sidestep.
+function c10IsC(s){
+ return !!(duelState.active&&duelState.mode==='C'&&duelMeleeSquad(s));
+}
+function c09IsC(s){return c10IsC(s);}
+
+function c09SoftBodyGap(s,isCap=false){
+ if(c09IsBC(s))return isCap?C09_CAP_GAP_SOFT:C09_BODY_GAP_SOFT;
+ return isCap?C09_CAP_GAP_BASE:C09_BODY_GAP_BASE;
+}
+
+function c09SoftClaimGap(s){
+ return c09IsBC(s)?C09_CLAIM_GAP_SOFT:C09_CLAIM_GAP_BASE;
+}
+
+function duelSmooth(x){
+ const v=clamp(x,0,1);
+ return v*v*(3-2*v);
+}
+
+// -------- Section 4: Proven Lancer Scaled Shaft-Lane Correction (Modes B & C Only) --------
+// Root cause proven by matched Vanguard vs Lancer diagnostics:
+// cueMemberReason & organicShaftClear tested unscaled 100% spear geometry (-0.105 grip, -0.168 butt, +0.54 tip)
+// with an unscaled 0.19 lane radius (including behind the hand) even though followers render at followerPercent/100 (0.80)
+// and C09 soft spacing places front-row Lancers closer to Captain Kael. That silenced symmetric front-row Lancers
+// in Balanced (FOL 3 behind Kael's butt margin), Spear (FOL 1 beside Kael), and N/S Shield.
+// Fix: scale follower spear probe by actual rendered followerPercent/100 and use matched clearance (0.125 fwd / 0.115 butt)
+// so front-row Lancers thrust cleanly while rear peers directly behind a teammate remain safely blocked.
+function c10CueMemberReasonLancer(s,g,m,e){
+ duelMetrics.lancerScaledChecks++;
+ if(cueMemberDistance2(s,m,e)>9)return 'distance';
+ const ox=m.anchored?m.anchorX:m.off.x,oz=m.anchored?m.anchorZ:m.off.z;
+ const x=s.x+ox,z=s.z+oz;
+ if(!occupationGroundOpen(s,ox,oz,ox,oz)||Math.abs(terrain(x,z)-terrain(e.x,e.z))>.06)return 'ground';
+ const yaw=strikeBearing(s,m,e),sn=Math.sin(yaw),cs=Math.cos(yaw);
+ const rest=spearKeys[1],peak=spearKeys[2];
+ const sz=(typeof followerPercent==='number'?followerPercent:80)/100;
+ const bodyR=c09SoftBodyGap(s,false);
+ for(let sample=0;sample<3;sample++){
+  const f=sample===0?.86:sample===1?.45:0;
+  const pitch=rest[3]+f*(peak[3]-rest[3]);
+  const u=Math.sin(pitch)*Math.sin(yaw+rest[4]),v=Math.sin(pitch)*Math.cos(yaw+rest[4]);
+  const a=(rest[0]+f*(peak[0]-rest[0]))*sz;
+  const b=(rest[2]+f*(peak[2]-rest[2]))*sz+.082*f;
+  const wx=x+a*cs+b*sn+.064*sz*f*u,wz=z-a*sn+b*cs+.064*sz*f*v;
+  const lo=-.168*sz,hi=.54*sz,den=u*u+v*v;
+  for(const p of g.members.values()){
+   if(p===m)continue;
+   const px=s.x+(p.anchored?p.anchorX:p.off.x),pz=s.z+(p.anchored?p.anchorZ:p.off.z);
+   if((px-x)**2+(pz-z)**2<bodyR*bodyR)return 'body';
+   const along=clamp(((px-wx)*u+(pz-wz)*v)/den,lo,hi);
+   const laneR=along<0?.115:.125;
+   if((wx+u*along-px)**2+(wz+v*along-pz)**2<laneR*laneR)return 'lane';
+  }
+ }
+ duelMetrics.lancerScaledPassed++;
+ return null;
+}
+
+function c10OrganicShaftClear(g,m){
+ // Find owning squad cheaply via state.squads (Small Duel has 1-2 squads; zero world scan).
+ let s=null;
+ if(state?.squads){
+  for(const sq of state.squads){
+   if(individualVisuals.get(sq.id)===g){s=sq;break;}
+  }
+ }
+ if(!s||!c10IsBC(s))return null; // signal caller to run original unscaled check in Mode A
+ const sz=(typeof followerPercent==='number'?followerPercent:80)/100;
+ const sin=Math.sin(m.heading),cos=Math.cos(m.heading);
+ const reach=.065*sz+.082*m.gesture.swing;
+ const x=m.off.x-.105*sz*cos+reach*sin,z=m.off.z+.105*sz*sin+reach*cos;
+ const ux=Math.sin(m.heading+.16),uz=Math.cos(m.heading+.16);
+ for(const p of g.members.values()){
+  if(p===m)continue;
+  const dx=p.off.x+.082*p.gesture.swing*Math.sin(p.heading)-x;
+  const dz=p.off.z+.082*p.gesture.swing*Math.cos(p.heading)-z;
+  const along=clamp(dx*ux+dz*uz,-.168*sz,.604*sz);
+  const laneR=along<0?.11:.12;
+  if((dx-ux*along)**2+(dz-uz*along)**2<laneR*laneR)return false;
+ }
+ return true;
+}
+
+// -------- Preserved C09 Visible-Footprint Distributed Strike Aim (Common to A, B, C) --------
+const c09ContactOut={x:0,z:0};
+
+function c09ComputeFootprintOffset(s,m,e,salt,out){
+ out.x=0;out.z=0;
+ if(!s||!m||!e)return out;
+ const sx=e.x-s.x,sz=e.z-s.z,slen=Math.hypot(sx,sz)||1;
+ const ux=sx/slen,uz=sz/slen;
+ const px=-uz,pz=ux;
+ const ax=s.x+(m.anchored?m.anchorX:m.off.x);
+ const az=s.z+(m.anchored?m.anchorZ:m.off.z);
+ const attLat=(ax-e.x)*px+(az-e.z)*pz;
+
+ const selfHalf=e.kind==='brute'?.24:e.kind==='wisp'?.15:.12;
+ let minLat=-selfHalf,maxLat=selfHalf;
+ const eg=typeof enemyVisualGroups!=='undefined'?enemyVisualGroups.get(e.id):null;
+ if(eg&&eg.members.length){
+  let lo=Infinity,hi=-Infinity;
+  for(const em of eg.members){
+   if(!em.visible)continue;
+   const lat=em.off.x*px+em.off.z*pz;
+   if(lat<lo)lo=lat;
+   if(lat>hi)hi=lat;
+  }
+  if(lo<=hi){
+   minLat=lo-selfHalf;
+   maxLat=hi+selfHalf;
+  }
+ }
+ const boundLo=minLat*.88,boundHi=maxLat*.88;
+ const h=footHash(Math.imul(s.id+13,73856093)^Math.imul((m.slot??4)+5,19349663)^Math.imul(salt|0,83492791));
+ const micro=(((h&255)/255)-.5)*(e.kind==='brute'?.14:.09);
+ const cLat=clamp(attLat*.90+micro,boundLo,boundHi);
+ const frontPull=e.kind==='brute'?.18:e.kind==='wisp'?.12:.10;
+ out.x=cLat*px-frontPull*ux;
+ out.z=cLat*pz-frontPull*uz;
+ return out;
+}
+
+function c09AssignCaptainContact(s,beat){
+ if(!duelState.active||!duelMeleeSquad(s)||!beat||!beat.target)return;
+ const g=individualVisuals.get(s.id);
+ const cap=g?.members.get(4);
+ if(!cap){beat.contactOffX=0;beat.contactOffZ=0;return;}
+ c09ComputeFootprintOffset(s,cap,beat.target,beat.id,c09ContactOut);
+ beat.contactOffX=c09ContactOut.x;
+ beat.contactOffZ=c09ContactOut.z;
+}
+
+function c09AssignFollowerContact(s,m,cue,actionId){
+ if(!duelState.active||!duelMeleeMember(s,m)||!cue||!cue.target){
+  m.contactCue=null;m.contactOffX=0;m.contactOffZ=0;return;
+ }
+ c09ComputeFootprintOffset(s,m,cue.target,actionId^Math.imul(m.slot+1,97),c09ContactOut);
+ m.contactCue=cue;
+ m.contactOffX=c09ContactOut.x;
+ m.contactOffZ=c09ContactOut.z;
+}
+
+function c09StrikeBearing(s,m,e){
+ const x=s.x+(m.anchored?m.anchorX:m.off.x),z=s.z+(m.anchored?m.anchorZ:m.off.z);
+ const useOff=duelState.active&&duelMeleeMember(s,m)&&m.response&&m.contactCue===m.response&&m.response.target===e;
+ const tx=e.x+(useOff?(m.contactOffX||0):0);
+ const tz=e.z+(useOff?(m.contactOffZ||0):0);
+ return Math.atan2(tx-x,tz-z)+(s.type==='lancer'?.028:-.30)+(m.cueAngle||0);
+}
+
+// -------- Preserved C08/C09 Single Main Contact Cue (Physical Enemy Flinch Strictly OFF) --------
+const c08PendingHits=new WeakMap();
+const c08ContactCues=new WeakMap();
+let c08SuppressedEffects=new WeakSet();
+let c08SuppressedStrikes=new WeakSet();
+
+const C08_FX_POOL_SIZE=12;
+const c08ContactFxPool=Array.from({length:C08_FX_POOL_SIZE},()=>({
+ active:false,at:-Infinity,dur:.19,ringDur:.22,
+ x:0,z:0,ax:0,az:0,height:.62,kind:'sword',source:'contact',actionId:-1,slot:-1
+}));
+let c08FxCursor=0;
+
+function clearC08ContactState(){
+ if(state?.squads){
+  for(const s of state.squads){
+   const p=c08PendingHits.get(s);if(p){p.used=true;p.target=null;}
+   const r=c08ContactCues.get(s);if(r){r.active=false;r.closed=true;r.target=null;r.cue=null;r.beat=null;}
+  }
+ }
+ c08SuppressedEffects=new WeakSet();
+ c08SuppressedStrikes=new WeakSet();
+ for(let i=0;i<C08_FX_POOL_SIZE;i++)c08ContactFxPool[i].active=false;
+ c08FxCursor=0;
+}
+
+function c08IsCoveredEnemyHit(action,target,actor){
+ if(!duelState.active)return false;
+ if(!action||action.kind!=='main'||action.source!=='basic')return false;
+ if(!duelMeleeSquad(actor)||!actor.alive||actor.retired||actor.hp<=0)return false;
+ if(!target||target.trainingDummy||target.hp<=0)return false;
+ return true;
+}
+
+function c08ObserveEnemyHit(action,target,actor,removed,nominal,protectedContact,earlyEffect){
+ const covered=c08IsCoveredEnemyHit(action,target,actor);
+ if(covered){
+  if(earlyEffect&&earlyEffect.c==='#f7cf9a'){
+   c08SuppressedEffects.add(earlyEffect);
+   duelMetrics.contactSuppressedEarlyEffect++;
+  }
+  let pending=c08PendingHits.get(actor);
+  if(!pending){
+   pending={actionId:-1,actor:null,target:null,at:-Infinity,strength:0,removed:0,protected:false,used:true};
+   c08PendingHits.set(actor,pending);
+  }
+  pending.actionId=action.id;
+  pending.actor=actor;
+  pending.target=target;
+  pending.at=state.time;
+  pending.strength=protectedContact?nominal:removed;
+  pending.removed=removed;
+  pending.protected=!!protectedContact;
+  pending.used=false;
+  logDuelEvent('c08_hit_observed',{actionId:action.id,actorId:actor.id,targetId:target.id,strength:pending.strength,removed,protected:pending.protected});
+ }else if(target&&target.hp<=0){
+  c08DropContactsForEnemy(target,'enemy_dead');
+ }
+ return covered;
+}
+
+function c08DropContactsForEnemy(enemy,reason){
+ if(!enemy||!state?.squads)return;
+ for(const s of state.squads){
+  const rec=c08ContactCues.get(s);
+  if(rec&&rec.active&&rec.target===enemy){
+   rec.active=false;rec.closed=true;rec.target=null;
+   duelMetrics.contactDropped++;
+   logDuelEvent('c08_contact_dropped',{actionId:rec.actionId,actorId:s.id,reason});
+  }
+ }
+}
+
+function c08AttachPrimaryCue(s,target,kind,backup,at,primary,cueObj,strikeObj){
+ if(!duelState.active||backup||!duelMeleeSquad(s))return;
+ if(!primary||primary.kind!=='main'||primary.source!=='basic')return;
+ const beat=captainBeats.get(s)||null;
+ if(beat&&beat.id===primary.id)c09AssignCaptainContact(s,beat);
+ const pending=c08PendingHits.get(s);
+ if(!pending||pending.used||pending.actionId!==primary.id||pending.target!==target||!target||target.hp<=0)return;
+ pending.used=true;
+ if(strikeObj&&(strikeObj.kind==='stab'||strikeObj.kind==='slash')){
+  c08SuppressedStrikes.add(strikeObj);
+  duelMetrics.contactSuppressedEarlyStrike++;
+ }
+ let rec=c08ContactCues.get(s);
+ if(!rec){
+  rec={
+   active:false,closed:false,actionId:-1,cue:null,beat:null,order:null,actor:s,target:null,
+   at:-Infinity,interval:2,strength:0,protected:false,kind:'stab',
+   mainEmitted:false,fallbackEmitted:false,totalContacts:0,
+   fallbackAt:Infinity,expiresAt:-Infinity,
+   slotFired:[false,false,false,false,false]
+  };
+  c08ContactCues.set(s,rec);
+ }else if(rec.active&&!rec.closed&&!rec.mainEmitted){
+  duelMetrics.contactDropped++;
+  logDuelEvent('c08_contact_dropped',{actionId:rec.actionId,actorId:s.id,reason:'replaced_by_new_cue'});
+ }
+ rec.active=true;
+ rec.closed=false;
+ rec.actionId=primary.id;
+ rec.cue=cueObj;
+ rec.beat=beat;
+ rec.order=s.tacticalOrder;
+ rec.actor=s;
+ rec.target=target;
+ rec.at=at;
+ rec.interval=cueObj?.interval||Math.max(.5,s.ordinaryScheduledInterval||2);
+ rec.strength=pending.strength;
+ rec.protected=pending.protected;
+ rec.kind=kind;
+ rec.mainEmitted=false;
+ rec.fallbackEmitted=false;
+ rec.totalContacts=0;
+ rec.fallbackAt=at+Math.min(.42,rec.interval*.45);
+ rec.expiresAt=at+Math.max(.45,rec.interval-.04);
+ for(let i=0;i<5;i++)rec.slotFired[i]=false;
+ duelMetrics.contactCuesOpened++;
+ logDuelEvent('c08_cue_attached',{actionId:rec.actionId,actorId:s.id,targetId:target.id,at:rec.at,interval:rec.interval});
+}
+
+function c08IsOrderedAway(s,target,origOrder){
+ if(!s||!target)return true;
+ if(s.retreating||s.skillCast||s.activeSkillBusyRemaining>0)return true;
+ const ord=s.tacticalOrder;
+ if(ord&&ord!==origOrder&&ord.targetId!==target.id)return true;
+ if(s.route.length>0&&ord!==origOrder&&ord?.targetId!==target.id)return true;
+ return false;
+}
+
+function c08SuppressEarlyEffect(ef){
+ return !!(duelState.active&&ef&&c08SuppressedEffects.has(ef));
+}
+
+function c08SuppressEarlyStrike(st){
+ return !!(duelState.active&&st&&c08SuppressedStrikes.has(st));
+}
+
+function c08PushMainContactFx(e,cx,cz,ax,az,t,kind,source,actionId,slot){
+ const fx=c08ContactFxPool[c08FxCursor];
+ c08FxCursor=(c08FxCursor+1)%C08_FX_POOL_SIZE;
+ fx.active=true;
+ fx.at=t;
+ fx.dur=.19;
+ fx.ringDur=.22;
+ fx.x=cx;
+ fx.z=cz;
+ fx.ax=ax;fx.az=az;
+ fx.height=e.kind==='brute'?.78:e.kind==='wisp'?.64:.50;
+ fx.kind=kind;
+ fx.source=source;
+ fx.actionId=actionId;
+ fx.slot=slot;
+}
+
+function c08EmitContact(rec,s,m,ax,az,cx,cz,t,source){
+ if(!rec||!rec.active||rec.closed)return false;
+ const e=rec.target;
+ if(!e||e.hp<=0||e.retired){
+  rec.active=false;rec.closed=true;
+  duelMetrics.contactDropped++;
+  return false;
+ }
+ const slot=m?m.slot:-1;
+ if(slot>=0){
+  if(rec.slotFired[slot]){
+   duelMetrics.contactDuplicatePrevented++;
+   return false;
+  }
+  rec.slotFired[slot]=true;
+ }
+ const isMain=!rec.mainEmitted;
+ if(isMain){
+  rec.mainEmitted=true;
+  if(source==='fallback'){
+   rec.fallbackEmitted=true;
+   duelMetrics.contactFallbackFired++;
+  }else{
+   duelMetrics.contactMainFired++;
+  }
+  rec.totalContacts++;
+  c08PushMainContactFx(e,cx,cz,ax,az,t,s.type==='lancer'?'spear':'sword',source,rec.actionId,slot);
+  logDuelEvent(source==='fallback'?'c08_contact_fallback':'c08_contact_main',{
+   actionId:rec.actionId,actorId:s.id,targetId:e.id,slot,captain:!!m?.captain,
+   source,ax:+ax.toFixed(3),az:+az.toFixed(3),cx:+cx.toFixed(3),cz:+cz.toFixed(3),isMain:true,t:+t.toFixed(4)
+  });
+  return true;
+ }
+ duelMetrics.contactFollowObserved++;
+ rec.totalContacts++;
+ logDuelEvent('c09_contact_follow_observed',{
+  actionId:rec.actionId,actorId:s.id,targetId:e.id,slot,captain:!!m?.captain,
+  source,ax:+ax.toFixed(3),az:+az.toFixed(3),cx:+cx.toFixed(3),cz:+cz.toFixed(3),isMain:false,t:+t.toFixed(4)
+ });
+ return true;
+}
+
+function c08CheckCaptainContact(s,m,p,t){
+ if(!duelState.active||!duelMeleeSquad(s))return;
+ const rec=c08ContactCues.get(s);
+ if(!rec||!rec.active||rec.closed||rec.slotFired[4])return;
+ if(t<rec.at||t>rec.expiresAt)return;
+ const beat=captainBeats.get(s);
+ if(!beat||beat.closed||beat.id!==rec.actionId||beat.target!==rec.target)return;
+ if(!s.alive||s.retired||s.hp<=0||!rec.target||rec.target.hp<=0||rec.target.retired)return;
+ if(c08IsOrderedAway(s,rec.target,rec.order))return;
+ if(dist(s,rec.target)>s.range+.15)return;
+ const age=t-beat.at;
+ const threshold=beat.variant==='double'?(age>=.16?.72:Infinity):.70;
+ if(p.extend>=threshold){
+  const ax=s.x+(m.foot?.placed?m.foot.x:m.off.x);
+  const az=s.z+(m.foot?.placed?m.foot.z:m.off.z);
+  const cx=rec.target.x+(beat.contactOffX||0);
+  const cz=rec.target.z+(beat.contactOffZ||0);
+  c08EmitContact(rec,s,m,ax,az,cx,cz,t,'captain_'+beat.variant);
+ }
+}
+
+function c08CheckFollowerContact(s,m,p,spear,t){
+ if(!duelState.active||!duelMeleeMember(s,m)||m.captain)return;
+ const rec=c08ContactCues.get(s);
+ if(!rec||!rec.active||rec.closed||rec.slotFired[m.slot])return;
+ if(t<rec.at||t>rec.expiresAt)return;
+ if(m.response!==rec.cue||!m.responseStart||m.choice)return;
+ if(!s.alive||s.retired||s.hp<=0||!rec.target||rec.target.hp<=0||rec.target.retired)return;
+ if(c08IsOrderedAway(s,rec.target,rec.order))return;
+ if(m.response.target!==rec.target)return;
+ const reach=Math.max(0,p.swing);
+ const threshold=spear?.58:.55;
+ if(reach>=threshold){
+  const ax=s.x+(m.foot?.placed?m.foot.x:m.off.x);
+  const az=s.z+(m.foot?.placed?m.foot.z:m.off.z);
+  const cx=rec.target.x+(m.contactCue===m.response?(m.contactOffX||0):0);
+  const cz=rec.target.z+(m.contactCue===m.response?(m.contactOffZ||0):0);
+  c08EmitContact(rec,s,m,ax,az,cx,cz,t,spear?'follower_spear':'follower_sword');
+ }
+}
+
+function c08UpdateContactCues(t){
+ if(!duelState.active||!state?.squads)return;
+ for(const s of state.squads){
+  const rec=c08ContactCues.get(s);
+  if(!rec||!rec.active||rec.closed)continue;
+  const e=rec.target;
+  const deadOrInvalid=!s.alive||s.retired||s.hp<=0||!e||e.hp<=0||e.retired;
+  const orderedAway=c08IsOrderedAway(s,e,rec.order);
+  if(deadOrInvalid||orderedAway||t>rec.expiresAt){
+   rec.active=false;rec.closed=true;rec.target=null;
+   if(!rec.mainEmitted){
+    duelMetrics.contactDropped++;
+    logDuelEvent('c08_contact_dropped',{actionId:rec.actionId,actorId:s.id,reason:deadOrInvalid?'dead_or_invalid':orderedAway?'ordered_away':'expired'});
+   }
+   continue;
+  }
+  if(!rec.mainEmitted&&!rec.fallbackEmitted&&t>=rec.fallbackAt){
+   const beat=captainBeats.get(s);
+   const capActive=!!(beat&&!beat.closed&&beat.id===rec.actionId&&(t-beat.at)<.44);
+   let folActive=false;
+   const g=individualVisuals.get(s.id);
+   if(g){
+    for(const m of g.members.values()){
+     if(!m.captain&&m.response===rec.cue){folActive=true;break;}
+    }
+   }
+   if(!capActive&&!folActive){
+    c08EmitContact(rec,s,null,s.x,s.z,e.x,e.z,t,'fallback');
+    rec.active=false;rec.closed=true;
+   }
+  }
+ }
+ for(let i=0;i<C08_FX_POOL_SIZE;i++){
+  const fx=c08ContactFxPool[i];
+  if(!fx.active)continue;
+  const maxD=Math.max(fx.dur,fx.ringDur);
+  if(t<fx.at||t-fx.at>=maxD)fx.active=false;
+ }
+}
+
+function drawC08ContactRings(t){
+ if(!duelState.active)return;
+ for(let i=0;i<C08_FX_POOL_SIZE;i++){
+  const fx=c08ContactFxPool[i];
+  if(!fx.active||fx.ringDur<=0)continue;
+  const age=t-fx.at;
+  if(age<0||age>=fx.ringDur)continue;
+  const u=age/fx.ringDur;
+  const [x,,z]=world(fx.x,0,fx.z);
+  const r=.42*(u+.45);
+  draw(cone,x,terrain(fx.x,fx.z)+.05,z,r,.09,r,'#f7cf9a');
+ }
+}
+
+function drawC08ContactOverlay(scale,t){
+ if(!duelState.active)return;
+ for(let i=0;i<C08_FX_POOL_SIZE;i++){
+  const fx=c08ContactFxPool[i];
+  if(!fx.active)continue;
+  const age=t-fx.at;
+  if(age<0||age>=fx.dur)continue;
+  const u=age/fx.dur;
+  const alpha=Math.min(1,(1-u)*1.85);
+  const hitPt=project(fx.x,terrain(fx.x,fx.z)+fx.height,fx.z);
+  const atkPt=project(fx.ax,terrain(fx.ax,fx.az)+.55,fx.az);
+  const dx=hitPt.x-atkPt.x,dy=hitPt.y-atkPt.y,mag=Math.hypot(dx,dy)||1;
+  const ux=dx/mag,uy=dy/mag,px=-uy,py=ux;
+  fxCtx.save();
+  fxCtx.globalAlpha=alpha;
+  fxCtx.lineCap='round';
+  const ringR=(6+13*u)*scale;
+  fxCtx.beginPath();
+  fxCtx.arc(hitPt.x,hitPt.y,ringR,0,Math.PI*2);
+  fxCtx.strokeStyle='#ffe8b6';
+  fxCtx.lineWidth=2.6*scale*(1-.45*u);
+  fxCtx.stroke();
+  const len=(fx.kind==='spear'?18:15)*scale*(.65+.45*(1-u));
+  fxCtx.beginPath();
+  fxCtx.moveTo(hitPt.x-ux*len*.65,hitPt.y-uy*len*.65);
+  fxCtx.lineTo(hitPt.x+ux*len*.85,hitPt.y+uy*len*.85);
+  fxCtx.strokeStyle='#fff7e0';
+  fxCtx.lineWidth=3.6*scale*(1-.4*u);
+  fxCtx.stroke();
+  const sp=(9+6*u)*scale;
+  fxCtx.beginPath();
+  fxCtx.moveTo(hitPt.x-px*sp,hitPt.y-py*sp);
+  fxCtx.lineTo(hitPt.x+px*sp,hitPt.y+py*sp);
+  fxCtx.strokeStyle='#f5bc78';
+  fxCtx.lineWidth=2.1*scale*(1-.5*u);
+  fxCtx.stroke();
+  fxCtx.restore();
+ }
+}
+
+function recordDuelImpact(side,target,attacker,amount,t,protectedContact=false){
+ if(!duelState.active||!target||!(amount>0))return;
+ if(side==='ally'){
+  if(!target.alive||target.retired||target.hp<=0)return;
+  if(protectedContact){
+   duelMetrics.impactAllyProtectedEvents++;
+   logDuelEvent('impact_ally_protected',{targetId:target.id,attackerId:attacker?.id??null,nominalStrength:amount,hpRemoved:0,protected:true});
+  }else{
+   duelMetrics.impactAllyEvents++;
+   logDuelEvent('impact_ally',{targetId:target.id,attackerId:attacker?.id??null,amount,protected:false});
+  }
+ }else{
+  if(target.hp<=0)return;
+  if(protectedContact){
+   duelMetrics.impactEnemyProtectedEvents++;
+   logDuelEvent('impact_enemy_protected',{targetId:target.id,attackerId:attacker?.id??null,nominalStrength:amount,hpRemoved:0,protected:true});
+  }else{
+   duelMetrics.impactEnemyEvents++;
+   logDuelEvent('impact_enemy',{targetId:target.id,attackerId:attacker?.id??null,amount,protected:false});
+  }
+ }
+}
+
+// -------- Preserved C08/C09 Spread Follower Visual Cadence + Footprint Contact Binding --------
+function assignSpreadResponses(s,g,cue,t,cells){
+ if(!duelState.active||!duelMeleeSquad(s))return false;
+ if(!cue||g.responseSeen===cue||g.consumed!==cue)return true;
+ g.responseSeen=cue;
+ const e=cue.target,valid=validResponseTarget(e,cells);
+ const beatId=captainBeats.get(s)?.id??Math.round(cue.at*10);
+
+ for(const m of g.members.values()){
+  if(!m.captain&&m.response&&m.response!==cue&&!m.responseStart){
+   m.response=null;m.responseOrder=null;m.responseStart=false;m.responseFormation=null;m.contactCue=null;
+   duelMetrics.spreadCancelledStale++;
+  }
+ }
+
+ const eligible=[];
+ for(const m of g.members.values()){
+  if(!m.response)m.cueAngle=0;
+  if(!m.captain&&valid&&!m.isBackup&&!m.isBanner&&!m.response){
+   c09AssignFollowerContact(s,m,cue,beatId);
+   m.response=cue;
+  }
+  const alreadyBusy=m.response&&m.response!==cue;
+  m.choice=m.captain?'captain':!valid?'invalid':m.isBackup||m.isBanner?'role':alreadyBusy?'busy':cueMemberReason(s,g,m,e);
+  if(m.choice==='lane'){
+   for(const angle of [.18,-.18]){
+    m.cueAngle=angle;
+    if(!cueMemberReason(s,g,m,e)){m.choice=null;break;}
+   }
+   if(m.choice)m.cueAngle=0;
+  }
+  if(!alreadyBusy&&m.response===cue)m.response=null;
+  if(m.choice){if(!alreadyBusy)m.contactCue=null;continue;}
+  m.response=cue;
+  m.priority=Math.abs(angleDelta(m.heading,strikeBearing(s,m,e)));
+  m.response=null;
+  m.score=cueMemberDistance2(s,m,e);
+  eligible.push(m);
+ }
+ if(!eligible.length)return true;
+
+ eligible.sort((a,b)=>{
+  const aAligned=a.priority<.05,bAligned=b.priority<.05;
+  if(!aAligned||!bAligned){
+   if(a.priority!==b.priority)return a.priority-b.priority;
+   return a.score-b.score||a.slot-b.slot;
+  }
+  const ra=(a.slot+beatId)%5,rb=(b.slot+beatId)%5;
+  return ra-rb||a.score-b.score||a.slot-b.slot;
+ });
+
+ const fx=e.x-s.x,fz=e.z-s.z,flen=Math.hypot(fx,fz)||1;
+ const fux=fx/flen,fuz=fz/flen;
+ let avgProj=0,cntM=0;
+ for(const pm of g.members.values()){
+  if(!pm.captain&&!pm.isBackup&&!pm.isBanner){avgProj+=pm.off.x*fux+pm.off.z*fuz;cntM++;}
+ }
+ if(cntM)avgProj/=cntM;
+
+ const I=Math.max(.5,cue.interval||s.ordinaryScheduledInterval||2.0);
+ const win=I*.82;
+ const duration=Math.min(.42,win*.85);
+ const peakOffset=duration*.66;
+ const maxDelay=Math.max(.04,I-duration-.14);
+ const K=eligible.length;
+
+ const scaleI=I/2.0;
+ let firstPeak,lastPeak;
+ if(K===1){firstPeak=1.04*scaleI;lastPeak=firstPeak;}
+ else if(K===2){firstPeak=.78*scaleI;lastPeak=1.38*scaleI;}
+ else if(K===3){firstPeak=.62*scaleI;lastPeak=1.50*scaleI;}
+ else{firstPeak=.56*scaleI;lastPeak=1.62*scaleI;}
+
+ let prevDelay=0;
+ const minGap=Math.min(.24,Math.max(.06,(maxDelay-.04)/Math.max(1,K)));
+ for(let rank=0;rank<K;rank++){
+  const m=eligible[rank];
+  const minTurnDelay=Math.max(.04,t-cue.at+Math.max(0,m.priority-.10)/17);
+  const frac=K===1?0:rank/(K-1);
+  const basePeak=firstPeak+(lastPeak-firstPeak)*frac;
+  const h=footHash(Math.imul(s.id+17,73856093)^Math.imul(m.slot+7,19349663)^Math.imul(beatId+3,83492791)^rank);
+  const jitter=K>1?(((h&1023)/1023)-.5)*.064*Math.min(1,scaleI):0;
+  let delay=basePeak-peakOffset+jitter;
+  delay=Math.max(minTurnDelay,rank===0?.05:prevDelay+minGap,delay);
+  if(delay>maxDelay+.0001){
+   m.choice='window';
+   m.contactCue=null;
+   duelMetrics.spreadOmittedWindow++;
+   continue;
+  }
+  prevDelay=delay;
+  m.response=cue;
+  m.responseOrder=s.tacticalOrder;
+  m.responseFormation=s.formation;
+  m.responseStart=false;
+  m.responseDelay=delay;
+  m.responseEnd=cue.at+delay+duration;
+  duelMetrics.spreadAssigned++;
+  const proj=m.off.x*fux+m.off.z*fuz;
+  if(proj>=avgProj-.04)duelMetrics.frontStrikes++;else duelMetrics.rearStrikes++;
+ }
+ return true;
+}
+
+function c08ResponseInterrupted(s,g,m,cue,e,t,cells){
+ if(!validResponseTarget(e,cells))return 'invalid';
+ if((m.responseOrder!==s.tacticalOrder&&s.tacticalOrder?.targetId!==e.id)||g.target&&g.target!==e&&t!==cue.at)return 'order';
+ if(!duelState.active||!duelMeleeSquad(s))return null;
+ if(!s.alive||s.retired||s.hp<=0||c08IsOrderedAway(s,e,m.responseOrder)){
+  duelMetrics.spreadCancelledOrder++;
+  return 'order';
+ }
+ if(!m.responseStart&&m.responseFormation&&s.formation!==m.responseFormation){
+  duelMetrics.spreadCancelledOrder++;
+  return 'order';
+ }
+ return null;
+}
+
+// -------- Section 5: C10 Deliberate Recovery Gestures + Restrained Standby (Modes B & C) --------
+// Chosen ONCE per completed attack, deterministic per soldier/event, zero per-frame allocations.
+function c10ResetMemberRecovery(m){
+ m.c10RecActive=false;
+ m.c10RecStart=-Infinity;
+ m.c10RecDur=.40;
+ m.c10RecVariant=0;
+ m.c10RecSeq=0;
+ m.c10RecPrevVar=-1;
+ m.c10RecPhase=0;
+ m.c10RecStandbyLogged=false;
+ m.c10RecTarget=null;
+ m.c10RecBeatId=-1;
+ m.c10SawStrike=false;
+ m.c10StrikeResp=null;
+ m.c10StrikeTarget=null;
+ m.c10StepPendingAt=-Infinity;
+ m.c10StepPendingTarget=null;
+}
+
+function c10StartRecovery(s,m,t,target,isCaptain){
+ const seq=(m.c10RecSeq=(m.c10RecSeq||0)+1);
+ const nVars=isCaptain?2:3;
+ const h=footHash(Math.imul(s.id+41,2654435761)^Math.imul((m.slot??4)+13,2246822519)^Math.imul(seq,3266489917)^0x27d4eb2d);
+ let v=(h>>>0)%nVars;
+ if(nVars>1&&v===m.c10RecPrevVar)v=(v+1)%nVars;
+ m.c10RecPrevVar=v;
+ m.c10RecVariant=v;
+ m.c10RecActive=true;
+ m.c10RecStart=t;
+ m.c10RecDur=isCaptain?(.52+.08*((h>>>8)&1)):(.36+.04*v);
+ m.c10RecPhase=((h>>>10)&1023)/1023*Math.PI*2;
+ m.c10RecStandbyLogged=false;
+ m.c10RecTarget=target||null;
+ duelMetrics.recoveryStarted++;
+ if(isCaptain)duelMetrics.recoveryCaptainStarted++;
+ if(v===0)duelMetrics.recoveryVar0++;
+ else if(v===1)duelMetrics.recoveryVar1++;
+ else duelMetrics.recoveryVar2++;
+ logDuelEvent('c10_recovery_start',{
+  slot:m.slot,captain:!!isCaptain,weapon:s.type==='lancer'?'spear':'sword',
+  variant:v,dur:m.c10RecDur,t:+t.toFixed(3)
+ });
+}
+
+// -------- Section 7: Mode C Compact Post-Strike Follower Sidestep --------
+// Replaces C09's high 0.085t hop with a low-lift (0.024t) compact lateral weight-shift/mini-hop.
+// Strictly bounded scalar state on each follower (m.hop*). ZERO retries, ZERO footSpace,
+// ZERO chains, ZERO weapon corridors, ZERO world scans, ZERO nav requests!
+function c09ResetMemberHop(m){
+ m.hopActive=false;
+ m.hopAge=0;
+ m.hopDur=C10_STEP_CONFIG.dur;
+ m.hopLift=0;
+ m.hopSquash=0;
+ m.hopPersisted=false;
+ m.hopHasBase=false;
+ m.hopCatchUpUntil=-Infinity;
+ m.hopSeenResp=null;
+ m.hopFired=false;
+ m.hopTarget=null;
+ m.hopOrder=null;
+ m.hopSeq=0;
+ m.hopLastDir=0;
+ c10ResetMemberRecovery(m);
+}
+
+function c09ClearAllHops(){
+ if(!state?.squads)return;
+ for(const s of state.squads){
+  const g=individualVisuals.get(s.id);
+  if(g)for(const m of g.members.values())c09ResetMemberHop(m);
+ }
+}
+
+function c09TryFollowerHop(s,g,m,e,t){
+ if(!c10IsC(s)||m.captain||!e||!guardObservable(e))return false;
+ if(m.hopActive||m.finishing||m.anchored||m.localMoving||s.route.length>0||s.retreating||s.skillCast||s.activeSkillBusyRemaining>0)return false;
+ if(g.target!==e)return false;
+
+ duelMetrics.hopRolls++;
+ const seq=(m.hopSeq=(m.hopSeq||0)+1);
+ const chance=clamp(duelState.hopChance,0,100)/100;
+ const h=footHash(Math.imul(s.id+29,2654435761)^Math.imul(m.slot+11,2246822519)^Math.imul(seq,3266489917)^0x9e3779b1);
+ const roll=(h>>>0)/4294967296;
+ if(chance<=0||(chance<1&&roll>=chance)){
+  duelMetrics.hopSkippedChance++;
+  return false;
+ }
+
+ // Stable tether around unhopped local occupation station (NEVER re-center on last sidestep!).
+ if(!m.hopHasBase){
+  m.hopBaseX=m.off.x;m.hopBaseZ=m.off.z;
+  m.hopRefGoalX=m.goalX;m.hopRefGoalZ=m.goalZ;
+  m.hopHasBase=true;
+ }
+ const ox=m.off.x,oz=m.off.z;
+ const rx=e.x-(s.x+ox),rz=e.z-(s.z+oz),R=Math.hypot(rx,rz);
+ if(R<1e-4)return false;
+ const tx=rx/R,tz=rz/R;       // toward enemy
+ const lx=-tz,lz=tx;          // lateral left relative to engagement bearing
+
+ // Primary directions: left / right relative to engagement bearing (~85%),
+ // with only occasional compact back step (~15%) when tether allows (zero forward leap).
+ const hDir=footHash(h^0x85ebca6b);
+ const offToBaseX=m.hopBaseX-ox,offToBaseZ=m.hopBaseZ-oz;
+ const baseDist=Math.hypot(offToBaseX,offToBaseZ);
+ let dirCode; // 1=left, -1=right, 2=back
+ if(baseDist>.10){
+  const latDot=offToBaseX*lx+offToBaseZ*lz;
+  const backDot=offToBaseX*(-tx)+offToBaseZ*(-tz);
+  if(Math.abs(latDot)>=.035)dirCode=latDot>0?1:-1;
+  else if(backDot>.04)dirCode=2;
+  else dirCode=(hDir&1)?1:-1;
+ }else{
+  // Favor alternating left/right (~85%), rare compact back (~15%)
+  const opts=m.hopLastDir===1?[-1,-1,-1,1,1,2]:m.hopLastDir===-1?[1,1,1,-1,-1,2]:[1,-1,1,-1,1,-1,2];
+  dirCode=opts[(hDir>>>4)%opts.length];
+ }
+
+ const ux=dirCode===1?lx:dirCode===-1?-lx:-tx;
+ const uz=dirCode===1?lz:dirCode===-1?-lz:-tz;
+ const dist=C10_STEP_CONFIG.distMin+(C10_STEP_CONFIG.distMax-C10_STEP_CONFIG.distMin)*(((hDir>>>12)&255)/255);
+ const nx=ox+ux*dist,nz=oz+uz*dist;
+
+ // ONE candidate check against tether / formation bounds / terrain / relaxed same-warband body spacing.
+ duelMetrics.hopCandidates++;
+ const tetherD=Math.hypot(nx-m.hopBaseX,nz-m.hopBaseZ);
+ let blockedReason=null;
+ if(tetherD>C10_STEP_CONFIG.tetherMax+1e-6)blockedReason='tether';
+ else if(nx*nx+nz*nz>looseMarchLimits.hero*looseMarchLimits.hero)blockedReason='bounds';
+ else if(!stationSector(s,e,nx,nz))blockedReason='sector';
+ else if(!occupationOpen(s,nx,nz,ox,oz,e,m.profile)||Math.abs(terrain(s.x+nx,s.z+nz)-terrain(s.x+ox,s.z+oz))>.06)blockedReason='terrain';
+ else if(g.banner&&(nx-g.banner.x)**2+(nz-g.banner.z)**2<.15**2)blockedReason='banner';
+ else{
+  for(const peer of g.members.values()){
+   if(peer===m)continue;
+   const gap=c09SoftBodyGap(s,!!peer.captain);
+   const px=peer.hopActive?peer.hopEndX:peer.off.x;
+   const pz=peer.hopActive?peer.hopEndZ:peer.off.z;
+   const curD2=(ox-px)**2+(oz-pz)**2;
+   const newD2=(nx-px)**2+(nz-pz)**2;
+   const minAllowed=Math.min(gap*gap,curD2);
+   if(newD2<minAllowed-1e-6){blockedReason='body';break;}
+  }
+ }
+ if(blockedReason){
+  duelMetrics.hopBlocked++;
+  logDuelEvent('c10_sidestep_blocked',{slot:m.slot,dir:dirCode===1?'left':dirCode===-1?'right':'back',reason:blockedReason,dist:+dist.toFixed(3),tether:+tetherD.toFixed(3)});
+  return false;
+ }
+
+ m.hopActive=true;
+ m.hopAge=0;
+ m.hopDur=C10_STEP_CONFIG.dur;
+ m.hopStartX=ox;m.hopStartZ=oz;
+ m.hopEndX=nx;m.hopEndZ=nz;
+ m.hopLift=0;m.hopSquash=0;
+ m.hopLastDir=dirCode;
+ m.hopTarget=e;
+ m.hopOrder=s.tacticalOrder;
+ m.hopPersisted=false;
+ m.vx=0;m.vz=0;
+ duelMetrics.hopAccepted++;
+ if(dirCode===1)duelMetrics.hopDirLeft++;
+ else if(dirCode===-1)duelMetrics.hopDirRight++;
+ else duelMetrics.hopDirBack++;
+ if(tetherD>duelMetrics.hopMaxTetherOffset)duelMetrics.hopMaxTetherOffset=+tetherD.toFixed(4);
+ if(dist>duelMetrics.hopMaxDisp)duelMetrics.hopMaxDisp=+dist.toFixed(4);
+ logDuelEvent('c10_sidestep_start',{slot:m.slot,dir:dirCode===1?'left':dirCode===-1?'right':'back',dist:+dist.toFixed(3),tether:+tetherD.toFixed(3),lift:C10_STEP_CONFIG.lift,dur:m.hopDur});
+ return true;
+}
+
+function c09StepFollowerHop(s,g,m,t,dt,dx,dz,moving,enemy){
+ if(!c10IsC(s)||m.captain){
+  if(m.hopActive||m.hopPersisted||m.hopLift){
+   m.hopActive=false;m.hopPersisted=false;m.hopLift=0;m.hopSquash=0;
+  }
+  return false;
+ }
+ const orderChanged=m.hopOrder&&s.tacticalOrder!==m.hopOrder&&s.tacticalOrder?.targetId!==m.hopTarget?.id;
+ if(moving||!enemy||orderChanged||s.route.length>0||g.reforming){
+  if(m.hopPersisted){m.hopPersisted=false;m.hopHasBase=false;}
+  m.c10StepPendingAt=-Infinity;m.c10StepPendingTarget=null;
+ }else if(m.hopHasBase&&!m.hopActive){
+  const gMove=Math.hypot((m.goalX||0)-(m.hopRefGoalX||0),(m.goalZ||0)-(m.hopRefGoalZ||0));
+  if(gMove>.20){
+   m.hopBaseX=m.goalX;m.hopBaseZ=m.goalZ;
+   m.hopRefGoalX=m.goalX;m.hopRefGoalZ=m.goalZ;
+   m.hopPersisted=false;
+  }
+ }
+
+ if(m.hopActive){
+  if(dx||dz){
+   m.hopStartX-=dx;m.hopStartZ-=dz;
+   m.hopEndX-=dx;m.hopEndZ-=dz;
+   if(m.hopHasBase){m.hopBaseX-=dx;m.hopBaseZ-=dz;}
+  }
+  m.hopAge+=dt;
+  const u=clamp(m.hopAge/m.hopDur,0,1);
+  const pF=C10_STEP_CONFIG.prepFrac,lF=C10_STEP_CONFIG.landFrac;
+  const airSpan=1-pF-lF;
+  if(u<pF){
+   m.hopLift=0;
+   m.hopSquash=Math.sin(Math.PI*(u/pF))*.010;
+   m.off.x=m.hopStartX;m.off.z=m.hopStartZ;
+  }else if(u<1-lF){
+   const a=(u-pF)/airSpan;
+   const hEase=duelSmooth(a);
+   m.off.x=m.hopStartX+(m.hopEndX-m.hopStartX)*hEase;
+   m.off.z=m.hopStartZ+(m.hopEndZ-m.hopStartZ)*hEase;
+   // Low, grounded unweighting accent (0.024t peak — ~72% lower than C09's 0.085t jump)
+   m.hopLift=4*a*(1-a)*C10_STEP_CONFIG.lift;
+   m.hopSquash=0;
+  }else{
+   const b=(u-(1-lF))/lF;
+   m.off.x=m.hopEndX;m.off.z=m.hopEndZ;
+   m.hopLift=0;
+   m.hopSquash=Math.sin(Math.PI*b)*.012;
+  }
+  m.localMoving=false;m.vx=0;m.vz=0;
+  if(u>=1){
+   m.hopActive=false;m.hopLift=0;m.hopSquash=0;
+   const stillEngaged=!!(enemy&&enemy===m.hopTarget&&!moving&&!orderChanged&&!s.route.length&&!s.retreating&&!g.reforming);
+   if(stillEngaged){
+    m.hopPersisted=true;
+    m.hopGoalX=m.hopEndX;m.hopGoalZ=m.hopEndZ;
+   }else{
+    m.hopPersisted=false;m.hopHasBase=false;
+    m.hopCatchUpUntil=t+C10_STEP_CONFIG.catchUpDur;
+    duelMetrics.hopCatchUps++;
+    logDuelEvent('c10_sidestep_catchup',{slot:m.slot,t:+t.toFixed(3)});
+   }
+  }
+  return true;
+ }
+
+ if(m.hopPersisted&&enemy&&enemy===m.hopTarget&&!moving&&!s.route.length&&!s.retreating){
+  m.off.x=m.hopGoalX;m.off.z=m.hopGoalZ;
+  m.vx=0;m.vz=0;m.localMoving=false;
+  return true;
+ }
+ return false;
+}
+
+// -------- Unified Mode Dispatcher Called From combatFootwork --------
+// ALL THREE modes (A, B, C) run on C09's clean planted bypass (ZERO footSpace, ZERO walkLinks, ZERO step chains!).
+// In Modes B & C, observes completed attacks for deterministic weapon recovery gestures.
+// In Mode C, schedules an optional compact lateral sidestep with varied overlap timing during recovery.
+function stepSmallDuelFootwork(s,g,t,dt,dx,dz,moving,changed,cells){
+ if(!duelState.active)return false;
+ if(s.type!=='vanguard'&&s.type!=='lancer')return false;
+ if(!dt||!state.training||state.campaign||net.mode!=='solo'||s.owner!==net.slot||s.retired||!s.alive||!g.organic)return true;
+ duelMetrics.footworkBypassTicks++;
+ const order=footOrders.get(s);
+ const bc10=c10IsBC(s);
+ const isC=c10IsC(s);
+ for(const m of g.members.values()){
+  if(m.isBackup||m.isBanner||m.support)continue;
+  const beat=m.captain?captainBeats.get(s):null;
+  const cue=beat||m.response;
+  let f=m.foot;
+  if(!f||f.owner!==s||f.type!==s.type){
+   const lives=g.footLives??=[];
+   const life=lives[m.slot]=(lives[m.slot]||0)+1;
+   f=m.foot={owner:s,type:s.type,key:footKey(s,m,life),sequence:0,order,command:s.tacticalOrder};
+  }
+  const command=f.order!==order||f.command!==s.tacticalOrder&&!!s.tacticalOrder||
+   s.retreating&&!f.retreat||f.queued&&!s.orderQueue?.length&&s.route.length;
+  f.queued=!!s.orderQueue?.length;
+  f.stop=f.order!==order&&order?.stop;
+  f.order=order;f.command=s.tacticalOrder;f.retreat=s.retreating;
+  f.changed=changed;f.move=moving||dx||dz||changed||command||s.retreating;
+  f.prepare=beat?!beat.closed&&t-beat.at<.44:!!m.response;
+  f.phase=footPhase(m,t);f.previousSwing=m.gesture.swing;
+  f.pivot=miniatureHistory.get(s.id*8+m.slot)?.pivoting;
+  f.focus=f.phase!=='free'?(cue||m.strokeCue)?.target:g.target;
+  if(f.active&&f.chain){endLinks(f.chain,t,'planted_bypass');}
+  if(f.paused)endPause(f,t,'planted_bypass');
+  if(f.placed){
+   f.returning=true;
+   walkCombatAnchor(s,g,m,f,dt,dx,dz,f.prepare,true,cells);
+   if(!f.placed){f.hasBase=false;f.stage=null;f.paused=false;f.hasRet=false;}
+  }
+  if(f.prepare&&cue!==f.seen){
+   f.seen=cue;f.pending=cue;f.fired=false;f.sequence++;
+  }
+
+  // Modes B & C: Recovery & Compact Sidestep Lifecycle
+  if(bc10){
+   const invalidMove=f.move||f.stop||s.route.length>0||s.retreating||!g.target;
+   if(invalidMove){
+    m.c10RecActive=false;
+    m.c10StepPendingAt=-Infinity;m.c10StepPendingTarget=null;
+   }
+   if(m.captain){
+    // Captain heavier recovery: fires once per completed beat when strike finishes (~0.38s after beat.at)
+    if(beat&&!beat.closed&&(t-beat.at)>=.38&&m.c10RecBeatId!==beat.id){
+     m.c10RecBeatId=beat.id;
+     if(!invalidMove)c10StartRecovery(s,m,t,beat.target,true);
+    }
+    if(beat&&!beat.closed&&(t-beat.at)<.36)m.c10RecActive=false;
+   }else{
+    const resp=m.response;
+    if(resp&&resp!==m.c10StrikeResp){
+     m.c10StrikeResp=resp;m.c10SawStrike=false;m.c10StrikeTarget=resp.target;
+    }
+    if(resp&&m.responseStart&&m.gesture.swing>.45)m.c10SawStrike=true;
+    if(resp&&(m.choice==='order'||m.choice==='invalid'||m.choice==='blocked'))m.c10SawStrike=false;
+    // New committed strike immediately yields recovery & cancels any pending delayed sidestep
+    if(resp&&m.responseStart){
+     m.c10RecActive=false;
+     m.c10StepPendingAt=-Infinity;m.c10StepPendingTarget=null;
+    }
+    // Completed individual follower strike -> enter deliberate recovery gesture (+ optional varied-delay sidestep in Mode C)
+    if(!resp&&m.c10SawStrike&&m.gesture.swing<=.05){
+     m.c10SawStrike=false;
+     if(!invalidMove&&g.target===m.c10StrikeTarget){
+      c10StartRecovery(s,m,t,m.c10StrikeTarget,false);
+      if(isC){
+       const hd=footHash(Math.imul(s.id+53,2654435761)^Math.imul(m.slot+19,2246822519)^Math.imul(m.c10RecSeq||1,1597334677));
+       const delay=((hd&255)/255)*C10_STEP_CONFIG.maxDelay;
+       m.c10StepPendingAt=t+delay;
+       m.c10StepPendingTarget=m.c10StrikeTarget;
+      }
+     }
+    }
+    // Execute pending varied-timing sidestep if still engaged and no new strike started
+    if(isC&&m.c10StepPendingTarget&&t>=m.c10StepPendingAt){
+     const stTgt=m.c10StepPendingTarget;
+     m.c10StepPendingAt=-Infinity;m.c10StepPendingTarget=null;
+     if(!invalidMove&&!m.responseStart&&g.target===stTgt){
+      c09TryFollowerHop(s,g,m,stTgt,t);
+     }
+    }
+   }
+  }else{
+   // Mode A (C09 baseline): no recovery gesture, no sidestep
+   m.c10RecActive=false;
+   m.c10StepPendingAt=-Infinity;m.c10StepPendingTarget=null;
+  }
+ }
+ return true;
+}
+
+// -------- Section 8: Smoothed Visual Facing With Committed-Strike Lock (Modes B & C) --------
+// Pure presentation layer: NEVER alters authoritative target ID, m.heading, or strike commit gate.
+// Uses a prompt, critically-damped bounded angular-acceleration turn (no sluggish constant lerp, no 1-frame snap).
+function c10SmoothVisualFacing(s,m,p,t,dt){
+ if(!duelMeleeMember(s,m)||!c10IsBC(s)){
+  p.c10VisYaw=p.yaw;p.c10YawVel=0;p.c10WeaponLag=0;
+  p.c10LockCue=null;p.c10LockBeatId=-1;
+  return;
+ }
+ if(p.c10VisYaw===undefined){
+  p.c10VisYaw=p.yaw;p.c10YawVel=0;p.c10WeaponLag=0;
+  p.c10LockCue=null;p.c10LockBeatId=-1;p.c10PrevTargetId=null;
+ }
+ // Preserve exact redraw idempotency when render() runs repeatedly at the same simulation time (dt === 0)
+ if(!(dt>0)){
+  p.yaw=p.c10VisYaw;
+  p.faceYaw=p.yaw;
+  return;
+ }
+
+ const g=individualVisuals.get(s.id);
+ const beat=m.captain?captainBeats.get(s):null;
+ const capStrike=!!(m.captain&&beat&&!beat.closed&&(t-beat.at)<.44&&beat.target&&guardObservable(beat.target));
+ const folStrike=!!(!m.captain&&m.response&&m.responseStart&&m.response.target&&guardObservable(m.response.target));
+ const moving=!!(s.route.length>0||s.retreating||m.localMoving);
+
+ // Track visual target identity changes (diagnostic only; does NOT restart recovery!)
+ const liveTgt=m.guardTarget||g?.target||null;
+ const liveId=liveTgt?liveTgt.id:null;
+ if(p.c10PrevTargetId!==null&&liveId!==null&&liveId!==p.c10PrevTargetId){
+  duelMetrics.facingTargetSwitches++;
+  logDuelEvent('c10_facing_target_switch',{
+   slot:m.slot,fromId:p.c10PrevTargetId,toId:liveId,
+   inStrike:capStrike||folStrike,inRecovery:!!m.c10RecActive,t:+t.toFixed(3)
+  });
+ }
+ p.c10PrevTargetId=liveId;
+
+ let desiredYaw=p.yaw;
+ let locked=false;
+
+ if(folStrike){
+  if(p.c10LockCue!==m.response){
+   p.c10LockCue=m.response;
+   p.c10LockYaw=strikeBearing(s,m,m.response.target);
+   duelMetrics.facingStrikeLocks++;
+  }
+  desiredYaw=p.c10LockYaw;
+  locked=true;
+ }else if(capStrike){
+  if(p.c10LockBeatId!==beat.id){
+   p.c10LockBeatId=beat.id;
+   const cx=beat.target.x+(beat.contactOffX||0),cz=beat.target.z+(beat.contactOffZ||0);
+   p.c10LockYaw=Math.atan2(cx-s.x-m.off.x,cz-s.z-m.off.z);
+   duelMetrics.facingStrikeLocks++;
+  }
+  desiredYaw=p.c10LockYaw;
+  locked=true;
+ }else{
+  p.c10LockCue=null;
+  p.c10LockBeatId=-1;
+  if(moving&&p.gait>.22){
+   desiredYaw=p.yaw;
+  }else if(!m.captain&&m.response&&!m.responseStart&&m.response.target&&guardObservable(m.response.target)){
+   desiredYaw=strikeBearing(s,m,m.response.target);
+  }else if(liveTgt&&guardObservable(liveTgt)){
+   const mx=s.x+(m.anchored?m.anchorX:m.off.x),mz=s.z+(m.anchored?m.anchorZ:m.off.z);
+   desiredYaw=Math.atan2(liveTgt.x-mx,liveTgt.z-mz);
+  }
+ }
+
+ const err=angleDelta(p.c10VisYaw,desiredYaw);
+ if(locked){
+  // Lock facing cleanly onto committed strike bearing (fast wind-up snap-in, zero mid-swing drift)
+  const lockStep=clamp(err,-dt*24,dt*24);
+  p.c10VisYaw+=lockStep;
+  p.c10YawVel=0;
+  p.c10WeaponLag=(p.c10WeaponLag||0)*Math.max(0,1-dt*18);
+ }else{
+  // Prompt critically-damped bounded angular-acceleration turn (fast response, smooth settle, zero overshoot)
+  const omega=moving?12.5:(m.captain?7.2:9.2);
+  const maxAcc=moving?95:(m.captain?46:66);
+  const maxVel=moving?8.4:(m.captain?4.6:6.0);
+  let acc=err*(omega*omega)-(p.c10YawVel||0)*(2*omega);
+  acc=clamp(acc,-maxAcc,maxAcc);
+  let vel=clamp((p.c10YawVel||0)+acc*dt,-maxVel,maxVel);
+  let nextYaw=p.c10VisYaw+vel*dt;
+  if(Math.abs(angleDelta(nextYaw,desiredYaw))<.002&&Math.abs(vel)<.04){
+   nextYaw=desiredYaw;vel=0;
+  }
+  p.c10VisYaw=nextYaw;
+  p.c10YawVel=vel;
+  // Subtle bounded weapon/guard follow-through lag while body turns
+  const targetLag=clamp(-vel*.026,-.14,.14);
+  p.c10WeaponLag=(p.c10WeaponLag||0)+clamp(targetLag-(p.c10WeaponLag||0),-dt*3.5,dt*3.5);
+  duelMetrics.facingSmoothUpdates++;
+ }
+ p.yaw=p.c10VisYaw;
+ p.faceYaw=p.yaw;
+}
+
+// -------- Sections 5 & 6: Transitional Combat Stance + Recovery Gestures + Standby --------
+const c09PivotEuler=new THREE.Euler(0,0,0,'YXZ');
+
+function sampleDuelPoseOverlay(s,m,p,t){
+ if(p.duelPoseTime===t&&p.duelPoseMember===m)return;
+ const dt=Math.max(0,t-(p.duelPoseTime??t));
+ p.duelPoseTime=t;p.duelPoseMember=m;
+ p.c09Active=false;
+ p.c09Drop=0;p.c09Pitch=0;p.c09Yaw=0;p.c09Roll=0;
+ p.c09BootSpread=0;p.c09BootStagger=0;
+ p.c09SwordY=0;p.c09SwordZ=0;p.c09SwordA=0;p.c09SwordAz=0;
+ p.c09BuckY=0;p.c09BuckZ=0;p.c09LeftY=0;p.c09LeftZ=0;
+ p.c09SpearPitch=0;
+ p.c09HopLift=0;p.c09HopSquash=0;
+ p.c10SpearAz=0;p.c10SpearSlide=0;
+ p.c10CapHandZ=0;p.c10CapWeaponYaw=0;
+ p.c10WeaponBlend=0;
+ p.c10Phase='neutral';
+
+ if(!duelMeleeMember(s,m))return;
+ const g=individualVisuals.get(s.id);
+ const spear=s.type==='lancer';
+ const engaged=!!(s.alive&&!s.retired&&s.hp>0&&g?.target&&guardObservable(g.target)&&
+  !s.route.length&&!s.retreating&&!m.localMoving&&!m.finishing&&!m.anchored&&p.gait<.25);
+ const beat=m.captain?captainBeats.get(s):null;
+ const inStrike=m.captain?!!(beat&&!beat.closed&&(t-beat.at)<.44):!!(m.responseStart||Math.abs(m.gesture.swing)>.04);
+
+ // ---- Mode A: Exact C09 Mode B Baseline (static ready stance, no recovery, no sidestep) ----
+ if(!c10IsBC(s)){
+  const want=engaged&&!inStrike?1:0;
+  const prev=p.c09Blend||0;
+  const rate=want>prev?7.5:(inStrike?14:6.5);
+  const blend=dt>0?prev+clamp(want-prev,-dt*rate,dt*rate):want;
+  p.c09Blend=blend<1e-4?0:blend>.9999?1:blend;
+  p.c10WeaponBlend=inStrike?0:p.c09Blend;
+  p.c10Phase=want?'c09_ready':inStrike?'strike':'neutral';
+  if(p.c09Blend<=1e-4)return;
+  const b=p.c09Blend;
+  p.c09Active=true;
+  if(m.captain){
+   p.c09Drop=-.036*b;p.c09Pitch=.17*b;p.c09Yaw=(spear?.16:-.18)*b;p.c09Roll=(spear?-.04:.05)*b;
+   p.c09BootSpread=.010*b;p.c09BootStagger=.022*b;
+   if(spear){p.c09SpearPitch=.08*b;}
+   else{p.c09SwordY=.024*b;p.c09SwordZ=.020*b;p.c09SwordA=-.24*b;p.c09BuckY=.028*b;p.c09BuckZ=.030*b;}
+  }else{
+   p.c09Drop=-.042*b;p.c09Pitch=.22*b;p.c09Yaw=(spear?.18:-.20)*b;p.c09Roll=(spear?-.05:.06)*b;
+   p.c09BootSpread=.012*b;p.c09BootStagger=.024*b;
+   if(spear){p.c09SpearPitch=.12*b;}
+   else{p.c09SwordY=.036*b;p.c09SwordZ=.028*b;p.c09SwordA=-.28*b;p.c09SwordAz=.14*b;p.c09LeftY=.028*b;p.c09LeftZ=.032*b;}
+  }
+  return;
+ }
+
+ // ---- Modes B & C: Transitional Combat Stance + Deliberate Recovery + Restrained Standby ----
+ if(c10IsC(s)&&!m.captain){
+  p.c09HopLift=m.hopLift||0;
+  p.c09HopSquash=m.hopSquash||0;
+ }
+
+ // Determine combat phase & target stance depth (NEVER a permanent static 1.0 crouch!)
+ const anticipating=m.captain
+  ?!!(beat&&!beat.closed&&(t-beat.at)<.14&&(p.load||0)>.05)
+  :!!(m.response&&!m.responseStart&&(t>=m.response.at+m.responseDelay-.24));
+ const imminentNext=!m.captain&&!!(m.response&&!m.responseStart&&(t>=m.response.at+m.responseDelay-.16));
+
+ let recU=0,recEnv=0,sbEnv=0,sbT=0;
+ if(engaged&&!inStrike&&m.c10RecActive){
+  const age=Math.max(0,t-m.c10RecStart);
+  const dur=Math.max(.24,m.c10RecDur||.40);
+  if(age<dur){
+   recU=age/dur;
+   recEnv=Math.pow(Math.sin(Math.PI*recU),1.25);
+  }else if(imminentNext){
+   // Short recovery / next attack imminent: skip standby cleanly (no twitch!)
+   if(!m.c10RecStandbyLogged){
+    m.c10RecStandbyLogged=true;
+    duelMetrics.recoverySkippedShort++;
+   }
+  }else{
+   sbT=age-dur;
+   sbEnv=duelSmooth(sbT/.22);
+   if(!m.c10RecStandbyLogged){
+    m.c10RecStandbyLogged=true;
+    duelMetrics.recoveryStandbyEntered++;
+   }
+  }
+ }
+
+ let wantBody=0,wantGuard=0;
+ if(!engaged){
+  wantBody=0;wantGuard=0;p.c10Phase='neutral';
+ }else if(inStrike){
+  // Maintain grounded portion of combat posture through strike; weapon yields cleanly to strike arc
+  wantBody=.55;wantGuard=0;p.c10Phase='strike';
+ }else if(anticipating){
+  // Coil into full ready crouch before strike!
+  wantBody=1.0;wantGuard=1.0;p.c10Phase='anticipate';
+ }else if(m.hopActive){
+  // Compact sidestep: slightly coiled body + active guard
+  wantBody=.72;wantGuard=.85;p.c10Phase='sidestep';
+ }else if(recEnv>.01){
+  // Deliberate recovery gesture: blend smoothly from 0.80 down toward 0.48 engaged guard
+  wantBody=.48+.32*(1-recU);wantGuard=.92;p.c10Phase='recovery';
+ }else{
+  // Planted engaged standby: less-compressed alert guard (0.45 body, 0.82 weapon guard — never frozen!)
+  wantBody=.45;wantGuard=.82;p.c10Phase='standby';
+ }
+
+ const prevB=p.c09Blend||0;
+ const rateB=wantBody>prevB?(anticipating?9.5:6.5):(inStrike?8.5:5.5);
+ const b=dt>0?prevB+clamp(wantBody-prevB,-dt*rateB,dt*rateB):wantBody;
+ p.c09Blend=b<1e-4?0:b>.9999?1:b;
+
+ const prevG=p.c10GuardBlend||0;
+ const rateG=inStrike?16:(wantGuard>prevG?8.0:5.5);
+ const gB=dt>0?prevG+clamp(wantGuard-prevG,-dt*rateG,dt*rateG):wantGuard;
+ p.c10GuardBlend=gB<1e-4?0:gB>.9999?1:gB;
+ p.c10WeaponBlend=p.c10GuardBlend;
+
+ const wLag=p.c10WeaponLag||0;
+ if(p.c09Blend<=1e-4&&p.c10GuardBlend<=1e-4&&!p.c09HopLift&&!p.c09HopSquash&&Math.abs(wLag)<1e-4)return;
+
+ p.c09Active=true;
+ const v=m.c10RecVariant||0;
+ // Slow, desynchronized standby wave (bounded to engaged post-recovery standby only)
+ const sbPhase=(m.c10RecPhase||((m.slot+1)*1.73));
+ const sbWave=sbEnv*Math.sin(sbT*(m.captain?1.45:1.85)+sbPhase);
+ const sbCos=sbEnv*Math.cos(sbT*(m.captain?1.15:1.50)+sbPhase*.7);
+
+ if(m.captain){
+  // Captains stay taller, planted, with heavier recovery and smaller standby amplitude
+  p.c09Drop=-.032*b+.003*sbWave;
+  p.c09Pitch=.15*b;
+  p.c09Yaw=(spear?.14:-.16)*b+wLag*.45;
+  p.c09Roll=(spear?-.035:.045)*b;
+  p.c09BootSpread=.010*b;
+  p.c09BootStagger=.020*b;
+  if(spear){
+   // Captain Kael: leveled spear in guard; recovery = gentle tip lift (~11 deg) or heavy pullback (never vertical!)
+   let spPitch=.07*gB;
+   let handZ=0;
+   if(recEnv>0){
+    if(v===0){spPitch-=.19*recEnv;handZ-=.024*recEnv;}
+    else{spPitch-=.08*recEnv;handZ-=.040*recEnv;}
+   }
+   spPitch+=.030*sbCos;
+   handZ+=.008*sbWave;
+   p.c09SpearPitch=spPitch;
+   p.c10CapHandZ=handZ;
+   p.c10CapWeaponYaw=wLag*.7;
+  }else{
+   // Captain Bran: deliberate blade settle + buckler brace
+   let sy=.022*gB,sz=.018*gB,sa=-.22*gB,by=.026*gB,bz=.028*gB,wy=wLag*.7;
+   if(recEnv>0){
+    if(v===0){sa-=.18*recEnv;sz-=.020*recEnv;bz+=.022*recEnv;wy+=.14*recEnv;p.c09Yaw-=.07*recEnv;}
+    else{sy+=.022*recEnv;sa-=.22*recEnv;by+=.016*recEnv;wy-=.13*recEnv;p.c09Yaw+=.06*recEnv;}
+   }
+   sy+=.006*sbWave;sa+=.035*sbWave;bz+=.006*sbCos;
+   p.c09SwordY=sy;p.c09SwordZ=sz;p.c09SwordA=sa;p.c09BuckY=by;p.c09BuckZ=bz;p.c10CapWeaponYaw=wy;
+  }
+ }else{
+  // Followers: crisp transitional guard, 3 deterministic per-weapon recovery variants, subtle desynchronized standby
+  p.c09Drop=-.040*b+.004*sbWave;
+  p.c09Pitch=.21*b;
+  p.c09Yaw=(spear?.16:-.18)*b+wLag*.5;
+  p.c09Roll=(spear?-.045:.055)*b;
+  p.c09BootSpread=.012*b;
+  p.c09BootStagger=.022*b;
+  if(spear){
+   // Lancer follower: leveled forward guard; recovery variants NEVER raise spear vertical or near 90°!
+   // (spearKeys[1][3] = 1.45 rad; subtracting <=0.24 keeps pitch >= 1.21 rad = ~70° from vertical = clearly forward!)
+   let spPitch=.10*gB;
+   let spSlide=0;
+   let spAz=wLag*.8;
+   if(recEnv>0){
+    if(v===0){
+     // Variant 0: gentle tip lift (~13 deg) & lower cleanly back into leveled guard
+     spPitch-=.23*recEnv;spSlide-=.026*recEnv;
+    }else if(v===1){
+     // Variant 1: modest axial shaft pullback/retraction
+     spPitch-=.09*recEnv;spSlide-=.056*recEnv;p.c09Pitch-=.04*recEnv;
+    }else{
+     // Variant 2: low lateral check & re-brace
+     spPitch-=.14*recEnv;spSlide-=.032*recEnv;spAz+=.11*recEnv;p.c09Yaw+=.07*recEnv;
+    }
+   }
+   spSlide+=.012*sbWave;
+   spPitch+=.045*sbCos;
+   p.c09SpearPitch=spPitch;
+   p.c10SpearSlide=spSlide;
+   p.c10SpearAz=spAz;
+  }else{
+   // Vanguard follower: ready shield/sword guard; 3 recovery settle variants (NEVER a repeated slash!)
+   let sy=.032*gB,sz=.024*gB,sa=-.26*gB,saz=.12*gB+wLag*.8,ly=.026*gB,lz=.030*gB;
+   if(recEnv>0){
+    if(v===0){
+     // Variant 0: subtle lateral right-settle into guard
+     saz+=.20*recEnv;sa-=.18*recEnv;sy-=.012*recEnv;sz-=.016*recEnv;lz+=.018*recEnv;p.c09Yaw-=.08*recEnv;
+    }else if(v===1){
+     // Variant 1: subtle left-cross guard settle
+     saz-=.22*recEnv;sa-=.22*recEnv;sy+=.020*recEnv;sz+=.010*recEnv;ly+=.014*recEnv;p.c09Yaw+=.09*recEnv;
+    }else{
+     // Variant 2: compact retraction toward shoulder/hip then settle
+     sz-=.032*recEnv;sy+=.016*recEnv;sa-=.12*recEnv;p.c09Pitch-=.05*recEnv;
+    }
+   }
+   sy+=.008*sbWave;sa+=.050*sbWave;saz+=.040*sbCos;ly+=.006*sbWave;
+   p.c09SwordY=sy;p.c09SwordZ=sz;p.c09SwordA=sa;p.c09SwordAz=saz;p.c09LeftY=ly;p.c09LeftZ=lz;
+  }
+ }
+}

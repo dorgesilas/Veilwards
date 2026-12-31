@@ -1,0 +1,467 @@
+// P-VIS-03 / P04-C10: Small Duel Comparative UI (Modes A / B / C, default C)
+// & Deterministic Clean Replay Controller.
+
+function duelSeedFloat(salt){
+ const mTag=duelState.mirrored?1:0;
+ const wTag=duelState.warband==='lancer'?2:1;
+ const oTag=duelState.opponent==='swift'?1:duelState.opponent==='wisp'?2:3;
+ const fTag=duelState.formation==='shield'?1:duelState.formation==='balanced'?2:3;
+ const h=footHash(
+  Math.imul(duelState.seed|0,2654435761)^
+  Math.imul(wTag*17+oTag*31+fTag*7+mTag*53,2246822519)^
+  Math.imul(salt|0,3266489917)
+ );
+ return h/4294967296;
+}
+
+function duelOpeningPositions(){
+ return duelState.mirrored
+  ?{ally:{x:10,z:7},enemy:{x:7,z:7}}
+  :{ally:{x:7,z:7},enemy:{x:10,z:7}};
+}
+
+function clearDuelWorldState(){
+ if(state?.squads){
+  for(const s of state.squads){
+   captainBeats.delete(s);
+   footOrders.delete(s);
+   interruptedAt.delete(s);
+  }
+ }
+ c09ClearAllHops();
+ clearC08ContactState();
+ state.expeditionRecovery=newExpeditionRecovery();
+ $('trainingClearAll').onclick();
+ state.time=0;
+ state.nextId=0;
+ state.defeated=0;
+ state.ended=false;
+ state.win=false;
+ state.paused=false;
+ state.speed=1;
+ state.training=true;
+ state.trainingCustomObstacles=false;
+ state.trainingFastActives=false;
+ state.phase='combat';
+ if(typeof miniatureHistory!=='undefined')miniatureHistory.clear();
+ if(typeof clearIndividualVisuals==='function')clearIndividualVisuals();
+ if(typeof resetEnemyVisualPresentation==='function')resetEnemyVisualPresentation();
+ if(typeof enemyOccupationTargets!=='undefined')enemyOccupationTargets=new WeakMap();
+ if(typeof enemyOccupationTime!=='undefined')enemyOccupationTime=-1;
+ if(typeof enemyVisualTime!=='undefined')enemyVisualTime=-1;
+ if(typeof bowFlights!=='undefined'){bowFlights.length=0;for(const f of flightPool)f.busy=false;}
+ resetDuelMetrics();
+ clearViewerControls();
+ reconcileViewerControls();
+ clearNavSpatialGrid();
+ invalidateNavigationCache();
+}
+
+function duelDefaultCamera(){
+ const span=duelState.closeInspect?6.2:CAMERA_DEFAULT_SPAN;
+ Object.assign(cameraRig,{x:8.5-MAP_CENTER.x,z:7-(H-1)/2,yaw:.20,span});
+ resize();
+}
+
+function applyDuelInvincibility(){
+ if(!duelState.active||!state)return;
+ for(const s of state.squads){
+  if(!s.retired&&s.alive)s.invulnerable=!!duelState.invincibleAllies;
+ }
+ for(const e of state.enemies){
+  if(!e.trainingDummy)e.invulnerable=!!duelState.invincibleEnemies;
+ }
+}
+
+function startSmallDuel(preserveCamera=false){
+ const savedCam=preserveCamera?{x:cameraRig.x,z:cameraRig.z,yaw:cameraRig.yaw,span:cameraRig.span}:null;
+ duelState.active=true;
+ duelState.manualModified=false;
+ reviewVisible=false;
+ refreshReview();
+ Object.assign(tuning,footDefaults);
+ clearDuelWorldState();
+ state.trainingEnemyAttacks=true;
+ state.trainingDummyInvincible=false;
+ if($('trainingEnemyAttacks'))$('trainingEnemyAttacks').checked=true;
+ if($('trainingInvincible'))$('trainingInvincible').checked=false;
+
+ const pos=duelOpeningPositions();
+ if(!recruit(0,'hero',duelState.warband,{position:pos.ally,select:true})){
+  throw Error('Small Duel failed to recruit '+duelState.warband);
+ }
+ const ally=state.squads[0];
+ ally.formation=duelState.formation;
+ ally.stanceFrom=null;
+ ally.stanceStart=null;
+ ally.stanceProgress=1;
+ ally.invulnerable=!!duelState.invincibleAllies;
+ const allyAim=Math.atan2(pos.enemy.x-pos.ally.x,pos.enemy.z-pos.ally.z);
+ ally.heading=ally.bodyHeading=ally.aimHeading=ally.turnTo=allyAim;
+ ally.turnProgress=1;
+
+ spawn({position:pos.enemy,kind:duelState.opponent,side:0,invulnerable:!!duelState.invincibleEnemies,trainingDummy:false});
+ const enemy=state.enemies[0];
+ enemy.attack=.18+.14*duelSeedFloat(1);
+ enemy.motion=5*duelSeedFloat(2);
+ const enemyAim=Math.atan2(pos.ally.x-pos.enemy.x,pos.ally.z-pos.enemy.z);
+ enemy.heading=enemy.turnTo=enemyAim;
+ enemy.turnProgress=1;
+
+ chosenRole=duelState.warband;
+ supportDrill=false;
+ replaceViewerSelection([ally.id],ally.id);
+ refreshSelectionUI();
+
+ issueArmedBattlefieldOrder(tacticalBattlefieldAction({x:enemy.x,z:enemy.z},enemy));
+
+ if(savedCam){
+  Object.assign(cameraRig,savedCam);
+  resize();
+ }else{
+  duelDefaultCamera();
+ }
+ document.body.classList.add('small-duel-active');
+ syncSmallDuelUI();
+ dirty=true;
+ logDuelEvent('duel_start',{
+  mode:duelState.mode,hopChance:duelState.hopChance,
+  warband:duelState.warband,opponent:duelState.opponent,
+  formation:duelState.formation,seed:duelState.seed,mirrored:duelState.mirrored,
+  invincibleAllies:duelState.invincibleAllies,invincibleEnemies:duelState.invincibleEnemies,
+  hpVisible:duelState.hpVisible
+ });
+ return {ally,enemy};
+}
+
+function startLegacyPassiveControl(){
+ duelState.active=false;
+ document.body.classList.remove('small-duel-active');
+ c09ClearAllHops();
+ clearC08ContactState();
+ Object.assign(tuning,footDefaults);
+ reviewVisible=true;
+ resetMiniatures(false,false);
+ syncSmallDuelUI();
+}
+
+function startArcherRegressionControl(){
+ duelState.active=false;
+ document.body.classList.remove('small-duel-active');
+ c09ClearAllHops();
+ clearC08ContactState();
+ Object.assign(tuning,footDefaults);
+ reviewVisible=false;
+ refreshReview();
+ resetMiniatures(false,false);
+ chosenRole='archer';
+ chooseRole('archer');
+ syncRoles();
+ syncSmallDuelUI();
+}
+
+function smallDuelStep(dt,delta=dt){
+ if(!duelState.active){
+  miniatureStep(dt,delta);
+  return;
+ }
+ let retiredNow=false;
+ for(const s of state.squads){
+  if(!s.alive&&!s.retired){
+   s.retired=true;
+   retiredNow=true;
+   logDuelEvent('ally_defeated',{id:s.id,type:s.type});
+  }
+ }
+ if(retiredNow){
+  reconcileViewerControls();
+  clearNavSpatialGrid();
+ }
+ if(state.phase==='combat'&&!state.ended)update(dt,delta);
+ c08UpdateContactCues(state.time);
+ syncSmallDuelStatus();
+}
+
+// -------- Compact Collapsible Control Panel (Modes A / B / C, Default C) --------
+const sdPanel=document.createElement('section');
+sdPanel.id='smallDuelPanel';
+sdPanel.setAttribute('aria-label','Small Duel C10 Recovery, Transitional Guard & Sidestep Comparison');
+sdPanel.innerHTML=`
+<div id="smallDuelBar">
+ <button type="button" id="sdToggle" aria-expanded="false" aria-controls="smallDuelDrawer">Controls ▾</button>
+ <span id="smallDuelStateBadge"></span>
+ <span id="smallDuelSummary"></span>
+ <span id="smallDuelStatus" data-state="live">Live</span>
+ <button type="button" id="sdQuickReplay" class="sd-accent" title="Restart clean from identical opening">Replay</button>
+ <button type="button" id="sdQuickZoom" title="Toggle standard RTS zoom and close inspection">Inspect</button>
+</div>
+<div id="smallDuelDrawer" hidden>
+ <div class="sd-row" data-group="mode">
+  <span class="sd-label">Mode</span>
+  <button type="button" data-mode="A" title="C09 Mode B planted ready stance (no sidestep), unchanged">A · C09 baseline</button>
+  <button type="button" data-mode="B" title="Planted bypass, transitional guard, weapon recovery/standby, smooth facing, Lancer fix">B · Recovery guard</button>
+  <button type="button" data-mode="C" title="Recovery guard + compact low-lift post-attack follower sidestep">C · Recovery + sidestep</button>
+ </div>
+ <p class="sd-mode-desc" id="sdModeDesc"></p>
+ <div class="sd-row" data-group="hop" id="sdHopRow">
+  <span class="sd-label">Step %</span>
+  <button type="button" data-hop="0">0%</button>
+  <button type="button" data-hop="50">50% (default)</button>
+  <button type="button" data-hop="100">100%</button>
+ </div>
+ <div class="sd-row" data-group="warband">
+  <span class="sd-label">Warband</span>
+  <button type="button" data-warband="vanguard">Bran · Vanguard</button>
+  <button type="button" data-warband="lancer">Kael · Lancers</button>
+ </div>
+ <div class="sd-row" data-group="opponent">
+  <span class="sd-label">Opponent</span>
+  <button type="button" data-opponent="swift">Swift (3)</button>
+  <button type="button" data-opponent="wisp">Wisp (2)</button>
+  <button type="button" data-opponent="brute">Brute (1)</button>
+ </div>
+ <div class="sd-row" data-group="formation">
+  <span class="sd-label">Stance</span>
+  <button type="button" data-formation="shield">Shield</button>
+  <button type="button" data-formation="balanced">Balanced</button>
+  <button type="button" data-formation="spear">Spear</button>
+ </div>
+ <div class="sd-row" data-group="protection">
+  <span class="sd-label">Protect</span>
+  <button type="button" id="sdInvAllies" aria-pressed="true">Invincible allies: On</button>
+  <button type="button" id="sdInvEnemies" aria-pressed="true">Invincible enemies: On</button>
+ </div>
+ <div class="sd-row" data-group="switches">
+  <span class="sd-label">Display</span>
+  <button type="button" id="sdHp" aria-pressed="true">HP: On</button>
+  <button type="button" id="sdMirror" aria-pressed="false" title="Mirror opening sides to inspect weapon occlusion">Mirror: Off</button>
+ </div>
+ <div class="sd-row" data-group="actions">
+  <span class="sd-label">View</span>
+  <button type="button" id="sdReplay" class="sd-accent">Replay</button>
+  <button type="button" id="sdStop">Stop</button>
+  <button type="button" id="sdRts">RTS</button>
+  <button type="button" id="sdInspect">Inspect</button>
+  <button type="button" id="sdOrbitL" title="Orbit left">↶</button>
+  <button type="button" id="sdOrbitR" title="Orbit right">↷</button>
+  <button type="button" id="sdZoomOut" title="Zoom out">−</button>
+  <button type="button" id="sdZoomIn" title="Zoom in">+</button>
+ </div>
+ <p class="sd-hint">Shared across A/B/C: C09 planted bypass · Spread ON · Physical enemy flinch OFF · Single main contact cue · Footprint strike aim · Switching mode replays cleanly keeping matchup, seed, protection & camera.</p>
+</div>`;
+document.body.append(sdPanel);
+
+for(const ev of ['input','change','pointerdown','pointermove','pointerup','pointercancel','click','dblclick','keydown','keyup','wheel','touchstart','touchmove','touchend']){
+ sdPanel.addEventListener(ev,e=>e.stopPropagation());
+}
+
+let sdLastStatus='';
+function syncSmallDuelStatus(){
+ if(!duelState.active)return;
+ const ally=state.squads[0],enemy=state.enemies[0];
+ let text='Live',kind='live';
+ if(!ally||ally.retired||!ally.alive||ally.hp<=0){text='Warband routed · Replay';kind='ended';}
+ else if(!enemy||enemy.hp<=0){text='Opponent defeated · Replay';kind='ended';}
+ else if(duelState.manualModified){text='Manual order · Replay to compare';kind='manual';}
+ const key=kind+':'+text;
+ if(key===sdLastStatus)return;
+ sdLastStatus=key;
+ const el=$('smallDuelStatus');
+ if(el){el.textContent=text;el.dataset.state=kind;}
+}
+
+function syncSmallDuelUI(){
+ sdPanel.hidden=!duelState.active;
+ if(!duelState.active)return;
+ const wName=duelState.warband==='lancer'?'Lancers':'Vanguard';
+ const oName=duelState.opponent[0].toUpperCase()+duelState.opponent.slice(1);
+ const fName=duelState.formation[0].toUpperCase()+duelState.formation.slice(1);
+ const invTag=duelState.invincibleAllies&&duelState.invincibleEnemies?'A+E':
+  duelState.invincibleAllies?'Allies':duelState.invincibleEnemies?'Enemies':'Off';
+ const modeInfo=C10_MODES[duelState.mode]||C10_MODES.C;
+ $('smallDuelStateBadge').textContent=duelState.mode==='C'?`${modeInfo.short} (${duelState.hopChance}%)`:modeInfo.short;
+ $('smallDuelSummary').textContent=`${wName} ${fName} vs ${oName} | Inv:${invTag} HP:${duelState.hpVisible?'On':'Off'}`;
+ $('sdModeDesc').textContent=modeInfo.desc;
+ for(const b of sdPanel.querySelectorAll('[data-mode]'))
+  b.setAttribute('aria-pressed',String(b.dataset.mode===duelState.mode));
+ $('sdHopRow').hidden=duelState.mode!=='C';
+ for(const b of sdPanel.querySelectorAll('[data-hop]'))
+  b.setAttribute('aria-pressed',String(Number(b.dataset.hop)===duelState.hopChance));
+ for(const b of sdPanel.querySelectorAll('[data-warband]'))
+  b.setAttribute('aria-pressed',String(b.dataset.warband===duelState.warband));
+ for(const b of sdPanel.querySelectorAll('[data-opponent]'))
+  b.setAttribute('aria-pressed',String(b.dataset.opponent===duelState.opponent));
+ for(const b of sdPanel.querySelectorAll('[data-formation]'))
+  b.setAttribute('aria-pressed',String(b.dataset.formation===duelState.formation));
+ $('sdInvAllies').textContent='Invincible allies: '+(duelState.invincibleAllies?'On':'Off');
+ $('sdInvAllies').setAttribute('aria-pressed',String(duelState.invincibleAllies));
+ $('sdInvEnemies').textContent='Invincible enemies: '+(duelState.invincibleEnemies?'On':'Off');
+ $('sdInvEnemies').setAttribute('aria-pressed',String(duelState.invincibleEnemies));
+ $('sdHp').textContent='HP: '+(duelState.hpVisible?'On':'Off');
+ $('sdHp').setAttribute('aria-pressed',String(duelState.hpVisible));
+ $('sdMirror').textContent='Mirror: '+(duelState.mirrored?'On':'Off');
+ $('sdMirror').setAttribute('aria-pressed',String(duelState.mirrored));
+ $('sdQuickZoom').textContent=duelState.closeInspect?'RTS':'Inspect';
+ $('sdQuickZoom').setAttribute('aria-pressed',String(duelState.closeInspect));
+ $('sdInspect').setAttribute('aria-pressed',String(duelState.closeInspect));
+ $('sdRts').setAttribute('aria-pressed',String(!duelState.closeInspect));
+ sdLastStatus='';
+ syncSmallDuelStatus();
+}
+
+function setSmallDuelDrawerOpen(open){
+ const drawer=$('smallDuelDrawer'),btn=$('sdToggle');
+ drawer.hidden=!open;
+ btn.setAttribute('aria-expanded',String(open));
+ btn.textContent=open?'Controls ▴':'Controls ▾';
+}
+
+$('sdToggle').onclick=()=>setSmallDuelDrawerOpen($('smallDuelDrawer').hidden);
+$('sdQuickReplay').onclick=()=>startSmallDuel(true);
+$('sdReplay').onclick=()=>startSmallDuel(true);
+$('sdQuickZoom').onclick=()=>{
+ duelState.closeInspect=!duelState.closeInspect;
+ cameraRig.span=duelState.closeInspect?6.2:CAMERA_DEFAULT_SPAN;
+ resize();syncSmallDuelUI();
+};
+$('sdRts').onclick=()=>{
+ duelState.closeInspect=false;
+ duelDefaultCamera();syncSmallDuelUI();
+};
+$('sdInspect').onclick=()=>{
+ duelState.closeInspect=true;
+ const ally=state.squads[0],enemy=state.enemies[0];
+ const cx=ally&&enemy?(ally.x+enemy.x)*.5:8.5;
+ const cz=ally&&enemy?(ally.z+enemy.z)*.5:7;
+ Object.assign(cameraRig,{x:cx-MAP_CENTER.x,z:cz-(H-1)/2,span:6.2});
+ resize();syncSmallDuelUI();
+};
+$('sdOrbitL').onclick=()=>turnCamera(-Math.PI/4);
+$('sdOrbitR').onclick=()=>turnCamera(Math.PI/4);
+$('sdZoomOut').onclick=()=>directionZoom(1.25);
+$('sdZoomIn').onclick=()=>directionZoom(.8);
+$('sdStop').onclick=()=>{
+ if(miniatureOrder({type:'hold'})){duelState.manualModified=true;syncSmallDuelStatus();}
+};
+
+for(const b of sdPanel.querySelectorAll('[data-mode]')){
+ b.onclick=()=>{
+  if(!C10_MODES[b.dataset.mode])return;
+  duelState.mode=b.dataset.mode;
+  startSmallDuel(true);
+ };
+}
+for(const b of sdPanel.querySelectorAll('[data-hop]')){
+ b.onclick=()=>{
+  duelState.hopChance=clamp(Number(b.dataset.hop)||0,0,100);
+  startSmallDuel(true);
+ };
+}
+for(const b of sdPanel.querySelectorAll('[data-warband]')){
+ b.onclick=()=>{duelState.warband=b.dataset.warband;startSmallDuel(true);};
+}
+for(const b of sdPanel.querySelectorAll('[data-opponent]')){
+ b.onclick=()=>{duelState.opponent=b.dataset.opponent;startSmallDuel(true);};
+}
+for(const b of sdPanel.querySelectorAll('[data-formation]')){
+ b.onclick=()=>{duelState.formation=b.dataset.formation;startSmallDuel(true);};
+}
+$('sdInvAllies').onclick=()=>{
+ duelState.invincibleAllies=!duelState.invincibleAllies;
+ applyDuelInvincibility();
+ syncSmallDuelUI();dirty=true;
+ logDuelEvent('toggle_invincible_allies',{enabled:duelState.invincibleAllies});
+};
+$('sdInvEnemies').onclick=()=>{
+ duelState.invincibleEnemies=!duelState.invincibleEnemies;
+ applyDuelInvincibility();
+ syncSmallDuelUI();dirty=true;
+ logDuelEvent('toggle_invincible_enemies',{enabled:duelState.invincibleEnemies});
+};
+$('sdHp').onclick=()=>{
+ duelState.hpVisible=!duelState.hpVisible;
+ syncSmallDuelUI();dirty=true;
+};
+$('sdMirror').onclick=()=>{
+ duelState.mirrored=!duelState.mirrored;
+ startSmallDuel(true);
+};
+
+const _origMiniatureOrder=miniatureOrder;
+miniatureOrder=function(act){
+ const ok=_origMiniatureOrder(act);
+ if(ok&&duelState.active){
+  duelState.manualModified=true;
+  logDuelEvent('manual_order',{type:act?.type,x:act?.x,z:act?.z,targetId:act?.targetId??null});
+  syncSmallDuelStatus();
+ }
+ return ok;
+};
+
+window.__SMALL_DUEL__={
+ state:duelState,
+ metrics:duelMetrics,
+ modes:C10_MODES,
+ hopConfig:C10_STEP_CONFIG,
+ stepConfig:C10_STEP_CONFIG,
+ start:(opts={})=>{
+  const preserve=!!opts.preserveCamera;
+  if(opts.mode&&C10_MODES[opts.mode])duelState.mode=opts.mode;
+  if(opts.hopChance!==undefined)duelState.hopChance=clamp(Number(opts.hopChance)||0,0,100);
+  if(opts.stepChance!==undefined)duelState.hopChance=clamp(Number(opts.stepChance)||0,0,100);
+  if(opts.warband)duelState.warband=opts.warband;
+  if(opts.opponent)duelState.opponent=opts.opponent;
+  if(opts.formation)duelState.formation=opts.formation;
+  if(opts.seed!==undefined)duelState.seed=opts.seed;
+  if(opts.mirrored!==undefined)duelState.mirrored=!!opts.mirrored;
+  if(opts.invincibleAllies!==undefined)duelState.invincibleAllies=!!opts.invincibleAllies;
+  if(opts.invincibleEnemies!==undefined)duelState.invincibleEnemies=!!opts.invincibleEnemies;
+  if(opts.hpVisible!==undefined)duelState.hpVisible=!!opts.hpVisible;
+  if(opts.closeInspect!==undefined)duelState.closeInspect=!!opts.closeInspect;
+  return startSmallDuel(preserve);
+ },
+ setMode:(mode,preserveCamera=true)=>{
+  if(!C10_MODES[mode])return false;
+  duelState.mode=mode;
+  startSmallDuel(preserveCamera);
+  return true;
+ },
+ setHopChance:(pct,preserveCamera=true)=>{
+  duelState.hopChance=clamp(Number(pct)||0,0,100);
+  startSmallDuel(preserveCamera);
+  return true;
+ },
+ setStepChance:(pct,preserveCamera=true)=>{
+  duelState.hopChance=clamp(Number(pct)||0,0,100);
+  startSmallDuel(preserveCamera);
+  return true;
+ },
+ setInvincibleAllies:(on)=>{duelState.invincibleAllies=!!on;applyDuelInvincibility();syncSmallDuelUI();dirty=true;},
+ setInvincibleEnemies:(on)=>{duelState.invincibleEnemies=!!on;applyDuelInvincibility();syncSmallDuelUI();dirty=true;},
+ setInvincible:(allies,enemies)=>{
+  if(allies!==undefined)duelState.invincibleAllies=!!allies;
+  if(enemies!==undefined)duelState.invincibleEnemies=!!enemies;
+  applyDuelInvincibility();syncSmallDuelUI();dirty=true;
+ },
+ setHp:(on)=>{duelState.hpVisible=!!on;syncSmallDuelUI();dirty=true;},
+ setDrawer:(open)=>setSmallDuelDrawerOpen(!!open),
+ setEventSink:(fn)=>{duelEventSink=typeof fn==='function'?fn:null;},
+ legacyPassive:()=>startLegacyPassiveControl(),
+ archerControl:()=>startArcherRegressionControl(),
+ enemyVisual:()=>typeof enemyVisualStats==='function'?enemyVisualStats():null,
+ snapshot:()=>({
+  time:state.time,
+  mode:duelState.mode,
+  hopChance:duelState.hopChance,
+  warband:duelState.warband,
+  opponent:duelState.opponent,
+  formation:duelState.formation,
+  invincibleAllies:duelState.invincibleAllies,
+  invincibleEnemies:duelState.invincibleEnemies,
+  hpVisible:duelState.hpVisible,
+  manualModified:duelState.manualModified,
+  squads:state.squads.map(s=>({id:s.id,type:s.type,x:s.x,z:s.z,hp:s.hp,maxHp:s.maxHp,soldiers:s.soldiers,alive:s.alive,retired:s.retired,invulnerable:!!s.invulnerable,flash:s.flash||0,formation:s.formation,attack:s.attack,hitCount:s.hitCount,mainActionCount:s.mainActionCount})),
+  enemies:state.enemies.map(e=>({id:e.id,kind:e.kind,x:e.x,z:e.z,hp:e.hp,maxHp:e.maxHp,attack:e.attack,attackPulse:e.attackPulse,invulnerable:!!e.invulnerable,flash:e.flash||0,trainingDummy:!!e.trainingDummy})),
+  metrics:{...duelMetrics}
+ })
+};
