@@ -42,10 +42,23 @@ def load_offline_page(browser, html_path, viewport, touch=False, freeze_raf=Fals
         html_text = html_path.read_text(encoding='utf-8')
         assert html_text.count(BOOT_TAIL) == 1, f'Expected single BOOT_TAIL in {html_path}'
         hook = (
-            'window.__FILM_STEP__=(dt)=>{'
+            'const __comp=document.createElement("canvas");\n'
+            'const __compCtx=__comp.getContext("2d");\n'
+            'const __sceneEl=document.getElementById("scene");\n'
+            'const __fxEl=document.getElementById("fxLayer");\n'
+            'window.__FILM_STEP__=(dt,cropW=0,cropH=0)=>{'
             'smallDuelStep(dt,dt);'
             'if(typeof updateEnemyOccupation==="function")updateEnemyOccupation();'
             'render();'
+            'if(cropW>0&&cropH>0){'
+            'if(__comp.width!==cropW||__comp.height!==cropH){__comp.width=cropW;__comp.height=cropH;}'
+            'const sw=__sceneEl.width,sh=__sceneEl.height;'
+            'const sx=Math.max(0,Math.floor((sw-cropW)/2)),sy=Math.max(0,Math.floor((sh-cropH)/2));'
+            '__compCtx.fillStyle="#213547";__compCtx.fillRect(0,0,cropW,cropH);'
+            '__compCtx.drawImage(__sceneEl,sx,sy,cropW,cropH,0,0,cropW,cropH);'
+            '__compCtx.drawImage(__fxEl,sx,sy,cropW,cropH,0,0,cropW,cropH);'
+            'return {t:state.time,b64:__comp.toDataURL("image/jpeg",0.94).slice(23)};'
+            '}'
             'return {t:state.time};'
             '};\n'
             'window.__FILM_RTS__=()=>{'
@@ -115,7 +128,6 @@ def verify_viewports(browser):
     page.wait_for_timeout(200)
     page.screenshot(path=str(OUT / 'browser_desktop_expanded.png'))
 
-    # Toggle Spread ON, Contact ON, Footwork OFF sequentially via UI buttons
     page.click('#sdSpread')
     page.wait_for_timeout(200)
     page.click('#sdContact')
@@ -131,7 +143,6 @@ def verify_viewports(browser):
     assert target_state['badge'] == 'Spread:ON · Contact:ON · Footwork:OFF', target_state['badge']
     assert target_state['tuningHidden'] is True
 
-    # Live invincibility toggle + persistence across Replay
     page.click('#sdInvAllies')
     page.wait_for_timeout(150)
     page.click('#sdReplay')
@@ -189,16 +200,12 @@ def verify_viewports(browser):
 
     assert all(v['pass'] for v in report['viewports'].values()), f'Browser check failed: {report}'
     (OUT / 'browser_report.json').write_text(json.dumps(report, indent=2), encoding='utf-8')
-    print('VIEWPORTS_OK')
+    print('VIEWPORTS_OK', flush=True)
 
 
-def capture_canvas_crop(page, crop_w, crop_h):
-    raw = page.screenshot(type='png')
-    img = Image.open(io.BytesIO(raw)).convert('RGB')
-    w, h = img.size
-    left = max(0, (w - crop_w) // 2)
-    top = max(0, (h - crop_h) // 2)
-    return img.crop((left, top, left + crop_w, top + crop_h))
+def decode_b64_img(b64_str):
+    import base64
+    return Image.open(io.BytesIO(base64.b64decode(b64_str))).convert('RGB')
 
 
 def record_4way_vanguard_montage(browser):
@@ -211,27 +218,38 @@ def record_4way_vanguard_montage(browser):
         ('3. Spread + Contact (ON / ON / ON)', True, True, True, (0, 360), (156, 224, 198)),
         ('4. Target (ON / ON / OFF · No Footwork)', True, True, False, (640, 360), (255, 221, 130)),
     ]
-    pages = []
-    ctxs = []
     dt = 1.0 / 30.0
-    for _, sp, co, fw, _, _ in configs:
-        ctx, p, _, _ = load_offline_page(browser, C08_HTML, {'width': 1280, 'height': 720}, touch=False, freeze_raf=True)
-        p.evaluate("""([sp, co, fw, dt]) => {
-            document.getElementById('smallDuelPanel').style.display = 'none';
-            const ml = document.getElementById('miniLab');
-            if (ml) ml.style.display = 'none';
-            window.__SMALL_DUEL__.start({
-                spread: sp, contact: co, footwork: fw,
-                warband: 'vanguard', opponent: 'wisp', formation: 'shield', seed: 1,
-                invincibleAllies: true, invincibleEnemies: true,
-                legacyImpact: false, hpVisible: false, closeInspect: false
-            });
-            // Warmup 2.6s (78 steps @ 30fps) so fighters settle cleanly right before settled exchange #2 (@2.9s)
-            for (let i = 0; i < 78; i++) window.__FILM_STEP__(dt);
-            window.__FILM_RTS__();
-        }""", [sp, co, fw, dt])
-        ctxs.append(ctx)
-        pages.append(p)
+    n_frames = 270  # 9.0 seconds @ 30fps (>4 consecutive settled 2.0s exchanges)
+
+    ctx, page, _, _ = load_offline_page(browser, C08_HTML, {'width': 1280, 'height': 720}, touch=False, freeze_raf=True)
+    page.evaluate("""() => {
+        document.getElementById('smallDuelPanel').style.display = 'none';
+        const ml = document.getElementById('miniLab');
+        if (ml) ml.style.display = 'none';
+    }""")
+
+    quad_frames = [[] for _ in configs]
+    sim_times = []
+    try:
+        for idx, (label, sp, co, fw, _, _) in enumerate(configs):
+            page.evaluate("""([sp, co, fw, dt]) => {
+                window.__SMALL_DUEL__.start({
+                    spread: sp, contact: co, footwork: fw,
+                    warband: 'vanguard', opponent: 'wisp', formation: 'shield', seed: 1,
+                    invincibleAllies: true, invincibleEnemies: true,
+                    legacyImpact: false, hpVisible: false, closeInspect: false
+                });
+                for (let i = 0; i < 78; i++) window.__FILM_STEP__(dt, 0, 0);
+                window.__FILM_RTS__();
+            }""", [sp, co, fw, dt])
+            for _ in range(n_frames):
+                res = page.evaluate("([dt, w, h]) => window.__FILM_STEP__(dt, w, h)", [dt, 640, 360])
+                if idx == 0:
+                    sim_times.append(res['t'])
+                quad_frames[idx].append(decode_b64_img(res['b64']))
+            print(f'  captured quadrant {idx+1}/4: {label}', flush=True)
+    finally:
+        ctx.close()
 
     font_lbl = ImageFont.truetype(FONT_PATH, 16)
     font_hdr = ImageFont.truetype(FONT_PATH, 14)
@@ -247,29 +265,23 @@ def record_4way_vanguard_montage(browser):
         stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
     )
 
-    n_frames = 270  # 9.0 seconds @ 30fps (>4 consecutive settled 2.0s exchanges)
     keyframe_saved = False
     try:
         for f in range(n_frames):
-            sim_t = 0.0
+            sim_t = sim_times[f]
             canvas = Image.new('RGB', (1280, 720), (14, 22, 30))
             draw = ImageDraw.Draw(canvas)
             for idx, (label, _, _, _, (ox, oy), accent) in enumerate(configs):
-                res = pages[idx].evaluate("(dt) => window.__FILM_STEP__(dt)", dt)
-                sim_t = res['t']
-                crop = capture_canvas_crop(pages[idx], 640, 360)
-                canvas.paste(crop, (ox, oy))
-                # Compact label strip at top of quadrant
+                canvas.paste(quad_frames[idx][f], (ox, oy))
                 draw.rectangle([ox + 6, oy + 6, ox + 372, oy + 30], fill=(16, 26, 36))
                 draw.text((ox + 12, oy + 9), label, fill=accent, font=font_lbl)
-            # Crisp 2px cross dividers + bottom caption pill
             draw.line([(640, 0), (640, 720)], fill=(248, 203, 129), width=2)
             draw.line([(0, 360), (1280, 360)], fill=(248, 203, 129), width=2)
-            draw.rectangle([380, 692, 900, 716], fill=(14, 22, 30))
-            draw.text((394, 695), f'P04-C08 · Vanguard Shield vs Wisp · RTS 16.6 · 1x · t={sim_t:04.2f}s', fill=(230, 238, 244), font=font_hdr)
+            draw.rectangle([365, 692, 915, 716], fill=(14, 22, 30))
+            draw.text((380, 695), f'P04-C08 · Vanguard Shield vs Wisp · RTS 16.6 · 1x · t={sim_t:04.2f}s', fill=(230, 238, 244), font=font_hdr)
 
-            # Save keyframe right at a spread follower contact beat (~t=3.50s, f=27 -> 2.6 + 0.9 = 3.50s)
-            if not keyframe_saved and sim_t >= 3.49:
+            # Save keyframe right at spread follower contact beat (~t=3.68s)
+            if not keyframe_saved and sim_t >= 3.68:
                 canvas.save(str(OUT / 'vanguard_wisp_4way_keyframe.png'))
                 keyframe_saved = True
             ffmpeg.stdin.write(canvas.tobytes())
@@ -277,10 +289,8 @@ def record_4way_vanguard_montage(browser):
         ffmpeg.stdin.close()
         err = ffmpeg.stderr.read().decode('utf-8', errors='replace')
         rc = ffmpeg.wait()
-        for ctx in ctxs:
-            ctx.close()
         assert rc == 0, f'ffmpeg failed ({rc}): {err}'
-    print('MONTAGE_4WAY_OK')
+    print('MONTAGE_4WAY_OK', flush=True)
 
 
 def record_lancer_check_clip(browser):
@@ -288,14 +298,19 @@ def record_lancer_check_clip(browser):
     across Lancer Shield vs Brute, Lancer Spear vs Brute, and Lancer Spear vs Swift.
     Normal RTS zoom (span 16.6) primary + brief diagnostic close inspect (span 6.2) for spear contact.
     """
-    ctx1, p1, _, _ = load_offline_page(browser, C08_HTML, {'width': 1280, 'height': 720}, touch=False, freeze_raf=True)
-    ctx2, p2, _, _ = load_offline_page(browser, C08_HTML, {'width': 1280, 'height': 720}, touch=False, freeze_raf=True)
-    for p in (p1, p2):
-        p.evaluate("""() => {
-            document.getElementById('smallDuelPanel').style.display = 'none';
-            const ml = document.getElementById('miniLab');
-            if (ml) ml.style.display = 'none';
-        }""")
+    ctx, page, _, _ = load_offline_page(browser, C08_HTML, {'width': 1280, 'height': 720}, touch=False, freeze_raf=True)
+    page.evaluate("""() => {
+        document.getElementById('smallDuelPanel').style.display = 'none';
+        const ml = document.getElementById('miniLab');
+        if (ml) ml.style.display = 'none';
+    }""")
+
+    dt = 1.0 / 30.0
+    segments = [
+        ('shield', 'brute', 'Lancer Shield vs Brute', 180, 0),    # 6.0s RTS
+        ('spear', 'brute', 'Lancer Spear vs Brute', 120, 60),    # 4.0s RTS + 2.0s close diagnostic
+        ('spear', 'swift', 'Lancer Spear vs Swift', 120, 60),    # 4.0s RTS + 2.0s close diagnostic
+    ]
 
     font_lg = ImageFont.truetype(FONT_PATH, 18)
     font_sm = ImageFont.truetype(FONT_PATH, 14)
@@ -311,72 +326,72 @@ def record_lancer_check_clip(browser):
         stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
     )
 
-    dt = 1.0 / 30.0
-    segments = [
-        ('shield', 'brute', 'Lancer Shield vs Brute', 180, 0),    # 6.0s RTS
-        ('spear', 'brute', 'Lancer Spear vs Brute', 120, 60),    # 4.0s RTS + 2.0s close diagnostic
-        ('spear', 'swift', 'Lancer Spear vs Swift', 120, 60),    # 4.0s RTS + 2.0s close diagnostic
-    ]
     keyframe_saved = False
     try:
         for formation, opponent, title, rts_n, insp_n in segments:
-            for p, (sp, co, fw) in [(p1, (False, False, True)), (p2, (True, True, False))]:
-                p.evaluate("""([sp, co, fw, opponent, formation, dt]) => {
+            side_frames = [[], []]
+            meta = []
+            for side_idx, (sp, co, fw) in enumerate([(False, False, True), (True, True, False)]):
+                page.evaluate("""([sp, co, fw, opponent, formation, dt]) => {
                     window.__SMALL_DUEL__.start({
                         spread: sp, contact: co, footwork: fw,
                         warband: 'lancer', opponent, formation, seed: 1,
                         invincibleAllies: true, invincibleEnemies: true,
                         legacyImpact: false, hpVisible: false, closeInspect: false
                     });
-                    for (let i = 0; i < 75; i++) window.__FILM_STEP__(dt);
+                    for (let i = 0; i < 75; i++) window.__FILM_STEP__(dt, 0, 0);
                     window.__FILM_RTS__();
                 }""", [sp, co, fw, opponent, formation, dt])
+                for view_tag, n_frames in [('RTS 16.6 · 1x', rts_n), ('Close 6.2 diagnostic · 1x', insp_n)]:
+                    if n_frames <= 0:
+                        continue
+                    if 'Close' in view_tag:
+                        page.evaluate("() => window.__FILM_INSPECT__()")
+                    for _ in range(n_frames):
+                        r = page.evaluate("([dt, w, h]) => window.__FILM_STEP__(dt, w, h)", [dt, 640, 720])
+                        if side_idx == 0:
+                            meta.append((view_tag, r['t']))
+                        side_frames[side_idx].append(decode_b64_img(r['b64']))
 
-            for view_tag, n_frames in [('RTS 16.6 · 1x', rts_n), ('Close 6.2 diagnostic · 1x', insp_n)]:
-                if n_frames <= 0:
-                    continue
-                if 'Close' in view_tag:
-                    for p in (p1, p2):
-                        p.evaluate("() => window.__FILM_INSPECT__()")
-                for _ in range(n_frames):
-                    r1 = p1.evaluate("(dt) => window.__FILM_STEP__(dt)", dt)
-                    p2.evaluate("(dt) => window.__FILM_STEP__(dt)", dt)
-                    c1 = capture_canvas_crop(p1, 640, 720)
-                    c2 = capture_canvas_crop(p2, 640, 720)
-                    frame = Image.new('RGB', (1280, 720))
-                    frame.paste(c1, (0, 0))
-                    frame.paste(c2, (640, 0))
-                    draw = ImageDraw.Draw(frame)
-                    draw.rectangle([0, 0, 1280, 38], fill=(16, 26, 36))
-                    draw.line([(640, 0), (640, 720)], fill=(248, 203, 129), width=2)
-                    draw.text((14, 9), 'Reference (OFF / OFF / ON)', fill=(190, 210, 224), font=font_lg)
-                    draw.text((654, 9), 'Target (ON / ON / OFF · No Footwork)', fill=(255, 221, 130), font=font_lg)
-                    draw.rectangle([380, 688, 900, 714], fill=(16, 26, 36))
-                    draw.text((394, 692), f'{title} · {view_tag} · t={r1["t"]:04.2f}s', fill=(230, 238, 244), font=font_sm)
-                    if not keyframe_saved and formation == 'spear' and opponent == 'brute' and 'RTS' in view_tag and r1['t'] >= 3.66:
-                        frame.save(str(OUT / 'lancer_spear_contact_keyframe.png'))
-                        keyframe_saved = True
-                    ffmpeg.stdin.write(frame.tobytes())
+            for f_i, (view_tag, sim_t) in enumerate(meta):
+                frame = Image.new('RGB', (1280, 720))
+                frame.paste(side_frames[0][f_i], (0, 0))
+                frame.paste(side_frames[1][f_i], (640, 0))
+                draw = ImageDraw.Draw(frame)
+                draw.rectangle([0, 0, 1280, 38], fill=(16, 26, 36))
+                draw.line([(640, 0), (640, 720)], fill=(248, 203, 129), width=2)
+                draw.text((14, 9), 'Reference (OFF / OFF / ON)', fill=(190, 210, 224), font=font_lg)
+                draw.text((654, 9), 'Target (ON / ON / OFF · No Footwork)', fill=(255, 221, 130), font=font_lg)
+                draw.rectangle([365, 688, 915, 714], fill=(16, 26, 36))
+                draw.text((380, 692), f'{title} · {view_tag} · t={sim_t:04.2f}s', fill=(230, 238, 244), font=font_sm)
+                if not keyframe_saved and formation == 'spear' and opponent == 'brute' and 'RTS' in view_tag and sim_t >= 3.66:
+                    frame.save(str(OUT / 'lancer_spear_contact_keyframe.png'))
+                    keyframe_saved = True
+                ffmpeg.stdin.write(frame.tobytes())
+            print(f'  captured lancer segment: {title}', flush=True)
     finally:
+        ctx.close()
         ffmpeg.stdin.close()
         err = ffmpeg.stderr.read().decode('utf-8', errors='replace')
         rc = ffmpeg.wait()
-        ctx1.close()
-        ctx2.close()
         assert rc == 0, f'ffmpeg failed ({rc}): {err}'
-    print('LANCER_CLIPS_OK')
+    print('LANCER_CLIPS_OK', flush=True)
 
 
 def main():
+    mode = sys.argv[3] if len(sys.argv) > 3 else 'all'
     with sync_playwright() as pw:
         browser = pw.chromium.launch(headless=True, args=CHROMIUM_ARGS)
         try:
-            verify_viewports(browser)
-            record_4way_vanguard_montage(browser)
-            record_lancer_check_clip(browser)
+            if mode in ('all', 'viewports'):
+                verify_viewports(browser)
+            if mode in ('all', 'vanguard'):
+                record_4way_vanguard_montage(browser)
+            if mode in ('all', 'lancer'):
+                record_lancer_check_clip(browser)
         finally:
             browser.close()
-    print('ALL_BROWSER_AND_FILM_OK')
+    print('ALL_BROWSER_AND_FILM_OK', flush=True)
 
 
 if __name__ == '__main__':
