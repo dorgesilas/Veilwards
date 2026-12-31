@@ -1,0 +1,798 @@
+// P-VIS-03 / P04-C08: Small Duel — Spread the attacks, land the contact.
+// Three independent viewer-only ON/OFF switches over the exact A02 Mode A baseline:
+//   - Spread:   OFF (original Mode A follower timing) | ON (distribute eligible follower strikes across interval)
+//   - Contact:  OFF (original Mode A visual feedback) | ON (suppress early duplicate cue, land flinch + local cue at visible contacts)
+//   - Footwork: OFF (clean planted bypass, no cinematic steps/chains, no B/D overlays) | ON (exact Mode A footwork policy)
+// Strictly viewer-local: zero gameplay RNG, zero damage/AI/reach/authority changes.
+
+const duelState={
+ active:true,
+ spread:false,
+ contact:false,
+ footwork:true,
+ warband:'vanguard',
+ opponent:'wisp',
+ formation:'shield',
+ seed:1,
+ mirrored:false,
+ invincibleAllies:true,
+ invincibleEnemies:true,
+ legacyImpact:false,
+ hpVisible:true,
+ manualModified:false,
+ closeInspect:false
+};
+
+let duelEventSink=null;
+const duelMetrics={
+ spreadAssigned:0,spreadOmittedWindow:0,spreadCancelledStale:0,spreadCancelledOrder:0,
+ contactCuesOpened:0,contactMainFired:0,contactFollowFired:0,contactFallbackFired:0,
+ contactDropped:0,contactSuppressedEarlyEffect:0,contactSuppressedEarlyStrike:0,
+ contactSuppressedEarlyRecoil:0,contactDuplicatePrevented:0,
+ footworkBypassTicks:0,
+ impactAllyEvents:0,impactEnemyEvents:0,
+ impactAllyProtectedEvents:0,impactEnemyProtectedEvents:0
+};
+
+function resetDuelMetrics(){
+ for(const k in duelMetrics)duelMetrics[k]=0;
+}
+
+function logDuelEvent(type,data){
+ if(typeof duelEventSink==='function')duelEventSink(type,state?.time??0,data);
+}
+
+function duelMeleeSquad(s){
+ return !!(duelState.active&&s&&s.archetype==='hero'&&(s.type==='vanguard'||s.type==='lancer'));
+}
+
+function duelMeleeMember(s,m){
+ if(!duelMeleeSquad(s)||!m)return false;
+ if(m.bow||m.support||m.isBackup||m.isBanner)return false;
+ return true;
+}
+
+function duelSmooth(x){
+ const v=clamp(x,0,1);
+ return v*v*(3-2*v);
+}
+
+// -------- Preserved Optional Legacy Impact (OFF by default; never stacked with Contact ON) --------
+const duelAllyImpacts=new WeakMap();
+const duelEnemyImpacts=new WeakMap();
+const DUEL_LEGACY_IMPACT_DUR=.22;
+
+function sampleLegacyImpactEnvelope(rec,t){
+ if(!rec||t<rec.at)return 0;
+ const age=t-rec.at;
+ if(age>=DUEL_LEGACY_IMPACT_DUR)return 0;
+ const rise=.055;
+ const env=age<rise?duelSmooth(age/rise):1-duelSmooth((age-rise)/(DUEL_LEGACY_IMPACT_DUR-rise));
+ return env*rec.amp;
+}
+
+// -------- C08 Contact Synchronization State (Bounded, Reused, Allocation-Free Hot Path) --------
+const c08PendingHits=new WeakMap();
+const c08ContactCues=new WeakMap();
+const c08EnemyFlinches=new WeakMap();
+let c08SuppressedEffects=new WeakSet();
+let c08SuppressedStrikes=new WeakSet();
+
+const C08_FX_POOL_SIZE=16;
+const c08ContactFxPool=Array.from({length:C08_FX_POOL_SIZE},()=>({
+ active:false,at:-Infinity,dur:.18,ringDur:.22,isMain:false,
+ x:0,z:0,ax:0,az:0,height:.62,kind:'sword',source:'contact',actionId:-1,slot:-1
+}));
+let c08FxCursor=0;
+const c08FlinchScratch={amp:0,tilt:0,roll:0,yaw:0,dip:0,scale:1,armJolt:0};
+
+function clearC08ContactState(){
+ if(state?.squads){
+  for(const s of state.squads){
+   duelAllyImpacts.delete(s);
+   const p=c08PendingHits.get(s);if(p){p.used=true;p.target=null;}
+   const r=c08ContactCues.get(s);if(r){r.active=false;r.closed=true;r.target=null;r.cue=null;r.beat=null;}
+  }
+ }
+ if(state?.enemies){
+  for(const e of state.enemies){
+   duelEnemyImpacts.delete(e);
+   const fl=c08EnemyFlinches.get(e);if(fl){fl.active=false;fl.amp=0;}
+  }
+ }
+ c08SuppressedEffects=new WeakSet();
+ c08SuppressedStrikes=new WeakSet();
+ for(let i=0;i<C08_FX_POOL_SIZE;i++)c08ContactFxPool[i].active=false;
+ c08FxCursor=0;
+}
+
+function clearDuelImpacts(){
+ if(state?.squads)for(const s of state.squads)duelAllyImpacts.delete(s);
+ if(state?.enemies)for(const e of state.enemies)duelEnemyImpacts.delete(e);
+}
+
+function c08IsCoveredEnemyHit(action,target,actor){
+ if(!duelState.active||!duelState.contact)return false;
+ if(!action||action.kind!=='main'||action.source!=='basic')return false;
+ if(!duelMeleeSquad(actor)||!actor.alive||actor.retired||actor.hp<=0)return false;
+ // Lethal hits (target.hp <= 0) play normal authoritative defeat visuals; no delayed hold on dead targets.
+ if(!target||target.trainingDummy||target.hp<=0)return false;
+ return true;
+}
+
+// Called from resolveCombatEnemyHit right after hurt() and before strike().
+function c08ObserveEnemyHit(action,target,actor,removed,nominal,protectedContact,earlyEffect){
+ const covered=c08IsCoveredEnemyHit(action,target,actor);
+ if(covered){
+  // Suppress ONLY the duplicate early visible floor ring from hurt() for this covered non-lethal hit.
+  if(earlyEffect&&earlyEffect.c==='#f7cf9a'){
+   c08SuppressedEffects.add(earlyEffect);
+   duelMetrics.contactSuppressedEarlyEffect++;
+  }
+  let pending=c08PendingHits.get(actor);
+  if(!pending){
+   pending={actionId:-1,actor:null,target:null,at:-Infinity,strength:0,removed:0,protected:false,used:true};
+   c08PendingHits.set(actor,pending);
+  }
+  pending.actionId=action.id;
+  pending.actor=actor;
+  pending.target=target;
+  pending.at=state.time;
+  pending.strength=protectedContact?nominal:removed;
+  pending.removed=removed;
+  pending.protected=!!protectedContact;
+  pending.used=false;
+  logDuelEvent('c08_hit_observed',{actionId:action.id,actorId:actor.id,targetId:target.id,strength:pending.strength,removed,protected:pending.protected});
+ }else if(target&&target.hp<=0){
+  // Lethal hit: drop any stale pending visual contacts targeting this now-dead enemy.
+  c08DropContactsForEnemy(target,'enemy_dead');
+ }
+ return covered;
+}
+
+function c08DropContactsForEnemy(enemy,reason){
+ if(!enemy)return;
+ const fl=c08EnemyFlinches.get(enemy);
+ if(fl){fl.active=false;fl.amp=0;}
+ if(!state?.squads)return;
+ for(const s of state.squads){
+  const rec=c08ContactCues.get(s);
+  if(rec&&rec.active&&rec.target===enemy){
+   rec.active=false;rec.closed=true;rec.target=null;
+   duelMetrics.contactDropped++;
+   logDuelEvent('c08_contact_dropped',{actionId:rec.actionId,actorId:s.id,reason});
+  }
+ }
+}
+
+// Called from rememberIndividualAttack right after observePrimary() & cues[lane] assignment.
+function c08AttachPrimaryCue(s,target,kind,backup,at,primary,cueObj,strikeObj){
+ if(!duelState.active||!duelState.contact||backup||!duelMeleeSquad(s))return;
+ if(!primary||primary.kind!=='main'||primary.source!=='basic')return;
+ const pending=c08PendingHits.get(s);
+ if(!pending||pending.used||pending.actionId!==primary.id||pending.target!==target||!target||target.hp<=0)return;
+ pending.used=true;
+ // Suppress ONLY the duplicate early 3D/2D stab/slash overlay pushed by strike() at T_commit.
+ if(strikeObj&&(strikeObj.kind==='stab'||strikeObj.kind==='slash')){
+  c08SuppressedStrikes.add(strikeObj);
+  duelMetrics.contactSuppressedEarlyStrike++;
+ }
+ let rec=c08ContactCues.get(s);
+ if(!rec){
+  rec={
+   active:false,closed:false,actionId:-1,cue:null,beat:null,actor:s,target:null,
+   at:-Infinity,interval:2,strength:0,protected:false,kind:'stab',
+   mainEmitted:false,fallbackEmitted:false,totalContacts:0,
+   lastMicroAt:-Infinity,fallbackAt:Infinity,expiresAt:-Infinity,
+   slotFired:[false,false,false,false,false]
+  };
+  c08ContactCues.set(s,rec);
+ }else if(rec.active&&!rec.closed&&!rec.mainEmitted){
+  duelMetrics.contactDropped++;
+  logDuelEvent('c08_contact_dropped',{actionId:rec.actionId,actorId:s.id,reason:'replaced_by_new_cue'});
+ }
+ rec.active=true;
+ rec.closed=false;
+ rec.actionId=primary.id;
+ rec.cue=cueObj;
+ rec.beat=captainBeats.get(s)||null;
+ rec.order=s.tacticalOrder;
+ rec.actor=s;
+ rec.target=target;
+ rec.at=at;
+ rec.interval=cueObj?.interval||Math.max(.5,s.ordinaryScheduledInterval||2);
+ rec.strength=pending.strength;
+ rec.protected=pending.protected;
+ rec.kind=kind;
+ rec.mainEmitted=false;
+ rec.fallbackEmitted=false;
+ rec.totalContacts=0;
+ rec.lastMicroAt=-Infinity;
+ rec.fallbackAt=at+Math.min(.42,rec.interval*.45);
+ rec.expiresAt=at+Math.max(.45,rec.interval-.04);
+ for(let i=0;i<5;i++)rec.slotFired[i]=false;
+ duelMetrics.contactCuesOpened++;
+ logDuelEvent('c08_cue_attached',{actionId:rec.actionId,actorId:s.id,targetId:target.id,at:rec.at,interval:rec.interval});
+}
+
+function c08IsOrderedAway(s,target,origOrder){
+ if(!s||!target)return true;
+ if(s.retreating||s.skillCast||s.activeSkillBusyRemaining>0)return true;
+ const ord=s.tacticalOrder;
+ if(ord&&ord!==origOrder&&ord.targetId!==target.id)return true;
+ if(s.route.length>0&&ord!==origOrder&&ord?.targetId!==target.id)return true;
+ return false;
+}
+
+function c08SuppressEarlyEffect(ef){
+ return !!(duelState.active&&duelState.contact&&ef&&c08SuppressedEffects.has(ef));
+}
+
+function c08SuppressEarlyStrike(st){
+ return !!(duelState.active&&duelState.contact&&st&&c08SuppressedStrikes.has(st));
+}
+
+function c08PushContactFx(e,ax,az,isMain,t,kind,source,actionId,slot){
+ const fx=c08ContactFxPool[c08FxCursor];
+ c08FxCursor=(c08FxCursor+1)%C08_FX_POOL_SIZE;
+ // Compute visible group anchor facing this specific attacker without fabricating per-figure HP.
+ let gx=e.x,gz=e.z;
+ const eGroup=typeof enemyVisualGroups!=='undefined'?enemyVisualGroups.get(e.id):null;
+ if(eGroup&&eGroup.members.length){
+  let bestD=Infinity;
+  for(const em of eGroup.members){
+   if(!em.visible)continue;
+   const mx=e.x+em.off.x,mz=e.z+em.off.z;
+   const d2=(mx-ax)*(mx-ax)+(mz-az)*(mz-az);
+   if(d2<bestD){bestD=d2;gx=mx;gz=mz;}
+  }
+ }
+ const dx=ax-gx,dz=az-gz,len=Math.hypot(dx,dz)||1;
+ const rad=e.kind==='brute'?.26:e.kind==='wisp'?.19:.15;
+ fx.active=true;
+ fx.at=t;
+ fx.dur=isMain?.19:.13;
+ fx.ringDur=isMain?.22:0;
+ fx.isMain=isMain;
+ fx.x=gx+(dx/len)*rad;
+ fx.z=gz+(dz/len)*rad;
+ fx.ax=ax;fx.az=az;
+ fx.height=e.kind==='brute'?.78:e.kind==='wisp'?.64:.50;
+ fx.kind=kind;
+ fx.source=source;
+ fx.actionId=actionId;
+ fx.slot=slot;
+}
+
+function c08ApplyEnemyFlinch(e,ax,az,strength,isMain,t){
+ if(!e||e.hp<=0)return;
+ let fl=c08EnemyFlinches.get(e);
+ const prev=fl?c08SampleRawFlinch(fl,t):0;
+ const dx=e.x-ax,dz=e.z-az,len=Math.hypot(dx,dz)||1;
+ const baseAmp=isMain?clamp(.72+strength/Math.max(12,e.maxHp*.45),.78,1.0):.58;
+ // Bound repeated impulses cleanly so fast/unspread beats compress rather than jitter.
+ const amp=clamp(prev*.25+baseAmp,0,1.05);
+ const dur=isMain?.21:.165;
+ const rise=isMain?.032:.026;
+ if(!fl){
+  fl={active:true,at:t,dur,rise,amp,dx:dx/len,dz:dz/len,ax,az,isMain};
+  c08EnemyFlinches.set(e,fl);
+ }else{
+  fl.active=true;fl.at=t;fl.dur=dur;fl.rise=rise;fl.amp=amp;
+  fl.dx=dx/len;fl.dz=dz/len;fl.ax=ax;fl.az=az;fl.isMain=isMain;
+ }
+}
+
+function c08SampleRawFlinch(fl,t){
+ if(!fl||!fl.active||t<fl.at)return 0;
+ const age=t-fl.at;
+ if(age>=fl.dur){fl.active=false;return 0;}
+ const env=age<fl.rise?duelSmooth(age/fl.rise):1-duelSmooth((age-fl.rise)/(fl.dur-fl.rise));
+ return env*fl.amp;
+}
+
+function c08EmitContact(rec,s,m,ax,az,t,source){
+ if(!rec||!rec.active||rec.closed)return false;
+ const e=rec.target;
+ if(!e||e.hp<=0||e.retired){
+  rec.active=false;rec.closed=true;
+  duelMetrics.contactDropped++;
+  return false;
+ }
+ const slot=m?m.slot:-1;
+ if(slot>=0){
+  if(rec.slotFired[slot]){
+   duelMetrics.contactDuplicatePrevented++;
+   return false;
+  }
+  rec.slotFired[slot]=true;
+ }
+ const isMain=!rec.mainEmitted;
+ if(isMain){
+  rec.mainEmitted=true;
+  if(source==='fallback'){
+   rec.fallbackEmitted=true;
+   duelMetrics.contactFallbackFired++;
+  }else{
+   duelMetrics.contactMainFired++;
+  }
+ }else{
+  // Prevent popcorn micro-spark spam if two unspread followers hit on virtually the same frame.
+  const tooClose=(t-rec.lastMicroAt)<.07;
+  rec.lastMicroAt=t;
+  duelMetrics.contactFollowFired++;
+  if(tooClose){
+   c08ApplyEnemyFlinch(e,ax,az,rec.strength*.6,false,t);
+   logDuelEvent('c08_contact_follow_damped',{actionId:rec.actionId,actorId:s.id,targetId:e.id,slot,captain:!!m?.captain,source,t});
+   return true;
+  }
+ }
+ rec.totalContacts++;
+ c08ApplyEnemyFlinch(e,ax,az,rec.strength,isMain,t);
+ c08PushContactFx(e,ax,az,isMain,t,s.type==='lancer'?'spear':'sword',source,rec.actionId,slot);
+ logDuelEvent(isMain?(source==='fallback'?'c08_contact_fallback':'c08_contact_main'):'c08_contact_follow',{
+  actionId:rec.actionId,actorId:s.id,targetId:e.id,slot,captain:!!m?.captain,
+  source,ax:+ax.toFixed(3),az:+az.toFixed(3),isMain,t:+t.toFixed(4)
+ });
+ return true;
+}
+
+// Render-confirmed contact sampler for Captain (called from poseCaptain after captainCurve).
+function c08CheckCaptainContact(s,m,p,t){
+ if(!duelState.active||!duelState.contact||!duelMeleeSquad(s))return;
+ const rec=c08ContactCues.get(s);
+ if(!rec||!rec.active||rec.closed||rec.slotFired[4])return;
+ if(t<rec.at||t>rec.expiresAt)return;
+ const beat=captainBeats.get(s);
+ if(!beat||beat.closed||beat.id!==rec.actionId||beat.target!==rec.target)return;
+ if(!s.alive||s.retired||s.hp<=0||!rec.target||rec.target.hp<=0||rec.target.retired)return;
+ if(c08IsOrderedAway(s,rec.target,rec.order))return;
+ if(dist(s,rec.target)>s.range+.15)return;
+ const age=t-beat.at;
+ // Role-specific captain forward extension contact markers:
+ // Vanguard chop/drive & Lancer heavy peak ~0.25-0.27s; Lancer double main peak ~0.268s (skip light 0.11s tap).
+ const threshold=beat.variant==='double'?(age>=.16?.72:Infinity):.70;
+ if(p.extend>=threshold){
+  const ax=s.x+(m.foot?.placed?m.foot.x:m.off.x);
+  const az=s.z+(m.foot?.placed?m.foot.z:m.off.z);
+  c08EmitContact(rec,s,m,ax,az,t,'captain_'+beat.variant);
+ }
+}
+
+// Render-confirmed contact sampler for Melee Followers (called from equipMiniature using actual rendered p.swing).
+function c08CheckFollowerContact(s,m,p,spear,t){
+ if(!duelState.active||!duelState.contact||!duelMeleeMember(s,m)||m.captain)return;
+ const rec=c08ContactCues.get(s);
+ if(!rec||!rec.active||rec.closed||rec.slotFired[m.slot])return;
+ if(t<rec.at||t>rec.expiresAt)return;
+ if(m.response!==rec.cue||!m.responseStart||m.choice)return;
+ if(!s.alive||s.retired||s.hp<=0||!rec.target||rec.target.hp<=0||rec.target.retired)return;
+ if(c08IsOrderedAway(s,rec.target,rec.order))return;
+ if(m.response.target!==rec.target)return;
+ // Actual rendered forward strike envelope:
+ // Vanguard sword & Lancer spear peak ~0.81 at delay+0.27s; trigger on forward strike drive crossing marker.
+ const reach=Math.max(0,p.swing);
+ const threshold=spear?.58:.55;
+ if(reach>=threshold){
+  const ax=s.x+(m.foot?.placed?m.foot.x:m.off.x);
+  const az=s.z+(m.foot?.placed?m.foot.z:m.off.z);
+  c08EmitContact(rec,s,m,ax,az,t,spear?'follower_spear':'follower_sword');
+ }
+}
+
+// Lifecycle & safe fallback check (runs once per step inside smallDuelStep; zero per-frame allocations).
+function c08UpdateContactCues(t){
+ if(!duelState.active||!duelState.contact||!state?.squads)return;
+ for(const s of state.squads){
+  const rec=c08ContactCues.get(s);
+  if(!rec||!rec.active||rec.closed)continue;
+  const e=rec.target;
+  const deadOrInvalid=!s.alive||s.retired||s.hp<=0||!e||e.hp<=0||e.retired;
+  const orderedAway=c08IsOrderedAway(s,e,rec.order);
+  if(deadOrInvalid||orderedAway||t>rec.expiresAt){
+   rec.active=false;rec.closed=true;rec.target=null;
+   if(!rec.mainEmitted){
+    duelMetrics.contactDropped++;
+    logDuelEvent('c08_contact_dropped',{actionId:rec.actionId,actorId:s.id,reason:deadOrInvalid?'dead_or_invalid':orderedAway?'ordered_away':'expired'});
+   }
+   continue;
+  }
+  // Safe fallback ONLY if a non-lethal hit resolved on a living engaged target, no contact emitted yet,
+  // captain beat is closed/finished, AND no eligible follower response for this cue remains active.
+  if(!rec.mainEmitted&&!rec.fallbackEmitted&&t>=rec.fallbackAt){
+   const beat=captainBeats.get(s);
+   const capActive=!!(beat&&!beat.closed&&beat.id===rec.actionId&&(t-beat.at)<.44);
+   let folActive=false;
+   const g=individualVisuals.get(s.id);
+   if(g){
+    for(const m of g.members.values()){
+     if(!m.captain&&m.response===rec.cue){folActive=true;break;}
+    }
+   }
+   if(!capActive&&!folActive){
+    c08EmitContact(rec,s,null,s.x,s.z,t,'fallback');
+    rec.active=false;rec.closed=true;
+   }
+  }
+ }
+ // Expire completed contact FX entries cleanly.
+ for(let i=0;i<C08_FX_POOL_SIZE;i++){
+  const fx=c08ContactFxPool[i];
+  if(!fx.active)continue;
+  const maxD=Math.max(fx.dur,fx.ringDur);
+  if(t<fx.at||t-fx.at>=maxD)fx.active=false;
+ }
+}
+
+// Called inside render() alongside state.effects to draw the SINGLE main contact floor ring at contact time.
+function drawC08ContactRings(t){
+ if(!duelState.active||!duelState.contact)return;
+ for(let i=0;i<C08_FX_POOL_SIZE;i++){
+  const fx=c08ContactFxPool[i];
+  if(!fx.active||!fx.isMain||fx.ringDur<=0)continue;
+  const age=t-fx.at;
+  if(age<0||age>=fx.ringDur)continue;
+  const u=age/fx.ringDur;
+  const [x,,z]=world(fx.x,0,fx.z);
+  const r=.42*(u+.45);
+  draw(cone,x,terrain(fx.x,fx.z)+.05,z,r,.09,r,'#f7cf9a');
+ }
+}
+
+// Called inside drawOverlay() on fxCtx to render modest directional local contact cues at actual contact beats.
+function drawC08ContactOverlay(scale,t){
+ if(!duelState.active||!duelState.contact)return;
+ for(let i=0;i<C08_FX_POOL_SIZE;i++){
+  const fx=c08ContactFxPool[i];
+  if(!fx.active)continue;
+  const age=t-fx.at;
+  if(age<0||age>=fx.dur)continue;
+  const u=age/fx.dur;
+  const alpha=Math.min(1,(1-u)*1.85);
+  const hitPt=project(fx.x,terrain(fx.x,fx.z)+fx.height,fx.z);
+  const atkPt=project(fx.ax,terrain(fx.ax,fx.az)+.55,fx.az);
+  const dx=hitPt.x-atkPt.x,dy=hitPt.y-atkPt.y,mag=Math.hypot(dx,dy)||1;
+  const ux=dx/mag,uy=dy/mag,px=-uy,py=ux;
+  fxCtx.save();
+  fxCtx.globalAlpha=alpha;
+  fxCtx.lineCap='round';
+  if(fx.isMain){
+   // Main hit cue: crisp expanding warm contact ring + directional impact flash.
+   const ringR=(6+13*u)*scale;
+   fxCtx.beginPath();
+   fxCtx.arc(hitPt.x,hitPt.y,ringR,0,Math.PI*2);
+   fxCtx.strokeStyle='#ffe8b6';
+   fxCtx.lineWidth=2.6*scale*(1-.45*u);
+   fxCtx.stroke();
+   const len=(fx.kind==='spear'?18:15)*scale*(.65+.45*(1-u));
+   fxCtx.beginPath();
+   fxCtx.moveTo(hitPt.x-ux*len*.65,hitPt.y-uy*len*.65);
+   fxCtx.lineTo(hitPt.x+ux*len*.85,hitPt.y+uy*len*.85);
+   fxCtx.strokeStyle='#fff7e0';
+   fxCtx.lineWidth=3.6*scale*(1-.4*u);
+   fxCtx.stroke();
+   // Short cross-sparks on impact
+   const sp=(9+6*u)*scale;
+   fxCtx.beginPath();
+   fxCtx.moveTo(hitPt.x-px*sp,hitPt.y-py*sp);
+   fxCtx.lineTo(hitPt.x+px*sp,hitPt.y+py*sp);
+   fxCtx.strokeStyle='#f5bc78';
+   fxCtx.lineWidth=2.1*scale*(1-.5*u);
+   fxCtx.stroke();
+  }else{
+   // Subsequent follower contact beat: restrained directional contact glint (no second big hit ring).
+   const len=(fx.kind==='spear'?13:11)*scale*(.7+.35*(1-u));
+   fxCtx.beginPath();
+   fxCtx.moveTo(hitPt.x-ux*len*.55-px*len*.25,hitPt.y-uy*len*.55-py*len*.25);
+   fxCtx.lineTo(hitPt.x+ux*len*.70+px*len*.25,hitPt.y+uy*len*.70+py*len*.25);
+   fxCtx.strokeStyle='#fff3d6';
+   fxCtx.lineWidth=2.4*scale*(1-.45*u);
+   fxCtx.stroke();
+   const sp=5.5*scale*(1-.3*u);
+   fxCtx.beginPath();
+   fxCtx.arc(hitPt.x,hitPt.y,sp,0,Math.PI*2);
+   fxCtx.strokeStyle='#f3cfa0';
+   fxCtx.lineWidth=1.4*scale*(1-.5*u);
+   fxCtx.stroke();
+  }
+  fxCtx.restore();
+ }
+}
+
+// -------- Unified Impact Recording Hook (Ally & Enemy, Never Stacks Legacy + Contact) --------
+function recordDuelImpact(side,target,attacker,amount,t,protectedContact=false,coveredByContact=false){
+ if(!duelState.active||!target||!(amount>0))return;
+ if(side==='ally'){
+  if(!target.alive||target.retired||target.hp<=0)return;
+  if(protectedContact){
+   duelMetrics.impactAllyProtectedEvents++;
+   logDuelEvent('impact_ally_protected',{targetId:target.id,attackerId:attacker?.id??null,nominalStrength:amount,hpRemoved:0,protected:true,enabled:duelState.legacyImpact});
+  }else{
+   duelMetrics.impactAllyEvents++;
+   logDuelEvent('impact_ally',{targetId:target.id,attackerId:attacker?.id??null,amount,protected:false,enabled:duelState.legacyImpact});
+  }
+  if(!duelState.legacyImpact)return;
+  let rec=duelAllyImpacts.get(target);
+  const prev=rec?sampleLegacyImpactEnvelope(rec,t):0;
+  const dx=attacker?target.x-attacker.x:Math.sin(target.heading||0);
+  const dz=attacker?target.z-attacker.z:Math.cos(target.heading||0);
+  const len=Math.hypot(dx,dz)||1;
+  const pulse=clamp(.42+amount/Math.max(12,target.maxHp*.12),.45,.90);
+  const amp=clamp(prev*.38+pulse,0,1);
+  if(!rec){rec={at:t,amp,dx:dx/len,dz:dz/len};duelAllyImpacts.set(target,rec);}
+  else{rec.at=t;rec.amp=amp;rec.dx=dx/len;rec.dz=dz/len;}
+ }else{
+  if(target.hp<=0)return;
+  if(protectedContact){
+   duelMetrics.impactEnemyProtectedEvents++;
+   logDuelEvent('impact_enemy_protected',{targetId:target.id,attackerId:attacker?.id??null,nominalStrength:amount,hpRemoved:0,protected:true,contactCovered:coveredByContact,legacyEnabled:duelState.legacyImpact});
+  }else{
+   duelMetrics.impactEnemyEvents++;
+   logDuelEvent('impact_enemy',{targetId:target.id,attackerId:attacker?.id??null,amount,protected:false,contactCovered:coveredByContact,legacyEnabled:duelState.legacyImpact});
+  }
+  // Never fire immediate legacy recoil when Contact ON covers this friendly melee hit!
+  if(coveredByContact){
+   if(duelState.legacyImpact)duelMetrics.contactSuppressedEarlyRecoil++;
+   return;
+  }
+  if(!duelState.legacyImpact)return;
+  let rec=duelEnemyImpacts.get(target);
+  const prev=rec?sampleLegacyImpactEnvelope(rec,t):0;
+  const dx=attacker?target.x-attacker.x:Math.sin(target.heading||0);
+  const dz=attacker?target.z-attacker.z:Math.cos(target.heading||0);
+  const len=Math.hypot(dx,dz)||1;
+  const pulse=clamp(.42+amount/Math.max(10,target.maxHp*.35),.45,.90);
+  const amp=clamp(prev*.38+pulse,0,1);
+  if(!rec){rec={at:t,amp,dx:dx/len,dz:dz/len};duelEnemyImpacts.set(target,rec);}
+  else{rec.at=t;rec.amp=amp;rec.dx=dx/len;rec.dz=dz/len;}
+ }
+}
+
+function sampleAllyImpact(s,p,t){
+ if(!duelState.active||!duelState.legacyImpact||!s||!s.alive||s.retired||s.hp<=0)return 0;
+ const rec=duelAllyImpacts.get(s);
+ if(!rec)return 0;
+ const raw=sampleLegacyImpactEnvelope(rec,t);
+ if(raw<=1e-5)return 0;
+ const strikeAtten=1-.65*clamp(Math.max(p.extend||0,p.swing>0?p.swing:0),0,1);
+ const val=raw*strikeAtten;
+ const cs=Math.cos(p.yaw),sn=Math.sin(p.yaw);
+ p.impLocalZ=(rec.dx*sn+rec.dz*cs)*val;
+ p.impLocalX=(rec.dx*cs-rec.dz*sn)*val;
+ return val;
+}
+
+// Sampled per visible enemy figure inside drawEnemyVisual (allocation-free scratch return).
+function sampleEnemyImpact(e,m,t,strike,ratio=1){
+ const out=c08FlinchScratch;
+ out.amp=0;out.tilt=0;out.roll=0;out.yaw=0;out.dip=0;out.scale=1;out.armJolt=0;
+ if(!duelState.active||!e||e.hp<=0||!m?.visible)return out;
+ // Priority 1: Contact ON render-confirmed enemy flinch (never stacked with legacy impact).
+ if(duelState.contact){
+  const fl=c08EnemyFlinches.get(e);
+  const raw=fl?c08SampleRawFlinch(fl,t):0;
+  if(raw>1e-5){
+   // Subtle group-geometry weighting: figure nearest the attacker gets 1.0, sibling 0.68.
+   let weight=1.0;
+   const eg=typeof enemyVisualGroups!=='undefined'?enemyVisualGroups.get(e.id):null;
+   if(eg&&eg.members.length>1){
+    const md2=(e.x+m.off.x-fl.ax)**2+(e.z+m.off.z-fl.az)**2;
+    let bestD2=md2;
+    for(const peer of eg.members){
+     if(!peer.visible)continue;
+     const pd2=(e.x+peer.off.x-fl.ax)**2+(e.z+peer.off.z-fl.az)**2;
+     if(pd2<bestD2)bestD2=pd2;
+    }
+    if(md2>bestD2+1e-4)weight=.68;
+   }
+   const atten=1-.45*clamp(strike||0,0,1);
+   const val=raw*atten*weight;
+   const cs=Math.cos(m.heading),sn=Math.sin(m.heading);
+   // Local hit push vector: (fl.dx, fl.dz) points attacker -> enemy.
+   // When enemy faces attacker, localZ is negative (pushed backward), so +localZ*0.30 tilts torso backward!
+   const localZ=fl.dx*sn+fl.dz*cs;
+   const localX=fl.dx*cs-fl.dz*sn;
+   out.amp=val;
+   out.tilt=clamp(localZ,-.95,.95)*.30*val;
+   out.roll=-clamp(localX,-.85,.85)*.22*val;
+   out.yaw=clamp(localX,-.85,.85)*.14*val;
+   out.dip=.024*val*ratio;
+   out.scale=1-.042*val;
+   out.armJolt=.32*val;
+   return out;
+  }
+  return out;
+ }
+ // Priority 2: Legacy optional diagnostic impact when Contact OFF and legacyImpact ON.
+ if(!duelState.legacyImpact)return out;
+ const rec=duelEnemyImpacts.get(e);
+ if(!rec)return out;
+ const raw=sampleLegacyImpactEnvelope(rec,t);
+ if(raw<=1e-5)return out;
+ const atten=1-.65*clamp(strike||0,0,1);
+ const val=raw*atten;
+ const cs=Math.cos(m.heading),sn=Math.sin(m.heading);
+ const lz=(rec.dx*sn+rec.dz*cs)*val;
+ const lx=(rec.dx*cs-rec.dz*sn)*val;
+ out.amp=val;
+ out.tilt=clamp(lz,-.8,1)*.12;
+ out.roll=clamp(lx,-.6,.6)*.09;
+ out.dip=.014*val*ratio;
+ out.scale=1-.032*val;
+ return out;
+}
+
+// -------- C08 Switch 1: Spread Follower Visual Cadence --------
+// Returns true if Spread ON handled follower scheduling for this cue, false to run exact Mode A.
+function assignSpreadResponses(s,g,cue,t,cells){
+ if(!duelState.active||!duelState.spread||!duelMeleeSquad(s))return false;
+ if(!cue||g.responseSeen===cue||g.consumed!==cue)return true;
+ g.responseSeen=cue;
+ const e=cue.target,valid=validResponseTarget(e,cells);
+
+ // Clear any unstarted stale response from an earlier primary cue so it never leaks into this cue.
+ for(const m of g.members.values()){
+  if(!m.captain&&m.response&&m.response!==cue&&!m.responseStart){
+   m.response=null;m.responseOrder=null;m.responseStart=false;m.responseFormation=null;
+   duelMetrics.spreadCancelledStale++;
+  }
+ }
+
+ // Evaluate exact original per-member eligibility (same cueMemberReason + ±0.18 cueAngle check).
+ const eligible=[];
+ for(const m of g.members.values()){
+  if(!m.response)m.cueAngle=0;
+  m.choice=m.captain?'captain':!valid?'invalid':m.isBackup||m.isBanner?'role':m.response?'busy':cueMemberReason(s,g,m,e);
+  if(m.choice==='lane'){
+   for(const angle of [.18,-.18]){
+    m.cueAngle=angle;
+    if(!cueMemberReason(s,g,m,e)){m.choice=null;break;}
+   }
+   if(m.choice)m.cueAngle=0;
+  }
+  if(m.choice)continue;
+  m.priority=Math.abs(angleDelta(m.heading,strikeBearing(s,m,e)));
+  m.score=cueMemberDistance2(s,m,e);
+  eligible.push(m);
+ }
+ if(!eligible.length)return true;
+
+ // Preserve responsive order priority when fighters need to turn; among already-aligned fighters
+ // (priority < 0.05 rad), apply deterministic cycle-rotated slot variation so rhythm is organic.
+ const beatId=captainBeats.get(s)?.id??Math.round(cue.at*10);
+ eligible.sort((a,b)=>{
+  const aAligned=a.priority<.05,bAligned=b.priority<.05;
+  if(!aAligned||!bAligned){
+   if(a.priority!==b.priority)return a.priority-b.priority;
+   return a.score-b.score||a.slot-b.slot;
+  }
+  const ra=(a.slot+beatId)%5,rb=(b.slot+beatId)%5;
+  return ra-rb||a.score-b.score||a.slot-b.slot;
+ });
+
+ const I=Math.max(.5,cue.interval||s.ordinaryScheduledInterval||2.0);
+ const win=I*.82;
+ const duration=Math.min(.42,win*.85);
+ const peakOffset=duration*.66; // Follower forward swing peaks ~0.277s after responseDelay at dur=0.42.
+ const maxDelay=Math.max(.04,I-duration-.14); // Always finishes cleanly before next primary cue.
+ const K=eligible.length;
+
+ // Target contact peak anchors scaled to actual interval I (captain peaks early ~0.25-0.27s):
+ //   K=4 @ I=2.0s -> peaks ~[0.56, 0.91, 1.26, 1.62]s (starts ~[0.28, 0.63, 0.98, 1.34]s)
+ //   K=3 @ I=2.0s -> peaks ~[0.62, 1.06, 1.50]s       (starts ~[0.34, 0.78, 1.22]s)
+ //   K=2 @ I=2.0s -> peaks ~[0.78, 1.38]s             (starts ~[0.50, 1.10]s)
+ //   K=1 @ I=2.0s -> peak  ~[1.04]s                   (start  ~[0.76]s)
+ const scaleI=I/2.0;
+ let firstPeak,lastPeak;
+ if(K===1){firstPeak=1.04*scaleI;lastPeak=firstPeak;}
+ else if(K===2){firstPeak=.78*scaleI;lastPeak=1.38*scaleI;}
+ else if(K===3){firstPeak=.62*scaleI;lastPeak=1.50*scaleI;}
+ else{firstPeak=.56*scaleI;lastPeak=1.62*scaleI;}
+
+ let prevDelay=0;
+ const minGap=Math.min(.24,Math.max(.06,(maxDelay-.04)/Math.max(1,K)));
+ for(let rank=0;rank<K;rank++){
+  const m=eligible[rank];
+  const minTurnDelay=Math.max(.04,t-cue.at+Math.max(0,m.priority-.10)/17);
+  const frac=K===1?0:rank/(K-1);
+  const basePeak=firstPeak+(lastPeak-firstPeak)*frac;
+  // Subtle deterministic organic jitter (±0.032s) using existing footHash (zero gameplay RNG).
+  const h=footHash(Math.imul(s.id+17,73856093)^Math.imul(m.slot+7,19349663)^Math.imul(beatId+3,83492791)^rank);
+  const jitter=K>1?(((h&1023)/1023)-.5)*.064*Math.min(1,scaleI):0;
+  let delay=basePeak-peakOffset+jitter;
+  delay=Math.max(minTurnDelay,rank===0?.05:prevDelay+minGap,delay);
+  if(delay>maxDelay+.0001){
+   // Short interval: omit overflow followers cleanly by priority rather than leaking into next cue.
+   m.choice='window';
+   duelMetrics.spreadOmittedWindow++;
+   continue;
+  }
+  prevDelay=delay;
+  m.response=cue;
+  m.responseOrder=s.tacticalOrder;
+  m.responseFormation=s.formation;
+  m.responseStart=false;
+  m.responseDelay=delay;
+  m.responseEnd=cue.at+delay+duration;
+  duelMetrics.spreadAssigned++;
+ }
+ return true;
+}
+
+// Additional cancellation check for Spread ON pending follower responses (commands, movement, formation, skills, death).
+function c08ResponseInterrupted(s,g,m,cue,e,t,cells){
+ if(!validResponseTarget(e,cells))return 'invalid';
+ if((m.responseOrder!==s.tacticalOrder&&s.tacticalOrder?.targetId!==e.id)||g.target&&g.target!==e&&t!==cue.at)return 'order';
+ if(!duelState.active||!duelState.spread||!duelMeleeSquad(s))return null;
+ if(!s.alive||s.retired||s.hp<=0||c08IsOrderedAway(s,e,m.responseOrder)){
+  duelMetrics.spreadCancelledOrder++;
+  return 'order';
+ }
+ if(!m.responseStart&&m.responseFormation&&s.formation!==m.responseFormation){
+  duelMetrics.spreadCancelledOrder++;
+  return 'order';
+ }
+ return null;
+}
+
+// -------- C08 Switch 3: Footwork OFF Clean Planted Bypass --------
+// Returns true when Footwork OFF handles friendly melee (reusing the planted dispatcher with ZERO
+// cinematic steps/chains/footSpace/B-D overlays), or false when Footwork ON runs exact A02 Mode A.
+function stepSmallDuelFootwork(s,g,t,dt,dx,dz,moving,changed,cells){
+ if(!duelState.active)return false;
+ if(s.type!=='vanguard'&&s.type!=='lancer')return false;
+ // Footwork ON: run exact A02 Mode A combatFootwork untouched!
+ if(duelState.footwork)return false;
+ if(!dt||!state.training||state.campaign||net.mode!=='solo'||s.owner!==net.slot||s.retired||!s.alive||!g.organic)return true;
+ duelMetrics.footworkBypassTicks++;
+ const order=footOrders.get(s);
+ for(const m of g.members.values()){
+  if(m.isBackup||m.isBanner||m.support)continue;
+  const beat=m.captain?captainBeats.get(s):null;
+  const cue=beat||m.response;
+  let f=m.foot;
+  if(!f||f.owner!==s||f.type!==s.type){
+   const lives=g.footLives??=[];
+   const life=lives[m.slot]=(lives[m.slot]||0)+1;
+   f=m.foot={owner:s,type:s.type,key:footKey(s,m,life),sequence:0,order,command:s.tacticalOrder};
+  }
+  const command=f.order!==order||f.command!==s.tacticalOrder&&!!s.tacticalOrder||
+   s.retreating&&!f.retreat||f.queued&&!s.orderQueue?.length&&s.route.length;
+  f.queued=!!s.orderQueue?.length;
+  f.stop=f.order!==order&&order?.stop;
+  f.order=order;f.command=s.tacticalOrder;f.retreat=s.retreating;
+  f.changed=changed;f.move=moving||dx||dz||changed||command||s.retreating;
+  f.prepare=beat?!beat.closed&&t-beat.at<.44:!!m.response;
+  f.phase=footPhase(m,t);f.previousSwing=m.gesture.swing;
+  f.pivot=miniatureHistory.get(s.id*8+m.slot)?.pivoting;
+  f.focus=f.phase!=='free'?(cue||m.strokeCue)?.target:g.target;
+  // Planted path: release any lingering station cleanly, never invoke footSpace/chains/steps.
+  if(f.active&&f.chain){endLinks(f.chain,t,'footwork_off');}
+  if(f.paused)endPause(f,t,'footwork_off');
+  if(f.placed){
+   f.returning=true;
+   walkCombatAnchor(s,g,m,f,dt,dx,dz,f.prepare,true,cells);
+   if(!f.placed){f.hasBase=false;f.stage=null;f.paused=false;f.hasRet=false;}
+  }
+  if(f.prepare&&cue!==f.seen){
+   f.seen=cue;f.pending=cue;f.fired=false;f.sequence++;
+  }
+ }
+ return true;
+}
+
+// -------- Pose Overlay Sampler (Legacy Ally Impact Only — NO A02 B/D Overlays!) --------
+function sampleDuelPoseOverlay(s,m,p,t){
+ if(p.duelPoseTime===t&&p.duelPoseMember===m)return;
+ p.duelPoseTime=t;p.duelPoseMember=m;
+ p.dBodyRise=0;p.dBodyLean=0;p.dBodyShiftX=0;
+ p.dImp=0;p.impLocalX=0;p.impLocalZ=0;
+ if(!duelMeleeMember(s,m))return;
+ const imp=sampleAllyImpact(s,p,t);
+ if(imp>1e-5){
+  p.dImp=imp;
+  p.dBodyRise+=-.010*imp;
+  p.dBodyLean+=clamp(p.impLocalZ,-.7,.9)*.085;
+  p.dBodyShiftX+=clamp(p.impLocalX,-.6,.6)*.014;
+ }
+}
