@@ -1,0 +1,708 @@
+// P-VIS-03 / P05-ARCHER: Archer Animation Adaptation — Elevated Bow Preparation,
+// Deliberate Recovery, Slight Forward-Ready Lean, Smooth Facing & One-Joint Sidestep.
+// Three mutually exclusive modes sharing identical authoritative ranged combat,
+// projectile creation, trajectory, damage, targeting, range and cadence:
+//   A — Existing archer:        Current accepted Archer presentation, unchanged
+//   B — Archer preparation:     Planted bypass + lowered standby + early 27.5° elevated anticipation
+//                               + compact draw + exact release + deliberate lowering recovery
+//                               + slight forward-ready lean + smooth visual facing (no sidestep)
+//   C — Preparation + sidestep: Identical to B + optional 25% compact one-joint follower sidestep
+//                               (zero vertical hop, subtle bow protective carry; captains never step)
+// Strictly viewer-local: zero gameplay RNG, zero projectile/damage/AI/range/authority changes.
+
+const P05_MODES=Object.freeze({
+ A:{short:'A · Existing archer',desc:'Current accepted Archer presentation (static raised horizontal bow, legacy footwork, unsmoothed facing)'},
+ B:{short:'B · Archer preparation',desc:'Lowered standby · early 27.5° elevated aim · compact draw · deliberate recovery · smooth facing · planted'},
+ C:{short:'C · Preparation + sidestep',desc:'Archer preparation + optional 25% compact one-joint follower sidestep (zero hop, captains planted)'}
+});
+
+// Approved P05 Archer presentation constants (Sections 1–3):
+//   elevRad: 0.48 rad (27.5° — centered in the approved 25–30° visual aiming elevation)
+//   compactPullMax: 0.72 (compact readable rear-hand pull, does not over-reach behind face)
+//   sidestep: 0.16–0.20 tile horizontal, 0.34 s duration, ZERO vertical body hop (lift === 0),
+//             25% default probability per eligible completed follower shot, <= 0.25 t stable tether.
+const P05_CONFIG=Object.freeze({
+ elevRad:.48,          // 27.5 deg elevated aiming pose
+ readyLean:.085,       // slight composed forward-ready lean (~4.9 deg), NOT melee crouch
+ drawLean:.095,
+ compactPullMax:.72,
+ standbyRaise:.12,     // diagonally lowered bow rest
+ stepDistMin:.16,
+ stepDistMax:.20,
+ stepDur:.34,
+ stepTetherMax:.25,
+ stepBodyGap:.25,
+ stepCatchUpDur:.80,
+ releaseHold:.08
+});
+
+const p05State={
+ active:true,
+ mode:'C',
+ stepChance:25,        // 0..100 (default 25% for Mode C; inert in A/B)
+ squadKind:'regiment5',// 'regiment5' | 'regiment10' | 'wren'
+ opponent:'brute',     // 'brute' | 'wisp' | 'swift' | 'skirmish'
+ formation:'balanced', // 'shield' | 'balanced' | 'spear'
+ seed:1,
+ mirrored:false,
+ invincibleAllies:true,
+ invincibleEnemies:true,
+ hpVisible:true,
+ manualModified:false,
+ closeInspect:false
+};
+
+let p05EventSink=null;
+const p05Metrics={
+ shotsObserved:0,
+ streaksLaunched:0,
+ anticipationEntered:0,
+ drawEntered:0,
+ releaseObserved:0,
+ recoveryEntered:0,
+ recoveryAbbreviated:0,
+ standbyEntered:0,
+ maxElevRad:0,
+ maxCompactPull:0,
+ footworkBypassTicks:0,
+ bowFootingBypassed:0,
+ stepRolls:0,
+ stepSkippedChance:0,
+ stepCandidates:0,
+ stepAccepted:0,
+ stepBlocked:0,
+ stepDirLeft:0,
+ stepDirRight:0,
+ stepMaxTether:0,
+ stepMaxDisp:0,
+ stepMaxBodyLift:0,
+ stepCatchUps:0,
+ facingSmoothUpdates:0,
+ facingTargetSwitches:0,
+ facingShotLocks:0,
+ impactAllyEvents:0,
+ impactEnemyEvents:0,
+ impactAllyProtectedEvents:0,
+ impactEnemyProtectedEvents:0
+};
+
+function resetP05Metrics(){
+ for(const k in p05Metrics)p05Metrics[k]=0;
+}
+
+function logP05Event(type,data){
+ if(typeof p05EventSink==='function')p05EventSink(type,state?.time??0,data);
+}
+
+function p05ArcherSquad(s){
+ return !!(p05State.active&&s&&s.type==='archer'&&s.owner===net.slot&&(s.archetype==='regiment'||s.archetype==='hero'));
+}
+
+function p05IsBC(s){
+ return !!(p05State.active&&(p05State.mode==='B'||p05State.mode==='C')&&p05ArcherSquad(s));
+}
+
+function p05IsC(s){
+ return !!(p05State.active&&p05State.mode==='C'&&p05ArcherSquad(s));
+}
+
+function p05Smooth(x){
+ const v=clamp(x,0,1);
+ return v*v*(3-2*v);
+}
+
+// Keep C09/C10 melee hooks dormant when P05 Archer mode is active so melee logic never interferes.
+function p05ShouldBypassMeleeHooks(){
+ return !!p05State.active;
+}
+
+function p05ResetMemberState(m){
+ m.p05Phase='neutral';
+ m.p05Raise=0;
+ m.p05Elev=0;
+ m.p05Pull=0;
+ m.p05Lean=0;
+ m.p05HandNear=0;
+ m.p05Carry=0;
+ m.p05AntLogged=false;
+ m.p05DrawLogged=false;
+ m.p05RecActive=false;
+ m.p05RecStart=-Infinity;
+ m.p05RecDur=.56;
+ m.p05RecSeq=0;
+ m.p05SbLogged=false;
+ m.p05SbStart=-Infinity;
+ m.p05LastReleasedShot=null;
+ m.p05SeenPending=false;
+ // One-joint sidestep scalar state (followers only, Mode C only, zero vertical body hop)
+ m.p05StepActive=false;
+ m.p05StepAge=0;
+ m.p05StepDur=P05_CONFIG.stepDur;
+ m.p05StepDir=0;
+ m.p05StepStartX=0;m.p05StepStartZ=0;
+ m.p05StepEndX=0;m.p05StepEndZ=0;
+ m.p05StepPersisted=false;
+ m.p05StepGoalX=0;m.p05StepGoalZ=0;
+ m.p05StepHasBase=false;
+ m.p05StepBaseX=0;m.p05StepBaseZ=0;
+ m.p05StepRefHomeX=0;m.p05StepRefHomeZ=0;
+ m.p05StepCatchUpUntil=-Infinity;
+ m.p05StepTarget=null;
+ m.p05StepOrder=null;
+ m.p05StepSeq=0;
+ m.p05StepLastDir=0;
+ m.p05StepBootSide=0;
+ m.p05StepBootLift=0;
+ m.p05StepRoll=0;
+}
+
+function p05ClearAllArcherState(){
+ if(!state?.squads)return;
+ for(const s of state.squads){
+  const g=individualVisuals.get(s.id);
+  if(g)for(const m of g.members.values())p05ResetMemberState(m);
+ }
+}
+
+// -------- Section 2: Compact One-Joint Archer Sidestep (Mode C, Followers Only, ZERO Hop) --------
+function p05TryFollowerSidestep(s,g,m,e,t){
+ if(!p05IsC(s)||m.captain||!e||!guardObservable(e))return false;
+ if(m.p05StepActive||m.finishing||m.anchored||m.localMoving||s.route.length>0||s.retreating||s.skillCast||s.activeSkillBusyRemaining>0)return false;
+
+ p05Metrics.stepRolls++;
+ const seq=(m.p05StepSeq=(m.p05StepSeq||0)+1);
+ const chance=clamp(p05State.stepChance,0,100)/100;
+ const h=footHash(Math.imul(s.id+37,2654435761)^Math.imul(m.slot+17,2246822519)^Math.imul(seq,3266489917)^0x9e3779b1);
+ const roll=(h>>>0)/4294967296;
+ if(chance<=0||(chance<1&&roll>=chance)){
+  p05Metrics.stepSkippedChance++;
+  return false;
+ }
+
+ // Stable tether anchored to unstepped local occupation station (never re-centered after sidestep!).
+ if(!m.p05StepHasBase){
+  m.p05StepBaseX=m.off.x;m.p05StepBaseZ=m.off.z;
+  m.p05StepRefHomeX=m.home.x;m.p05StepRefHomeZ=m.home.z;
+  m.p05StepHasBase=true;
+ }
+ const ox=m.off.x,oz=m.off.z;
+ const rx=e.x-(s.x+ox),rz=e.z-(s.z+oz),R=Math.hypot(rx,rz);
+ if(R<1e-4)return false;
+ const tx=rx/R,tz=rz/R;       // toward enemy
+ const lx=-tz,lz=tx;          // lateral left relative to engagement bearing
+
+ // Strictly lateral left / right relative to engagement bearing (zero forward leap, zero retreat!).
+ const hDir=footHash(h^0x85ebca6b);
+ const offToBaseX=m.p05StepBaseX-ox,offToBaseZ=m.p05StepBaseZ-oz;
+ const baseDist=Math.hypot(offToBaseX,offToBaseZ);
+ let dirCode; // 1=left, -1=right
+ if(baseDist>.09){
+  const latDot=offToBaseX*lx+offToBaseZ*lz;
+  dirCode=Math.abs(latDot)>=.02?(latDot>0?1:-1):((hDir&1)?1:-1);
+ }else{
+  dirCode=m.p05StepLastDir===1?-1:m.p05StepLastDir===-1?1:((hDir&1)?1:-1);
+ }
+
+ const ux=dirCode===1?lx:-lx;
+ const uz=dirCode===1?lz:-lz;
+ const dist=P05_CONFIG.stepDistMin+(P05_CONFIG.stepDistMax-P05_CONFIG.stepDistMin)*(((hDir>>>12)&255)/255);
+ const nx=ox+ux*dist,nz=oz+uz*dist;
+
+ // ONE candidate check against stable tether / formation bounds / terrain / same-warband body spacing.
+ p05Metrics.stepCandidates++;
+ const tetherD=Math.hypot(nx-m.p05StepBaseX,nz-m.p05StepBaseZ);
+ const limit=s.archetype==='regiment'?looseMarchLimits.regiment:looseMarchLimits.hero;
+ let blockedReason=null;
+ if(tetherD>P05_CONFIG.stepTetherMax+1e-6)blockedReason='tether';
+ else if(nx*nx+nz*nz>limit*limit)blockedReason='bounds';
+ else if(!stationSector(s,e,nx,nz))blockedReason='sector';
+ else if(!occupationOpen(s,nx,nz,ox,oz,e,m.profile)||Math.abs(terrain(s.x+nx,s.z+nz)-terrain(s.x+ox,s.z+oz))>.06)blockedReason='terrain';
+ else if(g.banner&&(nx-g.banner.x)**2+(nz-g.banner.z)**2<.16**2)blockedReason='banner';
+ else{
+  for(const peer of g.members.values()){
+   if(peer===m)continue;
+   const gap=peer.captain?.28:P05_CONFIG.stepBodyGap;
+   const px=peer.p05StepActive?peer.p05StepEndX:peer.off.x;
+   const pz=peer.p05StepActive?peer.p05StepEndZ:peer.off.z;
+   const curD2=(ox-px)**2+(oz-pz)**2;
+   const newD2=(nx-px)**2+(nz-pz)**2;
+   const minAllowed=Math.min(gap*gap,curD2);
+   if(newD2<minAllowed-1e-6){blockedReason='body';break;}
+  }
+ }
+ if(blockedReason){
+  p05Metrics.stepBlocked++;
+  logP05Event('p05_sidestep_blocked',{slot:m.slot,dir:dirCode===1?'left':'right',reason:blockedReason,dist:+dist.toFixed(3),tether:+tetherD.toFixed(3)});
+  return false;
+ }
+
+ m.p05StepActive=true;
+ m.p05StepAge=0;
+ m.p05StepDur=P05_CONFIG.stepDur;
+ m.p05StepDir=dirCode;
+ m.p05StepStartX=ox;m.p05StepStartZ=oz;
+ m.p05StepEndX=nx;m.p05StepEndZ=nz;
+ m.p05StepLastDir=dirCode;
+ m.p05StepTarget=e;
+ m.p05StepOrder=s.tacticalOrder;
+ m.p05StepPersisted=false;
+ m.p05StepBootSide=0;m.p05StepBootLift=0;m.p05StepRoll=0;
+ m.vx=0;m.vz=0;
+ p05Metrics.stepAccepted++;
+ if(dirCode===1)p05Metrics.stepDirLeft++;else p05Metrics.stepDirRight++;
+ if(tetherD>p05Metrics.stepMaxTether)p05Metrics.stepMaxTether=+tetherD.toFixed(4);
+ if(dist>p05Metrics.stepMaxDisp)p05Metrics.stepMaxDisp=+dist.toFixed(4);
+ logP05Event('p05_sidestep_start',{slot:m.slot,dir:dirCode===1?'left':'right',dist:+dist.toFixed(3),tether:+tetherD.toFixed(3),dur:m.p05StepDur});
+ return true;
+}
+
+// Advances compact one-joint sidestep inside bowMarch (before ordinary fluidStep / bowFooting).
+// Returns true if sidestep owns m.off on this tick. ZERO vertical body lift!
+function p05StepArcherSidestep(s,g,m,t,dt,dx,dz,moving,enemy){
+ if(!p05IsC(s)||m.captain){
+  if(m.p05StepActive||m.p05StepPersisted||m.p05StepBootSide||m.p05StepBootLift){
+   m.p05StepActive=false;m.p05StepPersisted=false;
+   m.p05StepBootSide=0;m.p05StepBootLift=0;m.p05StepRoll=0;m.p05Carry=0;
+  }
+  return false;
+ }
+ const orderChanged=m.p05StepOrder&&s.tacticalOrder!==m.p05StepOrder&&s.tacticalOrder?.targetId!==m.p05StepTarget?.id;
+ if(moving||!enemy||orderChanged||s.route.length>0||g.reforming){
+  if(m.p05StepPersisted){m.p05StepPersisted=false;m.p05StepHasBase=false;}
+ }else if(m.p05StepHasBase&&!m.p05StepActive){
+  const hMove=Math.hypot((m.home.x||0)-(m.p05StepRefHomeX||0),(m.home.z||0)-(m.p05StepRefHomeZ||0));
+  if(hMove>.20){
+   m.p05StepBaseX=m.home.x;m.p05StepBaseZ=m.home.z;
+   m.p05StepRefHomeX=m.home.x;m.p05StepRefHomeZ=m.home.z;
+   m.p05StepPersisted=false;
+  }
+ }
+
+ if(m.p05StepActive){
+  if(dx||dz){
+   m.p05StepStartX-=dx;m.p05StepStartZ-=dz;
+   m.p05StepEndX-=dx;m.p05StepEndZ-=dz;
+   if(m.p05StepHasBase){m.p05StepBaseX-=dx;m.p05StepBaseZ-=dz;}
+  }
+  m.p05StepAge+=dt;
+  const u=clamp(m.p05StepAge/m.p05StepDur,0,1);
+  const ease=p05Smooth(u);
+  m.off.x=m.p05StepStartX+(m.p05StepEndX-m.p05StepStartX)*ease;
+  m.off.z=m.p05StepStartZ+(m.p05StepEndZ-m.p05StepStartZ)*ease;
+  // Simplified ONE-JOINT boot motion concealed under the robe:
+  // Stepping foot glides out laterally with tiny ankle skim (0.008t), body stays grounded (ZERO vertical hop!).
+  const stepBell=Math.sin(Math.PI*u);
+  m.p05StepBootSide=m.p05StepDir*.026*stepBell;
+  m.p05StepBootLift=.008*stepBell;
+  m.p05StepRoll=-m.p05StepDir*.045*stepBell;
+  m.p05Carry=stepBell;
+  m.localMoving=false;m.vx=0;m.vz=0;
+  if(u>=1){
+   m.p05StepActive=false;
+   m.p05StepBootSide=0;m.p05StepBootLift=0;m.p05StepRoll=0;m.p05Carry=0;
+   const stillEngaged=!!(enemy&&!moving&&!orderChanged&&!s.route.length&&!s.retreating&&!g.reforming);
+   if(stillEngaged){
+    m.p05StepPersisted=true;
+    m.p05StepGoalX=m.p05StepEndX;m.p05StepGoalZ=m.p05StepEndZ;
+   }else{
+    m.p05StepPersisted=false;m.p05StepHasBase=false;
+    m.p05StepCatchUpUntil=t+P05_CONFIG.stepCatchUpDur;
+    p05Metrics.stepCatchUps++;
+    logP05Event('p05_sidestep_catchup',{slot:m.slot,t:+t.toFixed(3)});
+   }
+  }
+  return true;
+ }
+
+ if(m.p05StepPersisted&&enemy&&!moving&&!s.route.length&&!s.retreating){
+  m.off.x=m.p05StepGoalX;m.off.z=m.p05StepGoalZ;
+  m.vx=0;m.vz=0;m.localMoving=false;
+  return true;
+ }
+ return false;
+}
+
+// -------- Section 1 & 3: Archer Visual Phase Sequencer (Called Right After prepareBows) --------
+// Preserves b.start, b.end, b.pending, b.emit, launchStreak, and authoritative cadence 100% untouched!
+// Drives per-member staggered standby -> early elevated anticipation -> compact draw -> release -> deliberate recovery.
+function p05UpdateArcherPresentation(s,g,t,dt){
+ if(!p05IsBC(s))return;
+ const moving=!!(s.route.length>0||s.retreating||g.travelling);
+ const shot=bowOrders.get(s);
+ if(shot&&shot!==g.p05SeenShot){
+  g.p05SeenShot=shot;
+  p05Metrics.shotsObserved++;
+  logP05Event('p05_shot_observed',{squadId:s.id,targetId:shot.id,at:+shot.at.toFixed(4),interval:shot.interval});
+ }
+ const timeToNext=typeof s.attack==='number'?Math.max(0,s.attack):Infinity;
+ const interval=Math.max(.5,s.ordinaryScheduledInterval||s.rate||2.0);
+ const isC=p05IsC(s);
+
+ for(const m of g.members.values()){
+  const b=m.bow;
+  if(!b)continue;
+  if(m.p05Phase===undefined)p05ResetMemberState(m);
+
+  // Per-member deterministic stagger (never regiment-synchronized!)
+  const stagger=((s.id*7+m.slot*13)%5)/4; // 0..1
+  const anticLead=Math.min(interval*.42,.56+.16*stagger);
+  const orderTgt=s.tacticalOrder?.targetId?targetableEnemyById(s.tacticalOrder.targetId):null;
+  const liveTgt=b.pending?b.shot.live:(orderTgt||m.guardTarget||m.engagement||(shot&&!shot.closed&&guardObservable(shot.live)?shot.live:null));
+  const targetValid=!!(liveTgt&&guardObservable(liveTgt)&&!liveTgt.retired&&liveTgt.hp>0);
+  const inRange=targetValid&&dist(s,liveTgt)<=s.range+.35;
+  const engaged=!!(s.alive&&!s.retired&&s.hp>0&&targetValid&&!moving&&!m.localMoving);
+
+  // Detect exact release transition from existing prepareBows (b.emit just set, or b.pending ended right at b.end)
+  const justReleased=!!(b.emit&&b.shot&&m.p05LastReleasedShot!==b.shot);
+  if(justReleased){
+   m.p05LastReleasedShot=b.shot;
+   m.p05SeenPending=false;
+   p05Metrics.releaseObserved++;
+   const seq=(m.p05RecSeq=(m.p05RecSeq||0)+1);
+   const hRec=footHash(Math.imul(s.id+23,2654435761)^Math.imul(m.slot+9,2246822519)^Math.imul(seq,3266489917));
+   m.p05RecActive=true;
+   m.p05RecStart=t;
+   m.p05RecDur=Math.min(interval*.36,(m.captain?.58:.50)+.12*(((hRec>>>4)&3)/3));
+   m.p05SbLogged=false;
+   m.p05AntLogged=false;
+   m.p05DrawLogged=false;
+   p05Metrics.recoveryEntered++;
+   logP05Event('p05_release_and_recovery',{slot:m.slot,captain:!!m.captain,dur:+m.p05RecDur.toFixed(3),t:+t.toFixed(3)});
+   // Mode C: optional 25% one-joint sidestep on eligible completed follower shot (NEVER captains!)
+   if(isC&&!m.captain&&engaged){
+    p05TryFollowerSidestep(s,g,m,liveTgt,t);
+   }
+  }
+  if(b.pending)m.p05SeenPending=true;
+  // Cancelled shot: if pending cleared early without emitting, cancel draw cleanly without phantom release!
+  if(!b.pending&&!b.emit&&m.p05SeenPending&&m.p05LastReleasedShot!==b.shot){
+   m.p05SeenPending=false;
+   m.p05DrawLogged=false;
+   m.p05AntLogged=false;
+  }
+
+  if(!engaged){
+   m.p05RecActive=false;m.p05AntLogged=false;m.p05DrawLogged=false;m.p05SbLogged=false;
+  }
+
+  const recAge=m.p05RecActive?Math.max(0,t-m.p05RecStart):Infinity;
+  const inReleaseHold=m.p05RecActive&&recAge<P05_CONFIG.releaseHold;
+  const inRecovery=m.p05RecActive&&recAge>=P05_CONFIG.releaseHold&&recAge<P05_CONFIG.releaseHold+m.p05RecDur;
+  const nextDueSoon=engaged&&inRange&&!b.pending&&timeToNext<=anticLead;
+  const nextImminent=engaged&&inRange&&!b.pending&&timeToNext<=Math.min(.28,anticLead*.5);
+
+  if(inRecovery&&nextImminent){
+   // Short cadence: abbreviate recovery cleanly without delaying next shot or twitching!
+   m.p05RecActive=false;
+   p05Metrics.recoveryAbbreviated++;
+  }
+
+  let phase='neutral';
+  let wantRaise=0,wantElev=0,wantLean=0,wantHandNear=0,wantPull=0;
+  const sbPhase=((s.id*19+m.slot*29)%100)/100*Math.PI*2;
+
+  if(!engaged){
+   phase='neutral';
+   wantRaise=0;wantElev=0;wantLean=0;wantHandNear=0;wantPull=0;
+  }else if(b.pending){
+   // Phase 3: Compact Draw (fit exactly to existing b.start..b.end event!)
+   phase='draw';
+   if(!m.p05DrawLogged){m.p05DrawLogged=true;p05Metrics.drawEntered++;}
+   const f=bowProgress(b,t);
+   wantRaise=1.0;
+   wantElev=P05_CONFIG.elevRad;
+   wantLean=P05_CONFIG.drawLean;
+   wantHandNear=1.0;
+   wantPull=.10+(P05_CONFIG.compactPullMax-.10)*easeTurn(f);
+   if(wantPull>p05Metrics.maxCompactPull)p05Metrics.maxCompactPull=+wantPull.toFixed(4);
+  }else if(inReleaseHold){
+   // Phase 4: Brief crisp release follow-through (string snaps straight, bow still elevated)
+   phase='release';
+   wantRaise=1.0;
+   wantElev=P05_CONFIG.elevRad;
+   wantLean=P05_CONFIG.readyLean*.85;
+   wantHandNear=.85;
+   wantPull=0;
+  }else if(inRecovery&&!nextImminent){
+   // Phase 5: Deliberate Recovery (bow gradually lowers, drawing hand relaxes from string, lean eases out)
+   phase='recovery';
+   const u=clamp((recAge-P05_CONFIG.releaseHold)/Math.max(.20,m.p05RecDur),0,1);
+   const down=1-p05Smooth(u);
+   wantRaise=P05_CONFIG.standbyRaise+(1-P05_CONFIG.standbyRaise)*down;
+   wantElev=P05_CONFIG.elevRad*down;
+   wantLean=P05_CONFIG.readyLean*down;
+   // Drawing hand relaxes away from the string over the first 60%, then settles toward standby
+   wantHandNear=u<.60?(1-.88*p05Smooth(u/.60)):(.12+.14*p05Smooth((u-.60)/.40));
+   wantPull=0;
+  }else if(nextDueSoon&&!m.p05StepActive){
+   // Phase 2: Early Anticipation (bow raises smoothly to 27.5° elevated aiming + slight forward-ready lean)
+   phase='anticipation';
+   if(!m.p05AntLogged){m.p05AntLogged=true;p05Metrics.anticipationEntered++;}
+   const leadU=clamp(1-timeToNext/Math.max(.15,anticLead),0,1);
+   const eU=p05Smooth(leadU);
+   wantRaise=P05_CONFIG.standbyRaise+(1-P05_CONFIG.standbyRaise)*eU;
+   wantElev=P05_CONFIG.elevRad*eU;
+   wantLean=P05_CONFIG.readyLean*eU;
+   wantHandNear=.45+.55*eU;
+   wantPull=.10*eU;
+  }else{
+   // Phase 1: Lowered Standby (bow rests diagonally lowered; drawing hand gradually approaches string in subtle prep)
+   phase='standby';
+   if(!m.p05SbLogged){
+    m.p05SbLogged=true;m.p05SbStart=t;
+    p05Metrics.standbyEntered++;
+   }
+   const sbT=Math.max(0,t-m.p05SbStart);
+   const approach=p05Smooth(sbT/.65);
+   const slowWave=Math.sin(sbT*1.25+sbPhase);
+   wantRaise=P05_CONFIG.standbyRaise+.03*slowWave*approach;
+   wantElev=0;
+   wantLean=0;
+   wantHandNear=.16+.46*approach+.06*slowWave*approach;
+   wantPull=0;
+  }
+
+  // Subtle protective bow carry while performing Mode C one-joint sidestep
+  const carry=m.p05StepActive?(m.p05Carry||0):0;
+  if(carry>.01&&!b.pending){
+   wantRaise=Math.min(wantRaise,.18+.06*carry);
+   wantElev*=(1-carry);
+   wantHandNear=Math.max(wantHandNear,.52*carry);
+  }
+
+  const rateRaise=b.pending?8.5:(phase==='anticipation'?2.8:(phase==='recovery'?2.6:3.2));
+  const rateElev=b.pending?6.5:(phase==='anticipation'?2.2:(phase==='recovery'?2.0:2.8));
+  const rateLean=2.6;
+  const rateHand=b.pending?10:2.4;
+  const ratePull=b.pending?14:11;
+
+  m.p05Phase=phase;
+  m.p05Raise=dt>0?(m.p05Raise||0)+clamp(wantRaise-(m.p05Raise||0),-dt*rateRaise,dt*rateRaise):wantRaise;
+  m.p05Elev=dt>0?(m.p05Elev||0)+clamp(wantElev-(m.p05Elev||0),-dt*rateElev,dt*rateElev):wantElev;
+  m.p05Lean=dt>0?(m.p05Lean||0)+clamp(wantLean-(m.p05Lean||0),-dt*rateLean,dt*rateLean):wantLean;
+  m.p05HandNear=dt>0?(m.p05HandNear||0)+clamp(wantHandNear-(m.p05HandNear||0),-dt*rateHand,dt*rateHand):wantHandNear;
+  m.p05Pull=dt>0?(m.p05Pull||0)+clamp(wantPull-(m.p05Pull||0),-dt*ratePull,dt*ratePull):wantPull;
+  if(m.p05Elev>p05Metrics.maxElevRad)p05Metrics.maxElevRad=+m.p05Elev.toFixed(4);
+ }
+}
+
+// -------- Section 3: Smooth Visual Facing for Archers (Modes B & C, Immediate Gameplay Target Change) --------
+function p05SmoothArcherFacing(s,m,p,t,dt){
+ if(!p05IsBC(s)||!m.bow){
+  p.p05VisYaw=p.yaw;p.p05YawVel=0;p.p05WeaponLag=0;p.p05LockShot=null;
+  return;
+ }
+ if(p.p05VisYaw===undefined){
+  p.p05VisYaw=p.yaw;p.p05YawVel=0;p.p05WeaponLag=0;p.p05LockShot=null;p.p05PrevTargetId=null;
+ }
+ // Redraw idempotency when render() runs multiple times at identical simulation time (dt === 0)
+ if(!(dt>0)){
+  p.yaw=p.p05VisYaw;
+  p.faceYaw=p.yaw;
+  return;
+ }
+
+ const b=m.bow;
+ const moving=!!(s.route.length>0||s.retreating||m.localMoving);
+ const inCommittedShot=!!(b.pending||(m.p05RecActive&&(t-m.p05RecStart)<P05_CONFIG.releaseHold));
+ const orderTgt=s.tacticalOrder?.targetId?targetableEnemyById(s.tacticalOrder.targetId):null;
+ const liveTgt=orderTgt||m.guardTarget||m.engagement||null;
+ const liveId=liveTgt?liveTgt.id:null;
+
+ if(p.p05PrevTargetId!==null&&liveId!==null&&liveId!==p.p05PrevTargetId){
+  p05Metrics.facingTargetSwitches++;
+  logP05Event('p05_facing_target_switch',{
+   slot:m.slot,fromId:p.p05PrevTargetId,toId:liveId,
+   phase:m.p05Phase,locked:inCommittedShot,t:+t.toFixed(3)
+  });
+ }
+ p.p05PrevTargetId=liveId;
+
+ let desiredYaw=p.yaw;
+ let locked=false;
+
+ if(inCommittedShot&&b.shot){
+  if(p.p05LockShot!==b.shot){
+   p.p05LockShot=b.shot;
+   const mx=s.x+(m.anchored?m.anchorX:m.off.x),mz=s.z+(m.anchored?m.anchorZ:m.off.z);
+   p.p05LockYaw=Math.atan2(b.shot.x-mx,b.shot.z-mz);
+   p05Metrics.facingShotLocks++;
+  }
+  desiredYaw=p.p05LockYaw;
+  locked=true;
+ }else{
+  p.p05LockShot=null;
+  if(moving&&p.gait>.22){
+   desiredYaw=p.yaw;
+  }else if(liveTgt&&guardObservable(liveTgt)){
+   const mx=s.x+(m.anchored?m.anchorX:m.off.x),mz=s.z+(m.anchored?m.anchorZ:m.off.z);
+   desiredYaw=Math.atan2(liveTgt.x-mx,liveTgt.z-mz);
+  }
+ }
+
+ const err=angleDelta(p.p05VisYaw,desiredYaw);
+ if(locked){
+  // Lock facing cleanly onto committed shot bearing through release (no mid-release target hijack!)
+  p.p05VisYaw+=clamp(err,-dt*18,dt*18);
+  p.p05YawVel=0;
+  p.p05WeaponLag=(p.p05WeaponLag||0)*Math.max(0,1-dt*16);
+ }else{
+  // Critically-damped bounded angular-acceleration eased turn (prompt response, smooth settle, zero 1-frame snap)
+  const omega=moving?12.0:(m.captain?7.0:8.8);
+  const maxAcc=moving?90:(m.captain?44:62);
+  const maxVel=moving?8.0:(m.captain?4.4:5.6);
+  let acc=err*(omega*omega)-(p.p05YawVel||0)*(2*omega);
+  acc=clamp(acc,-maxAcc,maxAcc);
+  let vel=clamp((p.p05YawVel||0)+acc*dt,-maxVel,maxVel);
+  let nextYaw=p.p05VisYaw+vel*dt;
+  if(Math.abs(angleDelta(nextYaw,desiredYaw))<.002&&Math.abs(vel)<.04){
+   nextYaw=desiredYaw;vel=0;
+  }
+  p.p05VisYaw=nextYaw;
+  p.p05YawVel=vel;
+  const targetLag=clamp(-vel*.024,-.12,.12);
+  p.p05WeaponLag=(p.p05WeaponLag||0)+clamp(targetLag-(p.p05WeaponLag||0),-dt*3.2,dt*3.2);
+  p05Metrics.facingSmoothUpdates++;
+ }
+ p.yaw=p.p05VisYaw;
+ p.faceYaw=p.yaw;
+}
+
+// -------- Pose Overlay Sampler for Archers (Slight Forward-Ready Lean + One-Joint Sidestep Boots) --------
+function p05SampleArcherPose(s,m,p,t){
+ p.p05Active=false;
+ p.p05Pitch=0;p.p05Yaw=0;p.p05Roll=0;
+ p.p05StepBootSide=0;p.p05StepBootLift=0;p.p05StepDir=0;
+ p.p05Raise=0;p.p05Elev=0;p.p05Pull=0;p.p05HandNear=0;p.p05Carry=0;
+ p.p05Phase='legacy';
+ if(!p05IsBC(s)||!m.bow)return;
+ p.p05Active=true;
+ p.p05Phase=m.p05Phase||'neutral';
+ p.p05Raise=m.p05Raise||0;
+ p.p05Elev=m.p05Elev||0;
+ p.p05Pull=m.p05Pull||0;
+ p.p05HandNear=m.p05HandNear||0;
+ p.p05Carry=m.p05Carry||0;
+ // Slight composed forward-ready lean during anticipation/draw/release (NOT melee crouch; zero vertical drop!)
+ p.p05Pitch=m.p05Lean||0;
+ p.p05Yaw=(p.p05WeaponLag||0)*.45;
+ p.p05Roll=m.p05StepRoll||0;
+ // One-joint boot offset concealed under robe during Mode C sidestep (ZERO vertical body hop!)
+ p.p05StepDir=m.p05StepActive?(m.p05StepDir||0):0;
+ p.p05StepBootSide=m.p05StepActive?(m.p05StepBootSide||0):0;
+ p.p05StepBootLift=m.p05StepActive?(m.p05StepBootLift||0):0;
+}
+
+// -------- P05 Custom Follower equipBow & Captain equipLongbow Elevation/Recovery Helpers --------
+const p05DrawHand=new THREE.Vector3(),p05RestHand=new THREE.Vector3();
+
+function p05EquipFollowerBow(kit,p,m,s){
+ const b=m.bow;
+ const raise=p.p05Raise,elev=p.p05Elev,bend=p.p05Pull,carry=p.p05Carry,handNear=p.p05HandNear;
+ p.pull=bend;
+ const y=.180+.118*raise+.028*(elev/P05_CONFIG.elevRad)-.012*carry;
+ const z=.092+.092*raise+.034*bend-.028*carry;
+ const tilt=(1-raise)*1.18,c=Math.cos(tilt),sn=Math.sin(tilt);
+ const ce=Math.cos(elev),se=Math.sin(elev);
+ grip.set(-.096+.064*raise+.022*carry,y,z);
+ // Compact rear-hand pull along the elevated 27.5° line (no face-penetration, no arm stretch)
+ const nockBack=.048+.096*bend;
+ nock.set(grip.x+.068*(1-raise),y-nockBack*se,z-nockBack*ce);
+ for(let side=-1;side<=1;side+=2){
+  const inner=.09+.26*bend,outer=.52+.56*bend;
+  const h=side*.75*.139*Math.cos(inner),l=side*.75*.129*Math.cos(outer);
+  const jx=h*sn,jy0=h*c,jz0=-.75*.139*Math.sin(inner);
+  const jy=jy0*ce+jz0*se,jz=-jy0*se+jz0*ce;
+  joint.set(grip.x+jx,y+jy,z+jz);
+  const tx=jx+l*sn,ty0=jy0+l*c,tz0=jz0-.75*.129*Math.sin(outer);
+  const ty=ty0*ce+tz0*se,tz=-ty0*se+tz0*ce;
+  tip.set(grip.x+tx,y+ty,z+tz);
+  bowSpan(bowWood,grip,joint);bowSpan(bowWood,joint,tip);bowSpan(bowCord,tip,nock);
+ }
+ miniElbow.set(-.102,.200+.066*raise+.016*(elev/P05_CONFIG.elevRad),.090-.014*carry);
+ sleeveSegment(leftRoot,miniElbow,kit.color);sleeveSegment(miniElbow,grip,kit.color);
+
+ // Drawing hand: relaxes down toward right hip during recovery, slowly approaches string in standby,
+ // meets nock cleanly in anticipation/draw!
+ p05RestHand.set(.092,.158,.050);
+ p05DrawHand.lerpVectors(p05RestHand,nock,clamp(handNear,0,1));
+ miniElbow.set(.104,.198+.090*raise+.012*(elev/P05_CONFIG.elevRad),.062-.092*bend);
+ sleeveSegment(rightRoot,miniElbow,kit.color);sleeveSegment(miniElbow,p05DrawHand,kit.color);
+
+ if(b.emit){
+  b.emit=false;
+  if((!m.foot?.placed||personalRange(s,m,b.shot))&&personalRange(s,m,b.shot,p)){
+   launchStreak(p,b,handWorld.copy(grip).applyMatrix4(miniRoot));
+   p05Metrics.streaksLaunched++;
+  }else miraStats.bowRange++;
+ }
+}
+
+function p05EquipCaptainLongbow(kit,p,m,s){
+ const b=m.bow;
+ const r=p.p05Raise,d=p.p05Pull,elev=p.p05Elev,handNear=p.p05HandNear;
+ p.pull=d;
+ grip.set(-.120+.014*(1-r),.252+.054*r+.024*(elev/P05_CONFIG.elevRad),.096+.060*r+.026*d);
+ const inner=.14+.033*d,outer=.69+.012*d;
+ const h=.145*Math.cos(inner),back=.145*Math.sin(inner);
+ const draw=.025+.038*r+.044*d;
+ // Diagonal rest tilt when lowered, smoothly lifting to +27.5° elevated aiming pose!
+ const restTilt=(1-r)*.52;
+ const pitchAngle=p.lean-restTilt+elev;
+ const c=Math.cos(pitchAngle),sn=Math.sin(pitchAngle);
+ nock.set(grip.x,grip.y+.028*r*c-draw*sn,grip.z-draw*c-.028*r*sn);
+ for(let side=-1;side<=1;side+=2){
+  const y=side*.145*Math.cos(inner),z=-.145*Math.sin(inner);
+  const hh=side*.140*Math.cos(outer),l=-.140*Math.sin(outer);
+  joint.set(grip.x,grip.y+y*c+z*sn,grip.z+z*c-y*sn);
+  tip.set(grip.x,joint.y+hh*c+l*sn,joint.z+l*c-hh*sn);
+  bowSpan(bowWood,grip,joint);bowSpan(bowWood,joint,tip);bowSpan(bowCord,tip,nock);
+ }
+ miniElbow.set(-.155,.194+.080*r+.012*(elev/P05_CONFIG.elevRad),.066+.052*r);
+ captainArm(s.type,-1,miniElbow,grip);
+ miniElbow.set(.105,.198+.112*r,.082+.048*r-.036*d);
+ const hBlend=clamp(handNear,0,1);
+ secondGrip.set(.094,.159,.084).lerp(nock,hBlend);
+ secondGrip.z+=.14*hBlend*(1-hBlend);secondGrip.y+=.10*hBlend*(1-hBlend);
+ captainArm(s.type,1,miniElbow,secondGrip);
+ if(b.emit){
+  b.emit=false;
+  if((!m.foot?.placed||personalRange(s,m,b.shot))&&personalRange(s,m,b.shot,p)){
+   launchStreak(p,b,handWorld.copy(grip).applyMatrix4(miniRoot));
+   p05Metrics.streaksLaunched++;
+  }else miraStats.bowRange++;
+ }
+}
+
+// -------- Bypass legacy combatFootwork for covered P05 Archers in Modes B & C --------
+function stepP05ArcherFootwork(s,g,t,dt,dx,dz,moving,changed,cells){
+ if(!p05State.active||!p05ArcherSquad(s))return false;
+ if(p05State.mode==='A')return false; // Mode A = exact existing Archer presentation + legacy footwork
+ p05Metrics.footworkBypassTicks++;
+ // Cleanly release any lingering Mode A placed anchor without ever calling footSpace/chains
+ for(const m of g.members.values()){
+  const f=m.foot;
+  if(!f)continue;
+  if(f.active&&f.chain)endLinks(f.chain,t,'p05_planted_bypass');
+  if(f.paused)endPause(f,t,'p05_planted_bypass');
+  if(f.placed){
+   f.returning=true;
+   walkCombatAnchor(s,g,m,f,dt,dx,dz,false,true,cells);
+   if(!f.placed){f.hasBase=false;f.stage=null;f.paused=false;f.hasRet=false;}
+  }
+ }
+ return true;
+}
+
+function recordP05Impact(side,target,attacker,amount,t,protectedContact=false){
+ if(!p05State.active||!target||!(amount>0))return;
+ if(side==='ally'){
+  if(!target.alive||target.retired||target.hp<=0)return;
+  if(protectedContact)p05Metrics.impactAllyProtectedEvents++;
+  else p05Metrics.impactAllyEvents++;
+ }else{
+  if(target.hp<=0)return;
+  if(protectedContact)p05Metrics.impactEnemyProtectedEvents++;
+  else p05Metrics.impactEnemyEvents++;
+ }
+}
