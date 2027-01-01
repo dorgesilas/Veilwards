@@ -312,7 +312,7 @@ def record_ab_clip(browser, clip_name, segments, keyframe_rts_name, keyframe_clo
                 t_val, cam_lbl = meta[fi]
                 draw.text(
                     (12, 694),
-                    f'P-VIS-03 P06-HEALER | {title} | {cam_lbl} | t={t_val:04.2f}s | 1x Normal Speed (30fps) | A:100% vs B:120%',
+                    f'P-VIS-03 P06-HEALER | {title} | {cam_lbl} | t={t_val:04.2f}s | 1x 30fps | A:100% vs B:120%',
                     font=font_bot,
                     fill=(232, 240, 246),
                 )
@@ -347,7 +347,7 @@ def main():
                     [
                         (
                             'support',
-                            'Mira + Bran + Wren vs Brute · Heal + Focused Mend + Close Diagnostic',
+                            'Mira + Bran + Wren vs Brute · Heal + Focused Mend',
                             180,
                             120,
                             {
@@ -366,12 +366,12 @@ def main():
                     [
                         (
                             'multi',
-                            'Multi-Patient Directional Turn (Bran -> Wren) + Walking Cast',
+                            'Directional Turn (Bran -> Wren) + Walking Cast',
                             240,
                             60,
                             {
                                 40: "() => window.__P06_HEALER__.wound('archer', '50')",
-                                115: "() => { const m = state.squads.find(u => u.type === 'healer'); if (m) action(m.id, {type:'move', x:5, z:9}); }",
+                                115: "() => document.getElementById('sdMoveMira').click()",
                                 145: "() => window.__P06_HEALER__.focusedMend()",
                                 255: "() => window.__P06_HEALER__.wound('vanguard', '25')",
                             },
