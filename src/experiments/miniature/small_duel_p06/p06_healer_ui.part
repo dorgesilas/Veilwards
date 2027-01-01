@@ -1,0 +1,541 @@
+// P-VIS-03 / P06-HEALER: Comparative Healer Laboratory UI (Modes A / B, default B,
+// adjustable horizontal streak-spacing slider 80-150% default 120%) & Clean Replay Controller.
+// Preserves P05 Archer Mode C and C10 Melee Mode C identically across both Healer modes A and B!
+
+function p06SeedFloat(salt){
+ const scTag=p06State.scenario==='multi'?2:p06State.scenario==='lethal'?3:1;
+ const fTag=p06State.formation==='shield'?1:p06State.formation==='balanced'?2:3;
+ const h=footHash(
+  Math.imul(p06State.seed|0,2654435761)^
+  Math.imul(scTag*29+fTag*11,2246822519)^
+  Math.imul(salt|0,3266489917)
+ );
+ return h/4294967296;
+}
+
+function clearP06WorldState(){
+ if(state?.squads){
+  for(const s of state.squads){
+   captainBeats.delete(s);
+   footOrders.delete(s);
+   interruptedAt.delete(s);
+   bowOrders.delete(s);
+  }
+ }
+ p06ClearAllHealerState();
+ if(typeof p05ClearAllArcherState==='function')p05ClearAllArcherState();
+ if(typeof c09ClearAllHops==='function')c09ClearAllHops();
+ if(typeof clearC08ContactState==='function')clearC08ContactState();
+ clearMiraView();
+ state.expeditionRecovery=newExpeditionRecovery();
+ $('trainingClearAll').onclick();
+ state.time=0;
+ state.nextId=0;
+ state.combatLedger=null;
+ state.defeated=0;
+ state.ended=false;
+ state.win=false;
+ state.paused=false;
+ state.speed=1;
+ state.training=true;
+ state.trainingCustomObstacles=false;
+ state.trainingFastActives=false;
+ state.phase='combat';
+ if(typeof miniatureHistory!=='undefined')miniatureHistory.clear();
+ if(typeof clearIndividualVisuals==='function')clearIndividualVisuals();
+ if(typeof resetEnemyVisualPresentation==='function')resetEnemyVisualPresentation();
+ if(typeof enemyOccupationTargets!=='undefined')enemyOccupationTargets=new WeakMap();
+ if(typeof enemyOccupationTime!=='undefined')enemyOccupationTime=-1;
+ if(typeof enemyVisualTime!=='undefined')enemyVisualTime=-1;
+ if(typeof bowFlights!=='undefined'){bowFlights.length=0;for(const f of flightPool)f.busy=false;}
+ if(typeof nextFlight!=='undefined')nextFlight=0;
+ resetP06Metrics();
+ if(typeof resetP05Metrics==='function')resetP05Metrics();
+ clearViewerControls();
+ reconcileViewerControls();
+ clearNavSpatialGrid();
+ invalidateNavigationCache();
+}
+
+function p06DefaultCamera(){
+ const mira=state.squads.find(u=>u.alive&&!u.retired&&u.type==='healer');
+ const span=p06State.closeInspect?4.8:CAMERA_DEFAULT_SPAN;
+ const cx=p06State.closeInspect?(mira?mira.x:5.5):7.4;
+ const cz=p06State.closeInspect?(mira?mira.z:7.0):7.0;
+ Object.assign(cameraRig,{x:cx-MAP_CENTER.x,z:cz-(H-1)/2,yaw:.22,span});
+ resize();
+}
+
+function applyP06Invincibility(){
+ if(!p06State.active||!state)return;
+ for(const s of state.squads){
+  if(!s.retired&&s.alive)s.invulnerable=!!p06State.invincibleAllies;
+ }
+ for(const e of state.enemies){
+  if(!e.trainingDummy)e.invulnerable=!!p06State.invincibleEnemies;
+ }
+}
+
+function p06FindSquad(type){
+ return state.squads.find(u=>u.alive&&!u.retired&&u.type===type)||null;
+}
+
+function p06WoundAlly(type,pct='25'){
+ const u=p06FindSquad(type);
+ if(!u)return false;
+ const prevInv=u.invulnerable;
+ // Real Training damage API (temporarily allow genuine wound if user clicks Wound button, then restore invulnerability flag)
+ u.invulnerable=false;
+ let ok=false;
+ if(selectTrainingDamageTarget('ally',u.id)){
+  applyTrainingDamage(String(pct));
+  ok=true;
+ }
+ u.invulnerable=prevInv;
+ syncP06UI();
+ dirty=true;
+ return ok;
+}
+
+function p06CastFocusedMend(){
+ const mira=p06FindSquad('healer');
+ if(!mira||mira.cooldown>0)return false;
+ const ok=action(mira.id,{type:'skill',which:0});
+ if(ok){
+  p06State.manualModified=true;
+  syncP06Status();
+  syncP06UI();
+ }
+ return !!ok;
+}
+
+function startP06HealerLab(preserveCamera=false){
+ const savedCam=preserveCamera?{x:cameraRig.x,z:cameraRig.z,yaw:cameraRig.yaw,span:cameraRig.span}:null;
+ p06State.active=true;
+ // Explicitly preserve accepted P05 Archer Mode C and C10 Melee Mode C identically across both Healer A & B!
+ if(typeof p05State!=='undefined'){
+  p05State.active=true;
+  p05State.mode='C';
+  p05State.stepChance=25;
+  p05State.hpVisible=p06State.hpVisible;
+ }
+ if(typeof duelState!=='undefined'){
+  duelState.active=true;
+  duelState.mode='C';
+  duelState.hopChance=50;
+  duelState.hpVisible=p06State.hpVisible;
+ }
+ p06State.manualModified=false;
+ reviewVisible=false;
+ refreshReview();
+ Object.assign(tuning,footDefaults);
+ clearP06WorldState();
+ state.trainingEnemyAttacks=true;
+ state.trainingDummyInvincible=false;
+ if($('trainingEnemyAttacks'))$('trainingEnemyAttacks').checked=true;
+ if($('trainingInvincible'))$('trainingInvincible').checked=false;
+
+ // Spawn actual Mira (hero:healer) + two genuine friendly combat recipients:
+ //   1. Bran (hero:vanguard) fighting the frontline enemy
+ //   2. Wren (hero:archer) providing ranged support from a separated bearing (P05 Mode C preserved!)
+ const miraPos={x:6,z:7};
+ const branPos={x:7,z:6};
+ const wrenPos={x:6,z:9};
+ if(!recruit(0,'hero','healer',{position:miraPos,select:true}))throw Error('P06 failed to recruit Mira');
+ if(!recruit(0,'hero','vanguard',{position:branPos,select:false}))throw Error('P06 failed to recruit Bran');
+ if(!recruit(0,'hero','archer',{position:wrenPos,select:false}))throw Error('P06 failed to recruit Wren');
+
+ const mira=p06FindSquad('healer');
+ const bran=p06FindSquad('vanguard');
+ const wren=p06FindSquad('archer');
+
+ const invA=p06State.scenario==='lethal'?false:!!p06State.invincibleAllies;
+ const invE=p06State.scenario==='lethal'?false:!!p06State.invincibleEnemies;
+ if(p06State.scenario==='lethal'){
+  p06State.invincibleAllies=false;
+  p06State.invincibleEnemies=false;
+ }
+
+ const allies=[mira,bran,wren];
+ for(const s of allies){
+  s.formation=p06State.formation;
+  s.stanceFrom=null;s.stanceStart=null;s.stanceProgress=1;
+  s.invulnerable=invA;
+  s.heading=s.bodyHeading=s.aimHeading=s.turnTo=Math.PI/2;
+  s.turnProgress=1;
+ }
+
+ if(p06State.scenario==='multi'){
+  spawn({position:{x:9,z:5},kind:'brute',side:0,invulnerable:invE,trainingDummy:false});
+  spawn({position:{x:9,z:9},kind:'wisp',side:0,invulnerable:invE,trainingDummy:false});
+ }else{
+  spawn({position:{x:9,z:6},kind:'brute',side:0,invulnerable:invE,trainingDummy:false});
+ }
+ for(let i=0;i<state.enemies.length;i++){
+  const en=state.enemies[i];
+  en.attack=.22+.12*p06SeedFloat(1+i*3);
+  en.motion=5*p06SeedFloat(2+i*3);
+  const eAim=Math.atan2(branPos.x-en.x,branPos.z-en.z);
+  en.heading=en.turnTo=eAim;
+  en.turnProgress=1;
+ }
+
+ // Apply real initial -25% wound to Bran via Training damage API so real ordinary healing starts immediately,
+ // even when allies are protected, and Bran continues fighting the active enemy!
+ p06WoundAlly('vanguard','25');
+ if(p06State.scenario==='multi')p06WoundAlly('archer','25');
+
+ // Issue real battlefield engage orders to Bran & Wren; leave Mira selected for direct player command!
+ const e0=state.enemies[0],e1=state.enemies[1]||e0;
+ action(bran.id,{type:'attack',targetId:e0.id,x:Math.round(e0.x),z:Math.round(e0.z)});
+ action(wren.id,{type:'attack',targetId:e1.id,x:Math.round(e1.x),z:Math.round(e1.z)});
+
+ chosenRole='healer';
+ supportDrill=true;
+ replaceViewerSelection([mira.id],mira.id);
+ refreshSelectionUI();
+
+ if(savedCam){
+  Object.assign(cameraRig,savedCam);
+  resize();
+ }else{
+  p06DefaultCamera();
+ }
+ document.body.classList.add('small-duel-active');
+ syncP06UI();
+ dirty=true;
+ logP06Event('p06_start',{
+  mode:p06State.mode,lineSpacingPct:p06State.lineSpacingPct,
+  scenario:p06State.scenario,formation:p06State.formation,seed:p06State.seed,
+  invincibleAllies:p06State.invincibleAllies,invincibleEnemies:p06State.invincibleEnemies
+ });
+ return {mira,bran,wren,allies,enemies:state.enemies};
+}
+
+function p06Step(dt,delta=dt){
+ if(!p06State.active){
+  p05Step(dt,delta);
+  return;
+ }
+ let retiredNow=false;
+ for(const s of state.squads){
+  if(!s.alive&&!s.retired){
+   s.retired=true;retiredNow=true;
+   logP06Event('ally_defeated',{id:s.id,type:s.type});
+  }
+ }
+ if(retiredNow){
+  reconcileViewerControls();
+  clearNavSpatialGrid();
+ }
+ if(state.phase==='combat'&&!state.ended)update(dt,delta);
+ syncP06Status();
+}
+
+// -------- Compact Collapsible Control Panel (Modes A / B, Default B + Spacing Slider) --------
+const p06Panel=document.createElement('section');
+p06Panel.id='smallDuelPanel';
+p06Panel.setAttribute('aria-label','P06 Healer Animation Comparison');
+p06Panel.innerHTML=`
+<div id="smallDuelBar">
+ <button type="button" id="sdToggle" aria-expanded="false" aria-controls="smallDuelDrawer">Controls ▾</button>
+ <span id="smallDuelStateBadge"></span>
+ <span id="smallDuelSummary"></span>
+ <span id="smallDuelStatus" data-state="live">Live</span>
+ <button type="button" id="sdQuickReplay" class="sd-accent" title="Restart clean from identical opening">Replay</button>
+ <button type="button" id="sdQuickZoom" title="Toggle standard RTS zoom and close Mira inspection">Inspect</button>
+</div>
+<div id="smallDuelDrawer" hidden>
+ <div class="sd-row" data-group="mode">
+  <span class="sd-label">Mode</span>
+  <button type="button" data-mode="A" title="Exact inherited P05-composed healer visuals and 100% spacing">A · Previous healer</button>
+  <button type="button" data-mode="B" title="Tip-down wand standby, vertical sweep, brief hold & gradual lower, wider streak spacing">B · New healer</button>
+ </div>
+ <p class="sd-mode-desc" id="sdModeDesc"></p>
+ <div class="sd-row" data-group="spacing" id="sdSpacingRow">
+  <span class="sd-label">Spacing</span>
+  <input type="range" id="sdSpacingSlider" min="80" max="150" step="5" value="120" aria-label="Healing streak horizontal spacing percentage relative to 100% prior"/>
+  <span id="sdSpacingVal" class="sd-val">120% (vs 100% prior)</span>
+  <button type="button" data-spacing="100">100%</button>
+  <button type="button" data-spacing="120">120%</button>
+ </div>
+ <div class="sd-row" data-group="scenario">
+  <span class="sd-label">Fixture</span>
+  <button type="button" data-scenario="support">Support (Brute)</button>
+  <button type="button" data-scenario="multi">Multi (2 Enemies)</button>
+  <button type="button" data-scenario="lethal">Lethal (Off/Off)</button>
+ </div>
+ <div class="sd-row" data-group="healerOps">
+  <span class="sd-label">Healer</span>
+  <button type="button" id="sdFocusedMend" class="sd-accent" title="Cast real Focused Mend skill">Focused Mend</button>
+  <button type="button" id="sdWoundBran" title="Apply real -25% Training damage to Bran">Wound Bran</button>
+  <button type="button" id="sdWoundWren" title="Apply real -25% Training damage to Wren">Wound Wren</button>
+  <button type="button" id="sdWoundMira" title="Apply real -25% Training damage to Mira">Wound Mira</button>
+ </div>
+ <div class="sd-row" data-group="orders">
+  <span class="sd-label">Control</span>
+  <button type="button" id="sdSelMira">Select Mira</button>
+  <button type="button" id="sdSelBran">Select Bran</button>
+  <button type="button" id="sdSelWren">Select Wren</button>
+  <button type="button" id="sdMoveMira" title="Issue real move order to Mira">Move Mira</button>
+  <button type="button" id="sdMoveBran" title="Issue real move order to Bran">Move Bran</button>
+ </div>
+ <div class="sd-row" data-group="protection">
+  <span class="sd-label">Protect</span>
+  <button type="button" id="sdInvAllies" aria-pressed="false">Invincible allies: Off</button>
+  <button type="button" id="sdInvEnemies" aria-pressed="true">Invincible enemies: On</button>
+  <button type="button" id="sdHp" aria-pressed="true">HP: On</button>
+ </div>
+ <div class="sd-row" data-group="actions">
+  <span class="sd-label">View</span>
+  <button type="button" id="sdReplay" class="sd-accent">Replay</button>
+  <button type="button" id="sdStop">Stop</button>
+  <button type="button" id="sdRts">RTS</button>
+  <button type="button" id="sdInspect">Inspect</button>
+  <button type="button" id="sdOrbitL" title="Orbit left">↶</button>
+  <button type="button" id="sdOrbitR" title="Orbit right">↷</button>
+  <button type="button" id="sdZoomOut" title="Zoom out">−</button>
+  <button type="button" id="sdZoomIn" title="Zoom in">+</button>
+ </div>
+ <p class="sd-hint">Identical authoritative healing, targets & support movement across A/B · P05 Archer C & C10 Melee C preserved.</p>
+</div>`;
+document.body.append(p06Panel);
+
+for(const ev of ['input','change','pointerdown','pointermove','pointerup','pointercancel','click','dblclick','keydown','keyup','wheel','touchstart','touchmove','touchend']){
+ p06Panel.addEventListener(ev,e=>e.stopPropagation());
+}
+
+let p06LastStatus='';
+function syncP06Status(){
+ if(!p06State.active)return;
+ const mira=p06FindSquad('healer');
+ const liveAllies=state.squads.filter(s=>s.alive&&!s.retired&&s.hp>0);
+ const liveEnemies=state.enemies.filter(e=>e.hp>0);
+ let text='Live',kind='live';
+ if(!mira){text='Mira defeated · Replay';kind='ended';}
+ else if(!liveAllies.length){text='Party defeated · Replay';kind='ended';}
+ else if(!liveEnemies.length){text='Enemies cleared · Replay';kind='ended';}
+ else if(p06State.manualModified){text='Manual order · Replay to compare';kind='manual';}
+ const mendBtn=$('sdFocusedMend');
+ if(mendBtn&&mira){
+  const cd=Math.ceil(Math.max(0,mira.cooldown||0));
+  const lbl=cd>0?`Focused Mend (${cd}s)`:'Focused Mend';
+  if(mendBtn.textContent!==lbl)mendBtn.textContent=lbl;
+  mendBtn.disabled=cd>0;
+ }
+ const key=kind+':'+text;
+ if(key===p06LastStatus)return;
+ p06LastStatus=key;
+ const el=$('smallDuelStatus');
+ if(el){el.textContent=text;el.dataset.state=kind;}
+}
+
+function syncP06UI(){
+ p06Panel.hidden=!p06State.active;
+ if(!p06State.active)return;
+ const scName=p06State.scenario==='multi'?'Multi (2)':p06State.scenario==='lethal'?'Lethal':'Support';
+ const invTag=p06State.invincibleAllies&&p06State.invincibleEnemies?'A+E':
+  p06State.invincibleAllies?'Allies':p06State.invincibleEnemies?'Enemies':'Off';
+ const modeInfo=P06_MODES[p06State.mode]||P06_MODES.B;
+ $('smallDuelStateBadge').textContent=p06State.mode==='B'?`${modeInfo.short} (${p06State.lineSpacingPct}%)`:modeInfo.short;
+ $('smallDuelSummary').textContent=`Mira + Bran + Wren · ${scName} | Inv:${invTag} HP:${p06State.hpVisible?'On':'Off'}`;
+ $('sdModeDesc').textContent=modeInfo.desc;
+ for(const b of p06Panel.querySelectorAll('[data-mode]'))
+  b.setAttribute('aria-pressed',String(b.dataset.mode===p06State.mode));
+ $('sdSpacingRow').hidden=p06State.mode!=='B';
+ const sl=$('sdSpacingSlider');
+ if(sl){sl.value=String(p06State.lineSpacingPct);sl.disabled=p06State.mode!=='B';}
+ const sv=$('sdSpacingVal');
+ if(sv)sv.textContent=`${p06State.lineSpacingPct}% (vs 100% prior)`;
+ for(const b of p06Panel.querySelectorAll('[data-spacing]'))
+  b.setAttribute('aria-pressed',String(Number(b.dataset.spacing)===p06State.lineSpacingPct));
+ for(const b of p06Panel.querySelectorAll('[data-scenario]'))
+  b.setAttribute('aria-pressed',String(b.dataset.scenario===p06State.scenario));
+ $('sdInvAllies').textContent='Invincible allies: '+(p06State.invincibleAllies?'On':'Off');
+ $('sdInvAllies').setAttribute('aria-pressed',String(p06State.invincibleAllies));
+ $('sdInvEnemies').textContent='Invincible enemies: '+(p06State.invincibleEnemies?'On':'Off');
+ $('sdInvEnemies').setAttribute('aria-pressed',String(p06State.invincibleEnemies));
+ $('sdHp').textContent='HP: '+(p06State.hpVisible?'On':'Off');
+ $('sdHp').setAttribute('aria-pressed',String(p06State.hpVisible));
+ $('sdQuickZoom').textContent=p06State.closeInspect?'RTS':'Inspect';
+ $('sdQuickZoom').setAttribute('aria-pressed',String(p06State.closeInspect));
+ $('sdInspect').setAttribute('aria-pressed',String(p06State.closeInspect));
+ $('sdRts').setAttribute('aria-pressed',String(!p06State.closeInspect));
+ p06LastStatus='';
+ syncP06Status();
+}
+
+function setP06DrawerOpen(open){
+ const drawer=$('smallDuelDrawer'),btn=$('sdToggle');
+ drawer.hidden=!open;
+ btn.setAttribute('aria-expanded',String(open));
+ btn.textContent=open?'Controls ▴':'Controls ▾';
+}
+
+$('sdToggle').onclick=()=>setP06DrawerOpen($('smallDuelDrawer').hidden);
+$('sdQuickReplay').onclick=()=>startP06HealerLab(true);
+$('sdReplay').onclick=()=>startP06HealerLab(true);
+$('sdQuickZoom').onclick=()=>{
+ p06State.closeInspect=!p06State.closeInspect;
+ p06DefaultCamera();syncP06UI();
+};
+$('sdRts').onclick=()=>{p06State.closeInspect=false;p06DefaultCamera();syncP06UI();};
+$('sdInspect').onclick=()=>{p06State.closeInspect=true;p06DefaultCamera();syncP06UI();};
+$('sdOrbitL').onclick=()=>turnCamera(-Math.PI/4);
+$('sdOrbitR').onclick=()=>turnCamera(Math.PI/4);
+$('sdZoomOut').onclick=()=>directionZoom(1.25);
+$('sdZoomIn').onclick=()=>directionZoom(.8);
+$('sdStop').onclick=()=>{
+ if(miniatureOrder({type:'hold'})){p06State.manualModified=true;syncP06Status();}
+};
+$('sdFocusedMend').onclick=()=>p06CastFocusedMend();
+$('sdWoundBran').onclick=()=>p06WoundAlly('vanguard','25');
+$('sdWoundWren').onclick=()=>p06WoundAlly('archer','25');
+$('sdWoundMira').onclick=()=>p06WoundAlly('healer','25');
+
+function p06SelectRole(type){
+ const u=p06FindSquad(type);
+ if(!u)return false;
+ chosenRole=type;
+ replaceViewerSelection([u.id],u.id);
+ refreshSelectionUI();
+ return true;
+}
+$('sdSelMira').onclick=()=>p06SelectRole('healer');
+$('sdSelBran').onclick=()=>p06SelectRole('vanguard');
+$('sdSelWren').onclick=()=>p06SelectRole('archer');
+$('sdMoveMira').onclick=()=>{
+ const m=p06FindSquad('healer');
+ if(!m)return;
+ const nz=m.z>7?5:9;
+ if(action(m.id,{type:'move',x:5,z:nz})){p06State.manualModified=true;syncP06Status();}
+};
+$('sdMoveBran').onclick=()=>{
+ const b=p06FindSquad('vanguard');
+ if(!b)return;
+ const nz=b.z>6?4:8;
+ if(action(b.id,{type:'move',x:7,z:nz})){p06State.manualModified=true;syncP06Status();}
+};
+
+for(const b of p06Panel.querySelectorAll('[data-mode]')){
+ b.onclick=()=>{if(!P06_MODES[b.dataset.mode])return;p06State.mode=b.dataset.mode;startP06HealerLab(true);};
+}
+$('sdSpacingSlider').oninput=e=>{
+ p06State.lineSpacingPct=clamp(Number(e.target.value)||120,P06_CONFIG.minSpacingPct,P06_CONFIG.maxSpacingPct);
+ syncP06UI();
+};
+for(const b of p06Panel.querySelectorAll('[data-spacing]')){
+ b.onclick=()=>{
+  p06State.lineSpacingPct=clamp(Number(b.dataset.spacing)||120,P06_CONFIG.minSpacingPct,P06_CONFIG.maxSpacingPct);
+  syncP06UI();
+ };
+}
+for(const b of p06Panel.querySelectorAll('[data-scenario]')){
+ b.onclick=()=>{
+  p06State.scenario=b.dataset.scenario;
+  if(p06State.scenario!=='lethal'){
+   p06State.invincibleAllies=false;
+   p06State.invincibleEnemies=true;
+  }
+  startP06HealerLab(true);
+ };
+}
+$('sdInvAllies').onclick=()=>{
+ p06State.invincibleAllies=!p06State.invincibleAllies;
+ applyP06Invincibility();syncP06UI();dirty=true;
+};
+$('sdInvEnemies').onclick=()=>{
+ p06State.invincibleEnemies=!p06State.invincibleEnemies;
+ applyP06Invincibility();syncP06UI();dirty=true;
+};
+$('sdHp').onclick=()=>{
+ p06State.hpVisible=!p06State.hpVisible;
+ if(typeof p05State!=='undefined')p05State.hpVisible=p06State.hpVisible;
+ if(typeof duelState!=='undefined')duelState.hpVisible=p06State.hpVisible;
+ syncP06UI();dirty=true;
+};
+
+const _origP06MiniOrder=miniatureOrder;
+miniatureOrder=function(act){
+ const ok=_origP06MiniOrder(act);
+ if(ok&&p06State.active){
+  p06State.manualModified=true;
+  logP06Event('manual_order',{type:act?.type,x:act?.x,z:act?.z,targetId:act?.targetId??null});
+  syncP06Status();
+ }
+ return ok;
+};
+
+const p06Api={
+ state:p06State,
+ metrics:p06Metrics,
+ modes:P06_MODES,
+ config:P06_CONFIG,
+ start:(opts={})=>{
+  const preserve=!!opts.preserveCamera;
+  if(opts.mode&&P06_MODES[opts.mode])p06State.mode=opts.mode;
+  if(opts.lineSpacingPct!==undefined)p06State.lineSpacingPct=clamp(Number(opts.lineSpacingPct)||120,P06_CONFIG.minSpacingPct,P06_CONFIG.maxSpacingPct);
+  if(opts.scenario)p06State.scenario=opts.scenario;
+  if(opts.formation)p06State.formation=opts.formation;
+  if(opts.seed!==undefined)p06State.seed=opts.seed;
+  if(opts.invincibleAllies!==undefined)p06State.invincibleAllies=!!opts.invincibleAllies;
+  if(opts.invincibleEnemies!==undefined)p06State.invincibleEnemies=!!opts.invincibleEnemies;
+  if(opts.hpVisible!==undefined)p06State.hpVisible=!!opts.hpVisible;
+  if(opts.closeInspect!==undefined)p06State.closeInspect=!!opts.closeInspect;
+  return startP06HealerLab(preserve);
+ },
+ setMode:(mode,preserveCamera=true)=>{
+  if(!P06_MODES[mode])return false;
+  p06State.mode=mode;
+  startP06HealerLab(preserveCamera);
+  return true;
+ },
+ setSpacing:(pct)=>{
+  p06State.lineSpacingPct=clamp(Number(pct)||120,P06_CONFIG.minSpacingPct,P06_CONFIG.maxSpacingPct);
+  syncP06UI();
+  return p06State.lineSpacingPct;
+ },
+ wound:(type,pct='25')=>p06WoundAlly(type,pct),
+ focusedMend:()=>p06CastFocusedMend(),
+ selectRole:(type)=>p06SelectRole(type),
+ setInvincible:(allies,enemies)=>{
+  if(allies!==undefined)p06State.invincibleAllies=!!allies;
+  if(enemies!==undefined)p06State.invincibleEnemies=!!enemies;
+  applyP06Invincibility();syncP06UI();dirty=true;
+ },
+ setHp:(on)=>{
+  p06State.hpVisible=!!on;
+  if(typeof p05State!=='undefined')p05State.hpVisible=p06State.hpVisible;
+  if(typeof duelState!=='undefined')duelState.hpVisible=p06State.hpVisible;
+  syncP06UI();dirty=true;
+ },
+ setDrawer:(open)=>setP06DrawerOpen(!!open),
+ setEventSink:(fn)=>{p06EventSink=typeof fn==='function'?fn:null;},
+ snapshot:()=>({
+  time:state.time,
+  mode:p06State.mode,
+  lineSpacingPct:p06State.lineSpacingPct,
+  effectiveSpacingScale:p06LineSpacingScale(p06FindSquad('healer')),
+  scenario:p06State.scenario,
+  formation:p06State.formation,
+  invincibleAllies:p06State.invincibleAllies,
+  invincibleEnemies:p06State.invincibleEnemies,
+  hpVisible:p06State.hpVisible,
+  manualModified:p06State.manualModified,
+  squads:state.squads.filter(s=>s.alive&&!s.retired).map(s=>({
+   id:s.id,archetype:s.archetype,type:s.type,x:+s.x.toFixed(3),z:+s.z.toFixed(3),
+   hp:+s.hp.toFixed(3),maxHp:s.maxHp,soldiers:s.soldiers,
+   heal:+(s.heal||0).toFixed(3),attack:+(s.attack||0).toFixed(3),
+   cooldown:+(s.cooldown||0).toFixed(3),hitCount:s.hitCount,mainActionCount:s.mainActionCount,range:s.range
+  })),
+  enemies:state.enemies.map(e=>({
+   id:e.id,kind:e.kind,x:+e.x.toFixed(3),z:+e.z.toFixed(3),
+   hp:+e.hp.toFixed(3),maxHp:e.maxHp,attack:+e.attack.toFixed(3),invulnerable:!!e.invulnerable
+  })),
+  miraStats:{...miraStats},
+  activeLines:activeLines.length,
+  metrics:{...p06Metrics}
+ })
+};
+window.__P06_HEALER__=p06Api;
+window.__SMALL_DUEL__=p06Api;

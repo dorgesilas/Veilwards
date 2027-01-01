@@ -1,0 +1,516 @@
+// P-VIS-03 / P06-HEALER: Mira & Acolytes — Deliberate Casting, Contextual Wand Standby,
+// Compact Vertical Sweep, Brief Raised Hold + Gradual Lowering Recovery, Smooth Pre-Release
+// Tracking + Committed Release Facing Lock, and Adjustable Horizontal Streak Spacing.
+//
+// Two mutually exclusive modes sharing identical authoritative healing, recipient selection,
+// support movement, timing, range, casualties and combat:
+//   A — Previous healer: Exact inherited P05-composed support visuals, animation & 100% spacing.
+//   B — New healer:      All approved P06-D01..P06-D10 visual changes, adjustable spacing (default 120%).
+//
+// Strictly viewer-local presentation: zero gameplay RNG, zero authority/target/heal/range/cadence changes,
+// zero new skeleton joints, zero new draw calls/batches, zero cosmetic sidestep/backstep/lunge.
+
+const P06_MODES=Object.freeze({
+ A:{short:'A · Previous healer',desc:'Exact inherited P05-composed Mira/acolyte visuals, animation and 100% healing-streak spacing'},
+ B:{short:'B · New healer',desc:'Tip-down standby · partial alert lift · compact vertical sweep · brief hold & gradual lower · wider streak spacing'}
+});
+
+// Approved P06 tentative timing & geometry constants (tuning candidates, reported in receipt):
+//   Wand local +Y is the orb/tip (+0.228 at .27 scale); butt is -0.132.
+//   Rotation order 'YXZ' with ry=0: rx>0 pitches tip forward & downward from +Y.
+//   neutralPitchX = 2.22 rad (127.2° from +Y = 37.2° BELOW horizontal -> genuinely pointing DOWN beside body!)
+//   alertPitchX   = 1.24 rad (71.0° from +Y = 19.0° above horizontal -> contextual partial raise on ally awareness)
+//   castPitchX    = 0.26 rad (Mira, +75° above horiz) / 0.38 rad (Acolyte, +68° above horiz) -> compact vertical sweep!
+//   Hold / lower  : 3rd release at 0.258s -> brief raised hold to 0.340s (0.082s) -> gradual lower over 0.380s (to 0.720s).
+//                   Cosmetic tail past 0.46s lives outside cue queue reservation, never extends q.end, immediately preemptible.
+const P06_CONFIG=Object.freeze({
+ neutralPitchX:2.22,       // tip genuinely down (-37.2 deg below horizontal), clear of ground & robe
+ alertPitchX:1.24,         // contextual partial lift when watching valid fighting/wounded ally
+ castPitchCaptain:.26,     // Mira vertical cast peak (+75 deg above horizontal)
+ castPitchFollower:.38,    // Acolyte vertical cast peak (+68 deg above horizontal)
+ moveCastPitch:.58,        // Compact reduced-excursion cast while moving (P06-D05 B)
+ rollCaptain:-.20,         // Subtle outward tilt keeping wand & butt clear of robe
+ rollFollower:-.16,
+ anticipateDur:.15,        // Matches exact 1st release threshold (0.15s)
+ holdEnd:.34,              // Brief raised hold right after 3rd release (0.258s -> 0.340s = 0.082s hold)
+ lowerDur:.38,             // Gradual relaxed lowering (0.340s -> 0.720s; cosmetic tail outside queue)
+ captainLean:.070,         // Composed forward weight shift (Mira > acolyte, zero sideways twist)
+ followerLean:.048,
+ captainDip:.012,          // Subtle stationary knee bend during anticipation (zero hop)
+ followerDip:.008,
+ captainLift:.007,         // Subtle stationary release rise
+ followerLift:.004,
+ defaultSpacingPct:120,    // Default Mode B horizontal streak footprint (120% = 1.20x)
+ minSpacingPct:80,
+ maxSpacingPct:150
+});
+
+const p06State={
+ active:true,
+ mode:'B',                 // 'A' | 'B' (default B)
+ lineSpacingPct:120,       // 80..150 (used ONLY in Mode B; Mode A always uses 100%)
+ scenario:'support',       // 'support' | 'multi' | 'lethal'
+ formation:'balanced',     // 'shield' | 'balanced' | 'spear'
+ seed:1,
+ invincibleAllies:false,   // Real healable damage possible out of the box!
+ invincibleEnemies:true,   // Keeps enemy alive for sustained healing comparison
+ hpVisible:true,
+ closeInspect:false,
+ manualModified:false
+};
+
+let p06EventSink=null;
+const p06Metrics={
+ cuesAuthorized:0,
+ cuesStarted:0,
+ cuesRangeSuppressed:0,
+ cuesCancelled:0,
+ linesEmitted:0,
+ linesRangeSuppressed:0,
+ linesDropped:0,
+ linesFalling:0,
+ neutralTicks:0,
+ alertTicks:0,
+ anticipateTicks:0,
+ releaseTicks:0,
+ holdTicks:0,
+ lowerTicks:0,
+ movingCastTicks:0,
+ recoveryPreemptedCue:0,
+ recoveryPreemptedMove:0,
+ facingSmoothUpdates:0,
+ facingLocksAcquired:0,
+ facingLockHeldTicks:0,
+ facingMoveOverrides:0,
+ minTipLocalY:9,
+ maxTipLocalY:-9,
+ minNeutralPitchX:9,
+ maxNeutralPitchX:0,
+ minCastPitchX:9,
+ maxCaptainCastAmt:0,
+ maxFollowerCastAmt:0,
+ maxCaptainGripY:0,
+ maxFollowerGripY:0
+};
+
+function resetP06Metrics(){
+ for(const k in p06Metrics)p06Metrics[k]=0;
+ p06Metrics.minTipLocalY=9;
+ p06Metrics.maxTipLocalY=-9;
+ p06Metrics.minNeutralPitchX=9;
+ p06Metrics.minCastPitchX=9;
+}
+
+function logP06Event(type,data){
+ if(typeof p06EventSink==='function')p06EventSink(type,state?.time??0,data);
+}
+
+function p06HealerSquad(s){
+ return !!(p06State.active&&s&&miraBand(s));
+}
+
+function p06IsB(s){
+ return !!(p06State.active&&p06State.mode==='B'&&miraBand(s));
+}
+
+function p06LineSpacingScale(s){
+ if(!p06IsB(s))return 1;
+ return clamp(Number(p06State.lineSpacingPct)||120,P06_CONFIG.minSpacingPct,P06_CONFIG.maxSpacingPct)/100;
+}
+
+function p06Smooth(x){
+ const v=clamp(x,0,1);
+ return v*v*(3-2*v);
+}
+
+function p06ResetMemberState(m){
+ m.p06Phase='neutral';
+ m.p06Alert=0;
+ m.p06CastAmt=0;
+ m.p06PitchX=P06_CONFIG.neutralPitchX;
+ m.p06Lean=0;
+ m.p06Dip=0;
+ m.p06MoveBlend=0;
+ m.p06CueAction=null;
+ m.p06CueStart=-Infinity;
+ m.p06CueCommitted=false;
+ m.p06RecActive=false;
+ m.p06RecAction=null;
+ m.p06RecStart=-Infinity;
+ m.p06RecPeakAmt=0;
+ m.p06RecPeakPitchX=P06_CONFIG.castPitchFollower;
+ m.p06LastGripY=0;
+ m.p06LastTipY=0;
+ m.p06LastPitchX=P06_CONFIG.neutralPitchX;
+ m.p06LastButtClear=1;
+}
+
+function p06ClearAllHealerState(){
+ if(!state?.squads)return;
+ for(const s of state.squads){
+  const g=individualVisuals.get(s.id);
+  if(!g)continue;
+  if(g.captain)p06ResetMemberState(g.captain);
+  for(const m of g.members.values())p06ResetMemberState(m);
+ }
+}
+
+function p06OnTrimMira(s){
+ const g=individualVisuals.get(s.id);
+ if(!g)return;
+ const dead=!s.alive||s.retired||s.hp<=0;
+ if(dead&&g.captain)p06ResetMemberState(g.captain);
+ for(const m of g.members.values()){
+  if(dead||m.slot>=s.soldiers)p06ResetMemberState(m);
+ }
+}
+
+// -------- Pre-allocated scratch vectors (zero per-frame heap allocations!) --------
+const p06TipLocal=new THREE.Vector3(),p06ButtLocal=new THREE.Vector3();
+const p06WandEuler=new THREE.Euler(0,0,0,'YXZ');
+const p06WandQuat=new THREE.Quaternion();
+const p06GripWorld=new THREE.Vector3();
+
+// -------- Section 1.1 & 1.2: P06 Healer Visual Phase Sequencer (Called Right After prepareMira) --------
+// Consumes ONLY existing cue (m.cue), existing awareness (m.patient / m.watch), and existing travel state.
+// Never modifies q.end, never delays nextGesture or releases, never calls footSpace/bowFooting or target scans.
+function p06UpdateHealerPresentation(s,g,view,cast,t,dt,travel){
+ if(!p06IsB(s))return;
+ const dead=!s.alive||s.retired||s.hp<=0;
+ const moving=!!(travel||s.route?.length>0||s.retreating);
+
+ for(const m of view.members.values()){
+  if(m.p06Phase===undefined)p06ResetMemberState(m);
+  if(dead){
+   p06ResetMemberState(m);
+   continue;
+  }
+
+  const isCap=m.slot===4;
+  const cue=m.cue||null;
+  // Valid existing awareness (fighting ally or wounded patient from inherited watchFriend — ZERO new scans!)
+  const hasAwareness=!!((m.patient||m.watch)&&!moving);
+
+  // Detect cue identity bound to (s.id, m.slot, cue.action) — never stale recycled queue slot!
+  if(cue){
+   if(m.p06CueAction!==cue.action||m.p06CueStart!==cue.start){
+    // Preempt any prior cosmetic recovery tail immediately when a genuine new cue starts!
+    if(m.p06RecActive){
+     m.p06RecActive=false;
+     p06Metrics.recoveryPreemptedCue++;
+    }
+    m.p06CueAction=cue.action;
+    m.p06CueStart=cue.start;
+    m.p06CueCommitted=false;
+   }
+   if(cue.sent>=1)m.p06CueCommitted=true;
+  }else if(m.p06CueAction!==null){
+   // Cue window ended at cue.start + .46 -> hand off cleanly into cosmetic lowering recovery tail
+   // ONLY if cue actually emitted at least once (suppressed/cancelled cues settle quietly without hold!).
+   const age=t-m.p06CueStart;
+   if(m.p06CueCommitted&&age<P06_CONFIG.holdEnd+P06_CONFIG.lowerDur){
+    m.p06RecActive=true;
+    m.p06RecAction=m.p06CueAction;
+    m.p06RecStart=m.p06CueStart+P06_CONFIG.holdEnd;
+    m.p06RecPeakAmt=Math.max(m.p06CastAmt||0,.5);
+    m.p06RecPeakPitchX=m.p06PitchX;
+   }
+   m.p06CueAction=null;
+   m.p06CueStart=-Infinity;
+   m.p06CueCommitted=false;
+  }
+
+  // Movement/orders preempt cosmetic recovery tail cleanly (P06-D05 B)
+  if(moving&&m.p06RecActive){
+   m.p06RecActive=false;
+   p06Metrics.recoveryPreemptedMove++;
+  }
+  if(m.p06RecActive&&t>=m.p06RecStart+P06_CONFIG.lowerDur){
+   m.p06RecActive=false;
+  }
+
+  // Smooth move-blend factor for compact walking cast attenuation
+  const wantMove=moving?1:0;
+  m.p06MoveBlend=dt>0?(m.p06MoveBlend||0)+clamp(wantMove-(m.p06MoveBlend||0),-dt*6,dt*6):wantMove;
+  const compact=1-.38*m.p06MoveBlend;    // 1.0 stationary -> 0.62 compact upper-body while walking
+  const bodyScale=1-.82*m.p06MoveBlend;  // 1.0 stationary -> 0.18 reduced lean/dip while walking
+
+  // Smooth contextual alert readiness (0 = neutral tip-down, 1 = partial alert raise)
+  const wantAlert=hasAwareness?1:0;
+  m.p06Alert=dt>0?(m.p06Alert||0)+clamp(wantAlert-(m.p06Alert||0),-dt*2.8,dt*3.2):wantAlert;
+
+  // Baseline contextual standby target (tip down at 2.22 rad in neutral; partway 1.24 rad in alert)
+  const standbyPitchX=P06_CONFIG.neutralPitchX+(P06_CONFIG.alertPitchX-P06_CONFIG.neutralPitchX)*p06Smooth(m.p06Alert);
+  const standbyAmt=(isCap?.24:.20)*p06Smooth(m.p06Alert);
+  const fullPeakPitchX=isCap?P06_CONFIG.castPitchCaptain:P06_CONFIG.castPitchFollower;
+  const peakPitchX=fullPeakPitchX+(P06_CONFIG.moveCastPitch-fullPeakPitchX)*m.p06MoveBlend;
+
+  let phase='neutral';
+  let wantAmt=standbyAmt;
+  let wantPitchX=standbyPitchX;
+  let wantLean=0;
+  let wantDip=0;
+
+  if(cue){
+   const age=Math.max(0,t-cue.start);
+   if(age<P06_CONFIG.anticipateDur){
+    // Phase: Gentle anticipation vertical sweep upward (0..0.15s)
+    phase='anticipate';
+    const u=p06Smooth(age/P06_CONFIG.anticipateDur);
+    wantAmt=standbyAmt+(compact-standbyAmt)*u;
+    wantPitchX=standbyPitchX+(peakPitchX-standbyPitchX)*u;
+    // Subtle stationary knee bend during anticipation gather, easing into forward lean
+    const gather=Math.sin(Math.PI*u);
+    wantDip=-(isCap?P06_CONFIG.captainDip:P06_CONFIG.followerDip)*gather*bodyScale;
+    wantLean=(isCap?P06_CONFIG.captainLean:P06_CONFIG.followerLean)*.55*u*bodyScale;
+    p06Metrics.anticipateTicks++;
+   }else if(age<.258+.012){
+    // Phase: Active release (0.15..0.27s, 3 streaks at .15 / .204 / .258s)
+    phase='release';
+    const u=p06Smooth((age-P06_CONFIG.anticipateDur)/.11);
+    wantAmt=compact;
+    wantPitchX=peakPitchX;
+    wantDip=(isCap?P06_CONFIG.captainLift:P06_CONFIG.followerLift)*u*bodyScale;
+    wantLean=(isCap?P06_CONFIG.captainLean:P06_CONFIG.followerLean)*bodyScale;
+    p06Metrics.releaseTicks++;
+   }else if(age<P06_CONFIG.holdEnd){
+    // Phase: Brief raised hold immediately after final release (0.258..0.340s, P06-D09 B)
+    phase='hold';
+    wantAmt=compact;
+    wantPitchX=peakPitchX;
+    wantDip=(isCap?P06_CONFIG.captainLift:P06_CONFIG.followerLift)*.85*bodyScale;
+    wantLean=(isCap?P06_CONFIG.captainLean:P06_CONFIG.followerLean)*.90*bodyScale;
+    p06Metrics.holdTicks++;
+   }else{
+    // Phase: First portion of gradual lowering inside .46s cue envelope (0.340..0.460s)
+    phase='lower';
+    const u=p06Smooth((age-P06_CONFIG.holdEnd)/P06_CONFIG.lowerDur);
+    wantAmt=compact+(standbyAmt-compact)*u;
+    wantPitchX=peakPitchX+(standbyPitchX-peakPitchX)*u;
+    wantDip=(isCap?P06_CONFIG.captainLift:P06_CONFIG.followerLift)*.85*(1-u)*bodyScale;
+    wantLean=(isCap?P06_CONFIG.captainLean:P06_CONFIG.followerLean)*.90*(1-u)*bodyScale;
+    p06Metrics.lowerTicks++;
+   }
+   if(moving)p06Metrics.movingCastTicks++;
+  }else if(m.p06RecActive){
+   // Phase: Gradual cosmetic lowering tail (0.460..0.720s, strictly outside cue queue, preemptible!)
+   phase='lower';
+   const u=p06Smooth((t-m.p06RecStart)/P06_CONFIG.lowerDur);
+   wantAmt=compact+(standbyAmt-compact)*u;
+   wantPitchX=peakPitchX+(standbyPitchX-peakPitchX)*u;
+   wantDip=(isCap?P06_CONFIG.captainLift:P06_CONFIG.followerLift)*.85*(1-u)*bodyScale;
+   wantLean=(isCap?P06_CONFIG.captainLean:P06_CONFIG.followerLean)*.90*(1-u)*bodyScale;
+   p06Metrics.lowerTicks++;
+  }else if(m.p06Alert>.08){
+   phase='alert';
+   wantAmt=standbyAmt;
+   wantPitchX=standbyPitchX;
+   wantLean=(isCap?.020:.014)*p06Smooth(m.p06Alert)*bodyScale;
+   p06Metrics.alertTicks++;
+  }else{
+   phase='neutral';
+   wantAmt=0;
+   wantPitchX=P06_CONFIG.neutralPitchX;
+   p06Metrics.neutralTicks++;
+  }
+
+  // Smooth rate-limited interpolation (zero abrupt snaps, zero twitching)
+  const rAmt=cue?9.5:(moving?6.5:4.8);
+  const rPitch=cue?14.0:(moving?9.0:6.8);
+  const rBody=4.2;
+  m.p06Phase=phase;
+  m.p06CastAmt=dt>0?(m.p06CastAmt||0)+clamp(wantAmt-(m.p06CastAmt||0),-dt*rAmt,dt*rAmt):wantAmt;
+  m.p06PitchX=dt>0?(m.p06PitchX??P06_CONFIG.neutralPitchX)+clamp(wantPitchX-(m.p06PitchX??P06_CONFIG.neutralPitchX),-dt*rPitch,dt*rPitch):wantPitchX;
+  m.p06Lean=dt>0?(m.p06Lean||0)+clamp(wantLean-(m.p06Lean||0),-dt*rBody,dt*rBody):wantLean;
+  m.p06Dip=dt>0?(m.p06Dip||0)+clamp(wantDip-(m.p06Dip||0),-dt*rBody,dt*rBody):wantDip;
+
+  if(isCap&&m.p06CastAmt>p06Metrics.maxCaptainCastAmt)p06Metrics.maxCaptainCastAmt=+m.p06CastAmt.toFixed(4);
+  if(!isCap&&m.p06CastAmt>p06Metrics.maxFollowerCastAmt)p06Metrics.maxFollowerCastAmt=+m.p06CastAmt.toFixed(4);
+  if(phase==='neutral'){
+   if(m.p06PitchX<p06Metrics.minNeutralPitchX)p06Metrics.minNeutralPitchX=+m.p06PitchX.toFixed(4);
+   if(m.p06PitchX>p06Metrics.maxNeutralPitchX)p06Metrics.maxNeutralPitchX=+m.p06PitchX.toFixed(4);
+  }
+  if(phase==='release'||phase==='hold'){
+   if(m.p06PitchX<p06Metrics.minCastPitchX)p06Metrics.minCastPitchX=+m.p06PitchX.toFixed(4);
+  }
+ }
+}
+
+// -------- Section 1.3 & P06-D07 C: Smooth Pre-Release Tracking + Committed Release Facing Lock --------
+function p06SmoothHealerFacing(s,m,p,t,dt){
+ if(!p06IsB(s)||!m.support){
+  p.p06VisYaw=p.yaw;p.p06YawVel=0;p.p06LockAction=null;p.p06LockYaw=p.yaw;
+  return;
+ }
+ if(p.p06VisYaw===undefined||p.p06OwnerId!==s.id||p.p06OwnerSlot!==m.slot){
+  p.p06OwnerId=s.id;p.p06OwnerSlot=m.slot;
+  p.p06VisYaw=p.yaw;p.p06YawVel=0;p.p06LockAction=null;p.p06LockYaw=p.yaw;p.p06LastValidYaw=p.yaw;
+ }
+ // Strict redraw idempotence when render() runs multiple times at identical simulation time (dt === 0)
+ if(!(dt>0)){
+  p.yaw=p.p06VisYaw;
+  p.faceYaw=p.yaw;
+  return;
+ }
+
+ const moving=!!(s.route?.length>0||s.retreating||!s.alive||s.retired||p.gait>.22);
+ if(moving){
+  // Movement/orders immediately override release-facing lock (P06-D05 B & P06-D07 C)
+  if(p.p06LockAction!==null){
+   p.p06LockAction=null;
+   p06Metrics.facingMoveOverrides++;
+  }
+  const err=angleDelta(p.p06VisYaw,p.yaw);
+  const vel=clamp(err*14,-9,9);
+  p.p06VisYaw=Math.abs(err)<.002?p.yaw:p.p06VisYaw+clamp(vel*dt,-Math.abs(err),Math.abs(err));
+  p.p06YawVel=0;
+  p.p06LastValidYaw=p.p06VisYaw;
+  p.yaw=p.p06VisYaw;
+  p.faceYaw=p.yaw;
+  return;
+ }
+
+ const cue=m.cue||null;
+ const recLock=m.p06RecActive&&m.p06RecAction!==null&&p.p06LockAction===m.p06RecAction;
+ const cueCommitted=!!(cue&&cue.sent>=1);
+ const mx=s.x+footX(m),mz=s.z+footZ(m);
+
+ let desiredYaw=p.p06LastValidYaw??p.yaw;
+ let locked=false;
+
+ if(cueCommitted){
+  // Lock displayed release direction at first committed release!
+  if(p.p06LockAction!==cue.action){
+   p.p06LockAction=cue.action;
+   const live=cue.live;
+   const valid=live&&live.alive&&!live.retired&&live!==s&&state.squads.includes(live);
+   if(valid){
+    const tx=cue.x-mx,tz=cue.z-mz;
+    p.p06LockYaw=tx*tx+tz*tz>1e-6?Math.atan2(tx,tz):p.p06VisYaw;
+   }else{
+    p.p06LockYaw=p.p06VisYaw;
+   }
+   p06Metrics.facingLocksAcquired++;
+   logP06Event('p06_facing_lock',{actorId:s.id,slot:m.slot,actionId:cue.action,yaw:+p.p06LockYaw.toFixed(4)});
+  }
+  desiredYaw=p.p06LockYaw;
+  locked=true;
+  p06Metrics.facingLockHeldTicks++;
+ }else if(recLock){
+  // Maintain committed release facing smoothly throughout hold + lowering recovery (immune to preview changes!)
+  desiredYaw=p.p06LockYaw;
+  locked=true;
+  p06Metrics.facingLockHeldTicks++;
+ }else{
+  p.p06LockAction=null;
+  // Pre-release smooth tracking: prefer genuine queued cue's valid live patient, then existing awareness (m.focus / m.patient)
+  const tgt=cue?(cue.live&&cue.live.alive&&!cue.live.retired&&state.squads.includes(cue.live)?cue.live:null):
+   (m.focus&&m.focus.alive!==false&&!m.focus.retired?m.focus:(m.patient&&m.patient.alive&&!m.patient.retired?m.patient:null));
+  if(tgt&&tgt!==s){
+   const tx=tgt.x-mx,tz=tgt.z-mz;
+   if(tx*tx+tz*tz>1e-6){
+    desiredYaw=Math.atan2(tx,tz);
+    p.p06LastValidYaw=desiredYaw;
+   }
+  }else if(!tgt){
+   // Neutral calm: ease smoothly toward squad heading
+   desiredYaw=s.heading;
+   p.p06LastValidYaw=desiredYaw;
+  }
+ }
+
+ const err=angleDelta(p.p06VisYaw,desiredYaw);
+ if(locked){
+  p.p06VisYaw+=clamp(err,-dt*14,dt*14);
+  p.p06YawVel=0;
+ }else{
+  // Critically-damped smooth rotation (prompt calm tracking, zero 1-frame snap)
+  const omega=cue?9.2:(m.slot===4?6.2:7.2);
+  const maxAcc=cue?58:38;
+  const maxVel=cue?5.2:3.8;
+  let acc=err*(omega*omega)-(p.p06YawVel||0)*(2*omega);
+  acc=clamp(acc,-maxAcc,maxAcc);
+  let vel=clamp((p.p06YawVel||0)+acc*dt,-maxVel,maxVel);
+  let nextYaw=p.p06VisYaw+vel*dt;
+  if(Math.abs(angleDelta(nextYaw,desiredYaw))<.002&&Math.abs(vel)<.04){
+   nextYaw=desiredYaw;vel=0;
+  }
+  p.p06VisYaw=nextYaw;
+  p.p06YawVel=vel;
+  p06Metrics.facingSmoothUpdates++;
+ }
+ p.yaw=p.p06VisYaw;
+ p.faceYaw=p.yaw;
+}
+
+// -------- Pose Overlay Sampler for Mira & Acolytes --------
+function p06SampleHealerPose(s,m,p,t){
+ p.p06Active=false;
+ p.p06Pitch=0;p.p06Dip=0;p.p06CastAmt=0;p.p06PitchX=P06_CONFIG.neutralPitchX;
+ p.p06Phase='legacy';
+ if(!p06IsB(s)||!m.support)return;
+ p.p06Active=true;
+ p.p06Phase=m.p06Phase||'neutral';
+ p.p06CastAmt=m.p06CastAmt||0;
+ p.p06PitchX=m.p06PitchX??P06_CONFIG.neutralPitchX;
+ p.p06Pitch=m.p06Lean||0;
+ p.p06Dip=m.p06Dip||0;
+}
+
+// -------- P06 Custom equipMira (Tip-Down Neutral, Partial Alert, Vertical Sweep, Grip-Exact Emission) --------
+function p06EquipMira(m,p,s){
+ const isCap=m.slot===4;
+ const body=isCap?miraBody:acolytes;
+ body.setMatrixAt(body.count++,miniRoot);
+
+ const a=p.p06CastAmt; // 0 = neutral tip-down, ~0.20..0.24 = partial alert, 0.62 = walking cast, 1.0 = full stationary cast
+ const pitchX=p.p06PitchX;
+ const rollZ=isCap?P06_CONFIG.rollCaptain:P06_CONFIG.rollFollower;
+
+ // Left hand: relaxed, balanced beside robe (zero sword/shield combat posture)
+ miniElbow.set(-.079,.226+.010*a,(isCap?.049:.008)+.010*a);
+ firstGrip.set(-.083,.156+.014*a,(isCap?.080:.034)+.014*a);
+ if(isCap)captainArm('healer',-1,miniElbow,firstGrip);
+ else{sleeveSegment(leftRoot,miniElbow,upperPaint);sleeveSegment(miniElbow,firstGrip,cuffPaint);}
+
+ // Right wand hand: compact vertical arc from relaxed thigh height upward & slightly forward!
+ // Neutral grip height (0.190 Mira / 0.180 acolyte) ensures tip pointing down at 2.22 rad clears ground & robe cleanly.
+ const gx=isCap?(.104+.022*a):(.098+.024*a);
+ const gy=isCap?(.190+.182*a):(.180+.162*a);
+ const gz=isCap?(.062+.100*a):(.048+.090*a);
+ miniElbow.set(.084+.020*a,.232+.092*a,(isCap?.040:.020)+.056*a);
+ secondGrip.set(gx,gy,gz);
+ if(isCap)captainArm('healer',1,miniElbow,secondGrip);
+ else{sleeveSegment(rightRoot,miniElbow,upperPaint);sleeveSegment(miniElbow,secondGrip,cuffPaint);}
+
+ // Palms (preserve exact contiguous prefix for acolytes; Mira palm already staged by captainArm -> captainHand!)
+ miniRig.scale.setScalar(1);miniRig.quaternion.identity();
+ if(!isCap){
+  miniRig.position.copy(firstGrip);miniPut(palms);
+  miniRig.position.copy(secondGrip);miniPut(palms);
+ }
+
+ // Exact actual displayed wand grip world position for rising white healing streaks!
+ p06GripWorld.copy(secondGrip).applyMatrix4(miniRoot);
+ if(m.cue)releaseMira(m.cue,p,handWorld.copy(p06GripWorld),s,m);
+
+ // Wand transform: genuine vertical-plane pitch rotation from tip-down (2.22 rad) -> alert (1.24 rad) -> vertical cast (0.26/0.38 rad)
+ p06WandEuler.set(pitchX,0,rollZ,'YXZ');
+ p06WandQuat.setFromEuler(p06WandEuler);
+ miniRig.position.copy(secondGrip);
+ miniRig.scale.setScalar(.27);
+ miniRig.quaternion.copy(p06WandQuat);
+ miniPut(isCap?staffBatch:rodBatch);
+
+ // Record zero-allocation geometry telemetry for deterministic verification (tip clearance, butt clearance, amplitude)
+ p06TipLocal.set(0,.228,0).applyQuaternion(p06WandQuat).add(secondGrip);
+ p06ButtLocal.set(0,-.132,0).applyQuaternion(p06WandQuat).add(secondGrip);
+ m.p06LastGripY=gy;
+ m.p06LastTipY=p06TipLocal.y;
+ m.p06LastPitchX=pitchX;
+ m.p06LastButtClear=Math.hypot(p06ButtLocal.x,p06ButtLocal.z);
+ if(p06TipLocal.y<p06Metrics.minTipLocalY)p06Metrics.minTipLocalY=+p06TipLocal.y.toFixed(4);
+ if(p06TipLocal.y>p06Metrics.maxTipLocalY)p06Metrics.maxTipLocalY=+p06TipLocal.y.toFixed(4);
+ if(isCap&&gy>p06Metrics.maxCaptainGripY)p06Metrics.maxCaptainGripY=+gy.toFixed(4);
+ if(!isCap&&gy>p06Metrics.maxFollowerGripY)p06Metrics.maxFollowerGripY=+gy.toFixed(4);
+}
