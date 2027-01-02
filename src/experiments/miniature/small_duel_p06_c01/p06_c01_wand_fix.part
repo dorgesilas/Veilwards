@@ -1,0 +1,88 @@
+// P-VIS-03 / P06-C01: Isolated Wand Orientation Correction Overlay.
+// Corrects Mode B settled neutral and alert wand orientation ONLY:
+//   - Settled neutral: near-vertical tip-down beside body (~8.6 deg from world downward vertical)
+//   - Settled alert:   partially lifted yet still predominantly vertical tip-down (~16.1-16.4 deg from world down, <= 20 deg)
+//   - Minimal grip clearance adjustment (y=0.266 Mira / 0.264 acolyte at neutral -> exact preserved P06 cast peak 0.372/0.342)
+//   - Preserves cast peak, timing, hold, recovery, arm/gait/facing/support motion, healing effects & spacing, Mode A, and authority.
+//   - Computes zero-allocation actual rendered world-space tip/butt/orb/grip telemetry directly from final miniPart InstancedMesh matrix.
+
+const p06C01TipCenterW=new THREE.Vector3(),p06C01TipEdgeW=new THREE.Vector3();
+const p06C01ButtW=new THREE.Vector3(),p06C01GripW=new THREE.Vector3(),p06C01AxisW=new THREE.Vector3();
+
+function p06C01EquipMira(m,p,s){
+ const isCap=m.slot===4;
+ const body=isCap?miraBody:acolytes;
+ body.setMatrixAt(body.count++,miniRoot);
+
+ const a=p.p06CastAmt; // 0 = neutral tip-down, ~0.20..0.24 = partial alert, 0.62 = walking cast, 1.0 = full stationary cast
+ const pitchX=p.p06PitchX;
+ // Compact near-vertical outward roll in standby (-0.05 rad -> keeps wand cleanly vertical & clear of cowl/hair/robe),
+ // smoothly blending to exact preserved P06 cast roll (-0.20 Mira / -0.16 acolyte) during active vertical cast sweep!
+ const castBlend=p06Smooth(clamp((a-.25)/.75,0,1));
+ const rollPeak=isCap?P06_CONFIG.rollCaptain:P06_CONFIG.rollFollower;
+ const rollZ=-.05+(rollPeak+.05)*castBlend;
+
+ // Left hand: exact preserved P06 calm balance beside robe
+ miniElbow.set(-.079,.226+.010*a,(isCap?.049:.008)+.010*a);
+ firstGrip.set(-.083,.156+.014*a,(isCap?.080:.034)+.014*a);
+ if(isCap)captainArm('healer',-1,miniElbow,firstGrip);
+ else{sleeveSegment(leftRoot,miniElbow,upperPaint);sleeveSegment(miniElbow,firstGrip,cuffPaint);}
+
+ // Right wand hand: minimal grip clearance at neutral/alert so near-vertical tip-down orb clears ground & butt clears cowl/hair,
+ // converging smoothly to the exact preserved P06 cast peak (Mira 0.126, 0.372, 0.162; Acolyte 0.122, 0.342, 0.138)!
+ const gx=isCap?(.116+.010*a):(.112+.010*a);
+ const gy=isCap?(.266+.106*a):(.264+.078*a);
+ const gz=isCap?(.058+.104*a):(.048+.090*a);
+ miniElbow.set((isCap?.090:.088)+.014*a,(isCap?.240:.238)+.084*a,(isCap?.036:.024)+.058*a);
+ secondGrip.set(gx,gy,gz);
+ if(isCap)captainArm('healer',1,miniElbow,secondGrip);
+ else{sleeveSegment(rightRoot,miniElbow,upperPaint);sleeveSegment(miniElbow,secondGrip,cuffPaint);}
+
+ // Palms (preserve exact contiguous prefix for acolytes; Mira palm staged by captainArm -> captainHand)
+ miniRig.scale.setScalar(1);miniRig.quaternion.identity();
+ if(!isCap){
+  miniRig.position.copy(firstGrip);miniPut(palms);
+  miniRig.position.copy(secondGrip);miniPut(palms);
+ }
+
+ // Exact actual displayed wand grip world position for rising white healing streaks!
+ p06GripWorld.copy(secondGrip).applyMatrix4(miniRoot);
+ if(m.cue)releaseMira(m.cue,p,handWorld.copy(p06GripWorld),s,m);
+
+ // Wand transform: near-vertical tip-down neutral (3.00 rad) & alert (2.84 rad), sweeping vertically up to preserved cast peak!
+ p06WandEuler.set(pitchX,0,rollZ,'YXZ');
+ p06WandQuat.setFromEuler(p06WandEuler);
+ miniRig.position.copy(secondGrip);
+ miniRig.scale.setScalar(.27);
+ miniRig.quaternion.copy(p06WandQuat);
+ miniPut(isCap?staffBatch:rodBatch);
+
+ // Actual rendered world-space tip-to-butt axis & clearance directly from final miniPart InstancedMesh matrix!
+ const tipCY=isCap?.828:.845;
+ const tipEY=isCap?.883:.930;
+ p06C01TipCenterW.set(0,tipCY,0).applyMatrix4(miniPart);
+ p06C01TipEdgeW.set(0,tipEY,0).applyMatrix4(miniPart);
+ p06C01ButtW.set(0,-.490,0).applyMatrix4(miniPart);
+ p06C01GripW.set(0,0,0).applyMatrix4(miniPart);
+ p06C01AxisW.subVectors(p06C01TipCenterW,p06C01ButtW).normalize();
+
+ // Angle between rendered world-space butt->tip axis and world downward vertical (0, -1, 0) in degrees
+ m.p06WorldDownDeg=Math.acos(clamp(-p06C01AxisW.y,-1,1))*180/Math.PI;
+ m.p06WorldOrbClear=p06C01TipEdgeW.y-p.ground;
+ m.p06WorldTipY=p06C01TipCenterW.y;
+ m.p06WorldGripY=p06C01GripW.y;
+ m.p06WorldButtY=p06C01ButtW.y;
+
+ // Figure-local clearance telemetry (compatible with P06 checks)
+ p06TipLocal.set(0,tipCY*.27,0).applyQuaternion(p06WandQuat).add(secondGrip);
+ p06ButtLocal.set(0,-.490*.27,0).applyQuaternion(p06WandQuat).add(secondGrip);
+ m.p06LastGripY=gy;
+ m.p06LastTipY=p06TipLocal.y;
+ m.p06LastPitchX=pitchX;
+ m.p06LastTipClear=Math.hypot(p06TipLocal.x,p06TipLocal.z);
+ m.p06LastButtClear=Math.hypot(p06ButtLocal.x,p06ButtLocal.z);
+ if(p06TipLocal.y<p06Metrics.minTipLocalY)p06Metrics.minTipLocalY=+p06TipLocal.y.toFixed(4);
+ if(p06TipLocal.y>p06Metrics.maxTipLocalY)p06Metrics.maxTipLocalY=+p06TipLocal.y.toFixed(4);
+ if(isCap&&gy>p06Metrics.maxCaptainGripY)p06Metrics.maxCaptainGripY=+gy.toFixed(4);
+ if(!isCap&&gy>p06Metrics.maxFollowerGripY)p06Metrics.maxFollowerGripY=+gy.toFixed(4);
+}
