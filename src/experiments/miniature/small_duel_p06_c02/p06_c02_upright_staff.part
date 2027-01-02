@@ -1,0 +1,86 @@
+// P-VIS-03 / P06-C02: Isolated Upright White-Mage Staff Posture Overlay.
+// Supersedes C01's erroneous tip-down posture. Restores conventional upright staff posture at ALL phases:
+//   - Orb/tip strictly ABOVE gripping hand, butt strictly BELOW gripping hand at every phase.
+//   - "Lowered" means LOWER HAND beside body with relaxed bent elbow, NEVER inverted or horizontal staff.
+//   - Neutral standby: upright staff beside body (~7-8 deg from world upward vertical, <= 20 deg), low hand.
+//   - Alert standby:   upright staff (~11-12 deg from world upward vertical, <= 20 deg), hand raised slightly.
+//   - Active cast:     lifts hand clearly upward with modest forward tilt (~20-26 deg from world up, <= 35 deg).
+//   - Recovery:        brief raised hold (0.082s), then gradual hand lowering (0.380s) while staff stays upright.
+//   - Preserves all other P06 behavior (cue timing, stagger, facing, support motion, 120% spacing, Mode A, authority).
+//   - Zero-allocation rendered world-space telemetry directly from final miniPart InstancedMesh matrix.
+
+const p06C02TipCenterW=new THREE.Vector3(),p06C02ButtW=new THREE.Vector3();
+const p06C02GripW=new THREE.Vector3(),p06C02AxisW=new THREE.Vector3();
+
+function p06C02EquipMira(m,p,s){
+ const isCap=m.slot===4;
+ const body=isCap?miraBody:acolytes;
+ body.setMatrixAt(body.count++,miniRoot);
+
+ const a=p.p06CastAmt; // 0 = neutral low hand, ~0.20..0.24 = alert slightly raised, ~0.62 = walking cast, 1.0 = full cast
+ const pitchX=p.p06PitchX;
+ const rollZ=isCap?(-.12-.04*a):(-.10-.03*a);
+
+ // Left hand: exact preserved P06 calm balance beside robe
+ miniElbow.set(-.079,.226+.010*a,(isCap?.049:.008)+.010*a);
+ firstGrip.set(-.083,.156+.014*a,(isCap?.080:.034)+.014*a);
+ if(isCap)captainArm('healer',-1,miniElbow,firstGrip);
+ else{sleeveSegment(leftRoot,miniElbow,upperPaint);sleeveSegment(miniElbow,firstGrip,cuffPaint);}
+
+ // Right wand hand: conventional white-mage upright staff posture!
+ // Low hand at neutral (0.166 Mira / 0.158 acolyte) -> slightly raised at alert -> high lift at cast (0.370 / 0.333).
+ // Relaxed bent elbow beside torso, cleanly outside robe hem (0.085) with butt clearing ground at all times.
+ const gx=isCap?(.108+.018*a):(.102+.020*a);
+ const gy=isCap?(.166+.204*a):(.158+.175*a);
+ const gz=isCap?(.066+.096*a):(.052+.086*a);
+ miniElbow.set((isCap?.084:.082)+.020*a,(isCap?.228:.224)+.096*a,(isCap?.036:.020)+.058*a);
+ secondGrip.set(gx,gy,gz);
+ if(isCap)captainArm('healer',1,miniElbow,secondGrip);
+ else{sleeveSegment(rightRoot,miniElbow,upperPaint);sleeveSegment(miniElbow,secondGrip,cuffPaint);}
+
+ // Palms (preserve exact contiguous prefix for acolytes; Mira palm staged by captainArm -> captainHand)
+ miniRig.scale.setScalar(1);miniRig.quaternion.identity();
+ if(!isCap){
+  miniRig.position.copy(firstGrip);miniPut(palms);
+  miniRig.position.copy(secondGrip);miniPut(palms);
+ }
+
+ // Exact actual displayed wand grip world position for rising white healing streaks!
+ p06GripWorld.copy(secondGrip).applyMatrix4(miniRoot);
+ if(m.cue)releaseMira(m.cue,p,handWorld.copy(p06GripWorld),s,m);
+
+ // Upright staff transform: orb at TOP (+Y), butt at BOTTOM (-Y), modest forward tilt during alert/cast
+ p06WandEuler.set(pitchX,0,rollZ,'YXZ');
+ p06WandQuat.setFromEuler(p06WandEuler);
+ miniRig.position.copy(secondGrip);
+ miniRig.scale.setScalar(.27);
+ miniRig.quaternion.copy(p06WandQuat);
+ miniPut(isCap?staffBatch:rodBatch);
+
+ // Actual rendered world-space staff axis & clearance directly from final miniPart InstancedMesh matrix!
+ const tipCY=isCap?.828:.845;
+ p06C02TipCenterW.set(0,tipCY,0).applyMatrix4(miniPart);
+ p06C02ButtW.set(0,-.490,0).applyMatrix4(miniPart);
+ p06C02GripW.set(0,0,0).applyMatrix4(miniPart);
+ p06C02AxisW.subVectors(p06C02TipCenterW,p06C02ButtW).normalize();
+
+ // Angle between rendered world-space butt->tip axis and world UPWARD vertical (0, +1, 0) in degrees
+ m.p06WorldUpDeg=Math.acos(clamp(p06C02AxisW.y,-1,1))*180/Math.PI;
+ m.p06WorldButtClear=p06C02ButtW.y-p.ground;
+ m.p06WorldTipY=p06C02TipCenterW.y;
+ m.p06WorldGripY=p06C02GripW.y;
+ m.p06WorldButtY=p06C02ButtW.y;
+
+ // Figure-local clearance telemetry
+ p06TipLocal.set(0,tipCY*.27,0).applyQuaternion(p06WandQuat).add(secondGrip);
+ p06ButtLocal.set(0,-.490*.27,0).applyQuaternion(p06WandQuat).add(secondGrip);
+ m.p06LastGripY=gy;
+ m.p06LastTipY=p06TipLocal.y;
+ m.p06LastPitchX=pitchX;
+ m.p06LastTipClear=Math.hypot(p06TipLocal.x,p06TipLocal.z);
+ m.p06LastButtClear=Math.hypot(p06ButtLocal.x,p06ButtLocal.z);
+ if(p06TipLocal.y<p06Metrics.minTipLocalY)p06Metrics.minTipLocalY=+p06TipLocal.y.toFixed(4);
+ if(p06TipLocal.y>p06Metrics.maxTipLocalY)p06Metrics.maxTipLocalY=+p06TipLocal.y.toFixed(4);
+ if(isCap&&gy>p06Metrics.maxCaptainGripY)p06Metrics.maxCaptainGripY=+gy.toFixed(4);
+ if(!isCap&&gy>p06Metrics.maxFollowerGripY)p06Metrics.maxFollowerGripY=+gy.toFixed(4);
+}
